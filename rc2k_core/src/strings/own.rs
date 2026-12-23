@@ -409,6 +409,15 @@ pub mod id {
     /// The notice that a course a mod's program built could not be kept on disk ("{}" the file
     /// and why): it is built again at the next start.
     pub const BUILD_NOT_KEPT: u32 = FIRST + 0x1AB;
+    /// The stage editor's list of stages: the word before a stage of a refused mod, which is opened
+    /// to be put right.
+    pub const STAGE_LIST_REPAIR: u32 = FIRST + 0x1AC;
+    /// A refused mod's page: the row that opens a stage of it in the stage editor ("{}" the stage),
+    /// and the help line.
+    pub const MODS_REPAIR: u32 = FIRST + 0x1AD;
+    pub const MODS_REPAIR_HELP: u32 = FIRST + 0x1AE;
+    /// The help line of the page of a refused mod with nothing the stage editor can open.
+    pub const MODS_REFUSED_HELP: u32 = FIRST + 0x1AF;
     /// The mods' page (the options menu's last item before back): the item's name and the page's
     /// title, the page selector of the list, the label of each row, the words for a refused mod and one whose folder is gone, the line
     /// when there is none, and what the keys do.
@@ -869,6 +878,10 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.stage_editor", id::STAGE_EDITOR),
     ("advanced.stage_list_title", id::STAGE_LIST_TITLE),
     ("advanced.stage_list_new", id::STAGE_LIST_NEW),
+    ("advanced.stage_list_repair", id::STAGE_LIST_REPAIR),
+    ("advanced.mods_repair", id::MODS_REPAIR),
+    ("advanced.mods_repair_help", id::MODS_REPAIR_HELP),
+    ("advanced.mods_refused_help", id::MODS_REFUSED_HELP),
     ("dialog.delete", id::DELETE_ASK),
     ("dialog.delete_title", id::DELETE_TITLE),
     ("dialog.yes", id::DIALOG_YES),

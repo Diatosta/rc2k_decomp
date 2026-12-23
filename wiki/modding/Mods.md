@@ -221,6 +221,10 @@ keeps the game from starting.
 A refused mod is switched off whole; none of its files is used. The reason is in words, under the rows of
 the page: [Why a mod is refused](Mod-refusals) lists them.
 
+Press the refused mod's row to open its page: the whole reason, and a row "repair ..." for each stage of it that
+the [stage editor](Stage-editor-stages#repairing-a-stage-of-a-refused-mod) can open (the first five; the editor's own
+list has all). Only the editor opens them: races, rallies and network games still have nothing of the mod.
+
 A mod whose big picture cannot be held (not enough memory, or a picture bigger than the graphics card's textures) is not
 refused: the game draws its own copy of that picture and shows a notice once, naming the mod and the picture (at most
 three notices a mod, then one saying the rest are in the program's log), so that you

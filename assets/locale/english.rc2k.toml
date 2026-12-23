@@ -332,6 +332,10 @@ share_log = "share log"
 stage_editor = "stage editor"
 stage_list_title = "choose a stage"
 stage_list_new = "new stage"
+stage_list_repair = "repair"
+mods_repair = "repair {}"
+mods_repair_help = "Repair: opens the stage in the stage editor, which says what is wrong.  Escape or mods: back."
+mods_refused_help = "Correct it in the mods folder, then 'add or remove': look in the folder again.  Escape: back."
 
 # The stage page of a mod's rally of one drive: the rows of the best time and top speed before a
 # drive is recorded, and the start of the line naming the stages.

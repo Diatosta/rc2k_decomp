@@ -134,6 +134,12 @@ impl StageTimes {
     /// The times a manifest's `[times]` table sets, checked; the reason when they are not a
     /// stage's.
     pub fn of(raw: Raw) -> Result<StageTimes, String> {
+        Self::unchecked(raw)?.checked()
+    }
+
+    /// The times a manifest's `[times]` table writes, their numbers as they are (`checked` holds
+    /// them to the rules). Refused: a rival written twice, of which only one could be kept.
+    pub fn unchecked(raw: Raw) -> Result<StageTimes, String> {
         let mut rivals: Vec<RivalTimes> = Vec::new();
         for r in raw.rival {
             if rivals.iter().any(|o| o.rival == r.rival) {
@@ -144,13 +150,12 @@ impl StageTimes {
                 at: r.at,
             });
         }
-        let times = StageTimes {
+        Ok(StageTimes {
             class: raw.class,
             fastest: raw.fastest,
             gap: raw.gap,
             rivals,
-        };
-        times.checked()
+        })
     }
 
     /// The times in their order and checked: the reason when they are not a stage's (a time out of

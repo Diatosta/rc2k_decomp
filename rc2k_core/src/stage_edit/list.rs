@@ -37,6 +37,15 @@ pub fn mod_label(name: &[u8], mod_id: &[u8]) -> Vec<u8> {
     text
 }
 
+/// A stage of a refused mod, opened to be put right: `word` (the list's word for it) and the stage's
+/// name after it.
+pub fn repair_label(word: &[u8], name: &[u8]) -> Vec<u8> {
+    let mut text = word.to_vec();
+    text.push(b' ');
+    text.extend(name);
+    fit(&text, ROOM)
+}
+
 /// What the list shows for a target of a mod's editor mode: the mode's last word (a mode called
 /// "Connected rally joins" is "Joins") and the document's title after the rally's name, as in
 /// "Joins: Wales, forwards". A title with no rally name before a colon stays whole.
@@ -116,6 +125,13 @@ mod tests {
         let cut = mod_label(b"Flat Sample Stage One", b"sample_track");
         assert!(cut.len() <= ROOM, "{}", String::from_utf8_lossy(&cut));
         assert!(cut.ends_with(b"(sampl..)"));
+    }
+
+    #[test]
+    fn a_stage_to_repair_says_so_before_its_name() {
+        assert_eq!(repair_label(b"repair", b"Flat"), b"repair Flat");
+        let cut = repair_label(b"repair", b"A very long stage name indeed");
+        assert!(cut.len() <= ROOM && cut.starts_with(b"repair A very"));
     }
 
     #[test]

@@ -264,6 +264,16 @@ enum RawDuration {
     Text(String),
 }
 
+impl RawDuration {
+    /// The time as text: what is written, or the minutes' digits.
+    fn text(&self) -> String {
+        match self {
+            RawDuration::Minutes(minutes) => minutes.to_string(),
+            RawDuration::Text(text) => text.clone(),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Raw {
@@ -280,18 +290,45 @@ struct Raw {
     measured: Option<super::stage_measure::Raw>,
 }
 
-/// The details a manifest's `raw` sets, checked; the reason one is not right.
-fn details_of(raw: &mut Raw) -> Result<StageDetails, String> {
+/// The part of a stage's manifest something is wrong with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// The stage's name.
+    Name,
+    /// One of its details.
+    Details,
+}
+
+/// A stage's manifest read with everything that is wrong in it told: what the stage editor opens a
+/// refused stage with. The game takes only a manifest with no fault (`StageDef::parse`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Written {
+    /// The stage as the manifest has it. What a fault is about is as it is written (a start or a
+    /// total time that is not a time is left out here, and is in `start` or `duration`).
+    pub def: StageDef,
+    /// Everything that is not right, each with the reason a refusal gives (the file named first).
+    pub faults: Vec<(Part, String)>,
+    /// The start and the total time as they are written.
+    pub start: Option<String>,
+    pub duration: Option<String>,
+}
+
+/// The details a manifest's `raw` sets, and in `faults` the reason each one that is not right is
+/// refused. An error: a table no one reading of which is right (a rival's times written twice).
+fn details_of(raw: &mut Raw, faults: &mut Vec<String>) -> Result<StageDetails, String> {
     // An empty description is a setting too: the stage's page then shows no text (a description
     // left out shows the base stage's).
     let description = match raw.description.as_deref() {
         Some(text) if text.trim().is_empty() => Some(String::new()),
-        other => checked_description(other, "")?,
+        other => checked_description(other, "").unwrap_or_else(|why| {
+            faults.push(why);
+            other.map(str::to_owned)
+        }),
     };
     if let Some(length) = raw.length_m
         && !LENGTH_M.contains(&length)
     {
-        return Err(format!(
+        faults.push(format!(
             "`length_m` is {length}: a stage is between {} and {} metres long",
             LENGTH_M.start(),
             LENGTH_M.end()
@@ -301,7 +338,7 @@ fn details_of(raw: &mut Raw) -> Result<StageDetails, String> {
         // Summed wide: the shares are a file's numbers.
         let total: u64 = shares.iter().map(|&n| u64::from(n)).sum();
         if shares.iter().any(|&n| n > 100) || total != 100 {
-            return Err(format!(
+            faults.push(format!(
                 "`surfaces` (tarmac, gravel, mud, snow, per cent) add up to {total}, not 100"
             ));
         }
@@ -309,24 +346,50 @@ fn details_of(raw: &mut Raw) -> Result<StageDetails, String> {
     if let Some(degrees) = raw.temperature
         && !TEMPERATURE.contains(&degrees)
     {
-        return Err(format!(
+        faults.push(format!(
             "`temperature` is {degrees}: between {} and {} degrees Celsius",
             TEMPERATURE.start(),
             TEMPERATURE.end()
         ));
     }
-    let start = raw
-        .start
-        .as_deref()
-        .map(|text| parse_start(text).map_err(|e| format!("`start`: {e}")))
-        .transpose()?;
-    let duration = match raw.duration.take() {
-        None => None,
-        Some(RawDuration::Minutes(m)) => Some(parse_duration(&m.to_string())),
-        Some(RawDuration::Text(text)) => Some(parse_duration(&text)),
+    let start = raw.start.as_deref().and_then(|text| {
+        parse_start(text)
+            .map_err(|e| faults.push(format!("`start`: {e}")))
+            .ok()
+    });
+    let duration = raw.duration.as_ref().and_then(|written| {
+        parse_duration(&written.text())
+            .map_err(|e| faults.push(format!("`duration`: {e}")))
+            .ok()
+    });
+    let times = match raw.times.take() {
+        Some(times) => super::stage_times::StageTimes::unchecked(times)
+            .map_err(|e| format!("`[times]`: {e}"))?,
+        None => Default::default(),
+    };
+    if let Err(e) = times.clone().checked() {
+        faults.push(format!("`[times]`: {e}"));
     }
-    .transpose()
-    .map_err(|e| format!("`duration`: {e}"))?;
+    let arcade = raw
+        .arcade
+        .take()
+        .map(super::stage_arcade::StageArcade::unchecked);
+    if let Some(Err(e)) = arcade
+        .clone()
+        .map(super::stage_arcade::StageArcade::checked)
+    {
+        faults.push(format!("`[arcade]`: {e}"));
+    }
+    let measured = raw
+        .measured
+        .take()
+        .map(super::stage_measure::Measured::unchecked);
+    if let Some(Err(e)) = measured
+        .clone()
+        .map(super::stage_measure::Measured::checked)
+    {
+        faults.push(format!("`[measured]`: {e}"));
+    }
     Ok(StageDetails {
         description,
         length_m: raw.length_m,
@@ -334,27 +397,22 @@ fn details_of(raw: &mut Raw) -> Result<StageDetails, String> {
         temperature: raw.temperature,
         start,
         duration,
-        times: match raw.times.take() {
-            Some(times) => {
-                super::stage_times::StageTimes::of(times).map_err(|e| format!("`[times]`: {e}"))?
-            }
-            None => Default::default(),
-        },
-        arcade: raw
-            .arcade
-            .take()
-            .map(|arcade| {
-                super::stage_arcade::StageArcade::of(arcade).map_err(|e| format!("`[arcade]`: {e}"))
-            })
-            .transpose()?,
-        measured: raw
-            .measured
-            .take()
-            .map(|measured| {
-                super::stage_measure::Measured::of(measured)
-                    .map_err(|e| format!("`[measured]`: {e}"))
-            })
-            .transpose()?,
+        times,
+        arcade,
+        measured,
+    })
+}
+
+/// The first reason `name` is not a stage's name, if it is not one.
+pub fn name_problem(name: &str) -> Option<String> {
+    if name.is_empty() {
+        return Some("`name` is empty".into());
+    }
+    if name.chars().count() > MOST_NAME_LEN {
+        return Some(format!("`name` is longer than {MOST_NAME_LEN} characters"));
+    }
+    (name.chars().any(char::is_control) || !name.is_ascii()).then(|| {
+        "`name` holds a character the game's menus cannot draw (plain ASCII only)".to_owned()
     })
 }
 
@@ -430,6 +488,16 @@ impl StageDef {
     /// The stage `text` describes, named `id` in mod `mod_id`; the reason in words when it is
     /// not one this program can run.
     pub fn parse(mod_id: &ModId, id: &str, text: &str) -> Result<StageDef, String> {
+        let written = Self::read(mod_id, id, text)?;
+        match written.faults.into_iter().next() {
+            Some((_, why)) => Err(why),
+            None => Ok(written.def),
+        }
+    }
+
+    /// The same with every fault told (`Written`); an error when the text cannot be read as a
+    /// stage's manifest at all.
+    pub fn read(mod_id: &ModId, id: &str, text: &str) -> Result<Written, String> {
         let file = key(id, MANIFEST);
         let fail = |why: String| format!("{file}: {why}");
         ContentId::new(mod_id.clone(), id).map_err(|e| fail(format!("the stage's name: {e}")))?;
@@ -437,18 +505,9 @@ impl StageDef {
         let mut raw: Raw =
             toml::from_str(text).map_err(|e| fail(crate::mods::toml_error::first_line(&e)))?;
         let name = raw.name.trim().to_owned();
-        if name.is_empty() {
-            return Err(fail("`name` is empty".into()));
-        }
-        if name.chars().count() > MOST_NAME_LEN {
-            return Err(fail(format!(
-                "`name` is longer than {MOST_NAME_LEN} characters"
-            )));
-        }
-        if name.chars().any(char::is_control) || !name.is_ascii() {
-            return Err(fail(
-                "`name` holds a character the game's menus cannot draw (plain ASCII only)".into(),
-            ));
+        let mut faults = Vec::new();
+        if let Some(why) = name_problem(&name) {
+            faults.push((Part::Name, fail(why)));
         }
         let base_track = track_of_course(raw.base).ok_or_else(|| {
             fail(format!(
@@ -456,15 +515,22 @@ impl StageDef {
                 raw.base
             ))
         })?;
-        let details = details_of(&mut raw).map_err(fail)?;
-        Ok(StageDef {
-            id: id.to_owned(),
-            name,
-            base_course: raw.base,
-            base_track,
-            details,
-            pace_notes_left_out: Vec::new(),
-            times_left_out: None,
+        let mut wrong = Vec::new();
+        let details = details_of(&mut raw, &mut wrong).map_err(fail)?;
+        faults.extend(wrong.into_iter().map(|why| (Part::Details, fail(why))));
+        Ok(Written {
+            def: StageDef {
+                id: id.to_owned(),
+                name,
+                base_course: raw.base,
+                base_track,
+                details,
+                pace_notes_left_out: Vec::new(),
+                times_left_out: None,
+            },
+            faults,
+            start: raw.start,
+            duration: raw.duration.map(|written| written.text()),
         })
     }
 

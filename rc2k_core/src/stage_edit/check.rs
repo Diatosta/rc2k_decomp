@@ -3,7 +3,7 @@
 
 use super::image::{CHAIN, CHAIN_BACK, CourseImage, FaceBytes, MARKER, dword};
 use crate::race::checkpoints::MOST_CHECKS;
-use crate::race::faces::{BYTE_TEXTURES, second_texture_of, texture_of};
+use crate::race::faces::{BYTE_TEXTURES, second_texture_of, set_textures, texture_of};
 use crate::race::loading::MOD_COURSE_ROOM;
 
 /// The most faces a course has (the header's count must be below the room faces are held in).
@@ -64,38 +64,132 @@ pub fn texture_problem_of(table: &[u32], texture: u16) -> Option<String> {
 
 /// The first drawn face of `image` that uses a texture the stage's table has no entry for.
 pub fn texture_problem(image: &CourseImage, table: &[u32]) -> Option<String> {
-    image.faces.iter().enumerate().find_map(|(n, face)| {
+    texture_faults(image, table)
+        .into_iter()
+        .next()
+        .map(|fault| fault.why)
+}
+
+/// Each texture the drawn faces of `image` use that the stage's table has no entry for, in the
+/// order of the first face with it.
+fn texture_faults(image: &CourseImage, table: &[u32]) -> Vec<CourseFault> {
+    let mut found: Vec<(u16, Vec<u32>)> = Vec::new();
+    for (n, face) in image.faces.iter().enumerate() {
         if !super::image::is_drawn(face) {
-            return None;
+            continue;
         }
-        [texture_of(face), second_texture_of(face)]
-            .into_iter()
-            .find_map(|t| texture_problem_of(table, t))
-            .map(|why| format!("face {n} uses {why}"))
-    })
+        for texture in [texture_of(face), second_texture_of(face)] {
+            if texture_problem_of(table, texture).is_none() {
+                continue;
+            }
+            match found.iter_mut().find(|(t, _)| *t == texture) {
+                Some((_, faces)) if faces.last() == Some(&(n as u32)) => {}
+                Some((_, faces)) => faces.push(n as u32),
+                None => found.push((texture, vec![n as u32])),
+            }
+        }
+    }
+    found
+        .into_iter()
+        .filter_map(|(texture, faces)| {
+            let why = texture_problem_of(table, texture)?;
+            Some(CourseFault {
+                why: format!("face {} uses {why}", faces.first()?),
+                faces,
+            })
+        })
+        .collect()
+}
+
+/// The faces of `faces` that use a texture `table` has no entry for made to use none in its place:
+/// how the scene draws a course that is to be put right. Whether any was.
+pub fn drop_unknown_textures(faces: &mut [FaceBytes], table: &[u32]) -> bool {
+    let mut any = false;
+    for face in faces.iter_mut().filter(|f| super::image::is_drawn(f)) {
+        let kept = |texture: u16| match texture_problem_of(table, texture) {
+            Some(_) => 0,
+            None => texture,
+        };
+        let (first, second) = (texture_of(face), second_texture_of(face));
+        let now = (kept(first), kept(second));
+        // Numbers the face has already, or none: they fit.
+        if now != (first, second) && set_textures(face, now.0, now.1).is_ok() {
+            any = true;
+        }
+    }
+    any
+}
+
+/// The course file `file` with the textures its faces use that it has no entry for taken out, for a
+/// load of the scene; none when it has no such face.
+pub fn without_unknown_textures(file: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    use crate::race::extended_course::{join, split};
+    let parts = split(file).map_err(|e| e.0.to_string())?;
+    let table: Vec<u32> = std::iter::repeat_n(1, BYTE_TEXTURES)
+        .chain(parts.extras.kinds())
+        .collect();
+    let mut course = parts.course.to_vec();
+    let faces = CourseImage::faces_in(&mut course).map_err(|e| e.0)?;
+    if !parts.extended || !drop_unknown_textures(faces, &table) {
+        return Ok(None);
+    }
+    join(&course, &parts.extras)
+        .map(Some)
+        .map_err(|e| e.0.to_string())
+}
+
+/// Something a course the game cannot run as a stage has wrong.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CourseFault {
+    /// The reason, as a refusal gives it.
+    pub why: String,
+    /// The faces to change to put it right; none: no change of a face does, the course as a whole
+    /// is not one the game can load.
+    pub faces: Vec<u32>,
+}
+
+impl CourseFault {
+    fn whole(why: String) -> Self {
+        CourseFault {
+            why,
+            faces: Vec::new(),
+        }
+    }
 }
 
 /// The first reason `file` is not a course the game can run as a stage, or `None`. The game's own
 /// files are all right; the reasons are what a made file can get wrong.
 pub fn course_problem(file: &[u8]) -> Option<String> {
+    course_faults(file)
+        .into_iter()
+        .next()
+        .map(|fault| fault.why)
+}
+
+/// Everything that keeps `file` from being a course the game can run as a stage.
+pub fn course_faults(file: &[u8]) -> Vec<CourseFault> {
     if file.len() > MOD_COURSE_ROOM {
-        return Some(format!(
+        return vec![CourseFault::whole(format!(
             "the course is {} bytes, more than the {MOD_COURSE_ROOM} the game has room for",
             file.len()
-        ));
+        ))];
     }
     let (image, extras) = match CourseImage::parse_file(file) {
         Ok(parsed) => parsed,
-        Err(e) => return Some(format!("not a course file: {e}")),
+        Err(e) => return vec![CourseFault::whole(format!("not a course file: {e}"))],
     };
     // The first 256 textures' kinds are the base stage's (`localdat`), not known here: the extra
     // ones must be listed, each with a kind.
     let table: Vec<u32> = std::iter::repeat_n(1, BYTE_TEXTURES)
         .chain(extras.kinds())
         .collect();
-    if let Some(why) = texture_problem(&image, &table) {
-        return Some(why);
-    }
+    let mut faults = texture_faults(&image, &table);
+    faults.extend(shape_problem(&image).map(CourseFault::whole));
+    faults
+}
+
+/// The first reason the faces and the routes of `image` are not those of a stage.
+fn shape_problem(image: &CourseImage) -> Option<String> {
     if image.faces.is_empty() || image.faces.len() > MOST_FACES {
         return Some(format!(
             "the course has {} faces, the game takes 1 to {MOST_FACES}",
@@ -109,7 +203,7 @@ pub fn course_problem(file: &[u8]) -> Option<String> {
         );
     }
     for (kind, name) in [(CHAIN, "forwards"), (CHAIN_BACK, "backwards")] {
-        let chain = route(&image, kind);
+        let chain = route(image, kind);
         if chain.len() < 2 {
             return Some(format!(
                 "the route {name} has {} checkpoint(s); it needs a first one (marked 1) and a \
@@ -133,6 +227,34 @@ pub fn course_problem(file: &[u8]) -> Option<String> {
         }
     }
     None
+}
+
+/// Where the timed places of the forward route are (the start line, the splits and the finish, in
+/// the order driven).
+pub fn timed_points(image: &CourseImage) -> Vec<super::image::Point> {
+    route(image, CHAIN)
+        .into_iter()
+        .map(|n| &image.faces[n as usize])
+        .filter(|face| face[CHECK] == TIMED)
+        .filter_map(|face| image.points.get(dword(face, 4) as usize).copied())
+        .collect()
+}
+
+/// The marker to make an ordinary checkpoint when two timed places of the forward route are at one
+/// point: the split that ends the first leg of no length, or the one that begins it when the finish
+/// line ends it. None: there is no such leg, or it is the whole way from the start to the finish.
+pub fn split_to_take_off(image: &CourseImage) -> Option<u32> {
+    let timed: Vec<u32> = route(image, CHAIN)
+        .into_iter()
+        .filter(|&n| image.faces[n as usize][CHECK] == TIMED)
+        .collect();
+    let leg = crate::mods::stage_timing::leg_of_no_length(&timing(image)?)?;
+    let finish = timed.len() - 1;
+    match leg + 1 {
+        end if end < finish => timed.get(end).copied(),
+        _ if leg > 0 => timed.get(leg).copied(),
+        _ => None,
+    }
 }
 
 /// What the course's route says of its timing: the timed places after the start (the splits and
@@ -213,6 +335,64 @@ pub(crate) fn pace_notes_work(image: &CourseImage) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_split_to_take_off_is_neither_the_start_nor_the_finish() {
+        let mut image = with_both_routes(12);
+        let chain = route(&image, CHAIN);
+        for n in [4, 8] {
+            image.faces[chain[n] as usize][CHECK] = TIMED;
+        }
+        assert_eq!(split_to_take_off(&image), None, "every leg has a length");
+        let at = |image: &mut CourseImage, n: usize, of: usize| {
+            let point: [u8; 4] = image.faces[chain[of] as usize][4..8].try_into().unwrap();
+            image.faces[chain[n] as usize][4..8].copy_from_slice(&point);
+        };
+        // The places between are at the point too, so that the way there and back has no length.
+        let mut wrong = image.clone();
+        for n in 2..=4 {
+            at(&mut wrong, n, 1);
+        }
+        assert_eq!(split_to_take_off(&wrong), Some(chain[4]));
+        wrong.faces[chain[4] as usize][CHECK] = 0;
+        assert_eq!(
+            split_to_take_off(&wrong),
+            None,
+            "the stage is right without it"
+        );
+        // The finish line stays: the split before it goes.
+        let mut wrong = image.clone();
+        for n in 5..=8 {
+            at(&mut wrong, n, 4);
+        }
+        assert_eq!(split_to_take_off(&wrong), Some(chain[4]));
+        // Nothing between the start and the finish to take off.
+        wrong.faces[chain[4] as usize][CHECK] = 0;
+        for n in 2..=8 {
+            at(&mut wrong, n, 1);
+        }
+        assert_eq!(split_to_take_off(&wrong), None);
+    }
+
+    #[test]
+    fn a_drawn_copy_has_none_of_the_textures_the_stage_lacks() {
+        let mut image = straight(4, 0, 0);
+        let drawn: Vec<usize> = (0..image.faces.len())
+            .filter(|&k| crate::stage_edit::image::is_drawn(&image.faces[k]))
+            .collect();
+        let table = [1, 1, 1];
+        for &k in &drawn {
+            set_textures(&mut image.faces[k], 1, 2).unwrap();
+        }
+        let sound = image.faces.clone();
+        assert!(!drop_unknown_textures(&mut image.faces, &table));
+        assert_eq!(image.faces, sound, "nothing to take out changes nothing");
+        set_textures(&mut image.faces[drawn[0]], 9, 2).unwrap();
+        assert!(drop_unknown_textures(&mut image.faces, &table));
+        let face = &image.faces[drawn[0]];
+        assert_eq!((texture_of(face), second_texture_of(face)), (0, 2));
+        assert_eq!(image.faces[drawn[1]], sound[drawn[1]]);
+    }
     use crate::race::extended_course::{ExtraTexture, Extras};
     use crate::race::faces::HIGH_TEXTURES_AT;
     use crate::stage_edit::image::tests::straight;

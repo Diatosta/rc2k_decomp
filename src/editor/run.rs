@@ -262,6 +262,59 @@ pub fn ask_program(request: ProgramRequest) {
     ask();
 }
 
+/// The stage of a refused mod the editor is asked for on, by its mod and its folder's name.
+static REPAIR: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+
+/// Asks for the editor at the menu's next frame on the stage `stage` of the refused mod `mod_id`, to
+/// be put right.
+pub fn ask_repair(mod_id: &str, stage: &str) {
+    *REPAIR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some((mod_id.to_owned(), stage.to_owned()));
+    ask();
+}
+
+/// The stage `stage` of the refused mod `mod_id` made the one the scene loads, and what the editor
+/// opens it with. `None`: told to the player, nothing opens.
+fn repair_opening(mod_id: &str, stage: &str) -> Option<Opening> {
+    let opened = match crate::mods::repair::open(mod_id, stage) {
+        Ok(opened) => opened,
+        Err(why) => {
+            crate::program_log::log(&format!(
+                "editor: the stage {stage} of the refused mod {mod_id} does not open: {why}"
+            ));
+            crate::notices::notice(&format!("The editor does not open: {why}"));
+            return None;
+        }
+    };
+    crate::program_log::log(&format!(
+        "editor: the stage {stage} of the refused mod {mod_id} is opened to be put right: {}",
+        crate::mods::repair::in_a_line(&opened.told.faults)
+    ));
+    crate::race::program_course::finish();
+    crate::mods::stage_redirect::select_to_repair(opened.selected);
+    let def = &opened.written.def;
+    Some(Opening {
+        stage: def.base_course,
+        target: Target::Stage(StageTarget {
+            name: def.id.clone(),
+            display: def.name.clone(),
+        }),
+        mod_id: Some(mod_id.to_owned()),
+        new_stage: false,
+        details: def.details.clone(),
+        times_left_out: def.times_left_out.clone(),
+        looks: Vec::new(),
+        program: None,
+        repair: Some(Repair {
+            told: opened.told,
+            start: opened.written.start,
+            duration: opened.written.duration,
+        }),
+    })
+}
+
 /// The entries of the mode's document files, those of the first phase and those of the second.
 fn document_entries(
     request: &ProgramRequest,
@@ -289,6 +342,26 @@ struct Opening {
     looks: Vec<(u32, String)>,
     /// The mode of a mod and its target, when the course is one the mod's program builds.
     program: Option<ProgramRequest>,
+    /// What is wrong with the stage's mod, when it is one the game refuses.
+    repair: Option<Repair>,
+}
+
+/// What a stage of a refused mod is opened with beside its own files.
+struct Repair {
+    told: std::sync::Arc<rc2k_core::mods::repair::Told>,
+    /// The start and the total time as the manifest has them.
+    start: Option<String>,
+    duration: Option<String>,
+}
+
+impl Repair {
+    /// Whether the stage `name` has a fault at a place `wanted`.
+    fn has(&self, name: &str, wanted: impl Fn(&rc2k_core::mods::repair::Place) -> bool) -> bool {
+        self.told
+            .faults
+            .iter()
+            .any(|f| f.stage.as_deref() == Some(name) && wanted(&f.place))
+    }
 }
 
 /// The stage choice of a mod's mode: the first stage of the game the player has (the course is the
@@ -367,6 +440,7 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
         times_left_out: None,
         looks: Vec::new(),
         program: Some(request.clone()),
+        repair: None,
     })
 }
 
@@ -429,6 +503,10 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
+        REPAIR
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         crate::mods::refuse_in_safe_mode();
         return Ok(true);
     }
@@ -436,8 +514,17 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .take();
+    let to_repair = REPAIR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
     let mut opening = if let Some(request) = asked {
         let Some(opening) = program_opening(o, &request) else {
+            return Ok(true);
+        };
+        opening
+    } else if let Some((mod_id, stage)) = to_repair {
+        let Some(opening) = repair_opening(&mod_id, &stage) else {
             return Ok(true);
         };
         opening
@@ -491,6 +578,15 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                 return Ok(true);
             };
             opening
+        } else if let list::Choice::Repair(k) = choice {
+            let Some(to) = crate::mods::repair::all_offered().into_iter().nth(k) else {
+                crate::program_log::log("editor: the stage to put right is not there any more");
+                return Ok(true);
+            };
+            let Some(opening) = repair_opening(&to.mod_id, &to.stage) else {
+                return Ok(true);
+            };
+            opening
         } else {
             let new_stage = choice == list::Choice::New;
             let (stage, target, mod_id, details, times_left_out) = match choice {
@@ -509,9 +605,9 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                     },
                     None,
                 ),
-                list::Choice::Mode(_) => {
+                list::Choice::Mode(_) | list::Choice::Repair(_) => {
                     return Err(crate::errors::BadInput(
-                        "a mode's target was taken as a stage of the list",
+                        "a mode's target or a refused stage was taken as a stage of the list",
                     )
                     .into());
                 }
@@ -560,11 +656,22 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                 times_left_out,
                 looks,
                 program: None,
+                repair: None,
             }
         }
     };
     crate::program_log::log(&format!("editor: stage {} opened", opening.stage));
     load::hold_raw(true);
+    // The first load of a course with faces the game cannot draw is of a copy without their textures;
+    // the editor still takes the file as it is (`load::take_raw`).
+    if let Some(repair) = &opening.repair
+        && let Target::Stage(stage) = &opening.target
+        && repair.has(&stage.name, |p| {
+            matches!(p, rc2k_core::mods::repair::Place::Faces(_))
+        })
+    {
+        give_drawable_course();
+    }
     crate::race::frame_draw::FREE_VIEW.store(true, Ordering::Relaxed);
     let mut resume = false;
     let result = loop {
@@ -710,9 +817,20 @@ fn sections_of(
     stage: u32,
     target: &Target,
     mod_id: &str,
+    repair: Option<&Repair>,
 ) -> super::sections_ui::State {
     let own = crate::race::sections::own_prefs().unwrap_or_else(|| prefs_bytes(race));
     let read = match target {
+        Target::Stage(opened)
+            if repair.is_some_and(|r| {
+                r.has(&opened.name, |p| {
+                    matches!(p, rc2k_core::mods::repair::Place::Sections { .. })
+                })
+            }) =>
+        {
+            crate::mods::stage_redirect::current()
+                .map(|stage| sections_to_mend(&opened.name, &own, |file| stage.read_file(file)))
+        }
         Target::Stage(_) => crate::mods::stage_redirect::current()
             .filter(crate::mods::stage_redirect::Selected::has_sections)
             .map(|stage| {
@@ -759,6 +877,34 @@ pub(super) fn read_sections(
         String::from_utf8(bytes).map_err(|_| "sections.toml is not text".to_owned())
     })?;
     rc2k_core::stage_edit::sections::SectionsDoc::read(id, &text, own, read)
+}
+
+/// `read_sections` of a stage the game refuses for them: held as they are written.
+fn sections_to_mend(
+    id: &str,
+    own: &[u8],
+    mut read: impl FnMut(&str) -> Result<Vec<u8>, String>,
+) -> Result<rc2k_core::stage_edit::sections::SectionsDoc, String> {
+    let text = read(rc2k_core::mods::sections::FILE).and_then(|bytes| {
+        String::from_utf8(bytes).map_err(|_| "sections.toml is not text".to_owned())
+    })?;
+    rc2k_core::stage_edit::sections::SectionsDoc::read_to_mend(id, &text, own, read)
+}
+
+/// The course of the selected stage given to the next load without the textures it does not have,
+/// which the scene cannot be made with.
+fn give_drawable_course() {
+    let course = crate::mods::stage_redirect::current()
+        .ok_or_else(|| "no stage is selected".to_owned())
+        .and_then(|stage| stage.read_file(rc2k_core::mods::stage::COURSE))
+        .and_then(|file| rc2k_core::stage_edit::check::without_unknown_textures(&file));
+    match course {
+        Ok(course) => load::give_engine_file(course),
+        // The load reads the file itself, and says what is wrong with it.
+        Err(why) => crate::program_log::log(&format!(
+            "editor: the course cannot be made ready to be drawn: {why}"
+        )),
+    }
 }
 
 /// The editor's own state from the stage as it loaded, with the stage's mod edit list applied to its
@@ -880,7 +1026,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
     };
     // The scene is the stage's own file: the points the list moves are to be shown where it puts them.
     let touched = list.moved.keys().copied().collect();
-    let sections = sections_of(race, stage, target, &mod_id);
+    let sections = sections_of(race, stage, target, &mod_id, opening.repair.as_ref());
     // A stage of a mod opened: its folder's route map is the one of its roads as they were read.
     let maps = match target {
         Target::Stage(opened) => rc2k_core::stage_edit::stage_save::MapsKept::of_opened(
@@ -893,7 +1039,19 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         stage,
         target: target.clone(),
         form: NewStageForm::default(),
-        details: super::details_ui::State::of(&opening.details)
+        details: opening
+            .repair
+            .as_ref()
+            .map_or_else(
+                || super::details_ui::State::of(&opening.details),
+                |r| {
+                    super::details_ui::State::to_mend(
+                        &opening.details,
+                        r.start.as_deref(),
+                        r.duration.as_deref(),
+                    )
+                },
+            )
             .made_for(opened_places.as_deref())
             .left_out_at_read(opening.times_left_out.clone()),
         details_save: false,
@@ -1056,10 +1214,28 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         modes: super::mode::ModState::default(),
         program: None,
         sections,
-        pace: super::pace_notes::of_stage(target),
+        pace: super::pace_notes::of_stage(
+            target,
+            opening
+                .repair
+                .as_ref()
+                .zip(target.stage_name())
+                .is_some_and(|(r, name)| {
+                    r.has(name, |p| *p == rc2k_core::mods::repair::Place::PaceNotes)
+                }),
+        ),
         kind_props: super::kind_props::State::default(),
         outliner: super::outliner::State::default(),
         rallies: super::rallies_ui::State::default(),
+        repair: match (&opening.repair, target) {
+            (Some(repair), Target::Stage(of)) => Some(super::repair_ui::State::new(
+                opening.mod_id.clone().unwrap_or_default(),
+                of.name.clone(),
+                repair.told.clone(),
+                of.display.clone(),
+            )),
+            _ => None,
+        },
         steps: super::steps::State::default(),
         test_drive: false,
         inset: super::inset::State::from_settings(super::interface::settings()),
@@ -1795,7 +1971,15 @@ fn pack_for_reload(editor: &mut Editor) {
             return;
         }
     };
-    let packed = match editor.image.pack_keeping_file_spared(
+    // A course that is to be put right is drawn without the textures it does not have.
+    let mut drawable = std::borrow::Cow::Borrowed(&editor.image);
+    if editor.repair.is_some() {
+        rc2k_core::stage_edit::check::drop_unknown_textures(
+            &mut drawable.to_mut().faces,
+            &editor.texture_table(),
+        );
+    }
+    let packed = match drawable.pack_keeping_file_spared(
         |n, face| !(face[0] == MARKER && removed.contains_key(&(n as u32))),
         &extras,
         true,
@@ -1861,6 +2045,9 @@ fn save_details(editor: &mut Editor) -> Result<String, String> {
         &details,
         &course,
     )?;
+    if let Some(repair) = &mut editor.repair {
+        repair.name_saved(&stage.display);
+    }
     editor.details.mark_saved(typed.details);
     Ok(match left_out {
         Some(left) => format!("{done}; {}", left.text()),
@@ -3266,6 +3453,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             }
             super::menu_picture::make(race, editor);
             super::measure_ui::tick(editor);
+            super::repair_ui::tick(editor);
             super::save_job::poll(editor);
             if std::mem::take(&mut editor.details_save) {
                 // The details go into the manifest a save being written writes too: after it.

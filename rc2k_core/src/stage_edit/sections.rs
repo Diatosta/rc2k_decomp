@@ -121,7 +121,8 @@ pub struct SectionEdit {
     pub blend: Option<Blend>,
     /// The look's preferences; none: the stage's own look.
     pub look: Option<Vec<u8>>,
-    /// The look's file in the stage's folder, when it is kept in one.
+    /// The look's file in the stage's folder, when it is kept in one. With no `look`: the file
+    /// the section names, which the folder does not hold as a look (`SectionsDoc::read_to_mend`).
     pub file: Option<String>,
     pub sky_slot: u32,
 }
@@ -161,6 +162,8 @@ pub struct SectionsDoc {
     /// The sections as they were when a gesture (a slider being dragged) began: the steps made
     /// until it ends are one step of undo.
     gesture: Option<Vec<SectionEdit>>,
+    /// What is wrong in the file the sections were read from, until they are saved.
+    faults: Vec<String>,
 }
 
 impl Default for SectionsDoc {
@@ -173,6 +176,7 @@ impl Default for SectionsDoc {
             redo: Vec::new(),
             files: Vec::new(),
             gesture: None,
+            faults: Vec::new(),
         }
     }
 }
@@ -196,6 +200,16 @@ fn problem(items: &[SectionEdit], finish: Option<u32>) -> Option<String> {
                 SKY_SLOTS.end()
             ));
         }
+    }
+    if let Some((n, file)) = items
+        .iter()
+        .enumerate()
+        .find_map(|(n, s)| Some((n, s.file.as_ref().filter(|_| s.look.is_none())?)))
+    {
+        return Some(format!(
+            "section {}: its look {file} is not there as a look: take another look",
+            n + 1
+        ));
     }
     let places: Vec<_> = items.iter().map(|s| (s.start, s.blend)).collect();
     if let Some(why) = places_problem(&places) {
@@ -233,18 +247,38 @@ impl SectionsDoc {
         stage: &str,
         text: &str,
         own: &[u8],
+        read: impl FnMut(&str) -> Result<Vec<u8>, String>,
+    ) -> Result<Self, String> {
+        let doc = Self::read_to_mend(stage, text, own, read)?;
+        match doc.faults.first() {
+            Some(why) => Err(why.clone()),
+            None => Ok(doc),
+        }
+    }
+
+    /// The same for a file the game refuses: everything that is not right is told (`faults`) and
+    /// the sections are held as they are written, to be put right. A section whose look cannot be
+    /// read keeps the name of its file and has no look until it is given one. An error when the
+    /// text is no table of sections at all.
+    pub fn read_to_mend(
+        stage: &str,
+        text: &str,
+        own: &[u8],
         mut read: impl FnMut(&str) -> Result<Vec<u8>, String>,
     ) -> Result<Self, String> {
-        let def = SectionsDef::parse(stage, text)?;
+        let (def, mut faults) = SectionsDef::read(stage, text)?;
         let mut items = Vec::with_capacity(def.sections.len());
         for s in &def.sections {
-            let look = match &s.look {
-                None => None,
-                Some(file) => {
-                    let bytes = read(file)?;
-                    Some(laid_over(own, &bytes).map_err(|why| format!("{file}: {why}"))?)
-                }
-            };
+            // A name that is not a look's file is told by the table, and is not asked for.
+            let look = s.look.as_ref().filter(|file| is_look_file(file));
+            let look = look.and_then(|file| {
+                read(file)
+                    .and_then(|bytes| {
+                        laid_over(own, &bytes).map_err(|why| format!("{file}: {why}"))
+                    })
+                    .map_err(|why| faults.push(why))
+                    .ok()
+            });
             items.push(SectionEdit {
                 name: s.name.clone().unwrap_or_default(),
                 start: s.start,
@@ -262,7 +296,18 @@ impl SectionsDoc {
             redo: Vec::new(),
             files,
             gesture: None,
+            faults,
         })
+    }
+
+    /// What is wrong in the file the sections were read from (nothing once they are saved).
+    pub fn faults(&self) -> &[String] {
+        &self.faults
+    }
+
+    /// What of it is still so in the sections as they are now, or none: they can be saved.
+    pub fn still_wrong(&self) -> Option<String> {
+        problem(&self.items, None)
     }
 
     /// These sections as a document of a mod that has no files of the stage yet: the same
@@ -275,6 +320,7 @@ impl SectionsDoc {
             saved: Vec::new(),
             files: Vec::new(),
             gesture: None,
+            faults: Vec::new(),
         }
     }
 
@@ -289,9 +335,10 @@ impl SectionsDoc {
             if only.name.is_empty() && only.look.is_none() && only.sky_slot == OWN_SKY_SLOT)
     }
 
-    /// Whether the sections differ from what was loaded or last saved.
+    /// Whether the sections differ from what was loaded or last saved: also when the file they
+    /// were read from is not right and they are.
     pub fn is_changed(&self) -> bool {
-        self.items != self.saved
+        self.items != self.saved || (!self.faults.is_empty() && self.still_wrong().is_none())
     }
 
     pub fn can_undo(&self) -> bool {
@@ -325,7 +372,8 @@ impl SectionsDoc {
     }
 
     /// `change` applied to a copy of the sections, kept when the result is a table for a course
-    /// that finishes at `finish` (the step is then one of the undo). Refused: the reason.
+    /// that finishes at `finish` (the step is then one of the undo). Refused: the reason. Sections
+    /// that are no table yet (`read_to_mend`) take any step: they are put right one at a time.
     fn step(
         &mut self,
         finish: u32,
@@ -333,7 +381,9 @@ impl SectionsDoc {
     ) -> Result<(), String> {
         let mut next = self.items.clone();
         change(&mut next)?;
-        if let Some(why) = problem(&next, Some(finish)) {
+        if let Some(why) = problem(&next, Some(finish))
+            && problem(&self.items, Some(finish)).is_none()
+        {
             return Err(why);
         }
         if next != self.items {
@@ -450,6 +500,15 @@ impl SectionsDoc {
         })
     }
 
+    /// The first section made to begin the stage: at checkpoint 0, with nothing to change from.
+    pub fn begin_at_start(&mut self, finish: u32) -> Result<(), String> {
+        self.step(finish, |items| {
+            items[0].start = 0;
+            items[0].blend = None;
+            Ok(())
+        })
+    }
+
     /// Section `n` begins at checkpoint `start` (its blend, when it has one, ends there too if it
     /// ended at the old start).
     pub fn set_start(&mut self, finish: u32, n: usize, start: u32) -> Result<(), String> {
@@ -499,6 +558,9 @@ impl SectionsDoc {
     pub fn set_look(&mut self, finish: u32, n: usize, look: Option<Vec<u8>>) -> Result<(), String> {
         self.section(n)?;
         self.step(finish, |items| {
+            if look.is_none() {
+                items[n].file = None;
+            }
             items[n].look = look;
             Ok(())
         })
@@ -522,6 +584,9 @@ impl SectionsDoc {
         self.step(finish, |items| {
             // A look that is the stage's own again is no look at all.
             items[n].look = (prefs != own).then_some(prefs);
+            if items[n].look.is_none() {
+                items[n].file = None;
+            }
             Ok(())
         })
     }
@@ -658,6 +723,7 @@ impl SectionsDoc {
         }
         self.files = saved.looks.iter().map(|(name, _)| name.clone()).collect();
         self.saved = self.items.clone();
+        self.faults.clear();
     }
 
     /// Whether the sections are those of `other` (a copy taken earlier): no change was made since,
@@ -672,6 +738,7 @@ impl SectionsDoc {
     pub fn saved_as_in(&mut self, written: &Self) {
         self.saved = written.saved.clone();
         self.files = written.files.clone();
+        self.faults = written.faults.clone();
     }
 
     /// The look files the stage's folder had when the sections were loaded or last saved: all of
@@ -971,5 +1038,45 @@ mod tests {
         let mut doc = SectionsDoc::new();
         doc.add(FINISH, 100, "", Some(vec![0; 10]), 0).unwrap();
         assert!(doc.to_files(FINISH, &own()).is_err());
+    }
+
+    #[test]
+    fn sections_that_are_not_right_are_held_and_put_right_one_step_at_a_time() {
+        let text = "[[section]]\nstart = 0\n[[section]]\nstart = 90\nlook = \"dusk.look\"\n[[section]]\nstart = 60\nsky = 90\n";
+        let missing = |file: &str| Err(format!("no {file}"));
+        assert!(SectionsDoc::read("s", text, &own(), missing).is_err());
+        let mut doc = SectionsDoc::read_to_mend("s", text, &own(), missing).unwrap();
+        assert_eq!(doc.faults().len(), 3, "{:?}", doc.faults());
+        assert!(!doc.is_changed(), "opening it changes nothing");
+        assert!(doc.to_files(FINISH, &own()).is_err());
+        doc.set_start(FINISH, 2, 120).unwrap();
+        assert!(doc.still_wrong().unwrap().contains("sky"));
+        doc.set_sky(FINISH, 2, 1).unwrap();
+        assert!(doc.still_wrong().unwrap().contains("dusk.look"));
+        // The stage's own look is a look too, once it is said.
+        doc.set_look(FINISH, 1, None).unwrap();
+        assert_eq!(doc.still_wrong(), None);
+        // Now it is a table, a step that breaks it is refused as ever.
+        assert!(doc.set_start(FINISH, 2, 10).is_err());
+        let saved = doc.to_files(FINISH, &own()).unwrap();
+        doc.mark_saved(&saved);
+        assert!(doc.faults().is_empty() && !doc.is_changed());
+    }
+
+    #[test]
+    fn a_first_section_that_begins_late_is_made_to_begin_the_stage() {
+        let text = "[[section]]\nstart = 5\nblend = [1, 5]\n";
+        let mut doc = SectionsDoc::read_to_mend("s", text, &own(), |_| Err(String::new())).unwrap();
+        assert!(doc.still_wrong().is_some());
+        doc.begin_at_start(FINISH).unwrap();
+        assert_eq!(doc.still_wrong(), None);
+        assert!(doc.is_plain());
+    }
+
+    #[test]
+    fn a_fault_that_leaves_nothing_to_change_is_still_to_be_saved() {
+        let text = "[[section]]\nstart = 0\nname = \"\"\n[[section]]\nstart = 9\n";
+        let doc = SectionsDoc::read_to_mend("s", text, &own(), |_| Err(String::new())).unwrap();
+        assert!(doc.is_changed());
     }
 }

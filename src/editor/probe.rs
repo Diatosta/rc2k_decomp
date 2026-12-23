@@ -84,6 +84,8 @@ pub enum Request {
     Pace(Vec<String>),
     /// The Stage details: told, a field typed, or their Save pressed.
     Details(Vec<String>),
+    /// The Repair window: what is wrong told, or a button of it pressed.
+    Repair(Vec<String>),
     /// A copy of the open stage made as a new stage of the mod with this folder name, as the New
     /// stage form's Create does.
     NewStage(String),
@@ -252,6 +254,9 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .map(|name| Request::NewStage((*name).to_owned()))
             .ok_or_else(|| "the new stage's folder name expected".to_owned()),
         Some("details") => Ok(Request::Details(
+            words[1..].iter().map(|w| (*w).to_owned()).collect(),
+        )),
+        Some("repair") => Ok(Request::Repair(
             words[1..].iter().map(|w| (*w).to_owned()).collect(),
         )),
         Some("put") => words
@@ -829,6 +834,10 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
         Request::Details(words) => {
             let words: Vec<&str> = words.iter().map(String::as_str).collect();
             super::details_ui::remote(editor, &words)
+        }
+        Request::Repair(words) => {
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            super::repair_ui::remote(editor, &words)
         }
         Request::Info => {
             let c = editor.camera;
