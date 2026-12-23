@@ -15,10 +15,24 @@ use std::path::PathBuf;
 fn write_atomic(path: &std::path::Path, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
     crate::files::write_file::write_whole_atomic(path, bytes.as_ref())
 }
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Whether a file of a mod was written or taken away since the mods were last read.
 static WROTE: AtomicBool = AtomicBool::new(false);
+
+/// How many times a file of a mod was written or taken away.
+static WRITES: AtomicU64 = AtomicU64::new(0);
+
+/// A file of a mod was written or taken away.
+fn wrote() {
+    WROTE.store(true, Ordering::Relaxed);
+    WRITES.fetch_add(1, Ordering::Release);
+}
+
+/// How many times the editor changed a mod's files: another number than before, they changed since.
+pub(super) fn writes() -> u64 {
+    WRITES.load(Ordering::Acquire)
+}
 
 /// Whether the editor changed a mod's files since this was last asked: the mods are read again
 /// then (`mods::rescan`).
@@ -120,7 +134,7 @@ pub(super) fn read_kept_sections_file(
 
 /// The mods were changed by the editor (a file of a mod written): they are read again at its close.
 pub(super) fn set_wrote() {
-    WROTE.store(true, Ordering::Relaxed);
+    wrote();
 }
 
 /// A mod folder the editor may write into.
@@ -209,7 +223,7 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
     if list.is_empty() {
         if file.exists() {
             std::fs::remove_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-            WROTE.store(true, Ordering::Relaxed);
+            wrote();
         }
         return Ok(format!(
             "no edits left of stage {}: its list in mods/{id} is gone",
@@ -230,7 +244,7 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
     std::fs::create_dir_all(parent)
         .and_then(|()| write_atomic(&file, text))
         .map_err(|e| format!("{}: {e}", file.display()))?;
-    WROTE.store(true, Ordering::Relaxed);
+    wrote();
     Ok(format!(
         "saved the edits of stage {} in mods/{id}: {} face(s) deleted, {} point(s) moved, {} face(s) and {} point(s) added, {} look(s) changed{}",
         super::words::stage(list.stage),
@@ -260,6 +274,7 @@ pub fn save_stage(
         lines,
         map,
         details,
+        mending,
     } = files;
     let id = ModId::new(mod_id).map_err(|e| format!("the mod's name: {e}"))?;
     // Checked before anything is written.
@@ -281,9 +296,16 @@ pub fn save_stage(
     let held = if manifest_file.exists() {
         let text = read_text_limited(&manifest_file, rc2k_core::mods::MOST_TEXT_BYTES as u64)
             .map_err(|e| format!("{}: {e}", manifest_file.display()))?;
-        let held = StageDef::parse(&id, name, &text)
-            .map_err(|e| format!("{} is not saved over: {e}", manifest_file.display()))?;
-        Some(held)
+        match StageDef::parse(&id, name, &text) {
+            Ok(held) => Some(held),
+            Err(_) if mending == Some(text.as_str()) => None,
+            Err(e) => {
+                return Err(format!(
+                    "{} is not saved over: {e}",
+                    manifest_file.display()
+                ));
+            }
+        }
     } else {
         None
     };
@@ -330,7 +352,7 @@ pub fn save_stage(
     let steps: Vec<_> = steps.iter().map(|(p, s)| (p.as_path(), *s)).collect();
     write_group_atomic(&steps).map_err(|e| e.to_string())?;
     made_folders.keep();
-    WROTE.store(true, Ordering::Relaxed);
+    wrote();
     // The sizes are for the log; the line tells the player what was kept.
     crate::program_log::log(&format!(
         "editor: stage {id}:{name} (made from stage {}) saved: course {} bytes, lines {} bytes, map {} bytes",
@@ -453,6 +475,9 @@ pub struct StageFiles<'a> {
     pub map: Option<&'a [u8]>,
     /// What the stage's manifest sets over its base stage's.
     pub details: &'a StageDetails,
+    /// The stage's manifest as it was when the editor opened the stage to put it right (a stage of a
+    /// refused mod): the one text the game cannot take that is saved over.
+    pub mending: Option<&'a str>,
 }
 
 /// The reason the game would refuse the stage for its clocks (`details`' times, arcade clock and
@@ -507,8 +532,19 @@ pub fn save_details(
     }
     let file = stage_folder.join(stage::MANIFEST);
     write_atomic(&file, manifest).map_err(|e| format!("{}: {e}", file.display()))?;
-    WROTE.store(true, Ordering::Relaxed);
+    wrote();
     Ok(format!("saved the details of the stage {id}:{name}"))
+}
+
+/// The manifest of the stage `name` of the mod `mod_id` as it is on the disk, if it can be read.
+pub(super) fn manifest_text(mod_id: &str, name: &str) -> Option<String> {
+    let file = mods_root()
+        .ok()?
+        .join(mod_id)
+        .join("stages")
+        .join(name)
+        .join(stage::MANIFEST);
+    read_text_limited(&file, rc2k_core::mods::MOST_TEXT_BYTES as u64).ok()
 }
 
 /// The folder of the mod the lines of a stage are kept in (a stage's own folder takes only the
@@ -605,7 +641,7 @@ pub fn save_stage_picture(
     }
     let file = stage_folder.join(stage::picture_file(number));
     write_atomic(&file, pcx).map_err(|e| format!("{}: {e}", file.display()))?;
-    WROTE.store(true, Ordering::Relaxed);
+    wrote();
     Ok(())
 }
 
@@ -644,7 +680,7 @@ pub fn save_stage_files(
         .collect();
     let steps: Vec<_> = steps.iter().map(|(p, s)| (p.as_path(), *s)).collect();
     write_group_atomic(&steps).map_err(|e| e.to_string())?;
-    WROTE.store(true, Ordering::Relaxed);
+    wrote();
     // The stage page may hold the old picture.
     crate::menu::route_page::forget_menu_pictures();
     Ok(())
@@ -664,7 +700,7 @@ pub fn put_stage_file(
     let path = folder.join("stages").join(stage_name).join(file);
     let step = bytes.map_or(GroupStep::Remove, GroupStep::Write);
     write_group_atomic(&[(path.as_path(), step)]).map_err(|e| e.to_string())?;
-    WROTE.store(true, Ordering::Relaxed);
+    wrote();
     Ok(())
 }
 
@@ -756,7 +792,7 @@ pub fn save_sections(
             format!("no sections now: their files in {shown} are gone")
         }
     };
-    WROTE.store(true, Ordering::Relaxed);
+    wrote();
     Ok(line)
 }
 
@@ -824,7 +860,7 @@ pub(super) fn save_rally(mod_id: &str, id: &str, text: &str) -> Result<String, S
     std::fs::create_dir_all(&rallies)
         .and_then(|()| write_atomic(&file, text))
         .map_err(|e| format!("{}: {e}", file.display()))?;
-    WROTE.store(true, Ordering::Relaxed);
+    wrote();
     Ok(format!(
         "saved the rally {id} in mods/{mod_id}{}",
         seen_note(made)
@@ -839,7 +875,7 @@ pub(super) fn delete_rally(mod_id: &str, id: &str) -> Result<String, String> {
         .join(FOLDER.trim_end_matches('/'))
         .join(format!("{id}{ENDING}"));
     std::fs::remove_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    WROTE.store(true, Ordering::Relaxed);
+    wrote();
     Ok(format!("deleted the rally {id} of mods/{mod_id}"))
 }
 

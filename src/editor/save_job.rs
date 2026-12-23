@@ -33,6 +33,8 @@ struct Order {
     display: String,
     /// The game's stage the stage is made from.
     base: u32,
+    /// The manifest of a stage being put right (`save::StageFiles::mending`).
+    mending: Option<String>,
     shot: Shot,
     /// The stage's lines on the disk could not be opened: they are left as they are.
     lines_unread: bool,
@@ -46,6 +48,8 @@ struct Order {
     sections_held: Vec<String>,
     /// The pace notes, when the save writes them.
     pace: Option<PaceDoc>,
+    /// They take the place of a file that could not be read (`pace_notes::State::start_again`).
+    discard_pace: bool,
 }
 
 /// How the thread's save ended.
@@ -81,6 +85,10 @@ struct Marks {
     sections: SectionsDoc,
     pace: PaceDoc,
     details: rc2k_core::mods::stage::StageDetails,
+    /// The stage's name.
+    display: String,
+    /// The split the Repair window took off the course.
+    split_off: Option<u32>,
 }
 
 /// The save being written.
@@ -92,7 +100,7 @@ struct Running {
 }
 
 /// A piece of work done on a thread of its own, which answers once.
-struct Work<T> {
+pub(super) struct Work<T> {
     answer: Receiver<T>,
     _thread: Joined,
 }
@@ -113,7 +121,10 @@ impl Drop for Joined {
 
 impl<T: Send + 'static> Work<T> {
     /// `work` started on a thread named `name`.
-    fn start(name: &str, work: impl FnOnce() -> T + Send + 'static) -> std::io::Result<Self> {
+    pub(super) fn start(
+        name: &str,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> std::io::Result<Self> {
         let (give, answer) = channel();
         let thread = std::thread::Builder::new()
             .name(name.to_owned())
@@ -130,7 +141,7 @@ impl<T: Send + 'static> Work<T> {
 
     /// The answer, when the work has ended: `Some(None)` when it ended without one (its thread
     /// panicked). `None` while it runs.
-    fn poll(&self) -> Option<Option<T>> {
+    pub(super) fn poll(&self) -> Option<Option<T>> {
         match self.answer.try_recv() {
             Ok(answer) => Some(Some(answer)),
             Err(TryRecvError::Empty) => None,
@@ -230,8 +241,12 @@ fn begin(editor: &mut Editor) -> Result<(), String> {
     let order = Order {
         mod_id: mod_id.clone(),
         name: name.clone(),
-        display,
+        display: display.clone(),
         base: editor.stage,
+        mending: editor
+            .repair
+            .as_ref()
+            .and_then(|r| r.manifest().map(str::to_owned)),
         shot: Shot {
             image: editor.image.clone(),
             list: editor.session.list().clone(),
@@ -245,6 +260,7 @@ fn begin(editor: &mut Editor) -> Result<(), String> {
         sections,
         sections_held: editor.sections.doc.files_held().to_vec(),
         pace,
+        discard_pace: editor.pace.discards(),
     };
     let marks = Marks {
         mod_id,
@@ -255,6 +271,11 @@ fn begin(editor: &mut Editor) -> Result<(), String> {
         sections: editor.sections.doc.clone(),
         pace: editor.pace.doc.clone(),
         details: order.details.details.clone(),
+        display,
+        split_off: editor
+            .repair
+            .as_ref()
+            .and_then(super::repair_ui::State::split_off),
     };
     let work = Work::start("stage save", move || write(order))
         .map_err(|e| format!("the thread that writes the stage could not be started: {e}"))?;
@@ -287,7 +308,13 @@ fn write_steps(order: &Order) -> Result<Written, String> {
     // it, the stage as the game takes it.
     let step = StepTime::start();
     let pace = match &order.pace {
-        Some(doc) => pace_notes::plan_of(doc, order.mod_id.trim(), &order.name, &course)?,
+        Some(doc) => pace_notes::plan_of(
+            doc,
+            order.discard_pace,
+            order.mod_id.trim(),
+            &order.name,
+            &course,
+        )?,
         None => pace_notes::Plan::Nothing,
     };
     let (details, left_out) = order.details.for_course(&course);
@@ -329,6 +356,7 @@ fn write_steps(order: &Order) -> Result<Written, String> {
             lines: lines_save,
             map: map.bytes(),
             details: &details,
+            mending: order.mending.as_deref(),
         },
         false,
     )?;
@@ -417,6 +445,10 @@ fn finish(editor: &mut Editor, marks: Marks, asked: StepTime, ended: Ended) -> b
             editor.session.save_done();
             // The manifest was written with the details as the save took them.
             editor.details.mark_saved(marks.details);
+            if let Some(repair) = &mut editor.repair {
+                repair.name_saved(&marks.display);
+                repair.split_saved(marks.split_off);
+            }
             // The save told of the per-place times left out when the mod was read: once is enough.
             editor.details.times_left_out = None;
             super::run::remember_mod_stage(marks.mod_id.trim(), &marks.name);
@@ -428,7 +460,7 @@ fn finish(editor: &mut Editor, marks: Marks, asked: StepTime, ended: Ended) -> b
                 sections_ui::mark_written(editor, &sections, marks.sections);
             }
             if let Some(plan) = &written.pace {
-                pace_notes::mark_written(&mut editor.pace.doc, plan, marks.pace);
+                pace_notes::mark_written(&mut editor.pace, plan, marks.pace);
             }
             let mut said = written.said;
             if document {

@@ -10,13 +10,12 @@ use super::looks;
 use super::manifest::Manifest;
 use super::overlay::{ARCHIVE_ENDING, FOLDER, checked_key};
 use super::rally::{CourseProgram, Place, Rally, id_of_key};
+use super::repair::{self, Fault, Place as RepairPlace, Told};
 use super::stage::{self, StageDef};
 use super::texts::{self, Texts};
 use crate::programs::key::{Digest, ModuleHash};
 use crate::programs::limits::MAX_MODULE_BYTES;
 use crate::race::car_def::{CarFile, CarPatch, NewCar, stem_of_key};
-use crate::race::pace_file::CourseRoute;
-use crate::stage_edit::image::CourseImage;
 use rc2k_program::kind::Kind;
 
 /// A mod that passed.
@@ -355,6 +354,18 @@ pub fn assess_in(
     game_language: &str,
     read: &mut Read<'_>,
 ) -> Result<Accepted, String> {
+    judge(found, base_len, game_language, read, &mut Told::default())
+}
+
+/// `assess_in` for a mod to be put right: the verdict, with every fault of its stages and rallies
+/// put in `told` rather than the first alone.
+pub fn judge(
+    found: &Found<'_>,
+    base_len: usize,
+    game_language: &str,
+    read: &mut Read<'_>,
+    told: &mut Told,
+) -> Result<Accepted, String> {
     let text = found
         .manifest
         .as_ref()
@@ -449,25 +460,26 @@ pub fn assess_in(
             .map(|(k, b)| (k.as_str(), b.as_slice())),
     );
     if let Some(why) = stage::files_problem(own.iter().map(|(_, k)| k.as_str())) {
-        return Err(why);
+        told.faults.push(Fault::elsewhere(why));
     }
     let own_keyed: Vec<(&String, String)> = own.iter().map(|(p, k)| (*p, (*k).clone())).collect();
     let mut left_out = Vec::new();
-    let stages = stages_of(&manifest.id, &behaviour, &own_keyed, &mut left_out)?;
-    edit_sections_problem(&behaviour)?;
+    let stages = stages_of(&manifest.id, &behaviour, &own_keyed, told, &mut left_out);
+    if let Err(why) = edit_sections_problem(&behaviour) {
+        told.faults.push(Fault::elsewhere(why));
+    }
     let base_race = race_fingerprint(
         behaviour
             .iter()
             .filter(|(k, _)| !interface(k))
             .map(|(k, b)| (k.as_str(), b.as_slice())),
     );
-    let rallies = rallies_of(
-        &manifest.id,
-        &behaviour,
-        &stages,
-        &manifest.settings,
-        &resolve,
-    )?;
+    let rallies = rallies_of(&manifest.id, &behaviour, &manifest.settings, &resolve, told);
+    // The checks from here on are of the mod as a whole: they are for one whose stages and
+    // rallies are right.
+    if let Some(first) = told.faults.first() {
+        return Err(first.why.clone());
+    }
     // A setting a rally reads reaches its races: it changes play (the variants' files may mark
     // more below).
     let bound: Vec<&str> = rallies
@@ -655,15 +667,16 @@ fn with_variants(
     Ok((fold(base, false), fold(base_race, true)))
 }
 
-/// The stages among the mod's data files, each with its course checked; the first reason one is
-/// not a stage the game can run. A stage's clocks made for other splits than its course has are
-/// left out, each told in `left` (`stage_timing::fitted`).
+/// The stages among the mod's data files, each checked (`repair::check`): what is wrong with them
+/// is put in `told`. The stages the game can run; a stage's clocks and pace notes made for a road
+/// it no longer has are left out, each told in `left`.
 fn stages_of(
     mod_id: &super::id::ModId,
     behaviour: &[(String, Vec<u8>)],
     keyed: &[(&String, String)],
+    told: &mut Told,
     left: &mut Vec<String>,
-) -> Result<Vec<StageDef>, String> {
+) -> Vec<StageDef> {
     let mut found: Vec<(&str, &[u8])> = behaviour
         .iter()
         .filter_map(|(key, bytes)| Some((stage::id_of_manifest_key(key)?, bytes.as_slice())))
@@ -671,229 +684,163 @@ fn stages_of(
     found.sort_unstable_by_key(|(id, _)| *id);
     found
         .into_iter()
-        .map(|(id, bytes)| {
-            let manifest = stage::key(id, stage::MANIFEST);
-            let text =
-                std::str::from_utf8(bytes).map_err(|_| format!("{manifest} is not UTF-8 text"))?;
-            let mut def = StageDef::parse(mod_id, id, text)?;
-            let course_key = stage::key(id, stage::COURSE);
-            let course = behaviour
-                .iter()
-                .find(|(key, _)| *key == course_key)
-                .map(|(_, bytes)| bytes.as_slice())
-                .ok_or_else(|| format!("the stage {id} has no {}", stage::COURSE))?;
-            if let Some(why) = crate::stage_edit::check::course_problem(course) {
-                return Err(format!("{course_key}: {why}"));
-            }
-            let (details, left_out) = super::stage_timing::fitted(&def.details, course)
-                .map_err(|why| format!("{manifest}: {why}"))?;
-            def.details = details;
-            if let Some(left_out) = left_out {
-                let why = left_out.text();
-                left.push(format!("{manifest}: {why}"));
-                def.times_left_out = Some(why);
-            }
-            if let Some(why) = own_picture_problem(id, course, keyed) {
-                return Err(format!("{course_key}: {why}"));
-            }
-            sections_problem(id, behaviour)?;
-            for (direction, why) in pace_notes_left_out(id, behaviour, course)? {
-                left.push(format!(
-                    "{}: the {} notes left out (the stage is driven with the course's own): {why}",
-                    stage::key(id, crate::race::pace_file::FILE),
-                    direction.key()
-                ));
-                def.pace_notes_left_out.push(direction.key().to_owned());
-            }
-            Ok(def)
+        .filter_map(|(id, manifest)| {
+            let bytes = |file: &str| {
+                let key = stage::key(id, file);
+                behaviour
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, bytes)| bytes.as_slice())
+            };
+            let holds = |file: &str| {
+                let key = stage::key(id, file);
+                keyed.iter().any(|(_, k)| *k == key)
+            };
+            let files = repair::Files {
+                manifest,
+                course: bytes(stage::COURSE),
+                holds: &holds,
+                bytes: &bytes,
+            };
+            repair::check(mod_id, id, &files, told, left)
         })
         .collect()
 }
 
-/// The directions of the stage's pace notes (`stages/<id>/pacenotes.toml`) whose route cannot take
-/// them, each with the reason: notes written for the road before it was changed, which the stage
-/// is driven without. The reason when the file itself is not right.
-fn pace_notes_left_out(
-    id: &str,
-    behaviour: &[(String, Vec<u8>)],
-    course: &[u8],
-) -> Result<Vec<(crate::race::pace_file::Direction, String)>, String> {
-    use crate::race::pace_file::{Direction, FILE, PaceFile, Route, place};
-    let key = stage::key(id, FILE);
-    let Some((_, bytes)) = behaviour.iter().find(|(k, _)| *k == key) else {
-        return Ok(Vec::new());
-    };
-    let text = std::str::from_utf8(bytes).map_err(|_| format!("{key} is not UTF-8 text"))?;
-    let file = PaceFile::parse(id, text)?;
-    // The course passed its own check: it parses.
-    let (image, _) = CourseImage::parse_file(course).map_err(|e| format!("{key}: {e}"))?;
-    Ok(Direction::ALL
-        .into_iter()
-        .filter_map(|direction| {
-            let notes = file.notes(direction)?;
-            place(notes, &Route::of_course(&image, direction))
-                .err()
-                .map(|why| (direction, why.to_string()))
-        })
-        .collect())
-}
-
-/// The first reason the stage's sections (`stages/<id>/sections.toml`) are not right: the file
-/// itself, or a look it names that the stage's folder does not hold in the settings' size.
-fn sections_problem(id: &str, behaviour: &[(String, Vec<u8>)]) -> Result<(), String> {
-    sections_file_problem(
-        id,
-        &stage::key(id, super::sections::FILE),
-        |file| stage::key(id, file),
-        behaviour,
-    )
-}
-
-/// The same for the sections a mod gives a stage of the game (`srclvls/level<NN>/sections.toml`,
-/// its looks beside it), for each stage that has them.
+/// The first reason the sections a mod gives a stage of the game
+/// (`srclvls/level<NN>/sections.toml`, its looks beside it) are not right, for each stage that has
+/// them: the file itself, or a look it names that is not there in the settings' size.
 fn edit_sections_problem(behaviour: &[(String, Vec<u8>)]) -> Result<(), String> {
-    for (key, _) in behaviour {
-        if let Some(stage) = super::sections::edit_stage_of_key(key) {
-            sections_file_problem(
-                &format!("stage {stage}"),
-                key,
-                |file| super::sections::edit_key(stage, file),
-                behaviour,
-            )?;
-        }
-    }
-    Ok(())
-}
-
-/// The sections' file `key` (of the stage `label`) checked, with its looks (`look_key` gives the
-/// key of a look's file).
-fn sections_file_problem(
-    label: &str,
-    key: &str,
-    look_key: impl Fn(&str) -> String,
-    behaviour: &[(String, Vec<u8>)],
-) -> Result<(), String> {
-    let Some((_, bytes)) = behaviour.iter().find(|(k, _)| k == key) else {
-        return Ok(());
-    };
-    let text = std::str::from_utf8(bytes).map_err(|_| format!("{key} is not UTF-8 text"))?;
-    let def = super::sections::SectionsDef::parse(label, text)?;
-    for file in def.look_files() {
-        let look_key = look_key(file);
-        let found = behaviour.iter().find(|(k, _)| *k == look_key);
-        match found {
-            None => return Err(format!("{key}: the folder has no {file}")),
-            Some((_, look)) if look.len() != crate::race::stage_files::PREFS_SIZE => {
-                return Err(format!(
-                    "{look_key}: {} bytes; a look is a stage's settings file of {}",
-                    look.len(),
-                    crate::race::stage_files::PREFS_SIZE
-                ));
-            }
-            Some(_) => {}
-        }
-    }
-    Ok(())
-}
-
-/// The first picture of the stage's own (`stage::PICTURES`) that its course names, in the
-/// pictures it lists or in the kinds of its textures past 255, that the stage's folder does not
-/// hold: the game would find nothing to draw there.
-fn own_picture_problem(id: &str, course: &[u8], keyed: &[(&String, String)]) -> Option<String> {
-    let (_, extras) = CourseImage::parse_file(course).ok()?;
-    let named = extras
-        .pictures
-        .iter()
-        .copied()
-        .chain(extras.pictures_of_kinds());
-    for picture in named {
-        if !stage::PICTURES.contains(&picture) || !picture.is_multiple_of(2) {
+    for (key, bytes) in behaviour {
+        let Some(stage) = super::sections::edit_stage_of_key(key) else {
             continue;
-        }
-        let file = stage::picture_file(picture);
-        let key = stage::key(id, &file);
-        if !keyed.iter().any(|(_, k)| *k == key) {
-            return Some(format!(
-                "the course names the stage's own picture {picture}, but the stage's folder has no {file}"
-            ));
+        };
+        let look_key = |file: &str| super::sections::edit_key(stage, file);
+        let faults = super::sections::file_faults(
+            &format!("stage {stage}"),
+            key,
+            look_key,
+            bytes,
+            |file| {
+                let key = look_key(file);
+                behaviour
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, bytes)| bytes.as_slice())
+            },
+        )?;
+        if let Some(why) = faults.into_iter().next() {
+            return Err(why);
         }
     }
-    None
+    Ok(())
 }
 
-/// The rallies among the mod's data files; the first reason one is not a rally the game can run.
+/// The rallies among the mod's data files the game can run; the reason another is not one is put in
+/// `told`, after the stages there.
 fn rallies_of(
     mod_id: &super::id::ModId,
     behaviour: &[(String, Vec<u8>)],
-    stages: &[StageDef],
     settings: &[super::setting_def::Def],
     resolve: &dyn Fn(&str) -> Result<String, String>,
-) -> Result<Vec<Rally>, String> {
+    told: &mut Told,
+) -> Vec<Rally> {
     let mut found: Vec<(&str, &[u8])> = behaviour
         .iter()
         .filter_map(|(key, bytes)| Some((id_of_key(key)?, bytes.as_slice())))
         .collect();
     found.sort_unstable_by_key(|(id, _)| *id);
-    found
-        .into_iter()
-        .map(|(id, bytes)| {
-            let text = std::str::from_utf8(bytes)
-                .map_err(|_| format!("rallies/{id}.toml is not UTF-8 text"))?;
-            let mut rally = Rally::parse_with(mod_id, id, text, resolve)?;
-            // The settings a rally's rules and arguments are bound to are the rally's own mod's.
-            let programs = rally
-                .course
-                .iter_mut()
-                .chain(rally.drives.iter_mut().map(|drive| &mut drive.course));
-            for program in programs {
-                program
-                    .rules
-                    .check_settings(settings)
-                    .map_err(|e| format!("rallies/{id}.toml: {e}"))?;
-                program
-                    .bind_args(settings)
-                    .map_err(|e| format!("rallies/{id}.toml: {e}"))?;
-            }
-            // A stage of this mod must be one it has; another mod's is looked for when the mods
-            // are put together. A look file a stage is given must be one of the mod's, of a
-            // stage's settings' size.
-            for (scope, list) in rally.stage_lists() {
-                for (n, s) in list.iter().enumerate() {
-                    if let Some(rc2k_program::action::Look::File(path)) = &s.conditions.look {
-                        let size = behaviour
-                            .iter()
-                            .find(|(key, _)| key == path)
-                            .map(|(_, bytes)| bytes.len());
-                        let problem = match size {
-                            None => Some("the mod has no such file".to_owned()),
-                            Some(crate::race::stage_files::PREFS_SIZE) => None,
-                            Some(len) => Some(format!(
-                                "it is {len} bytes, not the {} of a stage's settings",
-                                crate::race::stage_files::PREFS_SIZE
-                            )),
-                        };
-                        if let Some(problem) = problem {
-                            return Err(format!(
-                                "rallies/{id}.toml: {scope}stage {}: the look {path}: {problem}",
-                                n + 1
-                            ));
-                        }
-                    }
-                    if let Place::Mod(named) = &s.place
-                        && named.mod_id == *mod_id
-                        && !stages.iter().any(|d| d.id == named.name())
-                    {
-                        return Err(format!(
-                            "rallies/{id}.toml: {scope}stage {}: the mod has no stage `{}`",
-                            n + 1,
-                            named.name()
-                        ));
-                    }
+    let mut rallies = Vec::new();
+    for (id, bytes) in found {
+        match rally_of(
+            mod_id,
+            id,
+            bytes,
+            behaviour,
+            &told.stages,
+            settings,
+            resolve,
+        ) {
+            Ok(rally) => rallies.push(rally),
+            Err((place, why)) => told.faults.push(Fault {
+                stage: None,
+                place,
+                why,
+            }),
+        }
+    }
+    rallies
+}
+
+/// The rally `id` of the mod's data files, whose text is `bytes`: the reason when it is not one the
+/// game can run, with where it is put right (a stage of the mod's own that is not there is taken
+/// out of the rally in the editor's Rallies window; the rest is the file's text).
+fn rally_of(
+    mod_id: &super::id::ModId,
+    id: &str,
+    bytes: &[u8],
+    behaviour: &[(String, Vec<u8>)],
+    stages: &[repair::Stage],
+    settings: &[super::setting_def::Def],
+    resolve: &dyn Fn(&str) -> Result<String, String>,
+) -> Result<Rally, (RepairPlace, String)> {
+    let elsewhere = |why: String| (RepairPlace::Elsewhere, why);
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| elsewhere(format!("rallies/{id}.toml is not UTF-8 text")))?;
+    let mut rally = Rally::parse_with(mod_id, id, text, resolve).map_err(elsewhere)?;
+    // The settings a rally's rules and arguments are bound to are the rally's own mod's.
+    let programs = rally
+        .course
+        .iter_mut()
+        .chain(rally.drives.iter_mut().map(|drive| &mut drive.course));
+    for program in programs {
+        program
+            .rules
+            .check_settings(settings)
+            .map_err(|e| elsewhere(format!("rallies/{id}.toml: {e}")))?;
+        program
+            .bind_args(settings)
+            .map_err(|e| elsewhere(format!("rallies/{id}.toml: {e}")))?;
+    }
+    // A stage of this mod must be one it has; another mod's is looked for when the mods
+    // are put together. A look file a stage is given must be one of the mod's, of a
+    // stage's settings' size.
+    for (scope, list) in rally.stage_lists() {
+        for (n, s) in list.iter().enumerate() {
+            if let Some(rc2k_program::action::Look::File(path)) = &s.conditions.look {
+                let size = behaviour
+                    .iter()
+                    .find(|(key, _)| key == path)
+                    .map(|(_, bytes)| bytes.len());
+                let problem = match size {
+                    None => Some("the mod has no such file".to_owned()),
+                    Some(crate::race::stage_files::PREFS_SIZE) => None,
+                    Some(len) => Some(format!(
+                        "it is {len} bytes, not the {} of a stage's settings",
+                        crate::race::stage_files::PREFS_SIZE
+                    )),
+                };
+                if let Some(problem) = problem {
+                    return Err(elsewhere(format!(
+                        "rallies/{id}.toml: {scope}stage {}: the look {path}: {problem}",
+                        n + 1
+                    )));
                 }
             }
-            Ok(rally)
-        })
-        .collect()
+            if let Place::Mod(named) = &s.place
+                && named.mod_id == *mod_id
+                && !stages.iter().any(|d| d.id == named.name())
+            {
+                let why = format!(
+                    "rallies/{id}.toml: {scope}stage {}: the mod has no stage `{}`",
+                    n + 1,
+                    named.name()
+                );
+                return Err((RepairPlace::Rally(id.to_owned()), why));
+            }
+        }
+    }
+    Ok(rally)
 }
 
 /// The car patches and the new cars among the mod's data files; the first reason one is not a

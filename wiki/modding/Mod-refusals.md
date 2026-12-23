@@ -16,6 +16,8 @@ a part that varies, the part is written between `<` and `>`.
     ([The debug window](The-debug-window); not every build has the window).
   - `rc2k.log`: one line for each mod when the game starts, for example `mods: wales refused: <reason>`
     ([Log files](Log-files)).
+- **What can be repaired in the game.** Most faults of a stage: the mod's page and the stage editor's list offer to
+  [repair the stage](Stage-editor-stages#repairing-a-stage-of-a-refused-mod). All others are put right in the mod's folder.
 - **When the checks run.** When the game starts, and each time the mods are read again: the page's row "look in the
   mods folder again", or a mod added or removed from the page. Nothing watches the folder: a fix is seen after that row. See [Testing a mod](Testing-a-mod).
 - **A mod can be refused twice.** First on its own (a folder, a manifest, a file). Then, once it is switched on, as a

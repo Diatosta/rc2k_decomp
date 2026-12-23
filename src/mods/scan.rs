@@ -5,10 +5,11 @@
 //! of an archive, which the program keeps to read its files out of it.
 
 use rc2k_core::mods::MOST_FOLDER_DEPTH as MOST_DEPTH;
-use rc2k_core::mods::assess::{Accepted, Found, assess_in, is_clutter, is_notes};
+use rc2k_core::mods::assess::{Accepted, Found, is_clutter, is_notes, judge};
 use rc2k_core::mods::fingerprint::Area;
 use rc2k_core::mods::install::{BYTES_MOST, FILES_MOST};
 use rc2k_core::mods::overlay::{ARCHIVE_ENDING, key};
+use rc2k_core::mods::repair::Told;
 use rc2k_core::mods::zip;
 use rc2k_core::stage_edit::merge::stage_of_key;
 use std::collections::HashMap;
@@ -334,6 +335,16 @@ fn files_under(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) -> 
 /// The mod `name` in `source` assessed; `base_len` is the length of the text the game's paths
 /// begin with.
 fn one(source: &Source, name: &str, base_len: usize) -> Result<Accepted, String> {
+    judged(source, name, base_len, &mut Told::default())
+}
+
+/// `one`, with every fault of the mod's stages and rallies put in `told`.
+fn judged(
+    source: &Source,
+    name: &str,
+    base_len: usize,
+    told: &mut Told,
+) -> Result<Accepted, String> {
     // The count and size come from the directory or the metadata, before any file is read:
     // `assess` holds the play data of the mod in memory.
     check_size(source)?;
@@ -346,9 +357,8 @@ fn one(source: &Source, name: &str, base_len: usize) -> Result<Accepted, String>
         files: &files,
     };
     let language = crate::language::own_texts::game_language_name();
-    let accepted = assess_in(&found, base_len, &language, &mut |path, head| {
-        source.read(path, head)
-    })?;
+    let mut read = |path: &str, head: Option<usize>| source.read(path, head);
+    let accepted = judge(&found, base_len, &language, &mut read, told)?;
     match accepted.manifest.game_problem(game_version()) {
         Some(why) => Err(why),
         None => Ok(accepted),
@@ -583,6 +593,41 @@ pub fn names(root: &Path) -> Result<Vec<String>, String> {
     Ok(carriers(root)?.into_keys().collect())
 }
 
+/// What to do about a stage of a mod that is an archive, which the editor cannot save into.
+#[cfg(debug_ui)]
+const UNPACK: &str = "its mod is a .zip, which the editor cannot save into: unpack it into a folder of the mods folder and take the .zip away";
+
+/// What is wrong with the mod `name` of `root`, read now, as the stage editor is told of it: every
+/// fault of its stages and rallies, and the refusal's reason when it is none of theirs. None: the
+/// game takes the mod.
+#[cfg(debug_ui)]
+pub fn faults(root: &Path, name: &str, base_len: usize) -> Option<Told> {
+    let mut told = Told::default();
+    let archive = root.join(format!("{name}{ARCHIVE_ENDING}"));
+    let verdict = if archive.exists() && root.join(name).is_dir() {
+        Err(both_there(name))
+    } else {
+        open_source(root, name).and_then(|source| {
+            let verdict = judged(&source, name, base_len, &mut told);
+            if matches!(source, Source::Archive(..)) {
+                for stage in &mut told.stages {
+                    stage.read = Err(UNPACK.to_owned());
+                }
+            }
+            verdict
+        })
+    };
+    verdict.err().map(|why| told.refused_for(&why))
+}
+
+/// The refusal of a name that both a folder and an archive have.
+fn both_there(name: &str) -> String {
+    format!(
+        "both the folder {name} and the archive {name}{ARCHIVE_ENDING} are there: the \
+         program does not choose between them; remove one"
+    )
+}
+
 /// Every folder and archive of `root` (a missing `root` has none), by name, each assessed.
 /// Other files beside them are not mods and are not looked at; a name held by both a folder and
 /// an archive is held by neither (both are refused as one mod with the reason); a folder that
@@ -593,10 +638,7 @@ pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
         .into_iter()
         .map(|(name, (dir, archive))| match (dir, archive) {
             (Some(_), Some(_)) => Folder {
-                result: Err(format!(
-                    "both the folder {name} and the archive {name}{ARCHIVE_ENDING} are there: the \
-                     program does not choose between them; remove one"
-                )),
+                result: Err(both_there(&name)),
                 name,
                 archive: None,
                 edit_lists: Vec::new(),
@@ -666,6 +708,24 @@ mod tests {
     pub(super) fn write(path: &Path, text: &[u8]) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
+    }
+
+    #[cfg(debug_ui)]
+    #[test]
+    fn what_is_wrong_with_one_mod_is_told_to_the_editor() {
+        let root = scratch("faults");
+        write(&root.join("good/mod.toml"), manifest("good").as_bytes());
+        assert!(faults(&root, "good", 0).is_none());
+        write(&root.join("bad/mod.toml"), manifest("bad").as_bytes());
+        write(&root.join("bad/stages/s/stage.toml"), b"name = \"S\"");
+        let told = faults(&root, "bad", 0).unwrap();
+        assert_eq!(told.stages.len(), 1);
+        assert!(told.stages[0].read.is_err() && !told.faults.is_empty());
+        // Nothing the editor can do for a name that a folder and an archive have.
+        write(&root.join("bad.zip"), b"");
+        let told = faults(&root, "bad", 0).unwrap();
+        assert!(told.stages.is_empty() && told.faults[0].why.contains("remove one"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

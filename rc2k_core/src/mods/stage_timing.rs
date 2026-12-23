@@ -215,7 +215,7 @@ pub fn timed_places(course: &[u8]) -> Result<Vec<f64>, String> {
     let ways = timing(&image)
         .ok_or_else(|| "the forward route has no timed place after its start".to_owned())?;
     let legs = legs_of(&ways);
-    if let Some(k) = legs.iter().position(|&leg| leg.is_nan() || leg <= 0.0) {
+    if let Some(k) = leg_of_no_length(&ways) {
         return Err(format!(
             "the leg {} between the timed places has no length ({} m): two timed places are at one point or out of order",
             k + 1,
@@ -225,6 +225,13 @@ pub fn timed_places(course: &[u8]) -> Result<Vec<f64>, String> {
     Ok(ways)
 }
 
+/// The first leg between the timed places at `ways` that has no length, if one has not.
+pub fn leg_of_no_length(ways: &[f64]) -> Option<usize> {
+    legs_of(ways)
+        .iter()
+        .position(|&leg| leg.is_nan() || leg <= 0.0)
+}
+
 /// The stage's details as the game reads them with its course `course`: the per-place parts made
 /// for another number of timed places left out (told in the `LeftOut`). The first reason the stage
 /// cannot be run when the rest does not fit (`problem`).
@@ -232,9 +239,16 @@ pub fn fitted(
     details: &StageDetails,
     course: &[u8],
 ) -> Result<(StageDetails, Option<LeftOut>), String> {
-    let ways = timed_places(course)?;
+    fitted_at(details, &timed_places(course)?)
+}
+
+/// The same for a course whose timed places are at `ways`.
+pub fn fitted_at(
+    details: &StageDetails,
+    ways: &[f64],
+) -> Result<(StageDetails, Option<LeftOut>), String> {
     let (kept, left_out) = fit_to_places(details, ways.len());
-    match problem_at(&kept, &ways) {
+    match problem_at(&kept, ways) {
         Some(why) => Err(why),
         None => Ok((kept, left_out)),
     }

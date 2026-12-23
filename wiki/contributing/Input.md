@@ -180,6 +180,11 @@ numbers do not shift; the same model plugged back in takes that place again. Whe
 joystick added or removed, the input thread lists the new ones into the game's controllers'
 table (`list_new_joysticks` in `src/input/list_joysticks.rs`), so a pad plugged in after the
 start is offered on the controller pages and can be set up for a race.
+When the controller a player drives with goes in a race, the race pauses. Which one is in use is a
+pure rule (`InUse`, `rc2k_core/src/input/in_use.rs`): a player's controller counts as in use until
+one of their driving keys is the last thing used. `read_device` feeds it, and
+the race loop (`controller_lost` in `src/drive/race_loop.rs`) takes the loss up through the same pause as
+the window's focus.
 When the table already holds sixteen controllers, a pad plugged in takes the place of the first
 entry whose pad is unplugged (the players who had chosen the old one keep their choice for when it
 comes back).

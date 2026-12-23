@@ -30,6 +30,7 @@ pub mod race_uses;
 pub mod rally;
 pub mod rally_records;
 pub mod record;
+pub mod repair;
 pub mod sections;
 pub mod series_scores;
 pub mod setting_def;

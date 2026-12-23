@@ -114,6 +114,35 @@ The Tools window's **Stage details** button (under "Extras") opens a window with
 
 The name, the map picture (a road line's stage has its own route map, `map.sq`), the wind and the weather's words of the page and the pictures are the base stage's; the sky, light, fog and weather along the stage are the [Sections](#sections-look-and-weather-along-a-stage) window's.
 
+## Repairing a stage of a refused mod
+
+A mod with a fault is [refused](Mod-refusals) and no race has it. Its stages can still be opened here to be put right:
+choose the row **repair ...** on the mod's page ([Mods](Mods#when-a-mod-is-refused)) or in the editor's list of stages.
+Opening changes no file.
+
+The **Repair** window names every fault of the mod, each with what to do and a button that goes there. It has no close
+button while anything is wrong, and the status bar at the bottom says "mod refused" as long. The mod is read again after each save, so the window shows what is still wrong on the disk.
+
+| What is wrong | In the Repair window |
+| --- | --- |
+| The stage's name or details (`stage.toml` can be read, a value is not right) | "Open Stage details": correct the value, then "Save the details" |
+| Faces with a texture the stage has no entry for (shown without it) | "Pick the faces and go there": choose another texture for them, save |
+| Two timed places at one point | "Go there"; "Take the split off" makes the split there an ordinary checkpoint ("Put the split back" until it is saved), save |
+| A picture of the stage's own that is not there | type a PCX or PNG file, "Put the picture back" (written at once) |
+| Sections with a wrong value or a look that is not there | "Open Sections": correct the red line, save |
+| `sections.toml` or `pacenotes.toml` that cannot be read | correct the line in a text editor, or "Start again without ...": it asks first, and the next save deletes that file |
+| A rally of the mod that names a stage that is not there | "Open Rallies": take the stage out or put another in its place, save the rally |
+| Anything else | the window says why; put it right in the mod's folder |
+
+When nothing is wrong the window says so, and the game takes the mod when the editor closes, with no restart. A test
+drive waits until then.
+
+These do not open, and the reason says what to do:
+
+- a `stage.toml` that is not valid TOML or lacks `base`, and a course (`cdat00c`) that is damaged;
+- a stage of a `.zip`: unpack it into a folder first;
+- a mod refused for its `mod.toml`, or for another mod it needs or clashes with.
+
 ## Sections: look and weather along a stage
 
 The Tools window's **Sections** button (under "Extras") opens the Sections window. A stage of a mod can be cut into

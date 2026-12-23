@@ -81,7 +81,9 @@ pub fn load(system: u32, video: TextureId, size: (u32, u32)) -> bool {
     if !kept_for(system) {
         return false;
     }
-    if !with_backend(|backend| backend.load_mirror(video, size)).unwrap_or(false) {
+    // A lost device has lost the picture too; nothing is drawn from it before the next capture.
+    if !with_backend(|backend| backend.load_mirror(video, size)).unwrap_or(false) && !device_lost()
+    {
         crate::fatal::raise::end(
             "render::mirror",
             crate::errors::BadInput("the mirror's picture is on the card but could not be loaded"),

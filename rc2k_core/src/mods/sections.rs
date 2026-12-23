@@ -101,39 +101,55 @@ impl SectionsDef {
     /// The sections `text` (the file `stages/<stage>/sections.toml`) describes; the reason in
     /// words when it is not a table of sections.
     pub fn parse(stage: &str, text: &str) -> Result<SectionsDef, String> {
+        let (def, faults) = Self::read(stage, text)?;
+        match faults.into_iter().next() {
+            Some(why) => Err(why),
+            None => Ok(def),
+        }
+    }
+
+    /// The sections as the file has them, with everything that is not right told: what the stage
+    /// editor opens a refused stage's sections with. An error when the text cannot be read as a
+    /// table of sections at all.
+    pub fn read(stage: &str, text: &str) -> Result<(SectionsDef, Vec<String>), String> {
         let file = format!("stages/{stage}/{FILE}");
         let fail = |why: String| format!("{file}: {why}");
         super::check_text_size(text, super::MOST_TEXT_BYTES, "the file").map_err(fail)?;
         let raw: Raw =
             toml::from_str(text).map_err(|e| fail(crate::mods::toml_error::first_line(&e)))?;
+        if raw.section.is_empty() {
+            return Err(fail(places_problem(&[]).unwrap_or_default()));
+        }
+        let mut faults = Vec::new();
         let mut sections = Vec::with_capacity(raw.section.len());
         for (n, s) in raw.section.into_iter().enumerate() {
             let which = |why: &str| fail(format!("section {}: {why}", n + 1));
-            let name = match s.name.map(|name| name.trim().to_owned()) {
-                Some(name) if name.is_empty() => return Err(which("`name` is empty")),
+            let name = s.name.map(|name| name.trim().to_owned());
+            match &name {
+                Some(name) if name.is_empty() => faults.push(which("`name` is empty")),
                 Some(name) if name.chars().count() > MOST_NAME_LEN => {
-                    return Err(which(&format!(
+                    faults.push(which(&format!(
                         "`name` is longer than {MOST_NAME_LEN} characters"
                     )));
                 }
-                name => name,
-            };
+                _ => {}
+            }
             if name
                 .as_deref()
                 .is_some_and(|n| n.chars().any(char::is_control))
             {
-                return Err(which("`name` holds a control character"));
+                faults.push(which("`name` holds a control character"));
             }
             if let Some(look) = &s.look
                 && !is_look_file(look)
             {
-                return Err(which(&format!(
+                faults.push(which(&format!(
                     "`look` is `{look}`: a file name of lower-case letters, digits, `_` and `-` ending in {LOOK_ENDING}"
                 )));
             }
             let sky_slot = s.sky.unwrap_or(OWN_SKY_SLOT);
             if !SKY_SLOTS.contains(&sky_slot) {
-                return Err(which(&format!(
+                faults.push(which(&format!(
                     "`sky` is {sky_slot}: an object slot from {} to {}",
                     SKY_SLOTS.start(),
                     SKY_SLOTS.end()
@@ -149,9 +165,9 @@ impl SectionsDef {
         }
         let places: Vec<_> = sections.iter().map(|s| (s.start, s.blend)).collect();
         if let Some(why) = places_problem(&places) {
-            return Err(fail(why));
+            faults.push(fail(why));
         }
-        Ok(SectionsDef { sections })
+        Ok((SectionsDef { sections }, faults))
     }
 
     /// The look files the sections name, each once.
@@ -164,6 +180,34 @@ impl SectionsDef {
         }
         files
     }
+}
+
+/// What is wrong with the sections' file `key` (of the stage `label`, its text in `bytes`): the
+/// table's own faults, and each look it names that is not in the folder in the settings' size
+/// (`look_key` gives the key of a look's file, `held` the bytes of a file of the folder). An error
+/// when the file is no table of sections at all.
+pub(super) fn file_faults<'a>(
+    label: &str,
+    key: &str,
+    look_key: impl Fn(&str) -> String,
+    bytes: &[u8],
+    held: impl Fn(&str) -> Option<&'a [u8]>,
+) -> Result<Vec<String>, String> {
+    use crate::race::stage_files::PREFS_SIZE;
+    let text = std::str::from_utf8(bytes).map_err(|_| format!("{key} is not UTF-8 text"))?;
+    let (def, mut faults) = SectionsDef::read(label, text)?;
+    for file in def.look_files().into_iter().filter(|f| is_look_file(f)) {
+        match held(file) {
+            None => faults.push(format!("{key}: the folder has no {file}")),
+            Some(look) if look.len() != PREFS_SIZE => faults.push(format!(
+                "{}: {} bytes; a look is a stage's settings file of {PREFS_SIZE}",
+                look_key(file),
+                look.len(),
+            )),
+            Some(_) => {}
+        }
+    }
+    Ok(faults)
 }
 
 #[cfg(test)]

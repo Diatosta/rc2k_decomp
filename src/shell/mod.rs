@@ -6,6 +6,7 @@
 //!   fingers.
 //! - `android`: the Android build's entry.
 //! - `frame`: a frame's end shown, and the window's events pumped for any loop that waits.
+//! - `device_lost`: the renderer made again when the graphics device is lost.
 //! - `film`: the films' players, their picture and sound.
 //! - `touch_menu`: the touch screen's gestures as the keys the menus take.
 //! - `screen`: the screen's modes, its memory and its window, with `window_system` (the renderer
@@ -15,6 +16,8 @@
 
 #[cfg(target_os = "android")]
 pub mod android;
+#[cfg(not(handheld))]
+mod device_lost;
 #[cfg(discord_support)]
 mod discord;
 pub(crate) mod events;

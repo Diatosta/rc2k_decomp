@@ -1509,6 +1509,12 @@ pub fn show_open_dialog(window: Window, folder: bool) {
     }
 }
 
+/// SDL's error text emptied, so that a text found later is of a call made since.
+#[cfg(not(handheld))]
+pub(super) fn clear_error() {
+    SDL_ClearError();
+}
+
 /// SDL's last error text, copied.
 pub fn error() -> String {
     // SAFETY: SDL's own NUL-ended text, valid until its next call, copied at once.

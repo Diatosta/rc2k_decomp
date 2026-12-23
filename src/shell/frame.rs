@@ -75,6 +75,9 @@ fn show_frame(o: &crate::owners::Owners<'static>, screen: &Screen) -> Result<(),
             .and_then(|target| crate::render::finish_frame(racing, &target))
             .map(|colour| crate::shell::screen::make_view(renderer, colour))
             .is_some();
+        if crate::render::device_lost() {
+            return Err("the graphics device is lost");
+        }
         timing::note_span(
             &timing::FINISH_MICROS,
             &timing::FINISH_MAX,
@@ -130,7 +133,7 @@ fn show_frame(o: &crate::owners::Owners<'static>, screen: &Screen) -> Result<(),
         crate::debug::imgui_sdl::draw(o, renderer, screen.window);
         crate::remote::window_shot_taken(renderer);
         let presenting = std::time::Instant::now();
-        renderer.present();
+        crate::render::present(renderer);
         timing::note_span(
             &timing::PRESENT_MICROS,
             &timing::PRESENT_MAX,
@@ -251,6 +254,12 @@ pub fn show_frame_now(o: crate::owners::Owners<'static>) -> bool {
         if o.system.session.flags.quitting.is_set() {
             return false;
         }
+        // The drawing met a lost graphics device: there is no picture to show, and the next
+        // frame is drawn on a new one.
+        #[cfg(not(handheld))]
+        if super::device_lost::recover(o) {
+            return true;
+        }
         let shot_wanted = crate::remote::shot_wanted();
         let video_wanted = crate::video::frame_wanted();
         // The video's frames come back from the GPU a frame late, while the next one is drawn
@@ -332,6 +341,9 @@ pub fn show_frame_now(o: crate::owners::Owners<'static>) -> bool {
                 o.system.session.flags.quitting.set(true);
             }
         }
+        // The frame's end or its showing met it.
+        #[cfg(not(handheld))]
+        super::device_lost::recover(o);
         timing::start_sampler();
         #[cfg(discord_support)]
         super::discord::tick(o);

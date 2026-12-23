@@ -55,7 +55,7 @@ button pictures are on (see "Button pictures"). See [Input](Input).
 
 A pad's South, East or Start (a wheel's second and third buttons) also end what ends on any key: the
 credits race of the attract mode, the drive after the finish line, a replay played from the film
-loop and the pause after the window lost the focus. While the network race waits for the other
+loop and the pause after the window lost the focus or a controller was unplugged. While the network race waits for the other
 players, East or Start leaves, as Escape does. The replay viewer works with the D-pad, the stick
 or the wheel like the menus.
 
@@ -254,6 +254,12 @@ A controller plugged in while the program runs is added to the list as soon as S
 so it can be chosen on the controller pages and driven with at once, without a restart. One
 unplugged keeps its place and reads as at rest; plugged back in, it takes that place again, so a
 player who had chosen it has it back. The force feedback effects the game had set on it (and the strength) are made again on the returned device, so a spring or a rumble running when it left runs again.
+
+If the controller a player is driving with goes in the middle of a race, the race pauses, as it
+does when the window loses the focus: plug it in again and press one of its buttons, or press a
+key to go on. A player who last drove with the keyboard is not
+using the controller, so its going pauses nothing; nor does a controller nobody drives with. A
+network race is never paused.
 
 The program keeps each player's choice by which controller it is, not by its place in the list:
 its name and, when it reports one, its serial number (a DualSense gives its Bluetooth address).

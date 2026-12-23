@@ -322,6 +322,10 @@ share_log = "partilhar o registo"
 stage_editor = "editor de etapas"
 stage_list_title = "escolher etapa"
 stage_list_new = "nova etapa"
+stage_list_repair = "reparar"
+mods_repair = "reparar {}"
+mods_repair_help = "Reparar: abre a etapa no editor de etapas, que diz o que está mal.  Esc ou mods: voltar."
+mods_refused_help = "Corrija-o na pasta mods e em 'juntar ou tirar' veja a pasta outra vez.  Esc: voltar."
 
 # The stage page of a mod's rally of one drive: the rows of the best time and top speed before a
 # drive is recorded, and the start of the line naming the stages.
@@ -408,6 +412,9 @@ damaged_replay = "A repetição na posição {} está danificada ou não pode se
 settings_reset = "As definições de var/rc2k.toml que não eram válidas voltaram ao valor por omissão: {}"
 damaged_file = "O ficheiro {} está danificado e não foi usado: o jogo continua com os valores por omissão."
 not_saved = "Não foi possível guardar o ficheiro {}. O motivo está em rc2k.log."
+missing_file = "Falta um ficheiro de que o jogo precisa: {}. Copie de novo os ficheiros do jogo para a pasta do jogo, do CD ou da sua própria cópia, ou instale o jogo outra vez."
+gpu_remade = "A placa gráfica deixou de responder e o jogo voltou a iniciá-la ({}). Se isto continuar a acontecer, atualize o controlador da placa gráfica."
+gpu_lost = "A placa gráfica deixou de responder e não foi possível voltar a iniciá-la, por isso o jogo tem de terminar. Atualizar o controlador da placa gráfica pode ajudar. ({})"
 main_menu = "Menu principal"
 bad_picture = "A imagem {} não pôde ser lida e aparece em falta."
 bad_sound = "O som {} não pôde ser lido e fica em silêncio."

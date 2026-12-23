@@ -384,6 +384,8 @@ pub struct State {
     sources: Vec<Source>,
     /// What the stage had when it was opened could not be read (the reason).
     pub unread: Option<String>,
+    /// The file that could not be read is to be deleted at the next save (`start_again`).
+    discard: bool,
     /// The name typed for a new mod.
     new_mod_name: String,
     /// The new mod the window started (not on disk until the first save).
@@ -426,6 +428,7 @@ impl State {
             blend_over: FIRST_BLEND as i32,
             sources: Vec::new(),
             unread,
+            discard: false,
             new_mod_name: String::new(),
             started: None,
         }
@@ -433,7 +436,16 @@ impl State {
 
     /// Whether the sections differ from the file's.
     pub fn unsaved(&self) -> bool {
-        self.doc.is_changed()
+        self.doc.is_changed() || self.discard
+    }
+
+    /// The stage goes on without the file that could not be read: the next save deletes it.
+    pub fn start_again(&mut self) {
+        if self.unread.take().is_some() {
+            self.doc = SectionsDoc::new();
+            self.discard = true;
+            self.stale = true;
+        }
     }
 
     /// A click on the route no longer picks a checkpoint.
@@ -543,7 +555,8 @@ pub(super) fn sync(
         s.stale = false;
         s.pushed = Some(want);
         let table = match shown {
-            _ if s.doc.is_plain() => None,
+            // Sections still to be put right are no table the race can follow.
+            _ if s.doc.is_plain() || s.doc.still_wrong().is_some() => None,
             Shown::Selected => s.doc.to_race_only(s.selected, &s.own),
             Shown::AtCamera => Some(s.doc.to_race(&s.own)),
             Shown::Own => None,
@@ -575,7 +588,7 @@ pub(super) enum Plan {
 pub(super) fn plan(editor: &Editor) -> Result<Plan, String> {
     let s = &editor.sections;
     let plan = if s.doc.is_plain() {
-        if s.doc.files_held().is_empty() && !s.doc.is_changed() {
+        if s.doc.files_held().is_empty() && !s.unsaved() {
             Plan::Nothing
         } else {
             Plan::Remove
@@ -655,6 +668,7 @@ pub(super) fn mark_written(editor: &mut Editor, plan: &Plan, mut taken: Sections
     if matches!(plan, Plan::Nothing) {
         return;
     }
+    editor.sections.discard = false;
     if editor.sections.doc.same_sections(&taken) {
         mark(&mut editor.sections.doc);
     } else {
@@ -929,6 +943,17 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
             format!("The stage's sections could not be read: {why}"),
         );
     }
+    if !editor.sections.doc.faults().is_empty() {
+        const RED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
+        ui.text_colored(RED, "The game refuses the stage's sections:");
+        for why in editor.sections.doc.faults() {
+            ui.text_colored(RED, why);
+        }
+        match editor.sections.doc.still_wrong() {
+            Some(why) => ui.text_colored(RED, format!("Still to be put right: {why}")),
+            None => ui.text_wrapped("They are right now: save the stage."),
+        }
+    }
     shown_choice(ui, editor);
     {
         let _off = ui.begin_disabled_with_cond(!editor.can_undo());
@@ -960,10 +985,11 @@ fn list(ui: &Ui, editor: &mut Editor) {
         .map(|(n, s)| (s.shown_name(n), s.start, s.blend))
         .collect();
     for (n, (name, start, blend)) in items.iter().enumerate() {
-        let look = if editor.sections.doc.items()[n].look.is_some() {
-            "own look"
-        } else {
-            "the stage's look"
+        let item = &editor.sections.doc.items()[n];
+        let look = match (&item.look, &item.file) {
+            (Some(_), _) => "own look",
+            (None, Some(_)) => "its look is not there",
+            (None, None) => "the stage's look",
         };
         let line = match blend {
             Some(b) => format!(
@@ -1130,6 +1156,14 @@ fn selected_section(ui: &Ui, editor: &mut Editor) {
         ui.text_disabled(
             "The first section begins at checkpoint 0 and has nothing to change from.",
         );
+        if (item.start != 0 || item.blend.is_some()) && ui.button("Begin it at checkpoint 0") {
+            let result = editor
+                .sections
+                .doc
+                .begin_at_start(finish)
+                .map(|()| String::new());
+            said(editor, result);
+        }
         sky_and_look_remove(ui, editor, n);
     }
 }

@@ -43,11 +43,15 @@ pub struct Raw {
 impl StageArcade {
     /// The clock a manifest's `[arcade]` table sets, checked; the reason when it is not one.
     pub fn of(raw: Raw) -> Result<StageArcade, String> {
+        Self::unchecked(raw).checked()
+    }
+
+    /// The clock a manifest's `[arcade]` table writes, its numbers as they are.
+    pub fn unchecked(raw: Raw) -> StageArcade {
         StageArcade {
             start: raw.start,
             extensions: raw.extensions,
         }
-        .checked()
     }
 
     /// The clock with every number in range; the reason when one is not.

@@ -142,6 +142,8 @@ mod preset_pictures;
 #[cfg(debug_ui)]
 mod rallies_ui;
 #[cfg(debug_ui)]
+mod repair_ui;
+#[cfg(debug_ui)]
 mod road_job;
 #[cfg(debug_ui)]
 mod road_preview;
@@ -226,7 +228,7 @@ mod workspace_ui;
 #[cfg(debug_ui)]
 pub use layout::build as build_panel;
 #[cfg(debug_ui)]
-pub use run::{ProgramRequest, ask, serve};
+pub use run::{ProgramRequest, ask, ask_repair, serve};
 /// The ImGui font scale for a window of height `height` while the editor is open: the editor's own
 /// interface settings decide it. `None`: the editor is not open, the debug UI's own size stands.
 #[cfg_attr(

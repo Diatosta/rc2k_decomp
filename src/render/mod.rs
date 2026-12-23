@@ -484,6 +484,27 @@ pub fn gpu_running() -> bool {
     gpu_frame::started()
 }
 
+/// Whether the GPU API's device the 3D runs on is lost (`rc2k_core::gfx::device_loss`): nothing
+/// more is drawn until the renderer is made again (`shell::device_lost`). The OpenGL backend
+/// and the handheld's have no such device.
+pub fn device_lost() -> bool {
+    #[cfg(not(handheld))]
+    return crate::platform::ffi::sdl_gpu::lost().is_some();
+    #[cfg(handheld)]
+    return false;
+}
+
+/// The window's `renderer`'s picture shown. On the 3D's own device a loss is noted here too: in a
+/// page with no 3D the showing is the only thing that meets it.
+#[cfg(not(handheld))]
+pub fn present(renderer: crate::platform::ffi::sdl::Renderer) {
+    if backend::vulkan_runs() {
+        crate::platform::ffi::sdl_gpu::watching_for_loss(|| renderer.present());
+    } else {
+        renderer.present();
+    }
+}
+
 /// The renderer that draws the 3D now, as a wish names it: OpenGL, the GPU API (on the handheld
 /// its GL ES), or the software rasteriser.
 pub fn running_wish() -> choice::Wish {

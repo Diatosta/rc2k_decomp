@@ -319,6 +319,9 @@ const NOTES_BASE_ROWS: usize = 6;
 /// help line come after, and a sixth line would reach the buttons).
 const DESCRIPTION_LINES: usize = 3;
 
+/// The most lines of a refused mod's reason on its page.
+const REFUSED_LINES: usize = 4;
+
 /// The most characters of a note under the rows (the page is 800 pixels wide).
 const NOTE_CHARS: usize = 78;
 /// The most lines a mod's page gives what was left out of its files.
@@ -949,11 +952,24 @@ fn draw_mod_settings(
 ) -> Result<(), Refused> {
     use crate::screens::game_screen::SettingsScreen;
     let own = |n: u32| own_text(o.strings, n);
-    let settings = crate::mods::settings_of(place);
-    let pieces = crate::mods::hud_pieces_at(place);
-    let entries = advanced_items::menu_rows().0.len();
-    let defaults = advanced_items::has_defaults(place);
-    let lines = 1 + settings.len() + usize::from(!pieces.is_empty()) + usize::from(entries > 0);
+    let refused = matches!(row.status, crate::mods::Status::Refused(_));
+    // A refused mod's page has the stages of it that can be put right in place of its settings.
+    let repairs = advanced_items::repairs(row);
+    let (settings, pieces, entries) = if refused {
+        (Vec::new(), Vec::new(), 0)
+    } else {
+        (
+            crate::mods::settings_of(place),
+            crate::mods::hud_pieces_at(place),
+            advanced_items::menu_rows().0.len(),
+        )
+    };
+    let defaults = !refused && advanced_items::has_defaults(place);
+    let lines = 1
+        + settings.len()
+        + usize::from(!pieces.is_empty())
+        + usize::from(entries > 0)
+        + repairs.len();
     for slot in 0..ROW_SLOTS {
         let hidden = slot >= lines;
         let name = id::BLANK;
@@ -1004,6 +1020,10 @@ fn draw_mod_settings(
             filled(&own(id::MODS_MENU_COUNT), &[entries]),
         ));
     }
+    for repair in &repairs {
+        let label = filled_text(&own(id::MODS_REPAIR), &repair.shown);
+        extra.push((latin1(&label), own(id::STAGE_EDITOR)));
+    }
     texts.extend(extra);
     // The labels are shown whole: the value column and the arrows move right for the widest one
     // (as far as the widest value still fits), and a label that still does not fit is cut between
@@ -1037,7 +1057,14 @@ fn draw_mod_settings(
         item.update(|item| item.sprite_x = Some(arrows_x));
     }
     let mut notes = Vec::new();
-    for line in wrap_note(&row.description, NOTE_CHARS, DESCRIPTION_LINES) {
+    if let crate::mods::Status::Refused(why) = &row.status {
+        for line in wrap_note(why, NOTE_CHARS, REFUSED_LINES) {
+            notes.push(crate::files::ansi_bytes(&line));
+        }
+    }
+    // The reason has the description's room.
+    let description = if refused { 0 } else { DESCRIPTION_LINES };
+    for line in wrap_note(&row.description, NOTE_CHARS, description) {
         notes.push(crate::files::ansi_bytes(&line));
     }
     if let Some(code) = &row.texts_in {
@@ -1045,17 +1072,17 @@ fn draw_mod_settings(
         note = filled_text(&note, code);
         notes.push(note);
     }
-    if let crate::mods::Status::Refused(why) = &row.status {
-        let note = format!("{}: {why}", row.id);
-        notes.push(crate::files::ansi_bytes(&shorten(&note, NOTE_CHARS)));
-    }
     // What was left out of the mod's files, the first of them in full.
     if let Some(why) = row.left_out.first() {
         for line in wrap_note(why, NOTE_CHARS, LEFT_OUT_LINES) {
             notes.push(crate::files::ansi_bytes(&line));
         }
     }
-    notes.push(own(if pieces.is_empty() {
+    notes.push(own(if !repairs.is_empty() {
+        id::MODS_REPAIR_HELP
+    } else if refused {
+        id::MODS_REFUSED_HELP
+    } else if pieces.is_empty() {
         id::MODS_SETTINGS_HELP
     } else {
         id::MODS_SETTINGS_HELP_HUD
