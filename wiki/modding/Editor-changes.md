@@ -65,7 +65,8 @@ The original game has no editor: all of it is new. What changed in play is on
 - **Walls, fences, stands and tree walls**, thin or thick, with separate side and top pictures; a thick wall stops the car at its faces: [Lines](Stage-editor-lines#lines).
 - **Wall looks chosen by picture**: presets, the walls of every stage of the game read from your install (each look once), and the whole wall as one picture whose columns and layers are clicked and changed: [Lines](Stage-editor-lines#lines).
 - **A wall snaps to the ground's corners**, for the whole line or point by point, and follows the ground's edges without cutting the ground: [Lines](Stage-editor-lines#lines).
-- **A wall or a row of poles tied to a road**, on one side or both, for a stretch or the whole road; its start, end and distance are dragged by the green circles: [Lines](Stage-editor-lines#lines).
+- **A tied line is cut only where its side is open** and stops where a junction's corner begins to turn, or **goes round the corners**, meeting the line tied to the other road in the corner's middle: [Along the road](Stage-editor-lines#along-the-road).
+- **A wall or a row of poles tied to a road**, on one side or both, for a stretch or the whole road; its start, end and distance are dragged by the green circles with their metres shown (or the line's own points near an end, or G), a Go to button for each end, Start/End the line here on the right-click menu: [Lines](Stage-editor-lines#lines).
 - **A wall line made from picked faces**, and a wall copied: [Lines](Stage-editor-lines#lines).
 - **Rows of objects** (poles) along a line: [Lines](Stage-editor-lines#lines).
 - **Streams**: a bed, banks and water with pictures of their own, passing under a road as a small bridge: [The stream line](Stage-editor-lines#the-stream-line).

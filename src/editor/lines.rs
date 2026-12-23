@@ -446,7 +446,8 @@ pub(super) fn probe_choose_point(editor: &mut Editor, n: usize, last: Option<usi
 
 /// A button of the Item panel pressed by the remote: `reverse` (Reverse the race direction), `section` (Start a section here, at the
 /// chosen point), `forget` (Forget these), `sides-differ` (the Sides differ box of the chosen point's section) or `pick TARGET` (a Pick... button, TARGET in kebab-case as `PickTarget::by_name`) or `give N`
-/// (texture N clicked in the browser).
+/// (texture N clicked in the browser); a tied line's `tiego`, `tiefrom`, `tieto`, `tieround`
+/// (`lines_tie_ui::probe`).
 #[cfg(feature = "remote")]
 pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
     if let Some(done) = super::road_presets::probe(editor, what)
@@ -454,6 +455,7 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
         .or_else(|| super::wall_presets::probe(editor, what))
         .or_else(|| super::lines_attach_ui::probe(editor, what))
         .or_else(|| super::point_box::probe(editor, what))
+        .or_else(|| super::lines_tie_ui::probe(editor, what))
     {
         return done;
     }
@@ -1160,7 +1162,7 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
 }
 
 /// The window's pixels the mouse must be within to take a point or a curve.
-fn reach(ui_size: f32) -> f32 {
+pub(super) fn reach(ui_size: f32) -> f32 {
     REACH * ui_size / 13.0
 }
 
@@ -1277,10 +1279,11 @@ pub(super) fn dragging(editor: &Editor) -> bool {
     editor.lines.drag.is_some() || editor.lines.tie.drag.is_some()
 }
 
-/// The mouse moved with a press on a point: the chosen points follow it.
-pub(super) fn follow(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
+/// The mouse moved with a press on a point: the chosen points follow it (a tied line's end handle
+/// rounds to the step with `control` or the Snap switch).
+pub(super) fn follow(editor: &mut Editor, screen: &Screen, at: [f32; 2], control: bool) {
     if editor.lines.tie.drag.is_some() {
-        super::lines_tie_ui::follow(editor, screen, at);
+        super::lines_tie_ui::follow(editor, screen, at, control);
         return;
     }
     let Some(mut drag) = editor.lines.drag.take() else {
@@ -1387,7 +1390,7 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
     }
     if let Some(tie) = current(editor).and_then(|l| l.tie) {
         editor.refuse(format!(
-            "not put: this line is tied to road line {}, its points are worked out from the road: drag its green handles, or untie it first",
+            "not put: this line is tied to road line {}, its points are worked out from the road: move its start or end by the green circles, by a point near an end, by G or by right-clicking the road, or untie it first",
             tie.road
         ));
         return;
@@ -1620,7 +1623,15 @@ pub(super) fn menu_target(
         }
         _ => None,
     };
-    let clicked = line_menu::clicked(found.map(|f| f.1), curve.is_some());
+    // (A click anywhere on the road of the tied line being edited is on that line: its menu starts
+    // or ends the line there.)
+    let on_own_road = found.is_none()
+        && curve.is_none()
+        && editor
+            .lines
+            .menu_place
+            .is_some_and(|place| super::lines_tie_ui::on_own_road(editor, place));
+    let clicked = line_menu::clicked(found.map(|f| f.1), curve.is_some() || on_own_road);
     if let Some((id, k)) = found {
         if Some(id) != editor.lines.current {
             choose_line(editor, id);
@@ -1628,6 +1639,9 @@ pub(super) fn menu_target(
         line_tool::press_point(&mut editor.lines.selected, k, false);
     } else if let Some(id) = curve
         && Some(id) != editor.lines.current
+        // (The road of the tied line being edited keeps that line chosen: its menu starts or
+        // ends the line there.)
+        && current(editor).and_then(|l| l.tie).is_none_or(|t| t.road != id)
     {
         choose_line(editor, id);
     }
@@ -1784,6 +1798,12 @@ pub(super) fn remove_current(editor: &mut Editor) {
         .session
         .line(id)
         .is_some_and(|l| matches!(l.spec, Spec::Road(r) if r.main));
+    // A line that went round the corners leaves its mates to go round them whole.
+    let mated = editor
+        .session
+        .line(id)
+        .filter(|l| l.tie.is_some_and(|t| t.round))
+        .map(|l| l.spec);
     let did = editor.session.remove_line(&mut editor.image, id);
     let gone = did.is_some();
     let kept = did.as_ref().map_or(0, |d| d.kept.len());
@@ -1794,6 +1814,12 @@ pub(super) fn remove_current(editor: &mut Editor) {
         );
     } else if gone {
         editor.message = "the line is gone with what it made".to_owned();
+    }
+    if gone
+        && let Some(spec) = mated
+        && let Some(told) = super::lines_tie_ui::mates_follow(editor, &spec)
+    {
+        editor.message = format!("{}; {told}", editor.message);
     }
     // A stage whose main road line is gone has the first road line left for its main road.
     if was_main && let Some(next) = road_lines(editor).first().map(|l| (l.id, l.label())) {
@@ -1806,7 +1832,7 @@ pub(super) fn remove_current(editor: &mut Editor) {
 pub(super) fn escape(editor: &mut Editor) {
     if super::line_grab::cancel(editor) {
         // The grab is given back.
-    } else if editor.lines.drag.is_some() {
+    } else if editor.lines.drag.is_some() || editor.lines.tie.drag.is_some() {
         cancel(editor);
     } else if editor.lines.starting {
         editor.lines.starting = false;

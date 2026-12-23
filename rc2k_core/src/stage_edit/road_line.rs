@@ -2210,9 +2210,17 @@ impl RoadSide {
         })
     }
 
+    /// The side's place in a pair kept by side: the right first, as `TieSide::Both` lays them.
+    pub fn index(self) -> usize {
+        match self {
+            RoadSide::Right => 0,
+            RoadSide::Left => 1,
+        }
+    }
+
     /// The side that the offsets of sign `offset` lie on (`side_of`'s way: the positive ones on the
-    /// left).
-    fn of_offset(offset: f64) -> Self {
+    /// left): the driver's hand of a place or a way off the road.
+    pub(super) fn of_offset(offset: f64) -> Self {
         if offset >= 0.0 {
             RoadSide::Left
         } else {
@@ -2232,18 +2240,56 @@ pub struct FordSpan {
     pub level: f64,
 }
 
+/// A stretch of a road that a junction's middle takes, as ways in metres, and the sides of the road
+/// it opens on (by `RoadSide::index`): a line tied to the road is cut there on those sides and goes
+/// on along the road's edge on the others.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mouth {
+    pub from: f64,
+    pub to: f64,
+    pub open: [bool; 2],
+}
+
+impl Mouth {
+    pub fn opens(&self, side: RoadSide) -> bool {
+        self.open[side.index()]
+    }
+}
+
 /// A road worked out far enough for a line tied to it (`lines_tie`): where its edges are along it,
 /// and the stretches where a line may not run (a junction's mouth, a ford).
 #[derive(Clone, Debug)]
 pub struct TieRoad {
     prep: Prep,
-    mouths: Vec<(f64, f64)>,
+    mouths: Vec<Mouth>,
+    /// The road's line number.
+    id: u32,
+    /// The corners of the junctions beside the road (`tie_corner`).
+    corners: Vec<super::tie_corner::Corner>,
     /// The ways the road is laid between: a secondary road its length (on to the middle of a road
     /// it ends on), the main road as its ends lie (`road_route::laid_range`).
     laid: (f64, f64),
 }
 
 impl TieRoad {
+    /// The road's line number.
+    pub fn id(&self) -> u32 {
+        self.id
+    }
+
+    /// The corners of the junctions beside the road on `side`, each with the number of its arm that
+    /// is this road's (a square corner of the road's own has two).
+    pub fn corners_on(&self, side: RoadSide) -> Vec<(&super::tie_corner::Corner, usize)> {
+        self.corners
+            .iter()
+            .flat_map(|c| (0..2).map(move |k| (c, k)))
+            .filter(|&(c, k)| {
+                let (road, s, _) = c.arm(k);
+                road == self.id && s == side
+            })
+            .collect()
+    }
+
     /// The road's length, in metres.
     pub fn length(&self) -> f64 {
         self.prep.length
@@ -2331,9 +2377,42 @@ impl TieRoad {
         at: [f64; 2],
         edge: impl Fn(RoadSide, f64) -> f64,
     ) -> (f64, RoadSide, f64) {
+        // (A middle with no stretch has its way 0, on neither side: the left, as an offset of 0.)
+        self.nearest_within(at, &edge, (f64::NEG_INFINITY, f64::INFINITY))
+            .unwrap_or_else(|| (0.0, RoadSide::Left, -edge(RoadSide::Left, 0.0)))
+    }
+
+    /// `nearest`, of the places of the road between the ways `near - reach` and `near + reach`
+    /// only: what a dragged handle follows, so that it stays by the way it was at and does not
+    /// leap to where the road comes by again (a hairpin, a loop). `None` where the road has
+    /// nothing there.
+    pub fn nearest_along(
+        &self,
+        at: [f64; 2],
+        near: f64,
+        reach: f64,
+    ) -> Option<(f64, RoadSide, f64)> {
+        self.nearest_within(
+            at,
+            &|side, way| self.edge(side, way),
+            (near - reach, near + reach),
+        )
+    }
+
+    /// `nearest_by` over the stretches of the middle that reach into the ways `within`.
+    fn nearest_within(
+        &self,
+        at: [f64; 2],
+        edge: &dyn Fn(RoadSide, f64) -> f64,
+        within: (f64, f64),
+    ) -> Option<(f64, RoadSide, f64)> {
         let centre = &self.prep.centre;
         let mut best = (f64::INFINITY, 0.0, 0.0);
         for (k, pair) in centre.poly.windows(2).enumerate() {
+            let (a, b) = (centre.along[k], centre.along[k] + dist(pair[0], pair[1]));
+            if b < within.0 || a > within.1 {
+                continue;
+            }
             let q = segment_nearest(at, pair[0], pair[1]);
             let d = dist(at, q);
             if d < best.0 {
@@ -2343,9 +2422,12 @@ impl TieRoad {
                 best = (d, centre.along[k] + t, lateral);
             }
         }
+        if !best.0.is_finite() {
+            return None;
+        }
         let (_, way, lateral) = best;
         let side = RoadSide::of_offset(lateral);
-        (way, side, lateral.abs() - edge(side, way))
+        Some((way, side, lateral.abs() - edge(side, way)))
     }
 
     /// The place of the road's middle at the way `s` (held to the road), in metres.
@@ -2376,23 +2458,25 @@ impl TieRoad {
             .collect()
     }
 
-    /// The stretches, as `(from, to)` ways ascending, where a line along the road is cut: the
-    /// mouths of the roads that meet it and the fords' water, with their ramps.
-    pub fn cuts(&self) -> Vec<(f64, f64)> {
-        let mut zones = self.cut_zones();
-        zones.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let out: Vec<(f64, f64)> = zones.into_iter().map(|(from, to, _)| (from, to)).collect();
+    /// The stretches, as `(from, to)` ways ascending, where a line along the road on `side` is
+    /// cut: the mouths that open on that side (`Mouth`) and the fords' water, with their ramps.
+    pub fn cuts(&self, side: RoadSide) -> Vec<(f64, f64)> {
+        let mut out: Vec<(f64, f64)> = self
+            .mouths
+            .iter()
+            .filter(|m| m.opens(side))
+            .map(|m| (m.from, m.to))
+            .collect();
+        out.extend(self.prep.fords.iter().map(|f| f.dip.span()));
         Self::merged(out)
     }
 
-    /// Each stretch `cuts` merges, as `(from, to, junction)`: a junction's zone (the mouths of the
-    /// road that meets this one, with its kerbs) or a ford's water with its ramps.
+    /// Each stretch where something crosses the road's side, on either side, as
+    /// `(from, to, junction)`: a junction's zone (the mouths of the roads that meet this one, with
+    /// their kerbs) or a ford's water with its ramps.
     pub fn cut_zones(&self) -> Vec<(f64, f64, bool)> {
-        let mut out: Vec<(f64, f64, bool)> = self
-            .mouths
-            .iter()
-            .map(|&(from, to)| (from, to, true))
-            .collect();
+        let mut out: Vec<(f64, f64, bool)> =
+            self.mouths.iter().map(|m| (m.from, m.to, true)).collect();
         out.extend(self.prep.fords.iter().map(|f| {
             let (from, to) = f.dip.span();
             (from, to, false)
@@ -2456,13 +2540,19 @@ pub fn tie_roads(
             .collect::<Result<Vec<_>, _>>()?;
         let mitres = square_corners(&preps);
         let mouths = junction_middle::mouths(&preps, &feet, &meetings, &mitres)?;
+        let ids: Vec<u32> = roads.iter().map(|r| r.0.id).collect();
+        let corners = junction_middle::tie_corners(&preps, &feet, &meetings, &mitres, &ids)?;
         return Ok(preps
             .into_iter()
             .zip(mouths)
+            .zip(corners)
             .zip(ranges)
-            .map(|((prep, mouths), (from, to, _))| TieRoad {
+            .zip(ids)
+            .map(|((((prep, mouths), corners), (from, to, _)), id)| TieRoad {
                 prep,
                 mouths,
+                id,
+                corners,
                 laid: (from, to),
             })
             .collect());
@@ -2470,9 +2560,12 @@ pub fn tie_roads(
     Ok(preps
         .into_iter()
         .zip(ranges)
-        .map(|(prep, (from, to, _))| TieRoad {
+        .zip(roads)
+        .map(|((prep, (from, to, _)), road)| TieRoad {
             prep,
             mouths: Vec::new(),
+            id: road.0.id,
+            corners: Vec::new(),
             laid: (from, to),
         })
         .collect())

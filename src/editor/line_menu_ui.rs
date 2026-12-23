@@ -1,7 +1,8 @@
 //! The Lines tool's commands of its right-click menu (`rc2k_core::stage_edit::line_menu`): on a
 //! point of the line being edited (a split, the start and finish lines, the junctions, a side road,
 //! a section, the bend radius, deleting it), on a line (taking it away, choosing it whole) and on the
-//! ground (a new line started where it was clicked); on a road line, a wall tied along it. The rules that grey them are the core's; here
+//! ground (a new line started where it was clicked); on a road line, a wall tied along it; on a tied
+//! line or its road, the line started or ended there. The rules that grey them are the core's; here
 //! they are run, each as the Item panel's own button runs it.
 
 use super::lines::{NewLine, current, edit};
@@ -28,7 +29,11 @@ pub(super) fn is_own(cmd: Cmd) -> bool {
     line_menu::ON_POINT.contains(&cmd) && cmd != Cmd::PointBox
         || matches!(
             cmd,
-            Cmd::TakeLineAway | Cmd::SelectWholeLine | Cmd::WallAlongRoad
+            Cmd::TakeLineAway
+                | Cmd::SelectWholeLine
+                | Cmd::WallAlongRoad
+                | Cmd::TieStartHere
+                | Cmd::TieEndHere
         )
 }
 
@@ -104,6 +109,10 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
         (Cmd::WallAlongRoad, _, _) => {
             let place = editor.lines.menu_place;
             super::lines_tie_ui::wall_along(editor, line.id, place);
+        }
+        (Cmd::TieStartHere | Cmd::TieEndHere, _, _) => {
+            let place = editor.lines.menu_place;
+            super::lines_tie_ui::end_here(editor, line.id, place, cmd == Cmd::TieEndHere);
         }
         (Cmd::SelectWholeLine, _, _) => {
             editor.lines.selected = (0..line.points.len()).collect::<BTreeSet<usize>>();

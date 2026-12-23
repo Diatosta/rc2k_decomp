@@ -31,13 +31,15 @@ pub const ON_POINT: [Cmd; 15] = [
 ];
 
 /// The menu on a line's curve, in order.
-pub const ON_LINE: [Cmd; 6] = [
+pub const ON_LINE: [Cmd; 8] = [
     Cmd::JoinLines,
     Cmd::ReverseLine,
     Cmd::ApplyLine,
     Cmd::TakeLineAway,
     Cmd::SelectWholeLine,
     Cmd::WallAlongRoad,
+    Cmd::TieStartHere,
+    Cmd::TieEndHere,
 ];
 
 /// The menu on the ground, in order: a new line of each kind started where it was clicked.
@@ -213,6 +215,16 @@ pub fn why_not(cmd: Cmd, chosen: &Chosen) -> Option<String> {
         Cmd::SelectWholeLine => why(chosen.line().and_then(|line| {
             if line.points.is_empty() {
                 Err("the line has no points".to_owned())
+            } else {
+                Ok(())
+            }
+        })),
+        Cmd::TieStartHere | Cmd::TieEndHere => why(chosen.line().and_then(|line| {
+            if line.tie.is_none() {
+                Err(format!(
+                    "{} is not tied to a road: choose a tied line, then right-click it or its road",
+                    line.label()
+                ))
             } else {
                 Ok(())
             }
