@@ -471,6 +471,7 @@ pub(super) mod tests {
 
     pub(crate) fn with_sidewalks(mut l: (Line, Road)) -> (Line, Road) {
         l.0.points[0].section = Some(RoadSection {
+            drawn_edges: None,
             run: Default::default(),
             blend: Default::default(),
             road: look(0x45),
@@ -1960,6 +1961,7 @@ pub(super) mod tests {
     /// A road with a plain section: 4 m half width, 3 m verge, no sidewalks.
     pub(crate) fn plain(mut l: (Line, Road)) -> (Line, Road) {
         l.0.points[0].section = Some(RoadSection {
+            drawn_edges: None,
             run: Default::default(),
             blend: Default::default(),
             road: look(0x44),

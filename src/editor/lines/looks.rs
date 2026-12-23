@@ -7,6 +7,54 @@ use super::*;
 /// What a section's panel changes in the section: the editor and the change to make.
 pub(super) type SetSection<'a> = &'a dyn Fn(&mut Editor, &dyn Fn(&mut RoadSection));
 
+/// The edges drawn in the section's road picture (its grass, its painted line), left and right: those
+/// kept with the section, else those measured now, which the next Apply keeps.
+fn drawn_edges_row(ui: &Ui, editor: &mut Editor, section: &RoadSection, set: SetSection) {
+    let table = editor.texture_table();
+    let measured = section
+        .run
+        .textures(section.road.texture)
+        .into_iter()
+        .map(|t| {
+            super::road_edges(editor, &table, t, section.road.kind & 7)
+                .map_err(|why| format!("texture {t}: {why}"))
+        })
+        .try_fold(DrawnEdges::default(), |all, one| {
+            Ok::<_, String>(all.widest(one?))
+        });
+    let (now, unread) = match (section.drawn_edges, measured) {
+        (Some(kept), _) => (kept, None),
+        (None, Ok(found)) => (found, None),
+        (None, Err(why)) => (DrawnEdges::default(), Some(why)),
+    };
+    ui.text("Edges drawn in the picture:");
+    let field = |name: &str, percent: u8| -> Option<u8> {
+        ui.set_next_item_width(ui.current_font_size() * 9.0);
+        let label = format!("{name} (%)##secedge{name}");
+        let asked = crate::editor::number_field::input(ui, &label, i32::from(percent))?;
+        let asked = asked.clamp(0, i32::from(drawn_edges::MOST)) as u8;
+        (asked != percent).then_some(asked)
+    };
+    let (left, right) = (field("left", now.left), field("right", now.right));
+    if left.is_some() || right.is_some() {
+        set(editor, &|s| {
+            s.drawn_edges = Some(DrawnEdges {
+                left: left.unwrap_or(now.left),
+                right: right.unwrap_or(now.right),
+            });
+        });
+    }
+    if let Some(why) = unread {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text(format!("Not measured ({why}): laid as no drawn edge."));
+    }
+    crate::editor::hint::note(
+        ui,
+        "Grass or a painted line at the picture's sides. At a junction it goes round the corners.",
+        "How much of the picture's width is an edge drawn in it (grass, dirt, a painted line), in percent, on the driver's left and right. At a junction the drawn edge follows the kerbs into the side road, and the mouth shows the road's inside. Measured from the picture; type another number to correct it, 0 for no drawn edge. Another picture is measured again.",
+    );
+}
+
 /// The looks of a section by band (the sidewalk's is `sidewalk_band`): under each band's header its
 /// texture, its picture over with the fade, and the turn of its picture. The ground's picture is the
 /// line's (`ground`), shown here with the section's fade and turn of it: changing it changes it for
@@ -37,6 +85,7 @@ pub(super) fn section_bands(
         let change = band_rows(ui, editor, band_of, shown);
         if band_of == Band::Road {
             crate::editor::road_presets::run_band(ui, editor, section, point);
+            drawn_edges_row(ui, editor, section, set);
         }
         let Some(change) = change else {
             continue;

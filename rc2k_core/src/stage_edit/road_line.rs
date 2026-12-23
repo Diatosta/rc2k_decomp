@@ -3051,7 +3051,10 @@ pub(super) fn lay(
                 _ => LEAST_GROUND,
             }
             .min(want);
-            if cap + 1.0e-6 < inner + least {
+            // (A square corner has no bend to make wider: its verges end along the line that halves
+            // it, as it is meant to be laid.)
+            let square = matches!(why, Limit::Bend(radius) if radius == 0.0);
+            if cap + 1.0e-6 < inner + least && !square {
                 let spot = centre.spot(along[i]);
                 let kind = match why {
                     Limit::Bend(_) => "no room, bend",
@@ -5869,6 +5872,7 @@ pub(super) mod tests {
     /// kerb of 150 mm.
     fn town() -> RoadSection {
         RoadSection {
+            drawn_edges: None,
             run: Default::default(),
             blend: Default::default(),
             road: section_look(0x45),
@@ -8105,6 +8109,48 @@ pub(super) mod tests {
                 let area: f64 = doubled.iter().map(|o| o.area).sum();
                 assert!(area < 0.5, "leaving {leave}: {doubled:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_side_road_nearer_a_square_corners_leg_than_the_line_that_halves_it_has_a_middle() {
+        // The main road turns 90 degrees at its square corner, so the line that halves the corner
+        // runs on behind it at 45 degrees; the side road leaves between that line and the leg.
+        for leave in [212.0f64, 218.0] {
+            let mut main = line(&[(-200, 0), (0, 0), (0, 200)]);
+            main.points[1].corner = Some(3000);
+            let mut side = line(&[(0, 0)]);
+            let a = leave.to_radians();
+            side.points.push(LinePoint::new(
+                (150_000.0 * portable::cos(a)).round() as i32,
+                (150_000.0 * portable::sin(a)).round() as i32,
+            ));
+            side.id = 2;
+            let mut road = settings();
+            road.main = false;
+            side.spec = Spec::Road(road);
+            let made = stage_of(&[(main, settings()), (side, road)]).unwrap();
+            assert_eq!(without_middle(&made), Vec::<&Warning>::new(), "{leave}");
+            assert_eq!(doubled(&made), vec![], "{leave}");
+        }
+    }
+
+    #[test]
+    fn a_square_corner_is_not_told_to_be_made_wider() {
+        for turn in [60.0f64, 90.0, 120.0] {
+            let a = turn.to_radians();
+            let mut main = line(&[(-200, 0), (0, 0)]);
+            main.points.push(LinePoint::new(
+                (200_000.0 * portable::cos(a)).round() as i32,
+                (200_000.0 * portable::sin(a)).round() as i32,
+            ));
+            main.points[1].corner = Some(3000);
+            let made = stage_of(&[(main, settings())]).unwrap();
+            assert_eq!(
+                told(&made, "bends with a radius"),
+                Vec::<&Warning>::new(),
+                "{turn}"
+            );
         }
     }
 

@@ -36,6 +36,7 @@
 use super::junction_spine::Spine;
 use super::road_line::{Band, V2};
 use crate::math::portable;
+use std::collections::BTreeMap;
 
 /// The longest a row of an arm's faces is along the arm, in metres (a road's tile is as long at
 /// the most).
@@ -116,6 +117,34 @@ pub(super) struct Arm {
     pub spine: Spine,
     /// How far in along `spine` the place the roads meet is.
     pub meets: f64,
+    /// How long the road's picture is along the arm, in metres, where the rows are to end where it
+    /// does, so that it runs on along the road from outside the junction; none where they are equal
+    /// parts of their stretch.
+    pub tile: Option<f64>,
+}
+
+/// The least part of a picture a row at the end of a stretch is made for: a shorter rest is laid
+/// with the row before it, whose picture is drawn out by as much.
+const LEAST_REST: f64 = 0.06;
+
+/// The places from `from` to `to` where the rows of a stretch end, `to` the last: where the picture
+/// (each `tile` long, counted from 0) ends, or in equal parts no longer than `row`.
+fn row_ends(from: f64, to: f64, tile: Option<f64>, row: f64) -> Vec<f64> {
+    let Some(tile) = tile.filter(|&tile| tile <= ROW) else {
+        let parts = ((to - from) / row).ceil().max(1.0) as usize;
+        return (1..=parts)
+            .map(|i| from + (to - from) * i as f64 / parts as f64)
+            .collect();
+    };
+    let rest = tile * LEAST_REST;
+    let first = (from / tile).floor() as usize + 1;
+    let mut out: Vec<f64> = (first..)
+        .map(|i| i as f64 * tile)
+        .skip_while(|&d| d < from + rest)
+        .take_while(|&d| d < to - rest)
+        .collect();
+    out.push(to);
+    out
 }
 
 impl Arm {
@@ -131,6 +160,7 @@ impl Arm {
             sides,
             spine,
             meets,
+            tile: None,
         })
     }
 
@@ -223,6 +253,11 @@ pub(super) struct Piece {
     /// How far into the junction from its end line each arm's edges run straight along it: to
     /// the tangent point of each side (the clockwise side, then the other).
     pub depths: Vec<[f64; 2]>,
+    /// The corners of the road's surface that lie in a mouth, where one road's edge would run on
+    /// across another: the corner points between two arms, each with how far it is from the kerb
+    /// that rounds the corner (0 for a sharp one), and the places of the lines between an arm's
+    /// corner points.
+    pub mouth: BTreeMap<usize, f64>,
 }
 
 fn add(a: V2, b: V2) -> V2 {
@@ -271,6 +306,8 @@ enum Shape {
     /// The edges meet in a corner point; with a radius, rounded by an arc about a centre.
     Corner {
         v: V2,
+        /// Whether the arms lie less than half round from one another, the road between them.
+        inner: bool,
         /// The radius, the centre, the chords and the angle the arc turns through (signed).
         arc: Option<(f64, V2, usize, f64)>,
         /// Where the arc touches the two arms' edges.
@@ -322,19 +359,16 @@ pub(super) fn reaches(
         }
         let convex = theta < std::f64::consts::PI;
         // Where the line `a` out from this arm's middle and the line `b` out from the next's
-        // cross, how far out along each: where they part, the crossing out from the place the
-        // roads meet nearest it (roads that come near one another again further on, at another
-        // junction or round a loop, cross there too, and that is not this junction's); where
-        // they cross only behind the place (an arm's neighbour on its outside), the furthest
-        // out; none where they never cross.
+        // cross, how far out along each: the crossing nearest the place the roads meet (roads
+        // that come near one another again further on, at another junction or round a loop, cross
+        // there too, and that is not this junction's). It may lie behind the place, along both
+        // (an arm's neighbour on its outside) or along one of them: a narrow road that leaves a
+        // wide one at a wide angle has its edge cross the wide road's there. None where they
+        // never cross.
         let crossing = |a: f64, b: f64| -> Option<(f64, f64)> {
+            let far = |c: &(f64, f64)| c.0.abs().max(c.1.abs());
             let all = spines[k].crossings(-a, &spines[next], b);
-            let ahead = all
-                .iter()
-                .copied()
-                .filter(|c| c.0.min(c.1) >= -HAIR)
-                .min_by(|x, y| x.0.max(x.1).total_cmp(&y.0.max(y.1)));
-            ahead.or_else(|| all.into_iter().max_by(|x, y| x.0.total_cmp(&y.0)))
+            all.into_iter().min_by(|x, y| far(x).total_cmp(&far(y)))
         };
         let (Some(edge), bands) = (
             crossing(half[k][1], half[next][0]),
@@ -378,7 +412,7 @@ pub(super) fn reaches(
 struct Mesh {
     piece: Piece,
     /// The corners in each square of `WELD` a side.
-    index: std::collections::BTreeMap<(i64, i64), Vec<usize>>,
+    index: BTreeMap<(i64, i64), Vec<usize>>,
 }
 
 impl Mesh {
@@ -700,6 +734,7 @@ pub(super) fn build(
                     });
                 Shape::Corner {
                     v,
+                    inner: theta < std::f64::consts::PI,
                     arc: arc
                         .map(|(radius, centre, chords, sweep, _)| (radius, centre, chords, sweep)),
                     touch: arc.map(|(.., touch)| touch),
@@ -814,11 +849,6 @@ pub(super) fn build(
         let tangents = [0, 1].map(|side| depth(k, side, side_points(k, side).0).max(0.0));
         mesh.piece.depths.push(tangents);
         let shared = tangents[0].min(tangents[1]);
-        let rows = if shared < HAIR {
-            0
-        } else {
-            (shared / row).ceil().max(1.0) as usize
-        };
         let line = corner_line(k);
         // Where a band only this arm or the arm beside it has ends on this arm's edge (`TAPER`
         // out from the tangent point) there is a place too, so the band's end is no longer than
@@ -843,14 +873,13 @@ pub(super) fn build(
         stops.push(shared);
         stops.sort_by(f64::total_cmp);
         let mut across: Vec<f64> = vec![0.0];
-        if rows > 0 {
+        if shared >= HAIR {
             let mut last = 0.0;
             for stop in stops {
                 if stop - last < LEAST_ROW && stop < shared {
                     continue;
                 }
-                let parts = ((stop - last) / row).ceil().max(1.0) as usize;
-                across.extend((1..=parts).map(|i| last + (stop - last) * i as f64 / parts as f64));
+                across.extend(row_ends(last, stop, arms[k].tile, row));
                 last = stop;
             }
         }
@@ -876,10 +905,7 @@ pub(super) fn build(
                     if d - last < LEAST_ROW && d < deepest {
                         continue;
                     }
-                    let parts = ((d - last) / row).ceil().max(1.0) as usize;
-                    for i in 1..=parts {
-                        depths.push(last + (d - last) * i as f64 / parts as f64);
-                    }
+                    depths.extend(row_ends(last, d, arms[k].tile, row));
                     last = d;
                 }
             }
@@ -1059,6 +1085,25 @@ pub(super) fn build(
                     .collect()
             };
             zip(&mut mesh, &chain(1), &chain(c - 1), What::Core)?;
+        }
+    }
+    // What of it lies in the mouths. (Two arms that turn away from one another by more than half
+    // round meet in an outer corner, where the edge runs on from the one to the other.)
+    for (k, sector) in sectors.iter().enumerate() {
+        let line = corner_line(k);
+        for &p in &line[1..line.len() - 1] {
+            let at = mesh.point(p, None);
+            mesh.piece.mouth.entry(at).or_insert(0.0);
+        }
+        let Shape::Corner { v, arc, inner, .. } = sector.shape else {
+            continue;
+        };
+        if inner {
+            let from_kerb = arc.map_or(0.0, |(radius, centre, ..)| {
+                (length(sub(v, centre)) - radius).max(0.0)
+            });
+            let at = mesh.point(v, None);
+            mesh.piece.mouth.insert(at, from_kerb);
         }
     }
     // The strips of the bands beside the road, sector by sector.
@@ -1670,6 +1715,40 @@ mod tests {
                 Spine::straight([0.0, 0.0], way, [way[1], -way[0]]).unwrap()
             })
             .collect()
+    }
+
+    #[test]
+    fn a_narrow_road_that_meets_a_wide_one_again_further_on_ends_by_the_place_they_part() {
+        // The wide road leaves to the left; the narrow one leaves to the right, 32 degrees off the
+        // wide road's line, and turns back to cross it 300 m out. Their edges cross by the place,
+        // a little behind it along the wide road.
+        let wide = Spine::straight([0.0, 0.0], [-1.0, 0.0], [0.0, 1.0]).unwrap();
+        let slant = 148.0f64.to_radians();
+        let way = [-portable::cos(slant), -portable::sin(slant)];
+        let clockwise = |t: V2| [t[1], -t[0]];
+        let turned = [0.0, -1.0];
+        let back = [-1.0, 0.0];
+        let up = [-0.6, 0.8];
+        let bends = [
+            ([40.0 * way[0], 40.0 * way[1]], turned),
+            ([40.0 * way[0], 40.0 * way[1] - 30.0], back),
+            ([-250.0, 40.0 * way[1] - 30.0], up),
+        ];
+        let mut places = vec![(0.0, [0.0, 0.0], clockwise(way))];
+        for (at, next) in bends {
+            let (s, last, _) = *places.last().unwrap();
+            let run = length(sub(at, last));
+            places.push((s + run, at, clockwise(next)));
+        }
+        let narrow = Spine::new(places, way, up).unwrap();
+        let reach = reaches(
+            &[narrow, wide],
+            &[[2.0; 2], [4.0; 2]],
+            &[[4.0; 2], [6.0; 2]],
+            &[[false; 2]; 2],
+            &[3.0; 2],
+        );
+        assert!(reach.iter().all(|&r| r < 25.0), "{reach:?}");
     }
 
     const WALK: [(Band, f64); 3] = [

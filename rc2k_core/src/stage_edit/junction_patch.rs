@@ -134,6 +134,32 @@ pub(super) type ClaimOrder = (Vec<usize>, Vec<Vec<bool>>, Vec<Meeting>);
 /// metres.
 const STUB: f64 = 1.0;
 
+/// Puts the legs of a meeting in the order they leave it in, all the way round from the first of
+/// them. The network has them by the way each road runs at the place, which at a square corner
+/// halves the corner: another road that leaves near one of its legs would come on the wrong side
+/// of that leg, and the middle between them would be folded.
+fn in_round(preps: &[Prep], legs: &mut [MeetingLeg]) {
+    let at_corner = |leg: &MeetingLeg| {
+        let mut corners = preps[leg.road].centre.mitres.iter();
+        corners.any(|m| (m.way - leg.way).abs() < STUB)
+    };
+    let Some(first) = legs.first().copied() else {
+        return;
+    };
+    if !legs.iter().any(at_corner) {
+        return;
+    }
+    let angle = |leg: &MeetingLeg| {
+        let way = junction_middle::leaving(&preps[leg.road], leg);
+        crate::math::portable::atan2(way[1], way[0])
+    };
+    let from = angle(&first);
+    if let Some(rest) = legs.get_mut(1..) {
+        let round = |leg: &MeetingLeg| (angle(leg) - from).rem_euclid(std::f64::consts::TAU);
+        rest.sort_by(|a, b| round(a).total_cmp(&round(b)));
+    }
+}
+
 /// The order the roads claim places in, and which roads meet: from the places of the roads'
 /// network. The order is each road's place from the strongest (0), found from the order at every
 /// place (the main road first, a road that goes on through before one that ends there, the older
@@ -196,6 +222,7 @@ pub(super) fn claim_order(
                 }
             }
         }
+        in_round(preps, &mut legs);
         meetings.push(Meeting { legs });
         places.push(place.at);
         for (x, &a) in order.iter().enumerate() {
@@ -738,6 +765,10 @@ pub(super) struct PieceTile {
     pub ups: [f64; 4],
     pub own: [(f64, f64); 4],
     pub over: Option<[(f64, f64); 4]>,
+    /// Whether a part that goes a little past the face (a sliver of the face beside it, given to
+    /// this one) shows its picture run on there, not the picture at the face's edge drawn out over
+    /// it: the drawn edges and tracks of a picture would bend.
+    pub runs_on: bool,
 }
 
 impl Tile {
@@ -2841,6 +2872,16 @@ fn lay_patch(
                 };
                 let at4: [V2; 4] = order.map(|k| places[k]);
                 let lie = |of: [(f64, f64); 4]| {
+                    if piece.runs_on && tile.is_triangle() {
+                        return at4.map(|p| {
+                            let (s, t) = parameters(tile, p);
+                            let on = |a: f64, b: f64, c: f64| {
+                                (a + (b - a) * s + (c - a) * t).clamp(0.0, 1.0)
+                            };
+                            let [a, b, c, _] = of;
+                            (on(a.0, b.0, c.0), on(a.1, b.1, c.1))
+                        });
+                    }
                     at4.map(|p| {
                         (
                             tile.mixed(of.map(|c| c.0), p),
@@ -3935,11 +3976,13 @@ pub(super) fn window(
 #[cfg(test)]
 mod tests {
     use super::super::check::course_problem;
+    use super::super::drawn_edges::DrawnEdges;
     use super::super::image::is_drawn;
     use super::super::lines::LinePoint;
     use super::super::lines::Spec;
     use super::super::road_junction::tests as j;
     use super::super::road_line::{Built, Road, build_stage_pictured};
+    use super::super::road_sections::RoadSection;
     use super::*;
 
     fn records() -> PictureRecords {
@@ -5252,7 +5295,9 @@ mod tests {
     /// another, at a square corner and at a T; and when the junctions' badly shaped faces came to
     /// be laid again evenly shaped, and a fork's sharp corner to be one corner for both arms; the
     /// 19 December one again when a verge came to be laid across its other diagonals where less
-    /// steep.)
+    /// steep; and all three when an arm's end line came to be told by the nearest place its edge
+    /// crosses its neighbour's, not one hundreds of metres off: two junctions of road 1 are laid
+    /// anew, one of them with the middle it had been without.)
     #[test]
     fn the_owners_tracks_with_line_wide_settings_build_the_same_stage() {
         // (The lines of each that were built, as the file had them, stay built when read.)
@@ -5260,19 +5305,19 @@ mod tests {
             (
                 "1219",
                 include_str!("testdata/owner_track_1219_lines.toml"),
-                0x96a8_47d0,
+                0x9b7f_5c8e,
                 16,
             ),
             (
                 "1218",
                 include_str!("testdata/owner_track_1218_lines.toml"),
-                0xe45c_8933,
+                0x4802_f5a8,
                 15,
             ),
             (
                 "1214",
                 include_str!("testdata/owner_track_1214_lines.toml"),
-                0x7944_e622,
+                0x7664_7a94,
                 7,
             ),
         ] {
@@ -5285,7 +5330,14 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-            assert_eq!(pack_check(&build_all(&roads)), check, "{name}");
+            let made = build_all(&roads);
+            assert_eq!(pack_check(&made), check, "{name}");
+            let without = made.warnings.iter().map(|w| &w.message);
+            assert_eq!(
+                without.filter(|m| m.contains("no middle piece")).count(),
+                0,
+                "{name}"
+            );
             assert_eq!(
                 list.lines.iter().filter(|l| l.is_built()).count(),
                 built,
@@ -5317,8 +5369,9 @@ mod tests {
         // taken again when the land that follows a road came to hold the road's height out to its
         // width, when a junction's middle came to take the picture most of its arms have, and when
         // the junctions' badly shaped faces came to be laid again evenly shaped, and a verge
-        // across its other diagonals where less steep.)
-        assert_eq!(pack_check(&build_all(&roads)), 0x8e3e_b902);
+        // across its other diagonals where less steep; and when an arm's end line came to be told
+        // by the nearest place its edge crosses its neighbour's.)
+        assert_eq!(pack_check(&build_all(&roads)), 0x3dea_4547);
     }
 
     /// How far the picture of a band (the ground, a verge) is drawn out of shape on each face of it
@@ -6740,5 +6793,318 @@ mod tests {
             "{wrong:?}"
         );
         assert!(!tb.notes.iter().any(|n| n.contains("whole picture")));
+    }
+
+    /// The road `line` with the picture 256 all along, which has edges drawn `left` and `right`
+    /// percent wide.
+    fn edged(mut line: (Line, Road), left: u8, right: u8) -> (Line, Road) {
+        let section = line.0.points[0].section.as_mut().unwrap();
+        section.road = Look {
+            kind: 3,
+            texture: 256,
+            ..section.road
+        };
+        section.drawn_edges = Some(DrawnEdges { left, right });
+        line
+    }
+
+    /// The road `line` with a picture of its own instead of 256.
+    fn other_picture(mut line: (Line, Road)) -> (Line, Road) {
+        line.0.points[0].section.as_mut().unwrap().road.texture = 257;
+        line
+    }
+
+    fn half_wide(mut line: (Line, Road), half: i32) -> (Line, Road) {
+        line.0.points[0].section.as_mut().unwrap().half_width = half;
+        line
+    }
+
+    /// A junction's name, its roads and its place on the plan, in metres.
+    type Junction = (&'static str, Vec<(Line, Road)>, [f64; 2]);
+
+    /// Junctions of roads whose picture has drawn edges.
+    fn drawn_edge_cases() -> Vec<Junction> {
+        let at = [300.0, 0.0];
+        let main = || road(1, &[(0.0, 0.0), (300.0, 0.0), (600.0, 0.0)], true);
+        let side = || road(2, &[(300.0, 0.0), (300.0, 120.0)], false);
+        let way = |degrees: f64| {
+            let a = degrees.to_radians();
+            (
+                300.0 + 150.0 * crate::math::portable::cos(a),
+                150.0 * crate::math::portable::sin(a),
+            )
+        };
+        let half_way = |mut l: (Line, Road), change: &dyn Fn(&mut RoadSection)| {
+            let mut section = l.0.points[0].section.unwrap();
+            change(&mut section);
+            l.0.points[1].section = Some(section);
+            l
+        };
+        vec![
+            ("T", vec![edged(main(), 19, 28), edged(side(), 19, 28)], at),
+            (
+                "unequal edges",
+                vec![edged(main(), 5, 30), other_picture(edged(side(), 30, 5))],
+                at,
+            ),
+            (
+                "an edge on one side alone",
+                vec![edged(main(), 0, 20), edged(side(), 0, 20)],
+                at,
+            ),
+            (
+                "crossroads",
+                vec![
+                    edged(main(), 19, 28),
+                    edged(road(2, &[(300.0, -120.0), (300.0, 120.0)], false), 19, 28),
+                ],
+                at,
+            ),
+            (
+                "a sharp angle",
+                vec![
+                    edged(main(), 19, 28),
+                    edged(road(2, &[(300.0, 0.0), way(35.0)], false), 19, 28),
+                ],
+                at,
+            ),
+            (
+                "a narrow side road",
+                vec![
+                    edged(main(), 19, 28),
+                    edged(half_wide(side(), 2500), 19, 28),
+                ],
+                at,
+            ),
+            (
+                "a wide side road",
+                vec![
+                    edged(half_wide(main(), 3000), 19, 28),
+                    edged(side(), 19, 28),
+                ],
+                at,
+            ),
+            ("a plain side road", vec![edged(main(), 19, 28), side()], at),
+            ("a plain main road", vec![main(), edged(side(), 19, 28)], at),
+            (
+                "a side road drawn towards the junction",
+                vec![
+                    edged(main(), 5, 30),
+                    edged(road(2, &[(300.0, 120.0), (300.0, 0.0)], false), 5, 30),
+                ],
+                at,
+            ),
+            (
+                "a bend",
+                vec![
+                    edged(
+                        road(
+                            1,
+                            &[
+                                (0.0, 0.0),
+                                (240.0, 0.0),
+                                (300.0, 0.0),
+                                (350.0, 35.0),
+                                (500.0, 200.0),
+                            ],
+                            true,
+                        ),
+                        19,
+                        28,
+                    ),
+                    edged(road(2, &[(300.0, 0.0), (320.0, -120.0)], false), 19, 28),
+                ],
+                at,
+            ),
+            (
+                "sidewalks",
+                vec![
+                    edged(j::with_sidewalks(main()), 19, 28),
+                    edged(j::with_sidewalks(side()), 19, 28),
+                ],
+                at,
+            ),
+            (
+                "a section and a width from the junction on",
+                vec![
+                    half_way(edged(main(), 19, 28), &|s| s.half_width = 3000),
+                    edged(side(), 19, 28),
+                ],
+                at,
+            ),
+        ]
+    }
+
+    /// The faces of the road within `reach` of `at` that show a drawn edge further than `widest`
+    /// metres inside the road, looked at at places all over each: how many places were looked at,
+    /// and those that are wrong. `sides` tells which sides of the picture have an edge (the
+    /// driver's left, the right).
+    fn drawn_edges_apart(
+        b: &Built,
+        at: [f64; 2],
+        reach: f64,
+        widest: f64,
+        sides: [bool; 2],
+    ) -> (usize, Vec<String>) {
+        let rec = all_records();
+        // Each road face's corners on the plan in the order of its outline, and in the face's own.
+        let faces: Vec<(usize, Vec<u32>)> = b
+            .image
+            .faces
+            .iter()
+            .enumerate()
+            .filter(|(n, f)| is_drawn(f) && b.bands.get(*n) == Some(&Band::Road))
+            .map(|(n, f)| (n, b.image.corner_numbers(f).to_vec()))
+            .collect();
+        let place = |q: u32| {
+            let p = b.image.points[q as usize].map(|v| f64::from(v) / f64::from(UNIT));
+            [p[0], p[2]]
+        };
+        let mut borders: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+        for (_, c) in &faces {
+            let ring: Vec<u32> = if c.len() == 4 && c[2] != c[3] {
+                vec![c[0], c[1], c[3], c[2]]
+            } else {
+                c[..3].to_vec()
+            };
+            for k in 0..ring.len() {
+                let (p, q) = (ring[k], ring[(k + 1) % ring.len()]);
+                *borders.entry((p.min(q), p.max(q))).or_insert(0) += 1;
+            }
+        }
+        let rim: Vec<[[f64; 2]; 2]> = borders
+            .iter()
+            .filter(|(_, n)| **n == 1)
+            .map(|(&(p, q), _)| [place(p), place(q)])
+            .collect();
+        let from_rim = |p: [f64; 2]| {
+            rim.iter()
+                .map(|[a, b]| {
+                    let d = [b[0] - a[0], b[1] - a[1]];
+                    let t = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1])
+                        / (d[0] * d[0] + d[1] * d[1]).max(1.0e-9);
+                    let t = t.clamp(0.0, 1.0);
+                    dist(p, [a[0] + d[0] * t, a[1] + d[1] * t])
+                })
+                .fold(f64::INFINITY, f64::min)
+        };
+        let (mut looked, mut wrong) = (0, Vec::new());
+        for (n, c) in &faces {
+            let look = Look::of(&b.image.faces[*n]);
+            if look.texture != 256 {
+                continue;
+            }
+            let Some(edges) =
+                (b.image.pictures.get(&(*n as u32)).copied()).or_else(|| rec.corners(&look))
+            else {
+                continue;
+            };
+            // Where across the picture each corner is: the driver's left side is 0.
+            let whole = rec.corners(&look).unwrap();
+            let axis = usize::from(whole[0][0] == whole[2][0]);
+            let (from, to) = (f64::from(whole[0][axis]), f64::from(whole[2][axis]));
+            let across = edges.map(|e| (f64::from(e[axis]) - from) / (to - from));
+            for tri in [[0, 1, 2], [1, 3, 2]] {
+                if tri.iter().any(|&k| k >= c.len())
+                    || c[tri[0]] == c[tri[1]]
+                    || c[tri[1]] == c[tri[2]]
+                {
+                    continue;
+                }
+                for i in 1..12 {
+                    for k in 1..12 - i {
+                        let w = [i, k, 12 - i - k].map(|w| f64::from(w) / 12.0);
+                        let mix = |of: &dyn Fn(usize) -> f64| {
+                            (0..3).map(|m| w[m] * of(tri[m])).sum::<f64>()
+                        };
+                        let p = [mix(&|m| place(c[m])[0]), mix(&|m| place(c[m])[1])];
+                        if dist(p, at) > reach {
+                            continue;
+                        }
+                        let shown = mix(&|m| across[m]);
+                        looked += 1;
+                        // (`MARK` percent in from each side, well inside the narrowest edge.)
+                        let on_edge =
+                            (sides[0] && shown < MARK) || (sides[1] && shown > 1.0 - MARK);
+                        let away = from_rim(p);
+                        if on_edge && away > widest {
+                            wrong.push(format!("an edge {away:.2} m inside the road at {p:.1?}"));
+                        }
+                    }
+                }
+            }
+        }
+        (looked, wrong)
+    }
+
+    /// How far in from its side a picture is looked at for its drawn edge.
+    const MARK: f64 = 0.04;
+
+    /// The width of the widest road of `drawn_edge_cases`, and how far off a face that spans a
+    /// bend may show a place of its picture, in metres.
+    const ROAD_WIDTH: f64 = 8.0;
+    const LAID_WITHIN: f64 = 0.1;
+
+    #[test]
+    fn a_drawn_edge_follows_the_kerb_and_never_crosses_a_mouth() {
+        let mut bad = Vec::new();
+        for (what, roads, at) in drawn_edge_cases() {
+            let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+            let made = build_stage_pictured(&refs, &[], &RoadWork::new(), &all_records());
+            bad.extend(flaws(&made, what, at));
+            let Ok(b) = &made else { continue };
+            bad.extend(
+                b.warnings
+                    .iter()
+                    .filter(|w| w.message.contains("no middle piece"))
+                    .map(|w| format!("{what}: {}", w.message)),
+            );
+            let sides = [0, 1].map(|side| {
+                roads.iter().any(|(l, _)| {
+                    l.points[0]
+                        .section
+                        .and_then(|s| s.drawn_edges)
+                        .is_some_and(|e| [e.left, e.right][side] > 0)
+                })
+            });
+            // (At a corner both roads' edges are laid as wide as the wider of the two, so a mark in
+            // the narrowest edge lies as far in as its share of the widest. The middle of a mouth
+            // is twice as far from any kerb as the most this gives.)
+            let shares: Vec<f64> = roads
+                .iter()
+                .filter_map(|(l, _)| l.points[0].section?.drawn_edges)
+                .flat_map(|e| [e.left, e.right])
+                .filter(|&share| share > 0)
+                .map(|share| f64::from(share) / 100.0)
+                .collect();
+            let widest = shares.iter().copied().fold(0.0, f64::max) * ROAD_WIDTH;
+            let narrowest = shares.iter().copied().fold(1.0, f64::min);
+            let limit = widest * MARK / narrowest + LAID_WITHIN;
+            let (looked, wrong) = drawn_edges_apart(b, at, 30.0, limit, sides);
+            assert!(looked > 500, "{what}: {looked} places");
+            if let Some(first) = wrong.first() {
+                bad.push(format!(
+                    "{what}: {} of {looked} places, {first}",
+                    wrong.len()
+                ));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn a_picture_with_no_drawn_edge_is_laid_as_one_never_measured() {
+        for (what, roads, _) in drawn_edge_cases() {
+            let with = |edges: Option<DrawnEdges>| {
+                let mut roads = roads.clone();
+                for (l, _) in &mut roads {
+                    for section in l.points.iter_mut().filter_map(|p| p.section.as_mut()) {
+                        section.drawn_edges = edges;
+                    }
+                }
+                pack_check(&build_all(&roads))
+            };
+            assert_eq!(with(None), with(Some(DrawnEdges::default())), "{what}");
+        }
     }
 }

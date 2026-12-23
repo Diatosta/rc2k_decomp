@@ -424,6 +424,8 @@ Each band is a table with the label on the left and the control on the right:
 | **Picture over** | The same, with **No picture over**, and the **Opacity near** and **Opacity far** sliders when there is one. |
 | **Picture turn** | The list of turns. |
 
+The Road band also has **Edges drawn in the picture**, **left** and **right**: how much of the picture's width, in percent, is an edge drawn in it (grass, dirt, a painted line). The editor measures them from the picture, together with the loose stones beside the grass. They matter only at junctions, see [Roads with an edge drawn in their picture](Stage-editor-junctions#roads-with-an-edge-drawn-in-their-picture). Type another number where the measure is wrong (0 to 40; 0 for no drawn edge); choosing another picture measures again. A picture that cannot be read is laid as one with no drawn edge, and Apply warns of it with the road and the texture.
+
 The Sidewalk band adds **Kerb height**, **Width**, **Top texture**, **Top turn**, **Kerb texture** (and **As the top**), **Kerb turn** and **Kerb angle**.
 
 ## A run of pictures along the road (the Road run band)

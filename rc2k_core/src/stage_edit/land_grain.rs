@@ -1320,9 +1320,11 @@ pub(super) mod tests {
         // Both were taken again when the junctions' badly shaped faces came to be laid again
         // evenly shaped (points added inside the ground, short edges merged away); the 19 December
         // one again when a verge came to be laid across its other diagonals where less steep.
+        // Both were taken again when an arm's end line came to be told by the nearest place its
+        // edge crosses its neighbour's (the junctions of road 1 by x -786 z 406 and x 184 z -47).
         let golden = [
-            ("1219", 0x0dc0_4018_18c6_d6b0_u64),
-            ("1214", 0x3502_4e2c_f4f4_5b22),
+            ("1219", 0x97ff_feca_774a_09ce_u64),
+            ("1214", 0x291a_5f95_f7a2_2574),
         ];
         let mut changed = Vec::new();
         for (name, hash) in golden {

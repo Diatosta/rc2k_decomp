@@ -141,6 +141,7 @@ The driver's right and left are as one drives along the line from its first poin
 | --- | --- | --- | --- |
 | `road`, `verge` | a look | needed | The pictures from here on. |
 | `run` | a list of 0 to 7 texture numbers | none | More pictures for the road after `road`'s, laid one after another along the road (the road's face 1 from the section's start has `road`'s texture, face 2 the first of `run`, and so on, round again after the last). A line saved before the key existed has none, and a section with none lays `road`'s picture on every face as it always did. A longer list, or a 0 in it, refuses the file or the section. |
+| `drawn_edges` | `{ left, right }`, 0 to 40 each | none: measured at the next Apply | How much of the picture's width is an edge drawn in it (grass, dirt, a painted line), in percent, on the driver's left and right: `drawn_edges = { left = 19, right = 28 }`. At a junction the drawn edge goes round the corners and the mouth of a side road shows the road beside it. 0 on both sides: no drawn edge. |
 | `half_width`, `verge_width` | 500 to 10 000, 500 to 10 000 | needed | Half the road's width and the verge's width from here on (the first section's are checked when the file is read). A half width under 2000 (a road narrower than 4 m) is refused by builds made before roads could be that narrow. |
 | `sidewalks` | a table | needed | The sidewalks, below. |
 | `ground_right`, `ground_left` | 0 to 48 000 | needed | The ground beyond the verge on the driver's right and left (0: none; 32 000 is the usual). |

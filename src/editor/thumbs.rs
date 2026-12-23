@@ -11,6 +11,7 @@ use crate::platform::ffi::imgui::ui::{
 };
 use rc2k_core::gfx::big_picture::{BigPicture, decode};
 use rc2k_core::programs::sheets::{CANVAS, Image, render, sources};
+use rc2k_core::stage_edit::drawn_edges::{self, DrawnEdges};
 use rc2k_core::stage_edit::texture_sets::TextureId;
 use rc2k_core::stage_edit::thumbnail::{self, PAGE_SIDE, Region, SIDE};
 use std::cell::RefCell;
@@ -72,10 +73,18 @@ struct Store {
     sheets: Vec<(String, Option<BigPicture>)>,
     room: Vec<u8>,
     failures: usize,
+    /// The edges drawn in the pictures asked for as roads (`road_edges`).
+    edges: HashMap<EdgesOf, Result<DrawnEdges, String>>,
     /// The built course the fade textures' thumbnails were made for (its address): a course built
     /// again makes other fades, so theirs are made again.
     fades_for: usize,
 }
+
+/// What the drawn edges of a road's picture are found by: the texture, its record's picture corners
+/// and the order a road lays it in.
+type EdgesOf = (TextureId, [u8; EDGES_RECORD], u8);
+/// The bytes of a texture's record its picture's corners are in.
+const EDGES_RECORD: usize = 16;
 
 thread_local! {
     static STORE: RefCell<Store> = RefCell::new(Store::default());
@@ -164,6 +173,35 @@ impl Store {
             }
         }
     }
+}
+
+/// The edges drawn in the picture of texture `id`, of kind `kind` with the info record `record`, as
+/// a road that lays it in the corner order `order` shows it (`drawn_edges::measure`), or why the
+/// picture cannot be read.
+pub fn road_edges(
+    id: &TextureId,
+    kind: u32,
+    record: &[u8],
+    order: u8,
+) -> Result<DrawnEdges, String> {
+    let corners: [u8; EDGES_RECORD] = record
+        .get(..EDGES_RECORD)
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or("its record is cut short")?;
+    STORE.with_borrow_mut(|store| {
+        let key = (id.clone(), corners, order);
+        if let Some(found) = store.edges.get(&key) {
+            return found.clone();
+        }
+        let found = store
+            .sheet_of(id)
+            .and_then(|sheet| drawn_edges::measure(sheet, record, kind, order).map_err(|e| e.0));
+        if let Err(why) = &found {
+            crate::program_log::log(&format!("editor: the drawn edges of {id} not found: {why}"));
+        }
+        store.edges.insert(key, found.clone());
+        found
+    })
 }
 
 /// Whether the game's info names a part of a picture for texture `kind` (a place on a sheet that
@@ -267,6 +305,31 @@ fn put(context: &mut Context, pixels: &[u8]) -> Option<usize> {
 }
 
 impl Store {
+    /// The whole picture texture `id` is a part of.
+    fn sheet_of(&mut self, id: &TextureId) -> Result<&BigPicture, String> {
+        match id {
+            TextureId::Game(kind) => {
+                let picture = kind / 16;
+                self.sheet(&format!("p{picture}"), || picture_paths(picture))
+            }
+            TextureId::Mod {
+                mod_id,
+                stage,
+                picture,
+            } => {
+                let found = mod_stage(mod_id, stage).ok_or("its stage is not in force")?;
+                let path = picture_path(&found, *picture);
+                self.sheet(&format!("m{mod_id}:{stage}:{picture}"), || vec![path])
+            }
+            TextureId::Added(id) => {
+                let number = crate::mods::assets()
+                    .picture_number(id)
+                    .ok_or("its mod is not in force")?;
+                self.sheet(&format!("p{number}"), || picture_paths(number))
+            }
+        }
+    }
+
     /// The bytes of `id`'s thumbnail, or why it cannot be made (its picture cannot be read, or
     /// has no part for it).
     fn make(&mut self, id: &TextureId) -> Result<Vec<u8>, String> {
