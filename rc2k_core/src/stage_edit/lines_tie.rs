@@ -27,6 +27,8 @@ const MM: f64 = 1000.0;
 pub const STEP: f64 = 3.0;
 /// The least length of a piece of a line that is left between cuts, in metres.
 pub const LEAST_PIECE: f64 = 1.0;
+/// A place of a tied line nearer than this to the one before it is that place, in metres.
+const SAME_PLACE: f64 = 0.25;
 /// The most a line may be from the road's edge, in millimetres.
 pub const MOST_DISTANCE: i32 = 100_000;
 
@@ -170,6 +172,17 @@ pub struct Tied {
     pub notes: Vec<String>,
 }
 
+/// Where an end of a line tied on `side` of `road`, put at `way` metres along it, stands: a way
+/// inside a junction's mouth or a ford open on one of its sides goes out to the nearer edge of that
+/// stretch (where the line may stand); any other way stays.
+pub fn clear_of_openings(way: f64, road: &TieRoad, side: TieSide) -> f64 {
+    side.sides()
+        .iter()
+        .flat_map(|&s| road.cuts(s))
+        .find(|&(a, b)| a < way && way < b)
+        .map_or(way, |(a, b)| if way - a <= b - way { a } else { b })
+}
+
 /// The ties of the lines that may meet `line`'s at a junction's corner: the other lines of its kind
 /// (walls with walls, poles with poles) tied to a road and going round the corners.
 pub fn mates(lines: &[Line], line: &Line) -> Vec<Tie> {
@@ -214,6 +227,20 @@ pub fn retie_mates<'a>(
         }
     }
     (changed, told)
+}
+
+/// A piece of a tied line between two zones of its side (cuts or bends), as it is laid.
+struct Piece {
+    from: f64,
+    to: f64,
+    /// The corner it starts at and the one it ends at, where it meets one.
+    start: Option<AtCorner>,
+    end: Option<AtCorner>,
+    /// Whether the corner it ends at is a bend of its own road, gone round always.
+    bend: bool,
+    /// The zones it starts after and ends before (indices into the side's zones).
+    before: Option<usize>,
+    after: Option<usize>,
 }
 
 /// How a piece of a line along the road ends at a junction's corner: the corner, the line's arm of
@@ -275,10 +302,13 @@ pub fn retie(tie: &Tie, road: &TieRoad, label: &str, mates: &[Tie]) -> Result<Ti
         let mut point = LinePoint::new((at[0] * MM).round() as i32, (at[1] * MM).round() as i32);
         // A run after the line's first starts with a gap.
         point.gap = gap && !points.is_empty();
-        if points
-            .last()
-            .is_none_or(|p| (p.x, p.z) != (point.x, point.z))
-        {
+        // (A corner's ends and the road's edge are worked out apart and may miss by centimetres:
+        // a place that near the one before is that place, not a face a hair long turned back.)
+        let joins = points.last().is_some_and(|p| {
+            let [x, z] = p.metres();
+            !point.gap && (x - at[0]).powi(2) + (z - at[1]).powi(2) < SAME_PLACE * SAME_PLACE
+        });
+        if !joins {
             points.push(point);
         }
     };
@@ -313,14 +343,12 @@ pub fn retie(tie: &Tie, road: &TieRoad, label: &str, mates: &[Tie]) -> Result<Ti
         zones.sort_by(|x, y| x.0.total_cmp(&y.0));
         let (pieces, cuts_here) = pieces_between(&zones, &bends, from, to);
         cut += cuts_here;
-        // Each piece with how it ends at either end: (from, to, the corner it starts at, the
-        // corner it ends at, whether that corner is a bend gone round).
-        let mut laid: Vec<(f64, f64, Option<AtCorner>, Option<AtCorner>, bool)> = Vec::new();
+        let mut laid: Vec<Piece> = Vec::new();
         for (p, q) in pieces {
-            let before = zones.iter().find(|c| (c.1 - p).abs() < 1.0e-9);
-            let after = zones.iter().find(|c| (c.0 - q).abs() < 1.0e-9);
-            let start = before.and_then(|&(a, b)| corner_at(a, b, false));
-            let end = after.and_then(|&(a, b)| corner_at(a, b, true));
+            let before = zones.iter().position(|c| (c.1 - p).abs() < 1.0e-9);
+            let after = zones.iter().position(|c| (c.0 - q).abs() < 1.0e-9);
+            let start = before.and_then(|z| corner_at(zones[z].0, zones[z].1, false));
+            let end = after.and_then(|z| corner_at(zones[z].0, zones[z].1, true));
             let own_way = |c: &AtCorner| c.path.ends[c.own];
             let p = start.as_ref().map_or(p, |c| own_way(c).max(from));
             let q = end.as_ref().map_or(q, |c| own_way(c).min(to));
@@ -328,8 +356,15 @@ pub fn retie(tie: &Tie, road: &TieRoad, label: &str, mates: &[Tie]) -> Result<Ti
                 short += 1;
                 continue;
             }
-            let bend = after.is_some_and(|z| bends.contains(z));
-            laid.push((p, q, start, end, bend));
+            laid.push(Piece {
+                from: p,
+                to: q,
+                start,
+                end,
+                bend: after.is_some_and(|z| bends.contains(&zones[z])),
+                before,
+                after,
+            });
         }
         if laid.is_empty() {
             return Err(EditError::new(format!(
@@ -337,10 +372,15 @@ pub fn retie(tie: &Tie, road: &TieRoad, label: &str, mates: &[Tie]) -> Result<Ti
                 side.label()
             )));
         }
-        let mut runs_on = false;
-        for (p, q, start, end, bend) in &laid {
+        // The zone the piece before ended at, when the line went on round its corner.
+        let mut went_round: Option<usize> = None;
+        for piece in &laid {
+            let (p, q) = (piece.from, piece.to);
+            // (Only into the piece that starts at the same corner: one left out as too short
+            // between leaves a gap.)
+            let runs_on = went_round.is_some() && went_round == piece.before;
             let mut gap = !runs_on;
-            if let Some(c) = start.as_ref().filter(|_| tie.round && !runs_on) {
+            if let Some(c) = piece.start.as_ref().filter(|_| tie.round && !runs_on) {
                 for at in c.turn(false) {
                     place(at, gap, &mut points);
                     gap = false;
@@ -352,12 +392,12 @@ pub fn retie(tie: &Tie, road: &TieRoad, label: &str, mates: &[Tie]) -> Result<Ti
                 place(road.place(side, way, distance), gap, &mut points);
                 gap = false;
             }
-            runs_on = false;
-            if let Some(c) = end.as_ref().filter(|_| tie.round || *bend) {
+            went_round = None;
+            if let Some(c) = piece.end.as_ref().filter(|_| tie.round || piece.bend) {
                 for at in c.turn(true) {
                     place(at, false, &mut points);
                 }
-                runs_on = c.through;
+                went_round = piece.after.filter(|_| c.through);
             }
         }
     }
@@ -711,6 +751,20 @@ mod tests {
     /// every 0.25 m, is beyond the edge of every road (a hair's give), or beyond all a road builds.
     fn off_the_roads(points: &[LinePoint], roads: &[TieRoad]) {
         for run in runs(points) {
+            // No face a hair long, none that turns straight back.
+            for w in run.windows(3) {
+                let a = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
+                let b = [w[2][0] - w[1][0], w[2][1] - w[1][1]];
+                assert!(
+                    a[0] * a[0] + a[1] * a[1] >= SAME_PLACE * SAME_PLACE,
+                    "{w:?} has a face a hair long"
+                );
+                let turn = crate::math::portable::atan2(
+                    a[0] * b[1] - a[1] * b[0],
+                    a[0] * b[0] + a[1] * b[1],
+                );
+                assert!(turn.abs() < 170f64.to_radians(), "{w:?} turns back");
+            }
             for pair in run.windows(2) {
                 let length =
                     ((pair[1][0] - pair[0][0]).powi(2) + (pair[1][1] - pair[0][1]).powi(2)).sqrt();
@@ -990,6 +1044,26 @@ mod tests {
         let tie = Tie::along_all(1, RoadSide::Right, tied[0].length(), 3000);
         let made = retie(&tie, &tied[0], "wall", &[]).unwrap();
         assert_eq!(made.points.iter().filter(|p| p.gap).count(), 1);
+    }
+
+    /// An end put inside the mouth of a road that leaves on the line's side goes out to the
+    /// nearer edge of the mouth; on the closed side, or outside the mouth, it stays.
+    #[test]
+    fn an_end_put_in_an_opening_goes_to_its_nearer_edge() {
+        let tied = stage_of(&[&[(300, 100), (300, 40), (300, -40)]]);
+        let open = if tied[0].cuts(RoadSide::Right).is_empty() {
+            RoadSide::Left
+        } else {
+            RoadSide::Right
+        };
+        let (a, b) = tied[0].cuts(open)[0];
+        let side = TieSide::from(open);
+        assert_eq!(clear_of_openings(a + 1.0, &tied[0], side), a);
+        assert_eq!(clear_of_openings(b - 1.0, &tied[0], side), b);
+        assert_eq!(clear_of_openings(a - 1.0, &tied[0], side), a - 1.0);
+        assert_eq!(clear_of_openings(a + 1.0, &tied[0], TieSide::Both), a);
+        let closed = TieSide::from(open.other());
+        assert_eq!(clear_of_openings(a + 1.0, &tied[0], closed), a + 1.0);
     }
 
     #[test]

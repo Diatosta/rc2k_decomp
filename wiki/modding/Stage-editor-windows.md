@@ -405,6 +405,8 @@ whole-stage view.
 | Delete the line |  | deletes the right-clicked line (one undo step) |
 | Select the whole line |  | picks every point of the right-clicked line |
 | Wall along this road |  | a new wall line tied along the whole right-clicked road line, on the side clicked, 4 m from its edge (Apply builds it) |
+| Start the line here |  | the tied line being edited starts where its road was right-clicked (on the line or on its road) |
+| End the line here |  | the tied line being edited ends where its road was right-clicked (on the line or on its road) |
 
 **Light**
 

@@ -1832,7 +1832,7 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         } else if ui.is_mouse_clicked(MouseButton::Left) {
             super::lines::release(editor);
         } else {
-            super::lines::follow(editor, screen, at);
+            super::lines::follow(editor, screen, at, ui.io().key_ctrl());
         }
         return;
     }
@@ -1840,7 +1840,7 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         if ui.is_mouse_clicked(MouseButton::Right) {
             super::lines::cancel(editor);
         } else if ui.is_mouse_down(MouseButton::Left) {
-            super::lines::follow(editor, screen, at);
+            super::lines::follow(editor, screen, at, ui.io().key_ctrl());
         } else {
             super::lines::release(editor);
         }

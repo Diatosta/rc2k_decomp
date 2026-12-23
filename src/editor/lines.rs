@@ -1155,7 +1155,7 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
 }
 
 /// The window's pixels the mouse must be within to take a point or a curve.
-fn reach(ui_size: f32) -> f32 {
+pub(super) fn reach(ui_size: f32) -> f32 {
     REACH * ui_size / 13.0
 }
 
@@ -1272,10 +1272,11 @@ pub(super) fn dragging(editor: &Editor) -> bool {
     editor.lines.drag.is_some() || editor.lines.tie.drag.is_some()
 }
 
-/// The mouse moved with a press on a point: the chosen points follow it.
-pub(super) fn follow(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
+/// The mouse moved with a press on a point: the chosen points follow it (a tied line's end handle
+/// rounds to the step with `control` or the Snap switch).
+pub(super) fn follow(editor: &mut Editor, screen: &Screen, at: [f32; 2], control: bool) {
     if editor.lines.tie.drag.is_some() {
-        super::lines_tie_ui::follow(editor, screen, at);
+        super::lines_tie_ui::follow(editor, screen, at, control);
         return;
     }
     let Some(mut drag) = editor.lines.drag.take() else {
@@ -1623,6 +1624,9 @@ pub(super) fn menu_target(
         line_tool::press_point(&mut editor.lines.selected, k, false);
     } else if let Some(id) = curve
         && Some(id) != editor.lines.current
+        // (The road of the tied line being edited keeps that line chosen: its menu starts or
+        // ends the line there.)
+        && current(editor).and_then(|l| l.tie).is_none_or(|t| t.road != id)
     {
         choose_line(editor, id);
     }

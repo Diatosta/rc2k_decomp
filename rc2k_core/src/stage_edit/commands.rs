@@ -289,10 +289,12 @@ pub enum Cmd {
     TakeLineAway,
     SelectWholeLine,
     WallAlongRoad,
+    TieStartHere,
+    TieEndHere,
 }
 
 /// How many commands there are.
-pub const COUNT: usize = Cmd::WallAlongRoad as usize + 1;
+pub const COUNT: usize = Cmd::TieEndHere as usize + 1;
 
 use Group::{Camera, Edit, File, Interface, Light, Picture, Tools, View, Windows};
 
@@ -1025,6 +1027,20 @@ pub const TABLE: [Info; COUNT] = [
         Edit,
         None,
         "a new wall line tied to the road line being edited, along the whole road on the side clicked (Apply builds it)",
+    ),
+    edit(
+        Cmd::TieStartHere,
+        "Start the line here",
+        Edit,
+        None,
+        "the tied line being edited starts where its road was clicked (right-click the line or its road)",
+    ),
+    edit(
+        Cmd::TieEndHere,
+        "End the line here",
+        Edit,
+        None,
+        "the tied line being edited ends where its road was clicked (right-click the line or its road)",
     ),
 ];
 

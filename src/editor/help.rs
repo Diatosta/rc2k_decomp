@@ -367,9 +367,10 @@ const TOPICS: [Topic; 28] = [
             Block::Bullets(&[
                 "\"Along the road\" sets the road, its side or both sides, the stretch of road or the whole road, and the distance from its edge (from its sidewalk's outer edge where it has one).",
                 "A road line's right-click menu has \"Wall along this road\": a new wall tied along all of it, on the side clicked.",
-                "Three green circles on the road drag the start, the end and the distance.",
+                "Three green circles on the road drag the start, the end and the distance, each with its metres; the line's own points near an end drag that end, and G takes the end nearer the mouse. Go to puts the camera at an end.",
+                "Right-click a tied line, or its road while the line is chosen: \"Start the line here\" or \"End the line here\". An end put in a junction's opening goes to its nearer edge.",
                 "When the road is applied again the line is made again along it: moved sideways or up, the wall goes with it.",
-                "The line is cut where another road meets its road and at a ford: it stops short of them and goes on beyond.",
+                "The line is cut where another road leaves its road on its side and at a ford: it stops where the corner begins to turn, or goes round the corners when that is ticked.",
                 "Untie lets the points stay where they are, as a line of its own.",
             ]),
         ],
