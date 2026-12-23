@@ -2221,11 +2221,21 @@ mod tests {
             .collect()
     }
 
-    /// The side road closed with the wall line `wall` beside it, built again on the new stage as
-    /// the editor builds it after the Apply: the bar's east end corners, and how far each stands past
-    /// the wall's faces as built.
-    /// Also how far the wall as built stands off its own line at the bar, along the bar.
-    fn bar_on_wall(wall_line: Line) -> (Vec<Option<f64>>, f64) {
+    /// What `bar_on_wall` measures: for each of the bar's four end corners (the east end's, then
+    /// the west end's), how far it stands past the wall's faces going out; how far the wall as built
+    /// stands off its own line at the bar's east end; and how high the wall's foot stands above the
+    /// land anywhere near the bar's ends.
+    struct OnWall {
+        past: Vec<Option<f64>>,
+        moved: f64,
+        lift: f64,
+    }
+
+    /// The side road closed with the wall line `wall_line` beside it, as an owner does it: the
+    /// road's Apply (which lays the barrier, then the editor applies the wall again on the new
+    /// stage), then the wall's own Apply.
+    fn bar_on_wall(wall_line: Line) -> OnWall {
+        use super::super::line_tool;
         let Spec::Wall(wall) = wall_line.spec else {
             unreachable!()
         };
@@ -2240,31 +2250,28 @@ mod tests {
             walled_kit(vec![wall_line.clone()]),
         )
         .unwrap();
-        let built = &applied.laid.built.image;
-        let ground = Ground::new(built, |_| true);
-        let made = build_wall(
-            &wall_line,
-            &wall,
-            &ground,
-            built,
-            &|f| built.faces.get(f as usize).is_some_and(is_drawn),
-            &HashSet::new(),
-        )
-        .unwrap();
-        let mut with_wall = built.clone();
-        with_wall.points.extend(made.points.iter().copied());
-        with_wall.faces.extend(
-            made.faces
-                .iter()
-                .map(super::super::look::AddedFace::to_bytes),
+        let (mut image, mut session) = go_on(&applied);
+        let bar = bar_end(&image, true)
+            .into_iter()
+            .chain(bar_end(&image, false))
+            .collect::<Vec<_>>();
+        for _ in 0..2 {
+            let line = session.line(wall_line.id).unwrap().clone();
+            let made = line_tool::wall_made(&image, &session, &line, &wall).unwrap();
+            session
+                .apply_line(&mut image, line.id, &made, &Extras::default())
+                .unwrap();
+        }
+        assert_eq!(
+            bar_end(&image, true),
+            bar[..2],
+            "the bar as the road laid it"
         );
-        let corners = bar_end(built, true);
-        assert_eq!(corners.len(), 2, "{corners:?}");
-        let faces = uprights(&with_wall, wall.texture);
-        let mid = [
-            (corners[0][0] + corners[1][0]) / 2.0,
-            (corners[0][1] + corners[1][1]) / 2.0,
-        ];
+        assert_eq!(bar.len(), 4, "{bar:?}");
+        let faces = uprights(&image, wall.texture);
+        let mut past = past_faces(&bar[..2], [1.0, 0.0], &faces);
+        past.extend(past_faces(&bar[2..], [-1.0, 0.0], &faces));
+        let mid = [(bar[0][0] + bar[1][0]) / 2.0, (bar[0][1] + bar[1][1]) / 2.0];
         let own: Vec<_> = wall_line
             .points
             .windows(2)
@@ -2272,7 +2279,36 @@ mod tests {
             .collect();
         let to_built = past_faces(&[mid], [1.0, 0.0], &faces)[0].unwrap_or(0.0);
         let to_own = past_faces(&[mid], [1.0, 0.0], &own)[0].unwrap_or(0.0);
-        (past_faces(&corners, [1.0, 0.0], &faces), to_built - to_own)
+        // The wall's feet (the lower corners of its faces) near the bar's ends, against the land
+        // (the faces left of the stage but the bar's).
+        let bar_look = [BLOCK, BLOCK_TOP, BOARD_FRONT, BOARD_BACK];
+        let land = Ground::new(&image, |f| {
+            !session.is_removed(f)
+                && !bar_look.contains(&Look::of(&image.faces[f as usize]).texture)
+        });
+        let mut lift = 0.0f64;
+        for f in &image.faces {
+            if !is_drawn(f) || Look::of(f).texture != wall.texture {
+                continue;
+            }
+            let c = image.corners(f);
+            let low = c.iter().map(|p| p[1]).min().unwrap_or(0);
+            for p in c.iter().filter(|p| p[1] == low) {
+                let m = p.map(|v| f64::from(v) / f64::from(UNIT));
+                if bar
+                    .iter()
+                    .any(|e| ((e[0] - m[0]).powi(2) + (e[1] - m[2]).powi(2)).sqrt() < 1.5)
+                {
+                    let (height, _) = land.at(m[0], m[2]).expect("land under the wall");
+                    lift = lift.max(m[1] - height);
+                }
+            }
+        }
+        OnWall {
+            past,
+            moved: to_built - to_own,
+            lift,
+        }
     }
 
     /// A wall line of texture 0x50 through `points` (x, z in metres) east of the side road.
@@ -2292,17 +2328,27 @@ mod tests {
         line
     }
 
-    /// Each end corner at or past the wall's face, and no further past it than the bar's thickness
-    /// and a hand.
-    fn assert_meets(past: &[Option<f64>]) {
+    /// Each end corner of the east end (`east_only`) or of both at or past the wall's face, no
+    /// further past it than the bar's thickness and a hand, one corner of each end on it; and the
+    /// wall's foot on the land at the bar's ends, not lifted onto the bar's top.
+    fn assert_meets(on: &OnWall, east_only: bool) {
         let thick = f64::from(road_closed::BLOCK_THICKNESS) / 1000.0;
-        for p in past {
-            let p = p.expect("a corner's line meets the wall");
-            assert!((-0.01..=thick + 0.1).contains(&p), "{past:?}");
+        let ends = if east_only { 1 } else { 2 };
+        for end in on.past.chunks(2).take(ends) {
+            for p in end {
+                let p = p.expect("a corner's line meets the wall");
+                assert!((-0.01..=thick + 0.1).contains(&p), "{:?}", on.past);
+            }
+            assert!(
+                end.iter().flatten().any(|p| p.abs() < 0.01),
+                "one corner on the face: {:?}",
+                on.past
+            );
         }
         assert!(
-            past.iter().flatten().any(|p| p.abs() < 0.01),
-            "one corner on the face: {past:?}"
+            on.lift < 0.01,
+            "the wall's foot {} m over the land",
+            on.lift
         );
     }
 
@@ -2323,7 +2369,7 @@ mod tests {
         // 1 in 2 (about 27 degrees) off the road's way, crossing the bar's middle line at `x`.
         let lean = 0.5 * 10.0;
         let wall = east_wall(&[(x - lean, z - 10.0), (x + lean, z + 10.0)], false);
-        assert_meets(&bar_on_wall(wall).0);
+        assert_meets(&bar_on_wall(wall), true);
     }
 
     #[test]
@@ -2333,7 +2379,7 @@ mod tests {
         let x = 160.0 + edge + 4.0;
         // A corner pointing at the road, right at the bar's middle line.
         let wall = east_wall(&[(x + 6.0, z - 10.0), (x, z), (x + 6.0, z + 10.0)], false);
-        assert_meets(&bar_on_wall(wall).0);
+        assert_meets(&bar_on_wall(wall), true);
     }
 
     #[test]
@@ -2342,9 +2388,21 @@ mod tests {
         let edge = settings(false).first.half_width as f64 / 1000.0;
         let x = 160.0 + edge + 4.3;
         let snapped = east_wall(&[(x, z - 20.0), (x, z + 20.0)], true);
-        let (past, moved) = bar_on_wall(snapped);
-        assert_meets(&past);
+        let on = bar_on_wall(snapped);
+        assert_meets(&on, true);
         // The wall was moved off its own line by the snap: the bar meets it where it was built.
-        assert!(moved.abs() > 0.05, "{moved}");
+        assert!(on.moved.abs() > 0.05, "{}", on.moved);
+    }
+
+    #[test]
+    fn a_hedge_tied_along_the_road_meets_both_ends_on_the_land_after_the_road_and_the_wall_apply() {
+        use super::super::lines_tie::{Tie, TieSide};
+        // A hedge tied along both sides of the side road, 3 m from its edges, as on Mod Track.
+        let mut hedge = east_wall(&[], false);
+        if let Spec::Wall(w) = &mut hedge.spec {
+            w.height = 1500;
+        }
+        hedge.tie = Some(Tie::along_all(2, TieSide::Both, 70.0, 3000));
+        assert_meets(&bar_on_wall(hedge), false);
     }
 }

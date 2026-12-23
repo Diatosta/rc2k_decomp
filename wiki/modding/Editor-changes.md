@@ -75,6 +75,7 @@ The original game has no editor: all of it is new. What changed in play is on
 - **New line buttons** (Road, Wall, Poles, Stream) start a line at the next click, wherever it lands: [Laying and editing a line](Stage-editor-lines#laying-and-editing-a-line).
 - **A new wall snaps on new land**: its reach is the size of the land's faces, and a point with no corner in reach is laid where it is: [Solid walls and the ground under them](Stage-editor-lines#solid-walls-and-the-ground-under-them).
 - **Deleting a wall or stream line puts back the ground it cut**, in whatever order lines are deleted; a cut face with a piece edited by hand stays away with its pieces: [Solid walls and the ground under them](Stage-editor-lines#solid-walls-and-the-ground-under-them).
+- **Lines keep to the land**: a wall's or a line's foot never stands on a block's top (a thick wall's, a closed road's bar), so a hedge meeting a barrier stays on the ground: [the foot follows the ground](Stage-editor-lines#solid-walls-and-the-ground-under-them).
 
 ## Roads
 

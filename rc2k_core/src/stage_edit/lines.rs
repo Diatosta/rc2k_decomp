@@ -1521,6 +1521,68 @@ impl Ground {
     }
 }
 
+/// How much lower, in metres, a corner of an upright face is than another for that one to be on
+/// its top.
+const TOP_ABOVE: f64 = 0.001;
+
+/// The faces of `image` that are the tops of blocks (a thick wall's, a closed road's bar): faces
+/// flat enough to be ground (`Ground`), not driven on, each of whose corners tops an upright face
+/// (the upright has a corner lower). A line's foot stands on the land under a block, not on its
+/// top: a wall that meets a block or crosses it goes on along the land (the game's own ground
+/// that is not driven on is not on top of upright faces).
+pub fn block_tops(image: &CourseImage) -> std::collections::HashSet<u32> {
+    let unit = f64::from(UNIT);
+    let share = |c: &[[f64; 3]]| -> Option<f64> {
+        let (a, b, d) = (c.first()?, c.get(1)?, c.get(2)?);
+        let (u, w) = (
+            [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+            [d[0] - a[0], d[1] - a[1], d[2] - a[2]],
+        );
+        let n = [
+            u[1] * w[2] - u[2] * w[1],
+            u[2] * w[0] - u[0] * w[2],
+            u[0] * w[1] - u[1] * w[0],
+        ];
+        let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        (length > 0.0).then(|| n[1].abs() / length)
+    };
+    let mut tops: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    let mut flat: Vec<u32> = Vec::new();
+    for (n, face) in image.faces.iter().enumerate() {
+        if !is_drawn(face) {
+            continue;
+        }
+        let numbers = image.corner_numbers(face);
+        let c: Vec<[f64; 3]> = numbers
+            .iter()
+            .map(|&p| image.points[p as usize].map(|v| f64::from(v) / unit))
+            .collect();
+        let Some(share) = share(&c) else {
+            continue;
+        };
+        if share >= GROUND_SHARE {
+            if Look::of(face).switches & NOT_DRIVEN_ON != 0 {
+                flat.push(n as u32);
+            }
+            continue;
+        }
+        let lowest = c.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+        for (&p, at) in numbers.iter().zip(&c) {
+            if at[1] > lowest + TOP_ABOVE {
+                tops.insert(p);
+            }
+        }
+    }
+    flat.into_iter()
+        .filter(|&n| {
+            image
+                .corner_numbers(&image.faces[n as usize])
+                .iter()
+                .all(|p| tops.contains(p))
+        })
+        .collect()
+}
+
 /// What building a line makes: new points, then the faces over them (numbered from the course's
 /// point count) and what is to be told.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -3098,6 +3160,45 @@ mod tests {
             }
             .fingerprint()
         );
+    }
+
+    #[test]
+    fn a_block_s_top_is_not_ground_for_a_line_s_foot() {
+        let image = straight(8, 0, 0);
+        let ground = Ground::new(&image, |_| true);
+        let l = line(&[(10_000, 100), (30_000, 100)]);
+        let Spec::Wall(f) = l.spec else {
+            unreachable!()
+        };
+        let block = Wall {
+            snap: false,
+            thickness: 2_000,
+            top_texture: 9,
+            ..f
+        };
+        let none = std::collections::HashSet::new();
+        let made = build_wall(&l, &block, &ground, &image, &all, &none).unwrap();
+        let mut with = image.clone();
+        with.points.extend(made.points.iter().copied());
+        with.faces
+            .extend(made.faces.iter().map(AddedFace::to_bytes));
+        let tops = block_tops(&with);
+        let of_top: std::collections::HashSet<u32> = (0..with.faces.len() as u32)
+            .filter(|&n| {
+                let face = &with.faces[n as usize];
+                is_drawn(face) && Look::of(face).texture == 9
+            })
+            .collect();
+        assert!(!of_top.is_empty());
+        // The block's top, and nothing of the ground (not even where it is not driven on).
+        assert_eq!(tops, of_top);
+        let mut off_road = image.clone();
+        for face in &mut off_road.faces {
+            let mut look = Look::of(face);
+            look.switches |= NOT_DRIVEN_ON;
+            look.put(face);
+        }
+        assert!(block_tops(&off_road).is_empty());
     }
 
     #[test]

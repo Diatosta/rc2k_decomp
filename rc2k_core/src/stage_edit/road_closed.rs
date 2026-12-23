@@ -618,8 +618,10 @@ fn wall_paths(
             .position(|(l, _)| l.id == id)
             .map(|k| &worked[k])
     };
-    // The stage is new: each drawn face of it may be cut by a wall built on it again.
-    let cuttable = |f: u32| image.faces.get(f as usize).is_some_and(is_drawn);
+    // The stage is new: each drawn face of it but the tops of blocks may be cut by a wall built on
+    // it again (`line_tool::cuttable`).
+    let tops = lines::block_tops(image);
+    let cuttable = |f: u32| !tops.contains(&f) && image.faces.get(f as usize).is_some_and(is_drawn);
     let mut out = Vec::new();
     for line in walls {
         match wall_path(line, walls, road_of, image, &cuttable) {
