@@ -30,7 +30,17 @@ pub fn is_open() -> bool {
 static TEXT_INPUT: AtomicBool = AtomicBool::new(false);
 
 pub fn toggle() -> bool {
-    !OPEN.fetch_xor(true, Ordering::Relaxed)
+    let open = !OPEN.fetch_xor(true, Ordering::Relaxed);
+    if open {
+        // The UI is given no event while it is hidden: a key let go meanwhile (the Escape that
+        // closed the stage editor) would still be down for it.
+        with_gui(|gui| {
+            let io = gui.context.io_mut();
+            io.clear_input_keys();
+            io.clear_input_mouse();
+        });
+    }
+    open
 }
 
 pub fn view_drawn(frame: &Frame, scene: &crate::scene::owner::Scene) {
