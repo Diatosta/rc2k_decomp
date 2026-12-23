@@ -1,5 +1,5 @@
 id = "track_mod"
-name = "track_mod"
+name = "Mod Track"
 version = "0.1.0"
-author = "the stage editor"
-description = "Stage edits made with the stage editor."
+author = "Diatosta"
+description = "A whole stage made with the stage editor."
