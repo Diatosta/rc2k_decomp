@@ -138,6 +138,10 @@ pub struct LinePoint {
     /// follows the points around it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub land: Option<PointLand>,
+    /// For the first or last point of a secondary road that ends on another road: the road is
+    /// closed to cars there by a barrier across it (`road_closed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<super::road_closed::Closed>,
 }
 
 impl LinePoint {
@@ -161,6 +165,7 @@ impl LinePoint {
             attach: None,
             free: false,
             land: None,
+            closed: None,
         }
     }
 
@@ -226,6 +231,9 @@ pub struct Wall {
         skip_serializing_if = "super::wall_pattern::Pattern::is_plain"
     )]
     pub pattern: super::wall_pattern::Pattern,
+    /// A row of boards on a block's top, along its far edge (`wall_board`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<super::wall_board::WallBoard>,
 }
 
 impl Wall {
@@ -281,6 +289,7 @@ impl Default for Wall {
             turned: false,
             more: [WallBand::default(); MORE_BANDS],
             pattern: super::wall_pattern::Pattern::default(),
+            board: None,
         }
     }
 }
@@ -1718,12 +1727,133 @@ pub fn free_runs(followed: &super::lines_follow::Followed) -> Vec<Vec<[f64; 2]>>
     runs
 }
 
+/// How far, in metres, a bar's skirt reaches below the lowest ground under it.
+const SINK_MARGIN: f64 = 0.2;
+/// How far apart, in metres, the ground under a bar is looked at for its skirt.
+const SINK_SAMPLE: f64 = 0.25;
+/// How far in from a bar's ends, in metres, the ground is looked at: an end against another wall's
+/// face would find that wall's top.
+const SINK_INSET: f64 = 0.01;
+
+/// Whether `fence` is a bar: a block with a board on it (`Wall::board`), as a Road Closed barrier.
+pub fn is_bar(fence: &Wall) -> bool {
+    fence.thickness > 0 && fence.board.is_some()
+}
+
+/// How far below a bar's feet its skirt goes: the bar stands from `ends[0]` (its foot at the height
+/// `feet[0]`) straight to `ends[1]` (`feet[1]`), and the skirt reaches `SINK_MARGIN` below the
+/// lowest the ground under it falls from that line, so no gap shows under the bar where the ground
+/// falls away. Refused where there is no ground under the bar.
+pub fn bar_sink(ends: [[f64; 2]; 2], feet: [f64; 2], ground: &Ground) -> Result<f64, EditError> {
+    let length = distance(ends[0], ends[1]);
+    let inset = SINK_INSET.min(length / 2.0);
+    let count = ((length / SINK_SAMPLE).ceil() as usize).max(1);
+    let mut deepest = 0.0f64;
+    for k in 0..=count {
+        let along = (length * k as f64 / count as f64).clamp(inset, length - inset);
+        let t = if length > 0.0 { along / length } else { 0.0 };
+        let at = [
+            ends[0][0] + (ends[1][0] - ends[0][0]) * t,
+            ends[0][1] + (ends[1][1] - ends[0][1]) * t,
+        ];
+        let Some((height, _)) = ground.at(at[0], at[1]) else {
+            return Err(EditError::new(format!(
+                "no ground under the bar at {:.2}, {:.2}",
+                at[0], at[1]
+            )));
+        };
+        let foot = feet[0] + (feet[1] - feet[0]) * t;
+        deepest = deepest.max(foot - height);
+    }
+    Ok(deepest + SINK_MARGIN)
+}
+
+/// A bar (`is_bar`): one straight block from the line's first point to its last (the points between
+/// are passed over), its foot a straight line between the heights there (the points' own, or the
+/// ground's), the board on its top. Under it a skirt of its first picture goes down below the ground
+/// (`bar_sink`), so the bar sinks into whatever is below it and its pictures keep their size. The
+/// ground is cut along the bar's foot only when it is `solid` (the skirt never is).
+fn build_bar(
+    line: &Line,
+    fence: &Wall,
+    ground: &Ground,
+    image: &CourseImage,
+    cuttable: &dyn Fn(u32) -> bool,
+    named: &std::collections::HashSet<u32>,
+) -> Result<Made, EditError> {
+    if let Some(why) = line.problem() {
+        return Err(EditError::new(why));
+    }
+    let (Some(first), Some(last)) = (line.points.first(), line.points.last()) else {
+        return Err(EditError::new(format!("{} has no points", line.label())));
+    };
+    let ends = [first.metres(), last.metres()];
+    let feet = [
+        point_height(line, ground, first)?,
+        point_height(line, ground, last)?,
+    ];
+    let sink = bar_sink(ends, feet, ground)
+        .map_err(|e| EditError::new(format!("{}: {}", line.label(), e.0)))?;
+    let straight = |feet: [f64; 2]| Line {
+        points: ends
+            .iter()
+            .zip(feet)
+            .map(|(at, foot)| LinePoint {
+                height: Some((foot * MM).round() as i32),
+                smooth: false,
+                ..LinePoint::new((at[0] * MM).round() as i32, (at[1] * MM).round() as i32)
+            })
+            .collect(),
+        tie: None,
+        ..line.clone()
+    };
+    let bar = Wall {
+        snap: false,
+        ..*fence
+    };
+    let mut made = build_wall_body(&straight(feet), &bar, ground, image, cuttable, named)?;
+    let skirt = Wall {
+        height: (sink * MM).round() as i32,
+        solid: false,
+        snap: false,
+        more: [WallBand::default(); MORE_BANDS],
+        board: None,
+        ..*fence
+    };
+    let under = build_wall_body(
+        &straight([feet[0] - sink, feet[1] - sink]),
+        &skirt,
+        ground,
+        image,
+        &|_| false,
+        named,
+    )?;
+    join(image.points.len() as u32, &mut made, under);
+    Ok(made)
+}
+
+/// A run of a wall line: a bar (`build_bar`) or a fence (`build_wall_body`).
+fn build_wall_run(
+    line: &Line,
+    fence: &Wall,
+    ground: &Ground,
+    image: &CourseImage,
+    cuttable: &dyn Fn(u32) -> bool,
+    named: &std::collections::HashSet<u32>,
+) -> Result<Made, EditError> {
+    if is_bar(fence) {
+        build_bar(line, fence, ground, image, cuttable, named)
+    } else {
+        build_wall_body(line, fence, ground, image, cuttable, named)
+    }
+}
+
 /// The faces of a fence line: for each piece between two posts an upright two-sided face (the
 /// picture) from the ground up by the height, and with `solid` a wall for the car: the ground faces
 /// beside the edges the line runs along get the wall bits, and the faces it crosses elsewhere are cut
 /// along it (`lines_cut`). `cuttable` says which faces of
 /// the course may be cut, `named` holds the faces the markers name as their ground.
-fn build_wall_run(
+fn build_wall_body(
     line: &Line,
     fence: &Wall,
     ground: &Ground,
@@ -1869,6 +1999,18 @@ fn build_wall_run(
             };
             made.faces.push(unlit(look, n));
         }
+        if let Some(board) = fence.board {
+            boards(
+                &block,
+                bands.tops.len(),
+                fence.turned,
+                &board,
+                first,
+                &mut made,
+                unlit,
+            )
+            .map_err(|e| EditError::new(format!("{}: {}", line.label(), e.0)))?;
+        }
     } else {
         // The feet, then each band's top, as one row of points each.
         let mut rows: Vec<Vec<u32>> = vec![
@@ -1959,6 +2101,78 @@ fn build_wall_run(
         tell_cut(line, cut, &mut made);
     }
     Ok(made)
+}
+
+/// The board (`wall_board`) on `block`'s top, on its far edge: the left side's when the wall is read
+/// from the right of the way its line runs, the right side's when `turned`. The board is two faces
+/// of its own, the front read from the near side and the back from the far side, so that neither
+/// picture is ever seen mirrored. `bands` is the block's count of bands; the points are
+/// numbered from `first`.
+fn boards(
+    block: &super::thick_wall::Block,
+    bands: usize,
+    turned: bool,
+    board: &super::wall_board::WallBoard,
+    first: u32,
+    made: &mut Made,
+    face: impl Fn(Look, [u32; 4]) -> AddedFace,
+) -> Result<(), EditError> {
+    if board.height <= 0 || board.length <= 0 {
+        return Err(EditError::new("a wall's boards are above 0 high and long"));
+    }
+    // The points of each foot: the left side's from the foot up, then the right side's.
+    let stride = 2 * (bands + 1);
+    let feet = block.points.len() / stride;
+    let top = if turned { 2 * bands + 1 } else { bands };
+    let unit = f64::from(UNIT);
+    let far: Vec<[f64; 3]> = (0..feet)
+        .map(|k| {
+            let p = block.points[stride * k + top];
+            [
+                f64::from(p[0]) / unit,
+                f64::from(p[1]) / unit,
+                f64::from(p[2]) / unit,
+            ]
+        })
+        .collect();
+    let high = f64::from(board.height) / MM;
+    let look = Look {
+        kind: board.order,
+        switches: NOT_DRIVEN_ON,
+        ..Look::default()
+    };
+    let at = board.at.map(|mm| f64::from(mm) / MM);
+    if let Some((a, b)) = super::wall_board::ends(&far, f64::from(board.length) / MM, at) {
+        let base = first + made.points.len() as u32;
+        for p in [a, b] {
+            made.points.push([fixed(p[0]), fixed(p[1]), fixed(p[2])]);
+            made.points
+                .push([fixed(p[0]), fixed(p[1] + high), fixed(p[2])]);
+        }
+        let (foot_a, top_a, foot_b, top_b) = (base, base + 1, base + 2, base + 3);
+        // Corners listed top left, top right, bottom left, bottom right as seen from the side the
+        // face is drawn from: walking from a to b, the right-hand side.
+        let (front, back) = (
+            [top_a, top_b, foot_a, foot_b],
+            [top_b, top_a, foot_b, foot_a],
+        );
+        let (front, back) = if turned { (back, front) } else { (front, back) };
+        made.faces.push(face(
+            Look {
+                texture: board.front,
+                ..look
+            },
+            front,
+        ));
+        made.faces.push(face(
+            Look {
+                texture: board.back,
+                ..look
+            },
+            back,
+        ));
+    }
+    Ok(())
 }
 
 /// What is to be told of the ground a solid wall line cut: nothing cut (the wall is not solid), or

@@ -849,6 +849,7 @@ impl WallKind {
             one_sided,
             top: None,
             layers,
+            board: None,
         };
         if let Err(why) = preset.check() {
             return no(why.0);

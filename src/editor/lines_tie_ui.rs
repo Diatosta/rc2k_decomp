@@ -123,6 +123,26 @@ pub(super) fn roads(editor: &mut Editor) -> Result<Worked, String> {
     found
 }
 
+/// The closed roads whose barrier may end at the wall line `line` as it runs now
+/// (`road_closed::barriers_meeting`), with the stage's roads as last applied: their labels. None when
+/// the roads cannot be worked out (their own Apply tells why).
+pub(super) fn barriers_meeting(editor: &mut Editor, line: &Line) -> Vec<String> {
+    let Ok(worked) = roads(editor) else {
+        return Vec::new();
+    };
+    let set = road_set(editor);
+    let list: Vec<(&Line, &TieRoad)> = set
+        .iter()
+        .filter_map(|(l, _)| {
+            worked
+                .iter()
+                .find(|(id, _)| *id == l.id)
+                .map(|(_, road)| (l, road))
+        })
+        .collect();
+    rc2k_core::stage_edit::road_closed::barriers_meeting(line, &list)
+}
+
 /// The stage's roads worked out for a stream to meet, each with its name (none when the stage has no
 /// road line): refused, with the reason, when they cannot be worked out.
 pub(super) fn roads_for_stream(editor: &Editor) -> Result<Vec<(String, TieRoad)>, String> {

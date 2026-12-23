@@ -129,8 +129,9 @@ There are three lists.
 | Stone walls | Stone wall, Stone wall block |
 | Hedges | Hedge, Low hedge, Mixed hedge, Hedge block |
 | Tree walls | Pine wall, Dense pine wall, Spruce wall, Low spruce wall, Spruce wall with a white foot, Tall spruce wall |
+| Barriers | Road closed (the game's concrete bar with one Road Closed board on top, one straight block from the line's first point to its last; see [A road closed to cars](Stage-editor-junctions#a-road-closed-to-cars)) |
 
-The two blocks are laid as blocks, the others as thin walls with their layers piled up. A look whose pictures the stage lacks is added only by a click on it.
+The blocks (the two of the stone wall and the hedge, and Road closed) are laid as blocks, the others as thin walls with their layers piled up. A look whose pictures the stage lacks is added only by a click on it.
 
 **From the game's stages**: the walls of every stage of the game, read from your install the first time the section is shown (the program brings none of them). They are listed by the rally's region and then by stage; open a stage's header to see its looks.
 
@@ -223,6 +224,7 @@ columns = [{ texture = "game:2017", order = 1 }, { texture = "game:2016", order 
 | `solid` | no (true) | |
 | `one_sided` | no (false) | Only without a thickness. |
 | `top` | no | A picture; only with a thickness. |
+| `board` | no | Only with a thickness: the wall is a bar, one straight block from the line's first point to its last, sunk below the ground, with one board on its far edge, `{ front = <picture>, back = <picture>, height = <mm>, length = <mm> }`; the two pictures have the same `order`, `height` 1 to 20000, `length` 500 to 200000. |
 | `[[preset.layer]]` | at least one | 1 to 4 layers from the ground up, each with a `height` (millimetres, 1 to 20000; all together less than 20000) and `columns` (1 to 4 pictures; every layer has the same number). |
 
 A picture is one of:

@@ -18,6 +18,7 @@ use super::look::Look;
 use super::new_stage::{self, FlatSpec, HEIGHT, RUN_OUT, RUN_UP};
 use super::road_attach;
 use super::road_carry::{self, Carried};
+use super::road_closed::{self, ClosedKit};
 use super::road_gates::{self, GateKit};
 use super::road_line::{self, Built, Road};
 use super::road_looks::{Textures, strip_look};
@@ -292,8 +293,9 @@ pub struct Laid {
 pub struct Inputs {
     pub now: Vec<(Line, Road)>,
     pub was: Option<Vec<(Line, Road)>>,
-    /// The posts of the gates (`road_gates`), for the roads whose main road has them.
-    pub gates: Option<GateKit>,
+    /// What the gates and the barriers of closed roads are made of; none for a preview of the
+    /// roads, which builds the roads alone.
+    pub kits: Option<Kits>,
     /// The pictures of the stage's textures, which junctions laid as patches show parts of.
     pub pictures: PictureRecords,
     /// The roads the places where roads meet were told run through them.
@@ -305,7 +307,7 @@ impl Inputs {
     pub fn build_now(&self, work: &RoadWork) -> Result<Built, EditError> {
         build_gated(
             &self.now,
-            self.gates.as_ref(),
+            self.kits.as_ref(),
             &self.told,
             &self.pictures,
             work,
@@ -318,7 +320,7 @@ impl Inputs {
         let was = self.was.as_ref()?;
         Some(build_gated(
             was,
-            self.gates.as_ref(),
+            self.kits.as_ref(),
             &self.told,
             &self.pictures,
             work,
@@ -326,23 +328,53 @@ impl Inputs {
     }
 }
 
+/// What the gates and the barriers of closed roads are made of on a stage.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Kits {
+    /// The posts of the gates (`road_gates`), for the roads whose main road has them.
+    pub gates: Option<GateKit>,
+    /// The barriers of the roads closed to cars (`road_closed`), for the roads that have them.
+    pub closed: Option<ClosedKit>,
+}
+
+/// A road closed to cars is built with no barrier to make it of.
+const NO_BARRIER_KIT: &str = "a road is closed to cars but the barrier's look is not given";
+
 /// The stage `roads` build, with the main road's gates when it has them and the posts to make them of
-/// are given (`kit`; a preview of the roads has none).
+/// are given, and the barriers of the roads closed to cars (refused when `kits` has none for them).
+/// With no `kits` (a preview) the roads alone.
 fn build_gated(
     roads: &[(Line, Road)],
-    kit: Option<&GateKit>,
+    kits: Option<&Kits>,
     told: &[PlaceOverride],
     pictures: &PictureRecords,
     work: &RoadWork,
 ) -> Result<Built, EditError> {
     let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
     let mut built = road_line::build_stage_pictured(&refs, told, work, pictures)?;
-    if let (Some(kit), Some((_, main))) = (kit, roads.iter().find(|(_, r)| r.main))
+    let Some(kits) = kits else {
+        return Ok(built);
+    };
+    if let (Some(kit), Some((_, main))) = (&kits.gates, roads.iter().find(|(_, r)| r.main))
         && main.gates
     {
         road_gates::place(&mut built.image, kit, main.first.half_width)?;
     }
+    if road_closed::any_closed(roads.iter().map(|(l, _)| l)) {
+        let kit = kits
+            .closed
+            .as_ref()
+            .ok_or_else(|| EditError::new(NO_BARRIER_KIT))?;
+        let notes = road_closed::place(&mut built, &refs, told, kit)?;
+        built.notes.extend(notes);
+    }
     Ok(built)
+}
+
+/// Whether an Apply of line `applied` needs the barriers of closed roads, and whether with cones.
+pub fn needs_closed_kit(lines: &[Line], applied: u32) -> Option<bool> {
+    let (roads, _) = roads_to_lay(lines, applied);
+    road_closed::any_closed(&roads).then(|| road_closed::wants_cones(&roads))
 }
 
 /// Whether an Apply of line `applied` needs the posts of the gates: the main road has them now, or
@@ -363,7 +395,7 @@ pub struct Plan {
     was_main: Option<Road>,
     road: Road,
     new_ground: Look,
-    gates: Option<GateKit>,
+    kits: Kits,
     pictures: PictureRecords,
     /// What the last Apply laid is kept with the stage: it need not be built again.
     has_laid: bool,
@@ -381,7 +413,7 @@ impl Plan {
             now: self.now.clone(),
             was: (self.was_main.is_some() && !self.has_laid && !self.bare)
                 .then(|| self.was.clone()),
-            gates: self.gates.clone(),
+            kits: Some(self.kits.clone()),
             pictures: self.pictures.clone(),
             told: self.told.clone(),
         }
@@ -390,7 +422,8 @@ impl Plan {
 
 /// The Apply of road line `applied` worked out up to the build. The textures the looks need are
 /// added to `textures` (also when the roads are refused). `has_laid`: the stage keeps what its last
-/// Apply laid (`lay_from`'s `laid`); `gates` are the posts of the gates (`needs_gate_kit`). Refused
+/// Apply laid (`lay_from`'s `laid`); `kits` are the posts of the gates (`needs_gate_kit`) and the
+/// barriers of closed roads (`needs_closed_kit`). Refused
 /// with the reason.
 pub fn plan(
     image: &CourseImage,
@@ -398,12 +431,12 @@ pub fn plan(
     textures: &mut Textures,
     applied: u32,
     has_laid: bool,
-    gates: Option<GateKit>,
+    kits: Kits,
 ) -> Result<Plan, String> {
     if !has_laid && session.lines().iter().any(|l| l.built_from.is_some()) {
         return Err(NO_RECORD.to_owned());
     }
-    plan_of(image, session, textures, applied, has_laid, gates, false)
+    plan_of(image, session, textures, applied, has_laid, kits, false)
 }
 
 /// `plan` for laying the stage again from its lines alone (`lay_bare`): no record of what the
@@ -413,9 +446,9 @@ pub fn plan_bare(
     session: &Session,
     textures: &mut Textures,
     applied: u32,
-    gates: Option<GateKit>,
+    kits: Kits,
 ) -> Result<Plan, String> {
-    plan_of(image, session, textures, applied, false, gates, true)
+    plan_of(image, session, textures, applied, false, kits, true)
 }
 
 fn plan_of(
@@ -424,7 +457,7 @@ fn plan_of(
     textures: &mut Textures,
     applied: u32,
     has_laid: bool,
-    gates: Option<GateKit>,
+    kits: Kits,
     bare: bool,
 ) -> Result<Plan, String> {
     if !new_stage::made_here(image) {
@@ -437,6 +470,10 @@ fn plan_of(
     };
     let now = turned_now(&roads, textures);
     let was = turned_before(&roads, textures);
+    // A road closed to cars where it may not be is refused before anything is built.
+    if let Some(why) = now.iter().find_map(|(l, r)| road_closed::problem(l, r)) {
+        return Err(why);
+    }
     let was_main = was
         .iter()
         .find(|(l, _)| l.id == main_line.id)
@@ -457,7 +494,7 @@ fn plan_of(
         new_ground,
         has_laid,
         bare,
-        gates,
+        kits,
         pictures: textures.picture_records(),
         told: session.junctions().to_vec(),
     })
@@ -550,9 +587,9 @@ pub fn lay(
     textures: &mut Textures,
     applied: u32,
     laid: Option<CourseImage>,
-    gates: Option<GateKit>,
+    kits: Kits,
 ) -> Result<Laid, String> {
-    let plan = plan(image, session, textures, applied, laid.is_some(), gates)?;
+    let plan = plan(image, session, textures, applied, laid.is_some(), kits)?;
     let inputs = plan.inputs();
     let work = RoadWork::new();
     let built = inputs.build_now(&work).map_err(|e| e.0)?;
@@ -824,6 +861,7 @@ mod tests {
     use super::super::edits::Base;
     use super::super::image::{FaceBytes, Point, is_drawn};
     use super::super::lines::{Ground, LinePoint, Wall, build_wall};
+    use super::super::look::{WALL_A, WALL_B};
     use super::*;
     use crate::race::extended_course::ExtraTexture;
     use crate::race::faces::BYTE_TEXTURES;
@@ -963,7 +1001,7 @@ mod tests {
         extras: Vec<ExtraTexture>,
         id: u32,
     ) -> Result<Applied, String> {
-        apply_laid(image, session, records, extras, id, None, None)
+        apply_laid(image, session, records, extras, id, None, Kits::default())
     }
 
     /// An Apply with the gates' posts, after `before` (the Apply the stage came from, if any: its
@@ -973,13 +1011,21 @@ mod tests {
         session: &Session,
         before: Option<&Applied>,
         id: u32,
-        kit: Option<GateKit>,
+        kits: Kits,
     ) -> Result<Applied, String> {
         let laid = before.map(|b| {
             let kept = b.finished.side.as_ref().unwrap().laid.clone().unwrap();
             CourseImage::parse_file(&kept).unwrap().0
         });
-        apply_laid(image, session, &[], Vec::new(), id, laid, kit)
+        apply_laid(image, session, &[], Vec::new(), id, laid, kits)
+    }
+
+    /// The kits of an Apply with the gates' posts `kit` and no closed road.
+    fn gated(kit: GateKit) -> Kits {
+        Kits {
+            gates: Some(kit),
+            closed: None,
+        }
     }
 
     /// An Apply with what the stage's last Apply laid (`laid`) kept with it.
@@ -990,7 +1036,7 @@ mod tests {
         extras: Vec<ExtraTexture>,
         id: u32,
         laid: Option<CourseImage>,
-        kit: Option<GateKit>,
+        kits: Kits,
     ) -> Result<Applied, String> {
         let mut base = vec![0u32; BYTE_TEXTURES];
         for (n, kind) in base.iter_mut().enumerate() {
@@ -1003,7 +1049,7 @@ mod tests {
             extras: &mut extras,
             listed: &[],
         };
-        let laid = lay(image, session, &mut textures, id, laid, kit)?;
+        let laid = lay(image, session, &mut textures, id, laid, kits)?;
         let label = session.line(id).map(Line::label).unwrap_or_default();
         let carried = Extras {
             textures: extras.clone(),
@@ -1151,7 +1197,7 @@ mod tests {
             split: post(41),
         };
         let (image, session) = stage(vec![curved()]);
-        let first = apply_gated(&image, &session, None, 1, Some(kit.clone())).unwrap();
+        let first = apply_gated(&image, &session, None, 1, gated(kit.clone())).unwrap();
         // Two posts at the start line, at each split and at the finish line.
         let made = posts(&first.laid.built.image);
         let splits = first.laid.built.splits;
@@ -1165,7 +1211,7 @@ mod tests {
         assert!(yaws[0].wrapping_add(128).abs_diff(yaws[2]) < 64);
         // Applied again with nothing moved: the posts are the road's, none is hand work.
         let (image, session) = go_on(&first);
-        let again = apply_gated(&image, &session, Some(&first), 1, Some(kit.clone())).unwrap();
+        let again = apply_gated(&image, &session, Some(&first), 1, gated(kit.clone())).unwrap();
         assert_eq!(again.laid.carried.objects, 0, "{:?}", again.laid.carried);
         assert_eq!(posts(&again.laid.built.image).len(), made.len());
         // A post the player moved stays where it was put; the road's own is not made twice.
@@ -1183,7 +1229,7 @@ mod tests {
                 &[(point as u32, [was[0] + 5 * UNIT, was[1], was[2]])],
             )
             .unwrap();
-        let after = apply_gated(&image, &session, Some(&first), 1, Some(kit.clone())).unwrap();
+        let after = apply_gated(&image, &session, Some(&first), 1, gated(kit.clone())).unwrap();
         assert_eq!(after.laid.carried.objects, 1, "{:?}", after.laid.carried);
         assert_eq!(posts(&after.laid.built.image).len(), made.len() - 1 + 1);
         // Gates off: the posts the line made are taken away, none is carried.
@@ -1194,7 +1240,7 @@ mod tests {
         off.spec = Spec::Road(Road { gates: false, ..r });
         let (mut image, mut session) = go_on(&first);
         session.set_lines(&mut image, vec![off]);
-        let gone = apply_gated(&image, &session, Some(&first), 1, Some(kit)).unwrap();
+        let gone = apply_gated(&image, &session, Some(&first), 1, gated(kit)).unwrap();
         assert!(posts(&gone.laid.built.image).is_empty());
         assert_eq!(gone.laid.carried.objects, 0);
     }
@@ -1261,7 +1307,16 @@ mod tests {
         session.set_lines(&mut image, lines);
         let kept = first.finished.side.as_ref().unwrap().laid.clone().unwrap();
         let laid = CourseImage::parse_file(&kept).unwrap().0;
-        let again = apply_laid(&image, &session, &[], Vec::new(), 1, Some(laid), None).unwrap();
+        let again = apply_laid(
+            &image,
+            &session,
+            &[],
+            Vec::new(),
+            1,
+            Some(laid),
+            Kits::default(),
+        )
+        .unwrap();
         assert_eq!(
             again.pin,
             Pin {
@@ -1333,7 +1388,7 @@ mod tests {
             extras: &mut extras,
             listed: &[],
         };
-        let plan = plan_bare(&image, &session, &mut textures, 1, None).unwrap();
+        let plan = plan_bare(&image, &session, &mut textures, 1, Kits::default()).unwrap();
         let inputs = plan.inputs();
         assert!(inputs.was.is_none());
         let built = inputs.build_now(&RoadWork::new()).unwrap();
@@ -1483,7 +1538,16 @@ mod tests {
         let mut lines = session.lines().to_vec();
         lines[0].points[1].z = 30_000;
         session.set_lines(&mut image, lines);
-        let again = apply_laid(&image, &session, &[], Vec::new(), 1, Some(laid), None).unwrap();
+        let again = apply_laid(
+            &image,
+            &session,
+            &[],
+            Vec::new(),
+            1,
+            Some(laid),
+            Kits::default(),
+        )
+        .unwrap();
         let (mut image, mut session) = go_on(&again);
         put_fence(&mut image, &mut session);
         let after = region_of(&image, by_far_road);
@@ -1513,7 +1577,7 @@ mod tests {
             first.extras.clone(),
             1,
             Some(laid.clone()),
-            None,
+            Kits::default(),
         )
         .unwrap();
         assert!(again.laid.carried.is_empty(), "{:?}", again.laid.carried);
@@ -1526,7 +1590,7 @@ mod tests {
                 first.extras.clone(),
                 1,
                 None,
-                None
+                Kits::default()
             )
             .err()
             .unwrap(),
@@ -1558,7 +1622,7 @@ mod tests {
             first.extras.clone(),
             1,
             Some(laid),
-            None,
+            Kits::default(),
         )
         .unwrap();
         assert_eq!(
@@ -1716,6 +1780,366 @@ mod tests {
         assert_eq!(
             reapplied_message("built", 0, &refused),
             "built (0 line(s) built again) - NOT BUILT AGAIN, kept as lines: Wall line 3 (no ground under point 2); Poles line 5 (x)"
+        );
+    }
+
+    /// The textures of the tests' barrier: its block's sides and top, and its boards' two faces.
+    const BLOCK: u16 = 0x60;
+    const BLOCK_TOP: u16 = 0x61;
+    const BOARD_FRONT: u16 = 0x62;
+    const BOARD_BACK: u16 = 0x63;
+
+    fn barrier_kit() -> Kits {
+        walled_kit(Vec::new())
+    }
+
+    /// `barrier_kit` with the stage's wall lines `walls`.
+    fn walled_kit(walls: Vec<Line>) -> Kits {
+        use super::super::wall_board::WallBoard;
+        Kits {
+            gates: None,
+            closed: Some(ClosedKit {
+                wall: Wall {
+                    texture: BLOCK,
+                    height: road_closed::BLOCK_HEIGHT,
+                    thickness: road_closed::BLOCK_THICKNESS,
+                    top_texture: BLOCK_TOP,
+                    snap: false,
+                    board: Some(WallBoard {
+                        front: BOARD_FRONT,
+                        back: BOARD_BACK,
+                        order: 1,
+                        height: road_closed::BOARD_HEIGHT,
+                        length: road_closed::BOARD_LENGTH,
+                        at: None,
+                    }),
+                    ..Wall::default()
+                },
+                cone: None,
+                walls,
+            }),
+        }
+    }
+
+    /// `tee` closed to cars where it meets the main road (its first point, on the main road's
+    /// point 2).
+    fn closed_tee(id: u32) -> Line {
+        let mut line = tee(id);
+        line.points[0].attach = Some(super::super::road_attach::at_point(1, 2));
+        line.points[0].closed = Some(road_closed::Closed::default());
+        line
+    }
+
+    /// The middles (x, z in metres) and the normals (x, z) of the faces of texture `texture`.
+    fn faces_of(image: &CourseImage, texture: u16) -> Vec<([f64; 2], [f64; 2])> {
+        image
+            .faces
+            .iter()
+            .filter(|f| is_drawn(f) && Look::of(f).texture == texture)
+            .map(|f| {
+                let c: Vec<[f64; 3]> = image
+                    .corners(f)
+                    .iter()
+                    .map(|p| p.map(|v| f64::from(v) / f64::from(UNIT)))
+                    .collect();
+                let n = c.len() as f64;
+                let middle = [
+                    c.iter().map(|p| p[0]).sum::<f64>() / n,
+                    c.iter().map(|p| p[2]).sum::<f64>() / n,
+                ];
+                // The corners run [top from, top to, bottom from, bottom to].
+                let along = [c[1][0] - c[0][0], c[1][2] - c[0][2]];
+                (middle, [along[1], -along[0]])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_closed_road_has_a_barrier_across_it_near_the_junction() {
+        let (image, session) = stage(vec![cornered(), closed_tee(2)]);
+        let applied =
+            apply_laid(&image, &session, &[], Vec::new(), 1, None, barrier_kit()).unwrap();
+        let built = &applied.laid.built.image;
+        let fronts = faces_of(built, BOARD_FRONT);
+        let backs = faces_of(built, BOARD_BACK);
+        assert_eq!(fronts.len(), backs.len());
+        assert!(!faces_of(built, BLOCK).is_empty());
+        assert!(!faces_of(built, BLOCK_TOP).is_empty());
+        let edge = settings(false).first.half_width as f64 / 1000.0;
+        // One board, over the road's middle.
+        assert_eq!(fronts.len(), 1);
+        for (middle, normal) in &fronts {
+            // Across the side road (it runs south from (160, 0)), 9 m or more beyond the main road's
+            // edge and not far beyond.
+            assert!((middle[0] - 160.0).abs() < 0.05, "{middle:?}");
+            assert!(middle[1] < -(edge + 9.0) && middle[1] > -40.0, "{middle:?}");
+            // The boards' fronts are seen from the junction, to the north.
+            assert!(normal[1] > 0.0, "{normal:?}");
+        }
+        for (_, normal) in &backs {
+            assert!(normal[1] < 0.0, "{normal:?}");
+        }
+        // The bar ends just past the road's edges, with no wall beside it.
+        let reach = bar_reach(built);
+        assert!(
+            (reach - (edge + road_closed::PAST_THE_EDGE)).abs() < 0.05,
+            "{reach}"
+        );
+        // Built again from the same lines, the barrier is the same and nothing is hand work.
+        let (image, session) = go_on(&applied);
+        let laid = applied
+            .finished
+            .side
+            .as_ref()
+            .unwrap()
+            .laid
+            .clone()
+            .unwrap();
+        let laid = CourseImage::parse_file(&laid).unwrap().0;
+        let again = apply_laid(
+            &image,
+            &session,
+            &[],
+            Vec::new(),
+            1,
+            Some(laid),
+            barrier_kit(),
+        )
+        .unwrap();
+        assert!(again.laid.carried.is_empty(), "{:?}", again.laid.carried);
+        assert_eq!(faces_of(&again.laid.built.image, BOARD_FRONT), fronts);
+    }
+
+    #[test]
+    fn a_road_closed_at_both_ends_has_two_barriers() {
+        let mut both = road_line(2, false, &[(80, 0), (80, -60), (240, -60), (240, 0)]);
+        both.points[0].attach = Some(super::super::road_attach::at_point(1, 1));
+        both.points[3].attach = Some(super::super::road_attach::at_point(1, 3));
+        both.points[0].closed = Some(road_closed::Closed::default());
+        both.points[3].closed = Some(road_closed::Closed {
+            from_edge: Some(15_000),
+            cones: false,
+        });
+        let (image, session) = stage(vec![cornered(), both]);
+        let applied =
+            apply_laid(&image, &session, &[], Vec::new(), 1, None, barrier_kit()).unwrap();
+        let fronts = faces_of(&applied.laid.built.image, BOARD_FRONT);
+        let west: Vec<_> = fronts.iter().filter(|(m, _)| m[0] < 160.0).collect();
+        let east: Vec<_> = fronts.iter().filter(|(m, _)| m[0] > 160.0).collect();
+        assert!(!west.is_empty() && !east.is_empty());
+        // Each stands as far from the main road as its end says, on the road's nearest cut across
+        // it: the east one further.
+        let z = |list: &[&([f64; 2], [f64; 2])]| {
+            list.iter().map(|(m, _)| m[1]).sum::<f64>() / list.len() as f64
+        };
+        assert!(z(&west) > z(&east), "{west:?} {east:?}");
+    }
+
+    #[test]
+    fn a_free_wall_with_a_board_is_one_straight_bar_sunk_below_the_ground() {
+        let (image, session) = stage(vec![cornered()]);
+        let applied = apply(&image, &session, 1).unwrap();
+        let (image, _) = go_on(&applied);
+        let Kits {
+            closed: Some(kit), ..
+        } = barrier_kit()
+        else {
+            unreachable!()
+        };
+        let mut line = Line::new(5, Spec::Wall(kit.wall));
+        // Three points: the one between is passed over.
+        line.points = vec![
+            LinePoint::new(100_000, -30_000),
+            LinePoint::new(110_000, -20_000),
+            LinePoint::new(120_000, -30_000),
+        ];
+        let ground = Ground::new(&image, |_| true);
+        let made = build_wall(
+            &line,
+            &kit.wall,
+            &ground,
+            &image,
+            &|_| false,
+            &HashSet::new(),
+        )
+        .unwrap();
+        let metres = |p: Point| p.map(|v| f64::from(v) / f64::from(UNIT));
+        let at = |n: u32| {
+            let n = n as usize;
+            if n < image.points.len() {
+                metres(image.points[n])
+            } else {
+                metres(made.points[n - image.points.len()])
+            }
+        };
+        let tops: Vec<[f64; 3]> = made
+            .faces
+            .iter()
+            .filter(|f| f.look.texture == BLOCK_TOP)
+            .flat_map(|f| f.points.map(at))
+            .collect();
+        assert!(!tops.is_empty());
+        // Every corner of the top lies on the straight from the first point to the last, within
+        // half the block's thickness.
+        let half = f64::from(road_closed::BLOCK_THICKNESS) / 2000.0;
+        for p in &tops {
+            assert!(
+                (p[0] - 100.0) > -half - 1.0e-3 && (p[0] - 120.0) < half + 1.0e-3,
+                "{p:?}"
+            );
+            assert!((p[2] + 30.0).abs() <= half + 1.0e-3, "{p:?}");
+        }
+        // The lowest corner of all is below the ground under it.
+        let lowest =
+            made.points
+                .iter()
+                .map(|p| metres(*p))
+                .fold(
+                    [0.0, f64::INFINITY, 0.0],
+                    |a, p| if p[1] < a[1] { p } else { a },
+                );
+        let under = ground.at(lowest[0], lowest[2]).unwrap().0;
+        assert!(lowest[1] < under - 0.1, "{lowest:?} {under}");
+    }
+
+    #[test]
+    fn a_barrier_stops_cars_on_the_road_s_own_edges_and_cuts_nothing() {
+        let (image, session) = stage(vec![cornered(), closed_tee(2)]);
+        let closed = apply_laid(&image, &session, &[], Vec::new(), 1, None, barrier_kit()).unwrap();
+        let mut open = closed_tee(2);
+        open.points[0].closed = None;
+        let (image, session) = stage(vec![cornered(), open]);
+        let open = apply_laid(&image, &session, &[], Vec::new(), 1, None, barrier_kit()).unwrap();
+        let (with, without) = (&closed.laid.built.image, &open.laid.built.image);
+        // The stage is the same but for the wall bits and the barrier's own faces and points, added
+        // after the others: no face is cut or laid again, and every face keeps its picture.
+        assert_eq!(with.points[..without.points.len()], without.points[..]);
+        let bits = WALL_A | WALL_B;
+        let mut walled = [Vec::new(), Vec::new()];
+        for (f, (a, b)) in with.faces.iter().zip(&without.faces).enumerate() {
+            let (la, lb) = (Look::of(a), Look::of(b));
+            assert_eq!(
+                Look {
+                    switches: la.switches & !bits,
+                    ..la
+                },
+                lb,
+                "face {f}"
+            );
+            assert_eq!(a[4..], b[4..], "face {f}");
+            for (k, bit) in [WALL_A, WALL_B].into_iter().enumerate() {
+                if la.switches & bits == bit {
+                    walled[k].push(f);
+                }
+            }
+        }
+        let added: Vec<u16> = with.faces[without.faces.len()..]
+            .iter()
+            .map(|f| Look::of(f).texture)
+            .collect();
+        assert!(
+            added
+                .iter()
+                .all(|t| [BLOCK, BLOCK_TOP, BOARD_FRONT, BOARD_BACK].contains(t)),
+            "{added:?}"
+        );
+        // The faces on the junction's side of the bar's face carry one bit, those behind it the
+        // other, along the whole width of the road.
+        let edge = settings(false).first.half_width as f64 / 1000.0;
+        let span = |faces: &[usize]| {
+            let xs: Vec<f64> = faces
+                .iter()
+                .flat_map(|&f| with.corners(&with.faces[f]))
+                .map(|p| f64::from(p[0]) / f64::from(UNIT))
+                .collect();
+            (
+                xs.iter().copied().fold(f64::INFINITY, f64::min),
+                xs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            )
+        };
+        for faces in &walled {
+            let (low, high) = span(faces);
+            assert!(low <= 160.0 - edge && high >= 160.0 + edge, "{low} {high}");
+        }
+    }
+
+    #[test]
+    fn the_main_road_is_not_closed_and_a_closed_road_needs_its_barrier() {
+        let mut main = cornered();
+        main.points[0].attach = Some(super::super::road_attach::at_point(2, 1));
+        main.points[0].closed = Some(road_closed::Closed::default());
+        let (image, session) = stage(vec![main, tee(2)]);
+        let refused = apply_laid(&image, &session, &[], Vec::new(), 1, None, barrier_kit());
+        assert!(
+            refused
+                .as_ref()
+                .err()
+                .unwrap()
+                .contains(road_closed::ON_MAIN_ROAD),
+            "{:?}",
+            refused.err()
+        );
+        let (image, session) = stage(vec![cornered(), closed_tee(2)]);
+        assert_eq!(
+            apply_laid(&image, &session, &[], Vec::new(), 1, None, Kits::default())
+                .err()
+                .unwrap(),
+            NO_BARRIER_KIT
+        );
+        assert_eq!(
+            needs_closed_kit(session.lines(), 1),
+            Some(false),
+            "a barrier, no cones"
+        );
+    }
+
+    /// How far from the side road's middle (x = 160) the bar's faces reach across it.
+    fn bar_reach(image: &CourseImage) -> f64 {
+        image
+            .faces
+            .iter()
+            .filter(|f| is_drawn(f) && Look::of(f).texture == BLOCK)
+            .flat_map(|f| image.corners(f))
+            .map(|p| (f64::from(p[0]) / f64::from(UNIT) - 160.0).abs())
+            .fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn the_bar_goes_on_to_the_fences_along_the_closed_road() {
+        use super::super::lines_tie::{Tie, TieSide};
+        // A fence tied along both sides of the side road, 5 m from its edges.
+        let mut fences = Line::new(
+            3,
+            Spec::Wall(Wall {
+                texture: 0x50,
+                snap: false,
+                ..Wall::default()
+            }),
+        );
+        fences.tie = Some(Tie::along_all(2, TieSide::Both, 70.0, 5000));
+        let (image, session) = stage(vec![cornered(), closed_tee(2)]);
+        let applied = apply_laid(
+            &image,
+            &session,
+            &[],
+            Vec::new(),
+            1,
+            None,
+            walled_kit(vec![fences]),
+        )
+        .unwrap();
+        let edge = settings(false).first.half_width as f64 / 1000.0;
+        let reach = bar_reach(&applied.laid.built.image);
+        assert!((reach - (edge + 5.0)).abs() < 0.05, "{reach}");
+        assert!(
+            applied
+                .laid
+                .built
+                .notes
+                .iter()
+                .any(|n| n.contains("goes on to")),
+            "{:?}",
+            applied.laid.built.notes
         );
     }
 }

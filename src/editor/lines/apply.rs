@@ -2,8 +2,11 @@
 //! history that takes an Apply back and does it again.
 
 use super::*;
+use crate::editor::preset_pictures::{Added, add_missing, slot_table};
 use crate::editor::state::KeptStage;
+use rc2k_core::stage_edit::image::FaceBytes;
 use rc2k_core::stage_edit::pace_doc::MainRoad;
+use rc2k_core::stage_edit::wall_preset;
 
 /// What a line made of poles needs from the game's objects: the record of its marker and the
 /// tables (a slot, pictures) the stage needs to draw the kind.
@@ -158,6 +161,15 @@ pub(super) fn apply_built(editor: &mut Editor, id: u32) {
     {
         Ok(applied) => {
             let mut message = line_tool::built_message(&line.label(), &applied, &notes);
+            // A closed road's barrier is laid with its road: a wall it ends at, applied alone,
+            // leaves the bar as it was.
+            let fit = crate::editor::lines_tie_ui::barriers_meeting(editor, &line);
+            if !fit.is_empty() {
+                message.push_str(&format!(
+                    " - Apply {} to fit its barrier to the wall",
+                    fit.join(", ")
+                ));
+            }
             said(editor, Some(applied.changed), "");
             editor.refusal = None;
             if !made.warnings.is_empty() {
@@ -263,17 +275,14 @@ fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
     } else {
         Vec::new()
     };
-    // The posts of the gates, with the tables the stage needs to draw them.
-    let gates = if road_apply::needs_gate_kit(editor.session.lines(), line.id) {
-        match gate_kit(editor) {
-            Ok(kit) => Some(kit),
-            Err(why) => {
-                editor.refuse(format!("not applied: the gates' posts: {why}"));
-                return false;
-            }
+    // The posts of the gates and the barriers of closed roads, with the tables the stage needs to
+    // draw them.
+    let gates = match kits(editor, line.id) {
+        Ok(kits) => kits,
+        Err(why) => {
+            editor.refuse(format!("not applied: {why}"));
+            return false;
         }
-    } else {
-        None
     };
     let mut textures = Textures {
         records: &editor.lines.records,
@@ -281,7 +290,7 @@ fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
         extras: &mut editor.extras.textures,
         listed: &listed,
     };
-    let kit = gates.as_ref().map(|(kit, _)| kit.clone());
+    let kit = gates.0.clone();
     let planned = if bare {
         road_apply::plan_bare(&editor.image, &editor.session, &mut textures, line.id, kit)
     } else {
@@ -355,9 +364,7 @@ fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
         .ok_or_else(|| "the stage's settings cannot be read".to_owned());
     let finished = reach.and_then(|reach| {
         editor.extras_to_save().and_then(|mut extras| {
-            if let Some((_, tables)) = &gates {
-                merge_tables(&mut extras, tables);
-            }
+            merge_tables(&mut extras, &gates.1);
             road_apply::finish(
                 &laid,
                 editor.session.lines(),
@@ -433,12 +440,78 @@ fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
     false
 }
 
-/// The posts of the gates (`road_gates`) as the stage can stand them: their records, with the slots
-/// of the stage's table of objects that hold their kinds, and the tables (a slot, pictures) the
-/// stage still needs to draw them.
-pub(super) fn gate_kit(editor: &Editor) -> Result<(road_gates::GateKit, Extras), String> {
-    let kinds = [road_gates::START_POST, road_gates::SPLIT_POST];
-    let entries = crate::editor::objects::entries_of(editor.stage, &kinds)?;
+/// What an Apply of road line `applied` makes its gates and the barriers of its closed roads of
+/// (`road_apply::Kits`), with the tables (slots, pictures) the stage still needs to draw them.
+/// Refused with the reason (also when the barrier's textures had to be asked for: the Apply is
+/// made again once the stage has them).
+fn kits(editor: &mut Editor, applied: u32) -> Result<(road_apply::Kits, Extras), String> {
+    let lines = editor.session.lines();
+    let gates = road_apply::needs_gate_kit(lines, applied);
+    let closed = road_apply::needs_closed_kit(lines, applied);
+    let mut kinds = Vec::new();
+    if gates {
+        kinds.extend([road_gates::START_POST, road_gates::SPLIT_POST]);
+    }
+    if closed == Some(true) {
+        kinds.push(road_closed::CONE);
+    }
+    let wall = match closed {
+        Some(_) => Some(barrier_wall(editor)?),
+        None => None,
+    };
+    let (records, tables) = object_records(editor, &kinds)?;
+    let mut records = records.into_iter();
+    let mut kits = road_apply::Kits::default();
+    if gates {
+        let (Some(start), Some(split)) = (records.next(), records.next()) else {
+            return Err("the gates' posts: their records are not two".to_owned());
+        };
+        kits.gates = Some(road_gates::GateKit { start, split });
+    }
+    kits.closed = wall.map(|wall| road_closed::ClosedKit {
+        wall,
+        cone: records.next(),
+        walls: editor
+            .session
+            .lines()
+            .iter()
+            .filter(|l| matches!(l.spec, Spec::Wall(_)))
+            .cloned()
+            .collect(),
+    });
+    Ok((kits, tables))
+}
+
+/// The wall of the look "Road closed" on the stage's textures, the textures it needs added to the
+/// stage first.
+fn barrier_wall(editor: &mut Editor) -> Result<Wall, String> {
+    let preset = wall_preset::road_closed();
+    let missing = preset.missing(&slot_table(editor));
+    match add_missing(editor, missing, 0)? {
+        Added::Now(_) => {}
+        Added::Asked(n) => {
+            return Err(format!(
+                "the barrier of a closed road needs {n} texture(s) the stage has not got: they are asked for, Apply again when the stage has them"
+            ));
+        }
+    }
+    let base = Wall {
+        snap: false,
+        ..Wall::default()
+    };
+    preset
+        .laid_on(base, &slot_table(editor))
+        .map_err(|e| format!("the barrier of a closed road: {}", e.0))
+}
+
+/// The records of objects of `kinds` as the stage can stand them (in that order), with the slots of
+/// the stage's table of objects that hold their kinds, and the tables (a slot, pictures) the stage
+/// still needs to draw them.
+fn object_records(editor: &Editor, kinds: &[u32]) -> Result<(Vec<FaceBytes>, Extras), String> {
+    if kinds.is_empty() {
+        return Ok((Vec::new(), Extras::default()));
+    }
+    let entries = crate::editor::objects::entries_of(editor.stage, kinds)?;
     let mut prefs = crate::editor::objects::stage_prefs(editor)
         .ok_or_else(|| "the stage's settings are not known".to_owned())?;
     let face = editor
@@ -466,16 +539,20 @@ pub(super) fn gate_kit(editor: &Editor) -> Result<(road_gates::GateKit, Extras),
                 .marker
                 .ok_or_else(|| "the object has no record".to_owned())?,
         );
-        // The next post knows the slot and the pictures this one takes.
+        // The next object knows the slot and the pictures this one takes.
         prefs
             .add_objects(&plan.tables)
             .map_err(|e| e.0.to_owned())?;
         merge_tables(&mut tables, &plan.tables);
     }
-    let [start, split] = records[..] else {
-        return Err("the posts' records are not two".to_owned());
-    };
-    Ok((road_gates::GateKit { start, split }, tables))
+    if records.len() != kinds.len() {
+        return Err(format!(
+            "{} object record(s) for {} kind(s)",
+            records.len(),
+            kinds.len()
+        ));
+    }
+    Ok((records, tables))
 }
 
 /// The tables `from` has laid over `into`'s: what `into` has stays.
