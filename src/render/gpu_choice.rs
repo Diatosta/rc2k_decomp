@@ -37,7 +37,8 @@ pub fn set_chosen(id: Option<String>) {
     *CHOSEN.lock().unwrap_or_else(PoisonError::into_inner) = id;
 }
 
-fn running() -> Option<String> {
+/// The name of the card the GPU renderer runs on, while it runs.
+pub fn running() -> Option<String> {
     RUNNING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

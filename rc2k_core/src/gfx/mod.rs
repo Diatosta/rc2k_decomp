@@ -5,6 +5,7 @@ pub mod bars;
 pub mod big_picture;
 pub mod blit;
 pub mod camera_frame;
+pub mod device_loss;
 pub mod frame_limit;
 pub mod glyphs;
 pub mod gpu_choice;

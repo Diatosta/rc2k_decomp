@@ -50,6 +50,12 @@ thread_local! {
 /// A dialog is up: an error inside it must not open another.
 static SHOWING: AtomicBool = AtomicBool::new(false);
 
+/// Whether a dialog is up.
+#[cfg(not(handheld))]
+pub(crate) fn is_up() -> bool {
+    SHOWING.load(Ordering::SeqCst)
+}
+
 /// Called once on the game's thread: the dialog may be drawn from here on.
 pub(super) fn publish(o: Owners<'static>) {
     OWNERS.with(|owners| owners.set(Some(o)));
@@ -136,10 +142,12 @@ pub fn fatal(text: &str) {
     // A render for another program: that program tells it.
     crate::video::note_refusal(text);
     if let Some(o) = ready()
-        && show(o, DIALOG_ERROR, text, &[Way::Quit], 0, 0).is_none()
+        && (crate::render::device_lost()
+            || show(o, DIALOG_ERROR, text, &[Way::Quit], 0, 0).is_none())
         && !text.is_empty()
     {
-        // Too early for the game's fonts or the screen: the system's own box says it.
+        // Too early for the game's fonts or the screen, or nothing draws any more: the system's
+        // own box says it.
         crate::platform::os::message_box(
             crate::platform::os::Icon::Warning,
             b"Rally Championship",

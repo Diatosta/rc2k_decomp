@@ -153,6 +153,12 @@ OpenGL backend's game side sends it down a channel to the GL thread.
 rasteriser, each when the one before cannot start. `--renderer gl` (or `RC2K_RENDERER=gl`) asks for OpenGL alone (the software rasteriser if it cannot start). The switch `--renderer software` (or the environment variable `RC2K_RENDERER=software`) forces the rasteriser.
 On the handheld the fallback rasteriser draws straight into the framebuffer.
 
+A GPU device can be lost while the game runs (the driver restarted, the card reset). The platform
+layer notes it (`sdl_gpu::lost`), the GPU backend leaves its drawing out from there, and
+`src/shell/device_lost.rs` makes the renderer again at the frame's end, once; a second loss
+within a minute ends the game (`rc2k_core/src/gfx/device_loss.rs` has the rule). The OpenGL
+renderer has no such recovery.
+
 The renderers are expected to draw the same picture: compare screenshots of one held race
 under each ([Testing](Testing#held-races)).
 

@@ -59,6 +59,11 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   then the software rasteriser, each if the one before does not start. `--renderer gpu | gl |
   software` (or `RC2K_RENDERER`) chooses; the options' "advanced" page has a "renderer" row that
   swaps it at once on the desktop. On the handheld, OpenGL ES.
+- **A graphics card that stops responding** (its driver restarted, say) no longer ends the game:
+  the GPU renderer is made again once, on the same settings, a notice says so, and a race waits
+  paused behind it. If it happens again within a minute, or the card cannot be started again, the game
+  ends and says why. It never changes to another renderer on its own. Only for the "gpu"
+  renderer, not OpenGL.
 - **Mipmapping** (the graphics page's switch, off at first) now works on every renderer: far
   textures are drawn from smaller pre-reduced copies on the GPU renderers and the software one
   alike.
