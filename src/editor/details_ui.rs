@@ -203,6 +203,19 @@ impl State {
         state
     }
 
+    /// The window for the stage of a refused mod: `details` with what is wrong in them as it is
+    /// written, `start` and `duration` the text of those two.
+    pub fn to_mend(details: &StageDetails, start: Option<&str>, duration: Option<&str>) -> Self {
+        let mut state = Self::fields_of(details);
+        for (field, written) in [(&mut state.start, start), (&mut state.duration, duration)] {
+            if let Some(written) = written.filter(|_| field.is_empty()) {
+                written.clone_into(field);
+            }
+        }
+        state.saved = state.details().ok();
+        state
+    }
+
     /// The fields showing `details`.
     fn fields_of(details: &StageDetails) -> Self {
         Self {
@@ -259,11 +272,14 @@ impl State {
     }
 
     /// Whether what is typed is not what the stage was opened or last saved with. Details that
-    /// are not a stage's (a save would refuse them) are unsaved too.
+    /// are not a stage's (a save would refuse them) are unsaved too, unless the stage was opened
+    /// with such: they are unsaved once they are right.
     pub fn unsaved(&self) -> bool {
-        self.saved
-            .as_ref()
-            .is_some_and(|saved| self.details().ok().as_ref() != Some(saved))
+        let now = self.details().ok();
+        match &self.saved {
+            Some(saved) => now.as_ref() != Some(saved),
+            None => now.is_some(),
+        }
     }
 
     /// A save wrote the stage with `details`, as the fields gave them when it took them.
@@ -643,7 +659,11 @@ impl State {
             duration,
             times: self.times()?,
             arcade: self.arcade()?,
-            measured: self.measured.clone(),
+            measured: self
+                .measured
+                .clone()
+                .map(|m| m.checked().map_err(|e| format!("The measured runs: {e}")))
+                .transpose()?,
         })
     }
 }
@@ -717,6 +737,11 @@ pub(super) fn remote(editor: &mut Editor, words: &[&str]) -> String {
                 "description" => d.description = text,
                 "length" => d.length = text,
                 "temperature" => d.temperature = text,
+                "name" => {
+                    if let Target::Stage(stage) = &mut editor.target {
+                        stage.display = text;
+                    }
+                }
                 "start" => d.start = text,
                 "total" => d.duration = text,
                 // The arcade clock's numbers, with commas between them.
@@ -814,10 +839,27 @@ fn field(ui: &Ui, label: &str, text: &mut String, base: Option<&str>) {
     drop(colour);
 }
 
+/// The stage's name, which may be changed here while the stage is being put right: a name the menus
+/// cannot draw refuses the mod.
+fn name_field(ui: &Ui, editor: &mut Editor) {
+    let Target::Stage(stage) = &mut editor.target else {
+        return;
+    };
+    ui.input_text("Name##details_name", &mut stage.display)
+        .build();
+    if let Some(why) = rc2k_core::mods::stage::name_problem(stage.display.trim()) {
+        ui.text_colored(super::layout::REFUSED, why);
+    }
+    ui.separator();
+}
+
 /// The window's body.
 pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     let _wrap = ui.push_text_wrap_pos(0.0);
     let own = matches!(editor.target, Target::Stage(_));
+    if editor.repair.is_some() {
+        name_field(ui, editor);
+    }
     super::hint::note(
         ui,
         "A stage of a mod is driven as its base stage.",
@@ -1233,6 +1275,15 @@ fn arcade_section(ui: &Ui, editor: &mut Editor) {
         ui.text_disabled("The course has no route yet.");
         return;
     };
+    if let Some(Err(why)) = editor.details.measured.clone().map(Measured::checked) {
+        ui.text_colored(
+            super::layout::REFUSED,
+            format!("The measured runs are not right: {why}"),
+        );
+        if ui.button("Forget the measured runs") {
+            editor.details.measured = None;
+        }
+    }
     if editor.details.measured.is_none() {
         ui.text_colored(
             [1.0, 0.8, 0.4, 1.0],

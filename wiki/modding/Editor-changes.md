@@ -108,6 +108,7 @@ The original game has no editor: all of it is new. What changed in play is on
 
 ## Saving, new stages, maps, sections, pace notes
 
+- **A stage of a refused mod can be opened to be repaired**, from the mod's page or the stage list ("repair ..."): a window names each fault and goes to it, until the mod is right: [Repairing a stage of a refused mod](Stage-editor-stages#repairing-a-stage-of-a-refused-mod).
 - **Save writes into a mod**: an edit list for a stage of the game, the whole course for a mod's stage; it says which mod it went into and asks before writing into one you did not make: [Saving](Stage-editor-stages#saving).
 - **A mod stage is saved in the background**, the editor usable meanwhile, and the undo history is kept through every save: [Saving](Stage-editor-stages#saving).
 - **A save says what it wrote**: a stage written whose sections or pace notes failed names that part as not saved, and only it stays unsaved; a refused save leaves no empty folder: [Saving](Stage-editor-stages#saving).

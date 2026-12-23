@@ -670,6 +670,7 @@ pub(super) fn put_stage(
             lines: lines_save,
             map,
             details: &details,
+            mending: editor.repair.as_ref().and_then(|r| r.manifest()),
         },
         new,
     )?;

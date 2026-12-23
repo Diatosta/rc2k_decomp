@@ -8,7 +8,7 @@ use crate::owners::Owners;
 use crate::race::replay::{LISTED, SLOT_NONE, SLOTS};
 use crate::strings::append_string_by_id::{own_text, push_string};
 use rc2k_core::mods::rally::COURSES;
-use rc2k_core::stage_edit::list::{game_label, mod_label, opening_place};
+use rc2k_core::stage_edit::list::{game_label, mod_label, opening_place, repair_label};
 use rc2k_core::strings::own::id;
 
 /// The names a slot's page shows (twenty to a page).
@@ -21,6 +21,9 @@ pub enum Choice {
     Game(u32),
     /// The place of a stage among the mods' (`mods::stages`).
     Mod(usize),
+    /// The place of a stage among those of refused mods that can be put right
+    /// (`mods::repair::all_offered`).
+    Repair(usize),
     /// A new stage of a mod.
     New,
     /// A target of a mod's editor mode (`mode_targets`), by its place in that list.
@@ -102,8 +105,14 @@ pub(super) fn stage_name(o: Owners<'static>, course: u32) -> Result<Vec<u8>, Bad
 }
 
 /// The list, in order: a new stage (the first row, one key press from the list's start), the
-/// game's stages the program found, the mods' stages, the modes' targets.
-fn choices(present: impl Fn(u32) -> bool, mods: usize, targets: usize) -> Vec<Choice> {
+/// game's stages the program found, the mods' stages, the refused mods' stages that can be put
+/// right, the modes' targets.
+fn choices(
+    present: impl Fn(u32) -> bool,
+    mods: usize,
+    repairs: usize,
+    targets: usize,
+) -> Vec<Choice> {
     std::iter::once(Choice::New)
         .chain(
             COURSES
@@ -113,6 +122,7 @@ fn choices(present: impl Fn(u32) -> bool, mods: usize, targets: usize) -> Vec<Ch
                 .map(Choice::Game),
         )
         .chain((0..mods).map(Choice::Mod))
+        .chain((0..repairs).map(Choice::Repair))
         .chain((0..targets).map(Choice::Mode))
         .collect()
 }
@@ -121,6 +131,7 @@ fn choices(present: impl Fn(u32) -> bool, mods: usize, targets: usize) -> Vec<Ch
 fn names(
     o: Owners<'static>,
     all: &[Choice],
+    repairs: &[crate::mods::repair::ToRepair],
     targets: &[ModeTarget],
 ) -> Result<Vec<Vec<u8>>, BadInput> {
     let mods = crate::mods::stages();
@@ -135,6 +146,15 @@ fn names(
                     mod_label(
                         &crate::files::ansi_bytes(&stage.def.name),
                         &crate::files::ansi_bytes(&stage.content_id.mod_id.to_string()),
+                    )
+                }
+                Choice::Repair(k) => {
+                    let stage = repairs.get(k).ok_or(BadInput(
+                        "a refused mod's stage that has gone from the list",
+                    ))?;
+                    repair_label(
+                        &own_text(o.strings, id::STAGE_LIST_REPAIR),
+                        &crate::files::ansi_bytes(&stage.shown),
                     )
                 }
                 Choice::Mode(k) => {
@@ -162,11 +182,24 @@ pub fn pick(
     last: Choice,
 ) -> Result<Option<Choice>, Refused> {
     let targets = mode_targets(o);
-    let all = choices(present, crate::mods::stages().len(), targets.len());
+    let mut repairs = crate::mods::repair::all_offered();
+    let mods = crate::mods::stages().len();
+    // The refused mods take only the slots the rest leaves: they do not close the list to the
+    // stages that are in order. Those left out are said in the log.
+    let others = choices(&present, mods, 0, targets.len()).len();
+    let room = SLOTS.saturating_sub(others);
+    if repairs.len() > room {
+        crate::program_log::log(&format!(
+            "stage editor: the list has room for {room} of the {} stages to repair",
+            repairs.len()
+        ));
+        repairs.truncate(room);
+    }
+    let all = choices(&present, mods, repairs.len(), targets.len());
     if all.len() > SLOTS {
         return Err(BadInput("more stages than the list has slots").into());
     }
-    let shown = names(o, &all, &targets)?;
+    let shown = names(o, &all, &repairs, &targets)?;
     let replays = o.race.shared.replays();
     let labels = &o.menus.tables.menus.labels.load_replay_labels;
     let pages = &o.menus.tables.pages;
@@ -222,7 +255,7 @@ mod tests {
 
     #[test]
     fn a_new_stage_is_the_first_row() {
-        let all = choices(|course| course == 0x15 || course == 0x16, 2, 1);
+        let all = choices(|course| course == 0x15 || course == 0x16, 2, 1, 1);
         assert_eq!(
             all,
             [
@@ -231,6 +264,7 @@ mod tests {
                 Choice::Game(0x16),
                 Choice::Mod(0),
                 Choice::Mod(1),
+                Choice::Repair(0),
                 Choice::Mode(0)
             ]
         );

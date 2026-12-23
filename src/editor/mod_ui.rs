@@ -134,6 +134,18 @@ impl Editor {
             || self.pace.unsaved()
             || self.kind_props.unsaved()
             || self.details_unsaved()
+            || self.mending_unsaved()
+    }
+
+    /// Whether what the Repair window changes itself of a stage being put right (its name, a split
+    /// taken off) is not saved.
+    fn mending_unsaved(&self) -> bool {
+        match (&self.repair, &self.target) {
+            (Some(repair), Target::Stage(stage)) => {
+                repair.name_unsaved(&stage.display) || repair.split_off().is_some()
+            }
+            _ => false,
+        }
     }
 
     /// Whether the Stage details typed are not saved: those of a stage of a mod, or of a new stage

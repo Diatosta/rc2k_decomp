@@ -27,6 +27,8 @@ pub struct State {
     /// The stage's file could not be read (the reason): it is left as it is, and nothing is saved
     /// over it.
     pub unread: Option<String>,
+    /// The file that could not be read is to be deleted at the next save (`start_again`).
+    discard: bool,
     /// The window that lists and edits them.
     pub window: super::pace_notes_ui::Window,
     /// The calls last suggested from the road, for review: each direction's, in the order driven.
@@ -36,17 +38,28 @@ pub struct State {
 impl State {
     /// Whether the notes have changes not saved.
     pub fn unsaved(&self) -> bool {
-        self.doc.is_changed()
+        self.doc.is_changed() || self.discard
+    }
+
+    /// Whether the next save takes the unreadable file away.
+    pub(super) fn discards(&self) -> bool {
+        self.discard
+    }
+
+    /// The stage goes on without the file that could not be read: the next save deletes it.
+    pub fn start_again(&mut self) {
+        self.discard |= self.unread.take().is_some();
     }
 }
 
 /// The pace notes of the stage the editor opens: a stage of a mod's file, when it has one.
-pub(super) fn of_stage(target: &Target) -> State {
+/// `faulty`: it is a stage of a refused mod whose notes' file cannot be read, which is told.
+pub(super) fn of_stage(target: &Target, faulty: bool) -> State {
     if !matches!(target, Target::Stage(_)) {
         return State::default();
     }
-    let Some(stage) = crate::mods::stage_redirect::current()
-        .filter(crate::mods::stage_redirect::Selected::has_pace_notes)
+    let Some(stage) =
+        crate::mods::stage_redirect::current().filter(|stage| faulty || stage.has_pace_notes())
     else {
         return State::default();
     };
@@ -218,7 +231,7 @@ pub(super) enum Plan {
 /// take them.
 pub(super) fn plan(editor: &Editor, name: &str, course: &[u8]) -> Result<Plan, String> {
     match saved_notes(editor) {
-        Some(doc) => plan_of(doc, editor.mod_id.trim(), name, course),
+        Some(doc) => plan_of(doc, editor.pace.discard, editor.mod_id.trim(), name, course),
         None => Ok(Plan::Nothing),
     }
 }
@@ -230,15 +243,17 @@ pub(super) fn saved_notes(editor: &Editor) -> Option<&PaceDoc> {
 }
 
 /// `plan`, of the notes `doc` (the editor's, or a copy of them a save took) for the stage `name`
-/// of the mod `mod_id`.
+/// of the mod `mod_id`. `discard`: a file that could not be read is there, which the notes (none,
+/// or new ones) take the place of.
 pub(super) fn plan_of(
     doc: &PaceDoc,
+    discard: bool,
     mod_id: &str,
     name: &str,
     course: &[u8],
 ) -> Result<Plan, String> {
     if !doc.has_file() {
-        return Ok(Plan::Nothing);
+        return Ok(if discard { Plan::Remove } else { Plan::Nothing });
     }
     let (image, _) = CourseImage::parse_file(course).map_err(|e| e.0)?;
     doc.fits(name, &image).map_err(|why| {
@@ -246,7 +261,7 @@ pub(super) fn plan_of(
     })?;
     let file = doc.file();
     if file.forward.is_none() && file.backward.is_none() {
-        return Ok(if doc.had_file() {
+        return Ok(if doc.had_file() || discard {
             Plan::Remove
         } else {
             Plan::Nothing
@@ -278,7 +293,7 @@ pub(super) fn commit(
 ) -> Result<Option<String>, String> {
     write(editor.mod_id.trim(), name, &plan)?;
     let taken = editor.pace.doc.clone();
-    mark_written(&mut editor.pace.doc, &plan, taken);
+    mark_written(&mut editor.pace, &plan, taken);
     Ok(said(&plan))
 }
 
@@ -293,9 +308,13 @@ pub(super) fn write(mod_id: &str, name: &str, plan: &Plan) -> Result<(), String>
     }
 }
 
-/// The notes `doc` told that their file was written as `plan` says from `taken`, the copy of them
+/// The editor's notes told that their file was written as `plan` says from `taken`, the copy of them
 /// the save was made of: notes changed since stay unsaved.
-pub(super) fn mark_written(doc: &mut PaceDoc, plan: &Plan, mut taken: PaceDoc) {
+pub(super) fn mark_written(pace: &mut State, plan: &Plan, mut taken: PaceDoc) {
+    if !matches!(plan, Plan::Nothing) {
+        pace.discard = false;
+    }
+    let doc = &mut pace.doc;
     let mark = |doc: &mut PaceDoc| match plan {
         Plan::Nothing => {}
         Plan::Remove => doc.mark_removed(),

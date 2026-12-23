@@ -168,6 +168,12 @@ impl CourseImage {
             .to_vec())
     }
 
+    /// The face records in the bytes of a plain course file, to be changed in their place.
+    pub fn faces_in(file: &mut [u8]) -> Result<&mut [FaceBytes], EditError> {
+        let (faces_at, points_at, _) = Self::lists_at(file)?;
+        Ok(file[faces_at..points_at].as_chunks_mut::<FACE>().0)
+    }
+
     /// The lists of a course file (the counts in its header say how many of each). Refused: a file
     /// shorter than its counts, or a face naming a point that is not there.
     pub fn parse(file: &[u8]) -> Result<Self, EditError> {

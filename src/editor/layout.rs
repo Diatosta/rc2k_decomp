@@ -406,6 +406,9 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     if editor.rallies.open {
         rallies(ui, editor, &frame, refit);
     }
+    if editor.repair.is_some() {
+        repair(ui, editor, &frame, refit);
+    }
     if editor.pace.window.open {
         pace_notes(ui, editor, &frame, refit);
     }
@@ -1039,7 +1042,7 @@ fn sections(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     let (size, grown) = frame.sized(&editor.panels.sections_at, first_size, when);
     let mut open = true;
     let drawn = ui
-        .window("Sections##edit_sections")
+        .window(super::repair_ui::SECTIONS_WINDOW)
         .opened(&mut open)
         .flags(editor.panels.sections_at.flags())
         .size(size, grown)
@@ -1097,7 +1100,7 @@ fn details(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     let (size, grown) = frame.sized(&editor.panels.details_at, first_size, when);
     let mut open = true;
     let drawn = ui
-        .window("Stage details##edit_details")
+        .window(super::repair_ui::DETAILS_WINDOW)
         .opened(&mut open)
         .flags(editor.panels.details_at.flags())
         .size(size, grown)
@@ -1157,7 +1160,7 @@ fn rallies(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     let (size, grown) = frame.sized(&editor.panels.rallies_at, first_size, when);
     let mut open = true;
     let drawn = ui
-        .window("Rallies##edit_rallies")
+        .window(super::repair_ui::RALLIES_WINDOW)
         .opened(&mut open)
         .flags(editor.panels.rallies_at.flags())
         .size(size, grown)
@@ -1169,6 +1172,62 @@ fn rallies(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
         });
     editor.panels.rallies_at.collapsed = drawn.is_none();
     editor.rallies.open = open;
+}
+
+/// The Repair window's first width as a share of the Item panel's.
+const REPAIR_SHARE: f32 = 0.75;
+
+/// The Repair window: what is wrong with the refused mod the stage is of. It has no close button
+/// while anything is.
+fn repair(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
+    let when = if refit {
+        Condition::Always
+    } else {
+        Condition::FirstUseEver
+    };
+    // At the view's right side, against the Item panel: over no panel, and still in sight beside
+    // the windows its buttons open, which stand in the view's middle.
+    let free = frame.between_panels(&editor.panels);
+    let width = (frame.item_width() * REPAIR_SHARE).min(free.width);
+    let first = [
+        free.right() - width,
+        free.y.max(editor.panels.strip_bottom + frame.gap),
+    ];
+    let (first_at, first_size) =
+        frame.first_of("repair", first, [width, frame.panel_height() * 0.45]);
+    let (at, put) = frame.place(&editor.panels.repair_at, ui, first_at, when);
+    let (size, grown) = frame.sized(&editor.panels.repair_at, first_size, when);
+    let faulty = editor
+        .repair
+        .as_ref()
+        .is_some_and(|r| !r.faults().is_empty());
+    let mut open = true;
+    let window = ui.window(super::repair_ui::WINDOW);
+    let window = if faulty {
+        window
+    } else {
+        window.opened(&mut open)
+    };
+    let drawn = window
+        .flags(editor.panels.repair_at.flags())
+        .size(size, grown)
+        .position(at, put)
+        .bg_alpha(BACKGROUND)
+        .build(|| {
+            editor.panels.repair_at.track(ui);
+            super::repair_ui::body(ui, editor);
+        });
+    editor.panels.repair_at.collapsed = drawn.is_none();
+    if let Some(window) = editor
+        .repair
+        .as_mut()
+        .and_then(super::repair_ui::State::front_now)
+    {
+        ui.set_window_focus(Some(window));
+    }
+    if !open {
+        editor.repair = None;
+    }
 }
 
 /// The Pace notes window: the co-driver's calls of a mod's stage.
@@ -1363,6 +1422,9 @@ fn waiting_banner(ui: &Ui, editor: &mut Editor, frame: &Frame) {
     }
 }
 
+/// The status bar's mark while the mod of the stage being put right is refused.
+const REFUSED_MARK: &str = "mod refused";
+
 /// The status bar along the bottom: the last message (a refusal in red) and the tool's keys.
 fn status_bar(ui: &Ui, editor: &mut Editor, frame: &Frame) {
     let flags = WindowFlags::NO_TITLE_BAR
@@ -1383,9 +1445,13 @@ fn status_bar(ui: &Ui, editor: &mut Editor, frame: &Frame) {
                 .refusal
                 .as_ref()
                 .filter(|why| **why == editor.message);
-            let (line, colour) = match refused {
-                Some(why) => (why.as_str(), REFUSED),
-                None => (editor.message.as_str(), STATUS),
+            // With nothing to tell, why the mod being put right is still refused: no window covers
+            // the bar.
+            let repair = super::repair_ui::why_refused(editor);
+            let (line, colour) = match (refused, &repair) {
+                (Some(why), _) => (why.as_str(), REFUSED),
+                (None, Some(why)) if editor.message.is_empty() => (why.as_str(), REFUSED),
+                (None, _) => (editor.message.as_str(), STATUS),
             };
             let line = if line.is_empty() { "Ready" } else { line };
             // A save being written is told in the unsaved mark's place.
@@ -1397,6 +1463,7 @@ fn status_bar(ui: &Ui, editor: &mut Editor, frame: &Frame) {
             // The changes the course shown is not built with yet, while they wait for its build.
             let waiting = super::program::waiting_note(editor);
             let marks = [
+                repair.is_some().then_some(REFUSED_MARK),
                 waiting.as_deref(),
                 editor.unsaved().then_some(mark),
             ];
@@ -1441,8 +1508,11 @@ fn status_bar(ui: &Ui, editor: &mut Editor, frame: &Frame) {
             for m in marks.iter().rev().flatten() {
                 right -= ui.calc_text_size(m)[0];
                 ui.same_line_with_pos(right);
-                ui.text_colored(UNSAVED, m);
-                if *m != mark && ui.is_item_hovered() {
+                let of_the_mod = *m == REFUSED_MARK;
+                ui.text_colored(if of_the_mod { REFUSED } else { UNSAVED }, m);
+                if of_the_mod && ui.is_item_hovered() {
+                    super::hint::tip(ui, repair.as_deref().unwrap_or_default());
+                } else if *m != mark && ui.is_item_hovered() {
                     super::hint::tip(
                         ui,
                         "The course shown is the one built before these changes of the entries it is built from: what the view shows may be out of date. \"Build the course again\" in the Entries section (or over the view) builds it.",

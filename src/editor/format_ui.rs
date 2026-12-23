@@ -72,10 +72,15 @@ pub(super) fn line(ui: &Ui, editor: &mut Editor) {
 }
 
 /// The faces selected and the camera put before the first.
-fn show_faces(editor: &mut Editor, faces: &[u32]) {
+pub(super) fn pick_faces(editor: &mut Editor, faces: &[u32]) {
     let Some(&first) = faces.first() else { return };
     editor.selected = faces.iter().copied().collect();
     editor.sync_corners();
     super::run::look_at_face(editor, first);
+}
+
+/// `pick_faces`, told as those that need the extended format.
+fn show_faces(editor: &mut Editor, faces: &[u32]) {
+    pick_faces(editor, faces);
     editor.message = format!("{} face(s) that need the extended format", faces.len());
 }

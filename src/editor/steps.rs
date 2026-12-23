@@ -112,6 +112,9 @@ pub(super) fn test_drive_why(editor: &Editor) -> Option<String> {
     if editor.blank {
         return Some("make the stage first (the form's Create button)".to_owned());
     }
+    if let Some(why) = super::repair_ui::why_refused(editor) {
+        return Some(why);
+    }
     let off = crate::mods::rows()
         .iter()
         .any(|row| row.id == editor.mod_id && !row.enabled)

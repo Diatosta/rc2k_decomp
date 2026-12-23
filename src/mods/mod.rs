@@ -18,6 +18,8 @@ pub mod online;
 pub mod own_list;
 pub mod pick;
 mod reload;
+#[cfg(debug_ui)]
+pub mod repair;
 pub mod road_surfaces;
 pub(crate) mod scan;
 pub mod stage_redirect;
@@ -829,15 +831,46 @@ pub fn read_archived_is(resolved: &[u8]) -> bool {
 
 /// The folders of `mods`, each assessed.
 fn scan_folders() -> Result<Vec<scan::Folder>, String> {
+    let (root, base_len) = mods_root()?;
+    let mut folders = scan::scan(&root, base_len)?;
+    tell_build_steps(&mut folders, &own_list::current());
+    Ok(folders)
+}
+
+/// The `mods` folder on this machine, and the length of the text the game's paths begin with.
+fn mods_root() -> Result<(std::path::PathBuf, usize), String> {
     let known =
         |what: &str, e: crate::errors::BadInput| format!("the {what} is not known: {}", e.0);
     let base =
         crate::files::resolve_path::resolve_unmodded(b"").map_err(|e| known("game's folder", e))?;
     let root = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
         .map_err(|e| known("mods folder", e))?;
-    let mut folders = scan::scan(&crate::files::host_path(&root), base.len())?;
-    tell_build_steps(&mut folders, &own_list::current());
-    Ok(folders)
+    Ok((crate::files::host_path(&root), base.len()))
+}
+
+/// Why a mod is refused.
+#[cfg(debug_ui)]
+enum Refusal {
+    /// Its own files did not pass.
+    OwnFiles(String),
+    /// It passed, but cannot be in force with the mods before it.
+    AmongOthers(String),
+}
+
+/// Why the mod `id` of the player's `mods` folder is refused, if it is there and refused.
+#[cfg(debug_ui)]
+fn refusal_of(id: &str) -> Option<Refusal> {
+    let guard = state();
+    let s = guard.as_ref()?;
+    let folder = s
+        .folders
+        .iter()
+        .find(|f| f.id == id && f.under.is_empty())?;
+    if let Err(why) = &folder.result {
+        return Some(Refusal::OwnFiles(why.clone()));
+    }
+    let (_, why) = s.left_out.iter().find(|(out, _)| out == id)?;
+    Some(Refusal::AmongOthers(why.clone()))
 }
 
 /// The refusal of each mod of `folders` that `own` lists as made on this machine with a
@@ -2777,6 +2810,8 @@ pub fn rescan_switching_on(o: Owners<'static>, on: &[String]) -> Result<(), Refu
         let content = changed_content(&s.folders, &folders);
         s.list = s.list.arranged(&names).switched_on(on);
         s.folders = folders;
+        #[cfg(debug_ui)]
+        repair::forget();
         let values = resolved_values(&s.folders, &s.saved).0;
         (chosen_by(&s.folders, &s.list, &values), content)
     };

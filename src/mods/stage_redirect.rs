@@ -85,26 +85,48 @@ impl Selected {
             stage.content_id.mod_id.as_str(),
             stage.archive,
         );
+        let holds = |file: &str| match file {
+            stage::PREFS => stage.has_prefs,
+            stage::MAP => stage.has_map,
+            stage::MENU_PICTURE => stage.has_menu_picture,
+            rc2k_core::mods::sections::FILE => stage.has_sections,
+            rc2k_core::race::pace_file::FILE => stage.has_pace_notes,
+            _ => false,
+        };
+        Self::made(
+            stage.content_id.clone(),
+            stage.def.clone(),
+            &home,
+            &holds,
+            &stage.pictures,
+        )
+    }
+
+    /// The stage `def` of the mod whose files are in `home` (a path from the game's folder, ending
+    /// with `\\`): `holds` says which of a stage's files it has, `pictures` the pictures a variant
+    /// stands in for (`ModStage::pictures`).
+    pub(super) fn made(
+        content_id: rc2k_core::mods::id::ContentId,
+        def: StageDef,
+        home: &str,
+        holds: &dyn Fn(&str) -> bool,
+        pictures: &[(String, String)],
+    ) -> Selected {
         Selected {
-            content_id: stage.content_id.clone(),
-            def: stage.def.clone(),
-            base_course: base_key(stage.def.base_course, stage::COURSE),
-            base_prefs: stage
-                .has_prefs
-                .then(|| base_key(stage.def.base_course, stage::PREFS)),
-            own_map: stage
-                .has_map
-                .then(|| format!("files/maps/map{:02}.sq", stage.def.base_course)),
-            has_menu_picture: stage.has_menu_picture,
-            has_sections: stage.has_sections,
-            has_pace_notes: stage.has_pace_notes,
+            content_id,
+            base_course: base_key(def.base_course, stage::COURSE),
+            base_prefs: holds(stage::PREFS).then(|| base_key(def.base_course, stage::PREFS)),
+            own_map: holds(stage::MAP).then(|| format!("files/maps/map{:02}.sq", def.base_course)),
+            has_menu_picture: holds(stage::MENU_PICTURE),
+            has_sections: holds(rc2k_core::mods::sections::FILE),
+            has_pace_notes: holds(rc2k_core::race::pace_file::FILE),
             folder: format!(
                 "{home}{}\\{}\\",
                 stage::FOLDER.trim_end_matches('/'),
-                stage.def.id
+                def.id
             ),
-            pictures: stage
-                .pictures
+            def,
+            pictures: pictures
                 .iter()
                 .map(|(file, folder)| {
                     (
@@ -192,10 +214,19 @@ pub fn select(stage: Option<&ModStage>) {
 /// Selects the stage `stage` of a mod (none: the game's own) with the look and the rain or snow
 /// its mod's rally gives it (none: its own), whatever was selected before.
 pub fn select_in_rally(stage: Option<&ModStage>, conditions: Option<RallyConditions>) {
-    let selected = stage.map(Selected::of);
+    put(stage.map(Selected::of), conditions);
+}
+
+fn put(selected: Option<Selected>, conditions: Option<RallyConditions>) {
     ANY.store(selected.is_some(), Ordering::Release);
     *lock() = selected;
     *given() = conditions;
+}
+
+/// Selects a stage of a refused mod for the stage editor (`repair::open`), which alone may load it.
+#[cfg(debug_ui)]
+pub fn select_to_repair(stage: Selected) {
+    put(Some(stage), None);
 }
 
 /// The look and the rain or snow the selected stage's rally gives it, if it gives any.

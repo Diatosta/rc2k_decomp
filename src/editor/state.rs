@@ -244,6 +244,16 @@ pub enum Target {
     Program,
 }
 
+impl Target {
+    /// The folder's name of the stage of a mod, when it is one.
+    pub fn stage_name(&self) -> Option<&str> {
+        match self {
+            Target::Stage(stage) => Some(&stage.name),
+            Target::Edits | Target::Program => None,
+        }
+    }
+}
+
 /// The stage of a mod the editor works on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StageTarget {
@@ -711,6 +721,8 @@ pub struct Editor {
     pub outliner: super::outliner::State,
     /// The Rallies window: the rallies of the mod the edits are saved into.
     pub rallies: super::rallies_ui::State,
+    /// What is being put right, when the stage is one of a mod the game refuses.
+    pub repair: Option<super::repair_ui::State>,
     /// The "next step" strip's progress.
     pub steps: super::steps::State,
     /// A test drive was asked for: the frame saves, and the editor closes to race the stage.
@@ -751,6 +763,7 @@ pub struct Panels {
     pub details_at: super::float::Float,
     pub outliner_at: super::float::Float,
     pub rallies_at: super::float::Float,
+    pub repair_at: super::float::Float,
     pub pace_at: super::float::Float,
     pub objects_at: super::float::Float,
     pub messages_at: super::float::Float,
@@ -781,6 +794,7 @@ impl Default for Panels {
             details_at: Default::default(),
             outliner_at: Default::default(),
             rallies_at: Default::default(),
+            repair_at: Default::default(),
             pace_at: Default::default(),
             objects_at: Default::default(),
             messages_at: Default::default(),

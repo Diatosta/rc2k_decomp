@@ -487,12 +487,16 @@ fn run_problem(what: &str, row: &[u32]) -> Option<String> {
 impl Measured {
     /// The timing a manifest's `[measured]` table holds, checked; the reason when it is not one.
     pub fn of(raw: Raw) -> Result<Measured, String> {
+        Self::unchecked(raw).checked()
+    }
+
+    /// The runs a manifest's `[measured]` table writes, their numbers as they are.
+    pub fn unchecked(raw: Raw) -> Measured {
         Measured {
             class: raw.class,
             cars: raw.cars,
             arcade: raw.arcade,
         }
-        .checked()
     }
 
     /// The timing with its runs in order and of one stage (the same number of places).

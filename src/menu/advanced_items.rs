@@ -635,6 +635,17 @@ fn step_open_mod(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
         refresh_menu(o);
         return Ok(());
     }
+    if crate::mods::rows()
+        .get(place)
+        .is_some_and(|row| matches!(row.status, crate::mods::Status::Refused(_)))
+    {
+        // A refused mod has no settings, HUD pieces or entries in force: its rows are its stages.
+        // They are opened, not stepped.
+        if up {
+            open_repair(place, usize::from(row) - 1);
+        }
+        return Ok(());
+    }
     let settings = crate::mods::settings_of(place).len();
     let hud = !crate::mods::hud_pieces_at(place).is_empty();
     if usize::from(row) == 1 + settings && hud {
@@ -659,6 +670,51 @@ fn step_open_mod(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     crate::mods::step_setting(place, usize::from(row) - 1, up);
     crate::mods::apply_values(o)?;
     reload_background(o)
+}
+
+/// A stage of a refused mod that its page offers to open in the stage editor.
+pub struct Repair {
+    /// The stage's folder name.
+    #[cfg(debug_ui)]
+    pub stage: String,
+    /// The name it is shown by.
+    pub shown: String,
+}
+
+/// The most stages a refused mod's page offers: the rows leave room for the whole reason under
+/// them. The stage editor's own list has them all.
+#[cfg(debug_ui)]
+const REPAIRS_MOST: usize = 5;
+
+/// The stages of the mod of `row` its page offers to put right (none for a mod that is not refused,
+/// or in a build without the stage editor).
+pub fn repairs(row: &crate::mods::Row) -> Vec<Repair> {
+    #[cfg(debug_ui)]
+    if matches!(row.status, crate::mods::Status::Refused(_)) {
+        return crate::mods::repair::offered(&row.id)
+            .into_iter()
+            .take(REPAIRS_MOST)
+            .map(|to| Repair {
+                stage: to.stage,
+                shown: to.shown,
+            })
+            .collect();
+    }
+    let _ = row;
+    Vec::new()
+}
+
+/// The row of a refused mod's page under its switch, chosen: the stage `n` it offers is opened in
+/// the stage editor.
+fn open_repair(place: usize, n: usize) {
+    #[cfg(debug_ui)]
+    if let Some(row) = crate::mods::rows().get(place)
+        && let Some(repair) = repairs(row).get(n)
+    {
+        crate::editor::ask_repair(&row.id, &repair.stage);
+    }
+    #[cfg(not(debug_ui))]
+    let _ = (place, n);
 }
 
 /// Whether the mod at `place` has anything to set back to its defaults: a setting or a HUD piece.
@@ -804,9 +860,11 @@ pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
             });
             match rows.get(place) {
                 // A mod with settings, HUD pieces or menu entries opens its page, where it is
-                // switched with the first row.
+                // switched with the first row; a refused one, where its reason is whole and what
+                // can be put right is offered.
                 Some(mod_row)
-                    if mod_row.settings > 0
+                    if matches!(mod_row.status, crate::mods::Status::Refused(_))
+                        || mod_row.settings > 0
                         || mod_row.hud_pieces > 0
                         || entries.as_ref().is_some_and(|e| !e.is_empty()) =>
                 {
