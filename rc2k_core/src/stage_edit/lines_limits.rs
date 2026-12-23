@@ -245,6 +245,7 @@ mod tests {
             from: 5_000,
             to: i32::MAX,
             distance: i32::MAX,
+            round: false,
         }
         .clamped();
         assert_eq!((tie.to, tie.distance), (MOST_ALONG, MOST_DISTANCE));
