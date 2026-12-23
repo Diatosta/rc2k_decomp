@@ -265,7 +265,7 @@ pub fn move_points(
             p.x = in_world_box(x.saturating_add(offset[0]));
             p.z = in_world_box(z.saturating_add(offset[1]));
             if let Some((graph, wall)) = snap
-                && !p.free
+                && !p.stays()
                 && let Some([x, z]) = corner_of(graph, wall, [p.x, p.z])
             {
                 p.x = x;

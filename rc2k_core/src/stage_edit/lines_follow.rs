@@ -98,6 +98,35 @@ impl Refused {
     }
 }
 
+/// The corner a point at `from` goes to on the ground of `image`: the same as
+/// `CornerGraph::corner_near` of the whole ground's graph finds (`usable` as there), without making
+/// one, for a place or two of a line.
+pub fn nearest_corner(
+    image: &CourseImage,
+    usable: &dyn Fn(u32) -> bool,
+    from: [f64; 2],
+    reach: f64,
+) -> Option<[f64; 2]> {
+    let reach = reach.min(f64::from(MOST_REACH) / MM_IN_METRE);
+    let mut best: Option<(f64, u32, [f64; 2])> = None;
+    for f in 0..image.faces.len() as u32 {
+        let bytes = &image.faces[f as usize];
+        // (Most faces are far away: their distance is asked first.)
+        for c in image.corner_numbers(bytes) {
+            let at = place(image, c);
+            let d = distance(at, from);
+            if d <= reach
+                && best.is_none_or(|b| d < b.0 || (d == b.0 && c < b.1))
+                && is_ground(image, bytes)
+                && usable(f)
+            {
+                best = Some((d, c, at));
+            }
+        }
+    }
+    best.map(|b| b.2)
+}
+
 /// A line made to follow the ground.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Followed {

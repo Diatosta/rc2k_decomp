@@ -6,6 +6,7 @@ use super::line_tool;
 use super::lines::{Line, LinePoint, MOST_POINTS, Spec, nearest_segment};
 use super::road_line::Road;
 use super::road_sections::RoadSection;
+use super::wall_attach;
 
 /// How near, in millimetres, an end of one line is to an end of the other for the two to meet.
 pub const MEETING: i32 = 1000;
@@ -236,6 +237,7 @@ fn welded(first: &LinePoint, second: &LinePoint, section: Option<RoadSection>) -
         split: first.split || second.split,
         route_end: first.route_end.or(second.route_end),
         attach: None,
+        attach_end: None,
         free: first.free,
         land: first.land.or(second.land),
         // A road closed at an end is not closed where its ends are welded.
@@ -293,6 +295,15 @@ pub fn joined(
         if !super::road_attach::ends(l).is_empty() || hosted {
             return Err(format!(
                 "{} has an end attached to a road, or a road attached to it: detach it first",
+                l.label()
+            ));
+        }
+    }
+    for l in [a, b] {
+        if !wall_attach::attached(l).is_empty() || !wall_attach::attached_to(lines, l.id).is_empty()
+        {
+            return Err(format!(
+                "{} has an end attached to a wall line, or a wall line attached to it: detach it first",
                 l.label()
             ));
         }

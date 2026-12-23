@@ -15,6 +15,7 @@ use rc2k_core::stage_edit::lines_tie::{
 use rc2k_core::stage_edit::new_stage;
 use rc2k_core::stage_edit::road_line::{Road, RoadSide, TieRoad, tie_roads};
 use rc2k_core::stage_edit::trouble::Where;
+use rc2k_core::stage_edit::wall_attach;
 use std::sync::Arc;
 
 /// The colours of the handles and of what is being dragged.
@@ -274,6 +275,14 @@ pub(super) fn set_tie(editor: &mut Editor, line_id: u32, tie: Tie) {
     let Some(line) = editor.session.line(line_id).cloned() else {
         return;
     };
+    if let Some((_, at)) = wall_attach::attached(&line).first() {
+        editor.refuse(format!(
+            "not tied: {} has an end attached to {}, and the tie would place its ends: press Detach first",
+            line.label(),
+            at.label()
+        ));
+        return;
+    }
     match retie(
         &tie,
         road,
@@ -291,7 +300,9 @@ pub(super) fn set_tie(editor: &mut Editor, line_id: u32, tie: Tie) {
                 roads.iter().find(|r| r.0 == id).map(|r| &r.1)
             });
             editor.lines.selected.clear();
-            set_lines(editor, lines);
+            if !set_lines(editor, lines) {
+                return;
+            }
             editor.refusal = None;
             let mut said = vec![format!(
                 "{} tied to the road (Apply builds it)",
@@ -1038,13 +1049,13 @@ fn typed_end(editor: &mut Editor, id: u32, now: Tie, moved: Handle) {
 
 /// The remote probe's words for the tied line being edited, as the panel's controls do them:
 /// `tiego start|end` (the Go to buttons), `tiefrom MM` and `tieto MM` (a typed end),
-/// `tieround on|off` (the Go round the corners tick). `None` for other words.
+/// `tiedistance MM` (the distance from the road's edge), `tieround on|off` (the Go round the corners tick). `None` for other words.
 #[cfg(feature = "remote")]
 pub(super) fn probe(editor: &mut Editor, what: &str) -> Option<String> {
     let words: Vec<&str> = what.split_whitespace().collect();
     if !matches!(
         words.first(),
-        Some(&("tiego" | "tiefrom" | "tieto" | "tieround"))
+        Some(&("tiego" | "tiefrom" | "tieto" | "tieround" | "tiedistance"))
     ) {
         return None;
     }
@@ -1063,6 +1074,10 @@ pub(super) fn probe(editor: &mut Editor, what: &str) -> Option<String> {
         }
         ("tiefrom", _) => typed_end(editor, line.id, Tie { from: mm()?, ..tie }, Handle::Start),
         ("tieto", _) => typed_end(editor, line.id, Tie { to: mm()?, ..tie }, Handle::End),
+        ("tiedistance", _) => {
+            let distance = mm()?;
+            set_tie(editor, line.id, Tie { distance, ..tie });
+        }
         ("tieround", Some(on @ ("on" | "off"))) => {
             set_tie(
                 editor,
@@ -1073,7 +1088,11 @@ pub(super) fn probe(editor: &mut Editor, what: &str) -> Option<String> {
                 },
             );
         }
-        _ => return Some("tiego start|end, tiefrom MM, tieto MM, tieround on|off".to_owned()),
+        _ => {
+            return Some(
+                "tiego start|end, tiefrom MM, tieto MM, tiedistance MM, tieround on|off".to_owned(),
+            );
+        }
     }
     Some(editor.message.clone())
 }

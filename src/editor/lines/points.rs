@@ -492,12 +492,15 @@ pub(super) fn bump_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
 /// a wall that does not snap).
 pub(super) fn snap_point_option(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {
     let snaps = line_tool::snapping(line).is_some();
-    let mut on = chosen
-        .first()
-        .and_then(|&k| line.points.get(k))
-        .is_some_and(|p| !p.free);
+    let first = chosen.first().and_then(|&k| line.points.get(k));
+    let mut on = first.is_some_and(|p| !p.stays());
+    let attached = chosen
+        .iter()
+        .any(|&k| line.points.get(k).is_some_and(|p| p.attach_end.is_some()));
     ui.new_line();
-    let why = (!snaps).then_some(if line.tie.is_some() {
+    let why = (!snaps || attached).then_some(if attached {
+        "the point is attached to another wall's end, which places it: press Detach first"
+    } else if line.tie.is_some() {
         "a wall tied to a road follows the road's edge: it does not snap"
     } else {
         "the wall does not snap to the ground's corners: turn its Snap on first"
@@ -505,7 +508,7 @@ pub(super) fn snap_point_option(ui: &Ui, editor: &mut Editor, line: &Line, chose
     let toggled = crate::editor::greyed::unless(ui, why, || {
         ui.checkbox("Snap this point##pointsnap", &mut on)
     });
-    if snaps && ui.is_item_hovered() {
+    if why.is_none() && ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
             "On: the point goes to the ground's nearest corner and the wall follows the ground's edges to and from it. Off: the point stays where you put it and the wall there is a straight cut. Alt+click while drawing places an unsnapped point.",

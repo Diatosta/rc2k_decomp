@@ -202,7 +202,7 @@ pub(super) fn keep(editor: &mut Editor) {
     let snap = lines::current(editor)
         .cloned()
         .and_then(|l| snapping(&l).map(|f| (lines::graph_of(editor, &l), f)));
-    lines::edit(editor, |line, _| {
+    let moved = lines::edit_taken(editor, |line, _| {
         if offset != [0, 0] {
             let snap = snap.as_ref().map(|(graph, fence)| (&**graph, fence));
             line_tool::move_points(line, &grab.points, offset, snap);
@@ -211,6 +211,9 @@ pub(super) fn keep(editor: &mut Editor) {
             line_tool::raise_points(line, &grab.heights, lift, road);
         }
     });
+    if !moved {
+        return;
+    }
     let points = super::words::count(count, "point");
     editor.message = if lift != 0.0 {
         line_tool::raised_message(&points, lift)

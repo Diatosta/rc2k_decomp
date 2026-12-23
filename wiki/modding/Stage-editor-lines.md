@@ -291,6 +291,35 @@ Three green circles on the road in the view drag the start, the end and the dist
 - **Editing.** A tied line is not edited point by point: clicks and Delete are refused with the reason. **Untie** lets it go; its points stay where they are as a line of its own, and a cut stays a cut.
 - **Deleting the road** leaves the tied line with a message to untie it.
 
+### Attaching a wall's end to another wall
+
+The start or the end of a wall line (a fence, a wall, a tree wall, stands) can be **attached** to an end of another wall line. The two then stand at one place, with no gap between their last posts, whatever each of them snaps to or is tied to. Nothing is attached unless you press the button.
+
+Choose the line's first or last point. At the foot of the Item panel:
+
+| Control | What it does |
+| --- | --- |
+| *Attach the start to Wall line N's end*, *Attach the end to ...* | One for each end of another wall line within 12 m, the nearest first. |
+| **Detach** | On an attached end: lets it go where it is, as a point of its own. |
+
+- **Which ends.** A line's start and end. Where a line is cut, as a tied line is at a junction's opening, also the two ends there: *Wall line N's end before gap 1* is where it stops, *Wall line N's start after gap 1* where it goes on. The gaps are counted along the line.
+- **The end follows.** When the other line, the road it is tied to, its tie or its snapping moves that end, the attached end moves with it in the same step. **Apply** on the other line, or on the road, also builds the attached line again if it was built before.
+- **Only the end is placed.** The attached point does not snap; the stretch to it runs straight, as to a point with *Snap this point* off. The other points of the line snap as before.
+- **Heights.** The foot of the last post is at the height of the other line's foot. Each line keeps its own height, so the tops may differ. Thick walls share the place of their lines (see *Stands* above): at an angle their ends overlap a little on the inside of the turn.
+- **Junctions that come and go.** When the other line gets another number of cuts, the end stays on the cut it was at. If that cut is gone, the end is let go where it is, and the Messages window (or what Apply says) tells you.
+- Two walls may close a loop, each with one end on the other.
+- A line that is tied to a road cannot be attached by its own ends: the tie places them. Attach the other line to it instead. Two tied lines meet at a corner with **Go round the corners**.
+- Poles are not attached: two of them would stand at one place.
+
+Refused:
+
+- moving, lifting or deleting an attached end on its own (Detach first), and tying its line to a road;
+- deleting a line that has another attached to it;
+- joining attached lines (detach first);
+- ends attached to each other in a ring.
+
+The attachment is kept in the lines file (`attach_end` on the end point, see [Line files](Line-files)).
+
 ### Solid walls and the ground under them
 
 The game finds a wall where the car passes between two ground faces that carry the two "wall bits". So a solid fence is made of the ground's faces, not of the fence's own: the face on the line's left gets one bit, the face on its right the other. A fence that is not solid is only drawn.
