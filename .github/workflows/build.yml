@@ -5,6 +5,8 @@
 # Windows with cargo-xwin (clang-cl and the Windows SDK it fetches), SDL's ready-made DLL
 # (`tools/fetch_sdl3.sh`); Linux with SDL built from source and linked in, so the program
 # needs only the C library. The films are decoded in Rust: no media library is built.
+# The mods are the same for every platform: the `mods` job builds them once and zips each
+# (`tools/mod_zips.sh`); the platforms' builds are made without them (`--no-mods`).
 # `third_party/` is cached by the SDL script's contents. Ubuntu 24.04, not
 # `ubuntu-latest`: the Linux program needs the glibc it is built against or newer (2.38
 # there; 26.04's 2.43 would leave out most systems in use).
@@ -30,6 +32,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  mods:
+    # The repository's mods with their programs (WebAssembly), each in a zip of its own.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: mods
+          workspaces: tools/programs -> ../../target/programs
+
+      - name: Build the programs
+        run: tools/programs/build_mods.sh
+
+      - name: Zip each mod
+        run: tools/mod_zips.sh dist/mods
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mods-${{ github.sha }}
+          path: dist/mods/
+
   windows-x64:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -70,7 +97,7 @@ jobs:
 
       # SDL, the Windows SDK, the program, and dist/windows-x64/ with its DLLs.
       - name: Build
-        run: ./build.sh windows-x64
+        run: ./build.sh windows-x64 --no-mods
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -100,7 +127,7 @@ jobs:
 
       # The program, and dist/linux/; it prints the glibc the program needs.
       - name: Build
-        run: ./build.sh linux
+        run: ./build.sh linux --no-mods
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -140,7 +167,7 @@ jobs:
       # The container image, the program (dist/deck/ with rally.sh); it
       # prints the glibc the program needs.
       - name: Build
-        run: ./build.sh deck
+        run: ./build.sh deck --no-mods
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -180,7 +207,7 @@ jobs:
           workspaces: ". -> target/a64-linux"
 
       - name: Build
-        run: ./build.sh handheld
+        run: ./build.sh handheld --no-mods
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -311,7 +338,7 @@ jobs:
           key: macos
 
       - name: Build
-        run: ./build.sh mac
+        run: ./build.sh mac --no-mods
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -413,7 +440,7 @@ jobs:
           workspaces: ". -> target/ios"
 
       - name: Build
-        run: ./build.sh ios
+        run: ./build.sh ios --no-mods
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -421,7 +448,7 @@ jobs:
           path: dist/ios/*.ipa
 
   release:
-    needs: [windows-x64, linux-x64, deck, handheld, web, macos, android, ios]
+    needs: [mods, windows-x64, linux-x64, deck, handheld, web, macos, android, ios]
     # The Mac and iOS jobs skipped (other branches) leave the release to the others.
     if: github.event_name == 'push' && !failure() && !cancelled()
     runs-on: ubuntu-24.04
@@ -429,14 +456,17 @@ jobs:
     permissions:
       contents: write
     steps:
-      # For tools/release_zips.sh.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           # Only the builds: the Pages deploy leaves an artifact of its own in the run.
           pattern: rc2k-*
           path: builds
+
+      # A zip for each mod already.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: mods-${{ github.sha }}
+          path: zips
 
       - name: Publish
         env:
@@ -455,8 +485,10 @@ jobs:
             chmod +x "$program"
           done
           shopt -u nullglob
-          # A zip for each platform, without the mods, and one for each mod.
-          ../tools/release_zips.sh . "-$GITHUB_SHA" ../zips
+          for d in */; do
+            name="${d%/}"; name="${name%-$GITHUB_SHA}"
+            (cd "$d" && zip -q -r "../../zips/$name.zip" .)
+          done
           cd ../zips
           if [ "$BRANCH" = main ]; then
             TAG="stable-${DAY//-/}-$SHORT"

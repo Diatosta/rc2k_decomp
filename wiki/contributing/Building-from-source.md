@@ -31,6 +31,7 @@ All commands are run from the repository's top folder. The repository and the cr
 | `--release` | An optimised build. This is the default. |
 | `--debug` | An unoptimised build. |
 | `--deploy` | After building, copy `dist/<target>/` where `deploy.local` says ([below](#deploying)). |
+| `--no-mods` | Leave the sample mods out: their programs are not built and `dist/<target>/mods/` is not made. The releases' builds are made so; `tools/mod_zips.sh <folder>` makes the mods' own zips, once `tools/programs/build_mods.sh` has built their programs. |
 | `--arch x64` or `--arch a64` | `mac` only: build for Intel or for Apple silicon alone. |
 | `--pgo` | `linux`, `deck` and `handheld`: build with a recorded profile ([below](#profile-guided-builds)). Stops where the profile has not been made. |
 
