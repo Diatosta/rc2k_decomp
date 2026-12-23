@@ -263,6 +263,12 @@ pub mod id {
     /// The notice of a kept file (options, best times, the mods' records) that could not be
     /// written: the game goes on ("{}" the file's name).
     pub const NOT_SAVED: u32 = FIRST + 0x8B;
+    /// The error that ends the game for a file of the game that is not there ("{}" the file).
+    pub const MISSING_FILE: u32 = FIRST + 0x83;
+    /// The notice that the graphics card was lost and the renderer made again on it ("{}" the
+    /// card's name), and the error that ends the game when it is lost for good ("{}" why).
+    pub const GPU_REMADE: u32 = FIRST + 0x84;
+    pub const GPU_LOST: u32 = FIRST + 0x85;
     /// The dialog's way back to the main menu, and the notices of a picture, a sound, a film
     /// and a replay that could not be used ("{}" what it was), and of a player dropped from a
     /// network session ("{}" the player).
@@ -720,6 +726,9 @@ pub const KEYS: &[(&str, u32)] = &[
     ("dialog.settings_reset", id::SETTINGS_RESET),
     ("dialog.damaged_file", id::DAMAGED_FILE),
     ("dialog.not_saved", id::NOT_SAVED),
+    ("dialog.missing_file", id::MISSING_FILE),
+    ("dialog.gpu_remade", id::GPU_REMADE),
+    ("dialog.gpu_lost", id::GPU_LOST),
     ("dialog.main_menu", id::DIALOG_MENU),
     ("dialog.bad_picture", id::BAD_PICTURE),
     ("dialog.bad_sound", id::BAD_SOUND),

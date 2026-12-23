@@ -59,6 +59,11 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   then the software rasteriser, each if the one before does not start. `--renderer gpu | gl |
   software` (or `RC2K_RENDERER`) chooses; the options' "advanced" page has a "renderer" row that
   swaps it at once on the desktop. On the handheld, OpenGL ES.
+- **A graphics card that stops responding** (its driver restarted, say) no longer ends the game:
+  the GPU renderer is made again once, on the same settings, a notice says so, and a race waits
+  paused behind it. If it happens again within a minute, or the card cannot be started again, the game
+  ends and says why. It never changes to another renderer on its own. Only for the "gpu"
+  renderer, not OpenGL.
 - **Mipmapping** (the graphics page's switch, off at first) now works on every renderer: far
   textures are drawn from smaller pre-reduced copies on the GPU renderers and the software one
   alike.
@@ -288,6 +293,10 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 - **Wheels** work in the menus: the hat moves, the second button enters, the third goes back.
 - **Hotplug.** A controller plugged in while the game runs can be chosen and driven with at once;
   one unplugged and plugged back takes its place again. Force feedback effects are set up again.
+- **A controller unplugged in a race pauses it.** When the controller a player is driving with goes
+  (unplugged, or its battery dead), the race pauses as when the window loses the focus, until a
+  key or a pad's button. Not when that player drives with the keyboard, not for a
+  controller no player drives with, and not in a network race, which goes on for the others.
 - **Rumble.** A pad with only rumble motors rumbles for the engine and knocks, at the strength of
   the controller page's force feedback row.
 - **No force feedback in replays.** A replay played back shakes no wheel, pad or phone: its
@@ -588,7 +597,9 @@ Making a mod is on [Modding](Modding); what each version of the program added fo
   ([Save code](Save-code)).
 - **Errors.** An error that ends the game is shown on a panel in the game's window (the message,
   where the details are, "Quit"; Up / Down and Enter, or a pad's buttons) in place of the
-  "Guru Meditation" box. Troubles belonging to one file no longer end the game: a damaged saved
+  "Guru Meditation" box. When what is wrong is a missing file of the game, the panel says which
+  file and what to do about it, in English or Portuguese; the code and the details are in
+  `rc2k.log`. A stage whose own files are missing says the same and goes back to the main menu. Troubles belonging to one file no longer end the game: a damaged saved
   game is not loaded, a replay that cannot be read is skipped (a slot with no replay in it, or a last race that was never recorded, does nothing at all, as in the original: no notice), and options that are not valid are
   reset to their defaults, each with a notice. A saved game or replay file that is cut short or is not what its name says is told the same way and its slot stays empty (the original read the head of the file before it, kept in its buffer). A damaged `var/ral.dat`, `var/hst.dat`, `var/ral.cfg` or `var/rc2k.toml` (cut, garbled, or not valid TOML) is not used: the game starts with its defaults, the notice names the file, and nothing of it is half-applied. A stage's object file whose data is damaged goes back to the main menu with the panel. So are a picture that cannot be read (shown as
   missing), a sound file that holds no sound the game can play (silent; a sound file that is simply not there stays silent with a line in the log only, as the stock game's lists name some it never shipped), and a

@@ -493,6 +493,12 @@ impl Gpu {
 
 impl super::Backend for Gpu {
     fn draw(&mut self, target: &Target, commands: CommandList) {
+        // Nothing draws on a lost device: the rest of the frame is left out, until the renderer
+        // is made again at the frame's end (`shell::device_lost`).
+        if super::device_lost() {
+            super::give_back(commands);
+            return;
+        }
         let began = std::time::Instant::now();
         let done = target.with_canvas(|canvas| {
             self.set_size(target.width as u32, target.height as u32)
@@ -508,7 +514,9 @@ impl super::Backend for Gpu {
             began.elapsed().as_micros() as u64,
         );
         super::give_back(commands);
-        if let Err(why) = done {
+        if let Err(why) = done
+            && !super::device_lost()
+        {
             crate::fatal::raise::end(
                 "render::gpu",
                 crate::errors::BadInput(Box::leak(why.into_boxed_str())),

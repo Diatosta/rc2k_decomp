@@ -44,7 +44,42 @@ fn began<T>(pass: *mut T) -> *mut T {
     pass
 }
 
-pub use super::sdl::error;
+/// SDL's text for the call that has just failed. One that says the device is lost is kept
+/// (`lost`).
+pub fn error() -> String {
+    let text = super::sdl::error();
+    note_if_lost(&text);
+    text
+}
+
+/// Why the device made last is lost, once a call on it has said so.
+static LOST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn lost_reason() -> std::sync::MutexGuard<'static, Option<String>> {
+    LOST.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Keeps `text` as the device's loss when it is one; the first reason stays.
+fn note_if_lost(text: &str) {
+    if rc2k_core::gfx::device_loss::is_loss(text) {
+        lost_reason().get_or_insert_with(|| text.to_string());
+    }
+}
+
+/// Why the device is lost, or none while it works. Nothing made on a lost device draws any
+/// more; the next device made (`Device::create`) starts as one that works.
+pub fn lost() -> Option<String> {
+    lost_reason().clone()
+}
+
+/// What SDL's own renderer did on the device (its frame's showing says nothing of a failure):
+/// `call` made, and a loss of the device it met kept.
+pub fn watching_for_loss(call: impl FnOnce()) {
+    super::sdl::clear_error();
+    call();
+    note_if_lost(&super::sdl::error());
+}
 
 /// How the next devices are made to get the card the player chose (`set_selection`).
 static SELECTION: std::sync::Mutex<rc2k_core::gfx::gpu_choice::Selection> =
@@ -624,6 +659,7 @@ impl Device {
     /// system has none that takes them, again without one and then the other (`depth_clamp()` and
     /// `anisotropy_limit()` then say what was had; the pipelines clip instead of clamping).
     pub fn create() -> Option<Device> {
+        *lost_reason() = None;
         for clamp in [true, false] {
             for anisotropy in [true, false] {
                 if let Some(device) = Self::create_with(clamp, anisotropy) {
@@ -1138,7 +1174,10 @@ impl Device {
     pub fn wait_fence(self, fence: Fence) {
         // SAFETY: the fence is ours (made by `submit_with_fence`) and is given up here.
         unsafe {
-            SDL_WaitForGPUFences(self.0, true, &raw const fence.0, 1);
+            // A wait that fails is a lost device's: nothing is left to wait for.
+            if !SDL_WaitForGPUFences(self.0, true, &raw const fence.0, 1) {
+                error();
+            }
             SDL_ReleaseGPUFence(self.0, fence.0);
         }
     }
@@ -1352,10 +1391,11 @@ impl CommandBuffer {
             if fence.is_null() {
                 return Err(error());
             }
-            SDL_WaitForGPUFences(device.0, true, &raw const fence, 1);
+            let waited = SDL_WaitForGPUFences(device.0, true, &raw const fence, 1);
+            let result = if waited { Ok(()) } else { Err(error()) };
             SDL_ReleaseGPUFence(device.0, fence);
+            result
         }
-        Ok(())
     }
 }
 

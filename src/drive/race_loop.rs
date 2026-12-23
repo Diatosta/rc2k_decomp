@@ -146,6 +146,29 @@ pub(crate) fn leave_on_escape(on: bool) {
     LEAVE_ON_ESCAPE.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Whether the race pauses because the controller a player drives with has gone (its cable, its
+/// battery): once for each time it goes, so that the player can go on with the keyboard. A
+/// network race does not stop for one player, nor does a race nobody here drives (the credits',
+/// a replay's); on a phone the touch controls take over at once.
+fn controller_lost(race: &Race, o: crate::owners::Owners<'static>) -> bool {
+    let lost = o.input.take_lost_controllers();
+    if lost == 0
+        || cfg!(phone)
+        || o.net.race_slot.is_on()
+        || race.shared.work().in_credits != 0
+        || rc2k_core::drive::replay_frames::plays_inputs(race.course.replay_mode())
+    {
+        return false;
+    }
+    for device in (0..u32::BITS).filter(|n| lost & (1 << n) != 0) {
+        crate::program_log::log(&format!(
+            "drive::race_loop: the controller of player {} has gone: the race pauses",
+            device + 1
+        ));
+    }
+    true
+}
+
 pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     let (input, system) = (o.input, o.system);
     let devices = &input.devices;
@@ -179,7 +202,8 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                 std::thread::sleep(std::time::Duration::from_millis(2));
                 continue;
             }
-            if away {
+            let lost = controller_lost(race, o);
+            if away || lost {
                 system.window_loop().paused.set(1);
             }
             if system.window_loop().paused.get() != 0 {
@@ -291,6 +315,9 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
             net_player_car(net_race, &race.shared)?.input_keys = 0;
         } else {
             { crate::drive::pause_until_key::pause_until_key(race, o) }?;
+            // A controller that went during the pause does not begin another: the player who
+            // ended this one goes on without it.
+            o.input.take_lost_controllers();
         }
         system.window_loop().paused.set(0);
     }

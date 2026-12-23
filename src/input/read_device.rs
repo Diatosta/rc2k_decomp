@@ -32,6 +32,12 @@ pub(super) fn read_device(input: &Input, number: usize, slot: &DeviceSlot) -> Re
         *down = table[key as usize] & 0x80 != 0;
     }
     let raw = record.device.as_ref().and_then(Pad::profile_reading);
+    input.note_in_use(
+        number,
+        record.device.is_some(),
+        raw.as_ref(),
+        keys.0.contains(&true),
+    );
     // The controller's profile says whether its hat and buttons are a shifter's.
     let shifter = profile.as_ref().is_some_and(|p| p.shifter);
     let r = rc2k_core::input::profile::readings(profile.as_ref(), raw.as_ref(), &keys, shifter);
