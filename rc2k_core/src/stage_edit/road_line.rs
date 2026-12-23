@@ -2954,7 +2954,10 @@ pub(super) fn lay(
                 _ => LEAST_GROUND,
             }
             .min(want);
-            if cap + 1.0e-6 < inner + least {
+            // (A square corner has no bend to make wider: its verges end along the line that halves
+            // it, as it is meant to be laid.)
+            let square = matches!(why, Limit::Bend(radius) if radius == 0.0);
+            if cap + 1.0e-6 < inner + least && !square {
                 let spot = centre.spot(along[i]);
                 let kind = match why {
                     Limit::Bend(_) => "no room, bend",
@@ -7949,6 +7952,25 @@ pub(super) mod tests {
                 let area: f64 = doubled.iter().map(|o| o.area).sum();
                 assert!(area < 0.5, "leaving {leave}: {doubled:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_square_corner_is_not_told_to_be_made_wider() {
+        for turn in [60.0f64, 90.0, 120.0] {
+            let a = turn.to_radians();
+            let mut main = line(&[(-200, 0), (0, 0)]);
+            main.points.push(LinePoint::new(
+                (200_000.0 * portable::cos(a)).round() as i32,
+                (200_000.0 * portable::sin(a)).round() as i32,
+            ));
+            main.points[1].corner = Some(3000);
+            let made = stage_of(&[(main, settings())]).unwrap();
+            assert_eq!(
+                told(&made, "bends with a radius"),
+                Vec::<&Warning>::new(),
+                "{turn}"
+            );
         }
     }
 
