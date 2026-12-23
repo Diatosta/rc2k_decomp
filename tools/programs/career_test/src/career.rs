@@ -9,9 +9,6 @@
 use crate::rules::{GAUGES, MAX_LEVEL, MOST_MONEY, START_MONEY, UPGRADES};
 use rc2k_program::guest::{Failure, store_delete, store_get, store_put};
 
-/// The most bytes of a value this program reads.
-const VALUE_BYTES: usize = 256;
-
 /// The career of the player.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Career {
@@ -45,7 +42,7 @@ impl Career {
 
 /// The text kept under `key`, or none when the store has no such key.
 fn stored_text(key: &str) -> Result<Option<String>, Failure> {
-    let Some(bytes) = store_get(key, VALUE_BYTES)? else {
+    let Some(bytes) = store_get(key)? else {
         return Ok(None);
     };
     match String::from_utf8(bytes) {
@@ -70,7 +67,7 @@ fn stored_number(key: &str) -> Result<Option<i64>, Failure> {
 /// The saved career, or none when the player has not begun one.
 pub fn load() -> Result<Option<Career>, Failure> {
     // `store_get` answers the bytes kept under a key of the program's own store, or none.
-    if store_get("career", VALUE_BYTES)?.is_none() {
+    if store_get("career")?.is_none() {
         return Ok(None);
     }
     let mut career = Career::new();
@@ -83,14 +80,14 @@ pub fn load() -> Result<Option<Career>, Failure> {
     }
     career.car = stored_text("car")?;
     // The upgrades' levels: a byte each.
-    if let Some(ups) = store_get("ups", VALUE_BYTES)? {
+    if let Some(ups) = store_get("ups")? {
         if ups.len() != UPGRADES || ups.iter().any(|&level| level > MAX_LEVEL) {
             return Err("the store's `ups` are not the upgrades' levels".into());
         }
         career.ups.copy_from_slice(&ups);
     }
     // The damage gauges: a byte each, 0 to 100.
-    if let Some(damage) = store_get("damage", VALUE_BYTES)? {
+    if let Some(damage) = store_get("damage")? {
         if damage.len() != GAUGES {
             return Err(Failure(format!(
                 "the store's `damage` has {} gauges, not {GAUGES}",

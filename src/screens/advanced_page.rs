@@ -23,7 +23,7 @@ use rc2k_core::screens::settings_pages::{
 use rc2k_core::screens::settings_pages::{SPLIT_LEFT_CHARS, TABLE_GAP, split_columns};
 use rc2k_core::strings::format::{Pad, decimal};
 use rc2k_core::strings::own::id;
-use rc2k_program::page::{ColumnColour, ColumnKind, PageLayout};
+use rc2k_program::page::{ColumnColor, ColumnKind, PageLayout};
 
 /// What the menu's table gives the "apply" button behind its text.
 const APPLY_BEHIND: Behind = Behind::RightButton;
@@ -817,9 +817,9 @@ fn page_line(
                     // A highlighted row has its own colour; a head its own font.
                     let tint = match colour {
                         _ if cells.head || cells.highlight => Tint::Row,
-                        ColumnColour::Plain => Tint::Row,
-                        ColumnColour::Own => Tint::Own,
-                        ColumnColour::Grey => Tint::Grey,
+                        ColumnColor::Plain => Tint::Row,
+                        ColumnColor::Own => Tint::Own,
+                        ColumnColor::Grey => Tint::Grey,
                     };
                     let font = match (cells.head, cells.highlight, tint) {
                         (true, ..) => crate::gfx::typefaces::fonts::SMALL,

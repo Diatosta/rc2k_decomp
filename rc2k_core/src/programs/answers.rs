@@ -329,7 +329,7 @@ pub fn answer(
             block(topic, version, modes.len(), |n, out| modes[n].write(out))?
         }
         Topic::Settings => {
-            let items = picked(topic, args, content.settings, |s| &s.name)?;
+            let items = picked(topic, args, content.settings, |s| &s.id)?;
             block(topic, version, items.len(), |n, out| items[n].write(out))?
         }
         Topic::ServiceTable => {
@@ -475,7 +475,7 @@ impl Sources {
 /// The code a program sees for an answer that is refused.
 fn code_of(e: &AnswerError) -> HostError {
     match e {
-        AnswerError::TooManyQueries(_) | AnswerError::TooManyBytes(_) => HostError::Quota,
+        AnswerError::TooManyQueries(_) | AnswerError::TooManyBytes(_) => HostError::QuotaUsed,
         AnswerError::BadArguments(..) | AnswerError::UnknownMode(_) => HostError::BadArgument,
         AnswerError::UnknownId(..) => HostError::NotFound,
         AnswerError::NotKept(_) => HostError::NotKept,
@@ -735,8 +735,8 @@ mod tests {
         }];
         let values: Resolved = vec![(name.clone(), Value::Switch(true))];
         let told = own_setting_records(&defs, &values).unwrap();
-        assert_eq!(told[0].name, name);
-        assert!(crate::programs::interface::text::check_name("a setting name", &name).is_ok());
+        assert_eq!(told[0].id, name);
+        assert!(crate::programs::interface::text::check_name("a setting id", &name).is_ok());
     }
 
     #[test]
@@ -779,7 +779,7 @@ mod tests {
         let told = own_setting_records(&defs, &values).unwrap();
         let held: Vec<_> = told
             .iter()
-            .map(|s| (s.name.as_str(), s.kind, s.value))
+            .map(|s| (s.id.as_str(), s.kind, s.value))
             .collect();
         assert_eq!(
             held,
@@ -1086,7 +1086,7 @@ mod tests {
                 .unwrap();
         }
         let over = refused(service.query(Topic::Rallies.code(), 1, &args(&["game:0"])));
-        assert_eq!(over.error, HostError::Quota);
+        assert_eq!(over.error, HostError::QuotaUsed);
         assert!(over.why.contains("queries"), "{}", over.why);
         service.begin_call(true);
         for _ in 0..MAX_QUERIES_PER_CALL + 1 {

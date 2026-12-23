@@ -283,8 +283,8 @@ let mut result = PlayerResult::new(
     "game:2",
 );
 result.subheading = "text:pr_line".into();
-result.time = Some(192_450);
-result.top_speed = Some(987);
+result.time_ms = Some(192_450);
+result.top_speed_tenths_mph = Some(987);
 ```
 
 `GameScreen::Banner` (in `banner_screen`) is the arcade's "level lost" screen with the mod's words

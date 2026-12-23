@@ -19,9 +19,6 @@ use rc2k_program::results::{SeriesPlayer, Stamp};
 /// The most championships in progress: each state takes some kilobytes of the store's room.
 pub const MOST_KEPT: usize = 3;
 
-/// The most bytes read of a key's value.
-const ROOM: usize = rc2k_program::limits::MAX_STORE_VALUE_BYTES;
-
 /// What joins the names of a group of players.
 const AND: &str = " & ";
 
@@ -133,7 +130,7 @@ impl Saved {
 /// The groups of players with a championship in progress, in the store's order, each as its
 /// label.
 pub fn groups() -> Result<Vec<String>, Failure> {
-    let Some(bytes) = guest::store_get("players", ROOM)? else {
+    let Some(bytes) = guest::store_get("players")? else {
         return Ok(Vec::new());
     };
     let text = String::from_utf8(bytes).map_err(|_| Failure("the store's players".into()))?;
@@ -142,7 +139,7 @@ pub fn groups() -> Result<Vec<String>, Failure> {
 
 /// The championship at `n` of `groups`, if the store has one.
 pub fn about(n: usize) -> Result<Option<Saved>, Failure> {
-    let Some(bytes) = guest::store_get(&format!("about.{n}"), ROOM)? else {
+    let Some(bytes) = guest::store_get(&format!("about.{n}"))? else {
         return Ok(None);
     };
     let text = String::from_utf8(bytes).map_err(|_| Failure(format!("the store's about.{n}")))?;
@@ -155,7 +152,7 @@ pub fn about(n: usize) -> Result<Option<Saved>, Failure> {
 
 /// The kept state of the championship at `n`.
 pub fn state(n: usize) -> Result<Option<Vec<u8>>, Failure> {
-    Ok(guest::store_get(&format!("state.{n}"), ROOM)?)
+    Ok(guest::store_get(&format!("state.{n}"))?)
 }
 
 /// Keeps `saved` and its `state` for its group of players: in the group's place of the list, or
@@ -190,7 +187,7 @@ pub fn forget(n: usize) -> Result<(), Failure> {
     // The keys of the places after `n` move up one place.
     for at in n..groups.len() {
         for part in ["about", "state"] {
-            let moved = guest::store_get(&format!("{part}.{}", at + 1), ROOM)?;
+            let moved = guest::store_get(&format!("{part}.{}", at + 1))?;
             if let Some(value) = moved {
                 guest::store_put(&format!("{part}.{at}"), &value)?;
             }

@@ -243,7 +243,7 @@ for r in &ranked {
         r.position.to_string(),
         r.name.clone(),
         time_text(r.time),
-        time_text(r.rally_time),
+        time_text(r.rally_time_hundredths),
     ]);
     // The player's own row.
     row.highlight = r.own;

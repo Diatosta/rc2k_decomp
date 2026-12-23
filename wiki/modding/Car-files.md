@@ -45,7 +45,7 @@ refused. A list is a TOML array with exactly the number of figures named.
 | `weights` | two, 0.01 to 100 | the two weight figures (times gravity) |
 | `whole_figures` | three, whole, 0 to 100000 | the three whole figures (the cars from number 23 on use them) |
 | `scratch_value`, `downforce` | 0 to 10 | the scratch figure and the downforce |
-| `figures` | four, whole, 0 to 100000 | the four figures of the gearbox (the game holds each to at least 8) |
+| `gearbox_figures` | four, whole, 0 to 100000 | the four figures of the gearbox (the game holds each to at least 8) |
 | `engine_top` | whole, 1000 to 20000 | the engine's top speed in revolutions |
 | `over_top` | whole, 0 to 100000 | the figure divided by the top into the drive torque |
 | `torque_curve` | nine, 0 to 4 | the torque from idling up to the top |

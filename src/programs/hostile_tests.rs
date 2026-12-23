@@ -855,7 +855,7 @@ fn a_program_that_writes_its_store_without_end_stops_at_the_calls_writes() {
     let (mut instance, store) = instance_with_store(WRITES_KEYS);
     assert_eq!(
         status_of(instance.call(Kind::Interface, b"")),
-        HostError::Quota.code()
+        HostError::QuotaUsed.code()
     );
     assert_eq!(
         store.lock().len(),

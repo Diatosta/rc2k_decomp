@@ -365,12 +365,12 @@ pub fn read_at(path: &str, offset: u64, into: &mut [u8]) -> Result<usize, Error>
     unsafe_code,
     reason = "a call across the module's boundary, with a slice's own range"
 )]
-pub fn size(path: &str) -> Result<u64, Error> {
+pub fn file_size(path: &str) -> Result<u64, Error> {
     // SAFETY: the range is a live string's.
     Error::size(unsafe { raw::size(path.as_ptr(), path.len()) })
 }
 
-/// A whole game file: its size ([`size`]) and then its bytes ([`read_at`]), two of the call's
+/// A whole game file: its size ([`file_size`]) and then its bytes ([`read_at`]), two of the call's
 /// [`MAX_READ_CALLS`](crate::limits::MAX_READ_CALLS). The path, what may be asked and the errors
 /// are as for [`read_at`]; a file of more than [`MAX_READ_BYTES`](crate::limits::MAX_READ_BYTES)
 /// is answered [`Error::TooBig`] (read a larger one in parts, with [`read_at`]).
@@ -391,7 +391,7 @@ pub fn size(path: &str) -> Result<u64, Error> {
 /// assert_eq!(preferences_of_stage_41(), Err(Error::NoGame));
 /// ```
 pub fn read_file(path: &str) -> Result<Vec<u8>, Error> {
-    let len = usize::try_from(size(path)?).map_err(|_| Error::TooBig)?;
+    let len = usize::try_from(file_size(path)?).map_err(|_| Error::TooBig)?;
     let mut bytes = std::vec![0u8; len];
     let got = read_at(path, 0, &mut bytes)?;
     bytes.truncate(got);
@@ -533,7 +533,7 @@ pub fn settings() -> Result<crate::query::Settings, Error> {
     Ok(crate::query::Settings::new(records))
 }
 
-/// How wide each of `texts` is when drawn in the game's font `font` (0 to
+/// How wide each of `texts` is when drawn in the game's own font `game_font` (0 to
 /// [`GAME_FONTS`](crate::limits::GAME_FONTS) less one, as [`Font::Game`](crate::draw::Font::Game)
 /// names it): one record for each text, in the same order. A record holds the width as a share
 /// of the line's height; [`TextWidthRecord::units`](crate::query::TextWidthRecord::units) turns
@@ -548,10 +548,13 @@ pub fn settings() -> Result<crate::query::Settings, Error> {
 ///
 /// As [`query`]: [`Error::NotAllowed`] for a program that has no queries (a course builder),
 /// [`Error::BadArgument`] for a font the game has not, too many texts or a text too long.
-pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWidthRecord>, Error> {
+pub fn text_widths(
+    game_font: u8,
+    texts: &[&str],
+) -> Result<Vec<crate::query::TextWidthRecord>, Error> {
     use crate::query::{QueryArgs, TextWidthRecord};
     let mut args = QueryArgs::ids(texts);
-    args.ints.push(i64::from(font));
+    args.ints.push(i64::from(game_font));
     // A record is a tag, a length, a version and four bytes: 16 is room enough for each.
     let room = 16 * texts.len().max(1) + 16;
     let widths = query::<TextWidthRecord>(&args, room)?;
@@ -562,9 +565,7 @@ pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWid
     }
 }
 
-/// The value of a key of the mod's own store, or `None` when the store has no such key. `room`
-/// is the most bytes the program takes; [`MAX_STORE_VALUE_BYTES`](crate::limits::MAX_STORE_VALUE_BYTES)
-/// is room for any value.
+/// The value of a key of the mod's own store, or `None` when the store has no such key.
 ///
 /// # The store
 ///
@@ -577,7 +578,9 @@ pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWid
 ///   letters, digits and `_ . -`. The store holds at most
 ///   [`MAX_STORE_KEYS`](crate::limits::MAX_STORE_KEYS) keys and
 ///   [`MAX_STORE_TOTAL_BYTES`](crate::limits::MAX_STORE_TOTAL_BYTES) bytes of keys and values.
-/// - A value is any bytes: the program chooses how it writes a number or a text in them.
+/// - A value is any bytes, at most
+///   [`MAX_STORE_VALUE_BYTES`](crate::limits::MAX_STORE_VALUE_BYTES) of them: the program
+///   chooses how it writes a number or a text in them.
 /// - The writes of a call ([`store_put`], [`store_delete`]) are kept only when the call ends
 ///   well. When the handler fails (or the game refuses its answer), they are undone.
 /// - The game writes the store to disk at most every five seconds while it changes, and when
@@ -586,7 +589,6 @@ pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWid
 /// # Errors
 ///
 /// - [`Error::BadArgument`]: a key that is not one.
-/// - [`Error::TooBig`]: the value is more than `room` bytes.
 /// - [`Error::NotAllowed`]: called by a course builder, which has no store.
 /// - [`Error::NoGame`]: on the developer's machine, where no game runs.
 ///
@@ -603,7 +605,7 @@ pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWid
 ///
 /// /// The count, 0 before the first win.
 /// fn wins() -> Result<u32, Error> {
-///     match guest::store_get(WINS, 4)? {
+///     match guest::store_get(WINS)? {
 ///         Some(bytes) if bytes.len() == 4 => {
 ///             Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
 ///         }
@@ -625,8 +627,9 @@ pub fn text_widths(font: u8, texts: &[&str]) -> Result<Vec<crate::query::TextWid
     unsafe_code,
     reason = "a call across the module's boundary, with slices' own ranges"
 )]
-pub fn store_get(key: &str, room: usize) -> Result<Option<Vec<u8>>, Error> {
-    let mut value = std::vec![0u8; room];
+pub fn store_get(key: &str) -> Result<Option<Vec<u8>>, Error> {
+    // Room for any value the store may hold.
+    let mut value = std::vec![0u8; crate::limits::MAX_STORE_VALUE_BYTES];
     // SAFETY: both ranges are of live slices; the game checks them against the memory again.
     let got = unsafe { raw::store_get(key.as_ptr(), key.len(), value.as_mut_ptr(), value.len()) };
     match Error::count(got) {
@@ -1501,13 +1504,16 @@ mod tests {
 
     #[test]
     fn with_no_game_every_question_is_answered_no_game() {
-        assert_eq!(size("files/levels/level41/localdat"), Err(Error::NoGame));
+        assert_eq!(
+            file_size("files/levels/level41/localdat"),
+            Err(Error::NoGame)
+        );
         assert_eq!(
             read_file("files/levels/level41/localdat"),
             Err(Error::NoGame)
         );
         assert_eq!(read_at("a", 0, &mut [0; 4]), Err(Error::NoGame));
-        assert_eq!(store_get("key", 16), Err(Error::NoGame));
+        assert_eq!(store_get("key"), Err(Error::NoGame));
         assert_eq!(store_put("key", b"value"), Err(Error::NoGame));
         assert_eq!(store_delete("key"), Err(Error::NoGame));
         assert_eq!(progress(1, 2), Err(Error::NoGame));

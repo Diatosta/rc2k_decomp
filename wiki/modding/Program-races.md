@@ -15,7 +15,7 @@ A pick (`menu.pick`, `page.event`) answers with one verb. The closed list:
 | `OpenPage(n)` | Yes: the page screen shows the program's page `n` ([Pages](Program-pages#pages)). From a result event it is asked for and shown when the player is back on that program's pages. |
 | `ClosePage` | From `page.event`: the page shown is closed. From `menu.pick`: nothing happens (no page is open). |
 | `OpenModSettings` | Yes: the mod's own settings page. |
-| `SetOwnSetting { name, value }` | Yes. |
+| `SetOwnSetting { id, value }` | Yes. |
 | `StartRace(spec)` | In part: a rally by its id, in the single rally or the time trial, with the cars named, a start state, modifiers and opponents (below). |
 | `OpenEditor { mode, target }` | Yes, in builds that have the stage editor (below). |
 | `SetSetup { setup, value }` | From `page.event`, on a page opened by `rally.service`: one of the car's setups (`setup` 0 to 5: gear ratio 0 to 4, tyre 0 to 5, ride height, suspension stiffness, brake balance, steering sensitivity, each 0 to 100) is set. A setup or value that is none is refused ("sets the setup N to V, which is not a setup's value"). |
@@ -33,7 +33,7 @@ What the game refuses (the verb is not carried out, a line goes to the log and t
 - `ShowMessage`: a text that is empty or over 512 characters.
 - `OpenPage`: more than 16 pages open at once ("has more than 16 pages open"); a page the program does not build (no `page.build` handler, or an answer the checks refuse) stops it as for any event.
 - `OpenModSettings`: a mod that has no settings; from `page.event` or from a place other than `mods.pages` ("asked to open its settings from ..., which only the Mods page does").
-- `SetOwnSetting`: a name that is not one of the mod's own settings, or a value that is not one of its values. The value
+- `SetOwnSetting`: an id that is not one of the mod's own settings, or a value that is not one of its values. The value
   is a switch's 0 or 1, a slider's value or a choice's place in its list; it is kept like a step on the settings page.
 - `StartRace`: a description the game cannot start as described (below).
 - `PickCar`: a car id the game does not have, or a starting car that is not one of the cars ("asked for a car choice the game cannot show"); no cars, more than 64, a car twice, a note over 18 characters, a reason over 48, a title over 40 (a `text:` key may be up to 64 characters long, the words it stands for are cut to fit where they are drawn); a program with no `car.picked` handler is stopped when the screen is left ("opened a car choice but registered no car.picked handler").

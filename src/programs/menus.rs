@@ -414,7 +414,7 @@ pub(super) fn run(
             }
             Ok(Picked::OpenSettings)
         }
-        Action::SetOwnSetting { name, value } => {
+        Action::SetOwnSetting { id: name, value } => {
             match crate::mods::set_own_setting(mod_id, &name, value) {
                 Ok(()) => crate::mods::apply_values(o)?,
                 Err(why) => {

@@ -238,7 +238,7 @@ const SPEC_FIELDS: [Field; 15] = [
         range: Range::Float(0.0, 10.0),
     },
     Field {
-        name: "figures",
+        name: "gearbox_figures",
         first: 19,
         count: 4,
         range: Range::Whole(0, 100_000),

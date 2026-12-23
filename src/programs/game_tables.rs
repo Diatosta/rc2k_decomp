@@ -306,8 +306,8 @@ pub(crate) fn refresh(o: Owners<'static>) {
                     car: car_id(o, &mut ids, e.head.car),
                     class: e.head.group,
                     own: e.head.player != 0,
-                    time: e.head.key,
-                    rally_time: e.head.rally_time,
+                    time_hundredths: e.head.key,
+                    rally_time_hundredths: e.head.rally_time,
                 })
                 .collect()
         });

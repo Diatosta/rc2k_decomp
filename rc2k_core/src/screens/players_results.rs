@@ -238,8 +238,8 @@ pub fn of_program<T, E>(
             name,
             nation: u32::from(row.nation),
             car,
-            time: crate::screens::player_result::program_time(row.time),
-            speed: match row.top_speed {
+            time: crate::screens::player_result::program_time(row.time_ms),
+            speed: match row.top_speed_tenths_mph {
                 Some(tenths) => speed_of(tenths)?,
                 None => Vec::new(),
             },
@@ -399,11 +399,11 @@ mod tests {
     fn a_program_page_has_its_own_lines_points_head_and_no_speed_where_it_gives_none() {
         use rc2k_program::screen::{PlayersRow, PlayersTable};
         let mut first = PlayersRow::new("Ann", 2, "game:4");
-        first.time = Some(61_239);
-        first.top_speed = Some(1_234);
+        first.time_ms = Some(61_239);
+        first.top_speed_tenths_mph = Some(1_234);
         first.points = 12;
         let mut second = PlayersRow::new("Bo", 3, "game:5");
-        second.time = Some(62_000);
+        second.time_ms = Some(62_000);
         let third = PlayersRow::new("Cy", 4, "game:6");
         let mut table = PlayersTable::new("Results", "Cup", vec![first, second, third]);
         let fit = &mut |t: &str, _: Font, _: i32| t.as_bytes().to_vec();

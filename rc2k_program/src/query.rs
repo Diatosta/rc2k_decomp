@@ -539,7 +539,7 @@ pub struct ModeRecord {
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SettingRecord {
     /// The setting's `id` in the mod's manifest.
-    pub name: String,
+    pub id: String,
     /// What the setting is: its manifest's `kind`.
     pub kind: SettingKind,
     /// The value: 0 or 1 for a switch, the number for a slider, the place of the chosen choice
@@ -631,34 +631,34 @@ impl Settings {
         &self.0
     }
 
-    /// The setting whose manifest `id` is `name`; `None` when the mod declares none of that id.
-    pub fn get(&self, name: &str) -> Option<&SettingRecord> {
-        self.0.iter().find(|setting| setting.name == name)
+    /// The setting whose manifest `id` is `id`; `None` when the mod declares none of that id.
+    pub fn get(&self, id: &str) -> Option<&SettingRecord> {
+        self.0.iter().find(|setting| setting.id == id)
     }
 
-    /// The switch `name`: `true` when it is on. `None` when the mod has no switch of that id.
-    pub fn switch(&self, name: &str) -> Option<bool> {
-        self.get(name)?.switch()
+    /// The switch `id`: `true` when it is on. `None` when the mod has no switch of that id.
+    pub fn switch(&self, id: &str) -> Option<bool> {
+        self.get(id)?.switch()
     }
 
-    /// The slider `name`'s number. `None` when the mod has no slider of that id.
-    pub fn number(&self, name: &str) -> Option<i64> {
-        self.get(name)?.number()
+    /// The slider `id`'s number. `None` when the mod has no slider of that id.
+    pub fn number(&self, id: &str) -> Option<i64> {
+        self.get(id)?.number()
     }
 
-    /// The choice `name`: the place of the chosen one in the manifest's `choices`, from 0.
+    /// The choice `id`: the place of the chosen one in the manifest's `choices`, from 0.
     /// `None` when the mod has no choice setting of that id.
-    pub fn choice(&self, name: &str) -> Option<u32> {
-        self.get(name)?.choice()
+    pub fn choice(&self, id: &str) -> Option<u32> {
+        self.get(id)?.choice()
     }
 }
 
 impl SettingRecord {
-    /// The setting `name` of kind `kind` with the value `value` (as [`SettingRecord::value`]
+    /// The setting `id` of kind `kind` with the value `value` (as [`SettingRecord::value`]
     /// says). The game makes them; this is for a program's own tests.
-    pub fn new(name: &str, kind: SettingKind, value: i64) -> SettingRecord {
+    pub fn new(id: &str, kind: SettingKind, value: i64) -> SettingRecord {
         SettingRecord {
-            name: String::from(name),
+            id: String::from(id),
             kind,
             value,
         }
@@ -765,8 +765,8 @@ impl StandingRow {
 }
 
 /// The time (in hundredths of a second) the game ranks a driver with when the driver has no
-/// result: retired, crashed out or left. It is the [`RankingRow::time`] and
-/// [`RankingRow::rally_time`] of such a driver; the game's pages show it as a word, not as a
+/// result: retired, crashed out or left. It is the [`RankingRow::time_hundredths`] and
+/// [`RankingRow::rally_time_hundredths`] of such a driver; the game's pages show it as a word, not as a
 /// clock.
 pub const NO_TIME: u32 = 3_600_000;
 
@@ -788,10 +788,10 @@ pub struct RankingRow {
     /// `true` for a player's row, `false` for a driver the game drives.
     pub own: bool,
     /// The driver's time on the stage, in hundredths of a second; [`NO_TIME`] with no result.
-    pub time: u32,
+    pub time_hundredths: u32,
     /// The driver's time over the rally so far, in hundredths of a second; [`NO_TIME`] with
     /// none.
-    pub rally_time: u32,
+    pub rally_time_hundredths: u32,
 }
 
 /// A level of the arcade: one record of the answer to a query of [`Topic::ArcadeLevels`].
@@ -1234,8 +1234,8 @@ impl RankingRow {
             .text(&self.car)
             .u32(self.class)
             .bool(self.own)
-            .u32(self.time)
-            .u32(self.rally_time);
+            .u32(self.time_hundredths)
+            .u32(self.rally_time_hundredths);
     }
 
     #[doc(hidden)]
@@ -1247,8 +1247,8 @@ impl RankingRow {
             car: String::from(f.text()?),
             class: f.u32()?,
             own: f.bool()?,
-            time: f.u32()?,
-            rally_time: f.u32()?,
+            time_hundredths: f.u32()?,
+            rally_time_hundredths: f.u32()?,
         })
     }
 }
@@ -1284,13 +1284,13 @@ impl ModeRecord {
 impl SettingRecord {
     #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
-        out.text(&self.name).u8(self.kind as u8).i64(self.value);
+        out.text(&self.id).u8(self.kind as u8).i64(self.value);
     }
 
     #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<SettingRecord> {
         Some(SettingRecord {
-            name: String::from(f.text()?),
+            id: String::from(f.text()?),
             kind: SettingKind::from_code(f.u8()?)?,
             value: f.i64()?,
         })
@@ -1509,8 +1509,8 @@ mod tests {
                 car: "game:3".into(),
                 class: 0,
                 own: false,
-                time: 6258,
-                rally_time: 18000,
+                time_hundredths: 6258,
+                rally_time_hundredths: 18000,
             },
             RankingRow::write,
             RankingRow::read,

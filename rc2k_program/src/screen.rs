@@ -394,8 +394,8 @@ impl GameScreen {
                     .text(&result.name)
                     .u8(result.nation)
                     .text(&result.car);
-                write_option_u32(out, result.time);
-                write_option_u32(out, result.top_speed);
+                write_option_u32(out, result.time_ms);
+                write_option_u32(out, result.top_speed_tenths_mph);
             }
             GameScreen::Banner(banner) => {
                 out.u8(9)
@@ -413,7 +413,7 @@ impl GameScreen {
                     out.text(&row.name)
                         .u8(row.nation)
                         .text(&row.car)
-                        .u32(row.time)
+                        .u32(row.time_ms)
                         .bool(row.marked);
                 }
             }
@@ -444,8 +444,8 @@ impl GameScreen {
                 out.count(table.rows.len());
                 for row in &table.rows {
                     out.text(&row.name).u8(row.nation).text(&row.car);
-                    write_option_u32(out, row.time);
-                    write_option_u32(out, row.top_speed);
+                    write_option_u32(out, row.time_ms);
+                    write_option_u32(out, row.top_speed_tenths_mph);
                     out.u32(row.points);
                 }
             }
@@ -589,8 +589,8 @@ impl GameScreen {
                 name: String::from(f.text()?),
                 nation: f.u8()?,
                 car: String::from(f.text()?),
-                time: read_option_u32(f)?,
-                top_speed: read_option_u32(f)?,
+                time_ms: read_option_u32(f)?,
+                top_speed_tenths_mph: read_option_u32(f)?,
             }),
             9 => GameScreen::Banner(Banner {
                 title: String::from(f.text()?),
@@ -608,7 +608,7 @@ impl GameScreen {
                         name: String::from(f.text()?),
                         nation: f.u8()?,
                         car: String::from(f.text()?),
-                        time: f.u32()?,
+                        time_ms: f.u32()?,
                         marked: f.bool()?,
                     });
                 }
@@ -658,8 +658,8 @@ impl GameScreen {
                         name: String::from(f.text()?),
                         nation: f.u8()?,
                         car: String::from(f.text()?),
-                        time: read_option_u32(f)?,
-                        top_speed: read_option_u32(f)?,
+                        time_ms: read_option_u32(f)?,
+                        top_speed_tenths_mph: read_option_u32(f)?,
                         points: f.u32()?,
                     });
                 }
@@ -1171,11 +1171,11 @@ pub struct PlayerResult {
     /// The time, in milliseconds: 0 to [`MAX_RESULT_TIME_MS`](crate::limits::MAX_RESULT_TIME_MS),
     /// shown in hundredths of a second. `None`: no time; the page shows the game's words for it
     /// ("retired" in the player's language) and no top speed, as the game's own page does.
-    pub time: Option<u32>,
+    pub time_ms: Option<u32>,
     /// The top speed, in tenths of a mile an hour (the game's own figure for it), shown in the
     /// player's units: 0 to [`MAX_TOP_SPEED`](crate::limits::MAX_TOP_SPEED). `None`: no top
     /// speed is shown.
-    pub top_speed: Option<u32>,
+    pub top_speed_tenths_mph: Option<u32>,
 }
 
 impl PlayerResult {
@@ -1196,8 +1196,8 @@ impl PlayerResult {
             name: name.into(),
             nation,
             car: car.into(),
-            time: None,
-            top_speed: None,
+            time_ms: None,
+            top_speed_tenths_mph: None,
         }
     }
 }
@@ -1302,11 +1302,11 @@ pub struct PlayersRow {
     /// The time, in milliseconds: 0 to [`MAX_RESULT_TIME_MS`](crate::limits::MAX_RESULT_TIME_MS),
     /// shown in hundredths of a second. `None`: no time; the row shows the game's words for it
     /// ("retired" in the player's language), no gap and no top speed.
-    pub time: Option<u32>,
+    pub time_ms: Option<u32>,
     /// The top speed, in tenths of a mile an hour, shown in the player's units, as
-    /// [`PlayerResult::top_speed`]: 0 to [`MAX_TOP_SPEED`](crate::limits::MAX_TOP_SPEED).
+    /// [`PlayerResult::top_speed_tenths_mph`]: 0 to [`MAX_TOP_SPEED`](crate::limits::MAX_TOP_SPEED).
     /// `None`: none is shown.
-    pub top_speed: Option<u32>,
+    pub top_speed_tenths_mph: Option<u32>,
     /// The row's points, shown in the points column when the page has one
     /// ([`PlayersTable::points_heading`]): 0 to
     /// [`MAX_RESULT_POINTS`](crate::limits::MAX_RESULT_POINTS). The program gives them: the game
@@ -1322,8 +1322,8 @@ impl PlayersRow {
             name: name.into(),
             nation,
             car: car.into(),
-            time: None,
-            top_speed: None,
+            time_ms: None,
+            top_speed_tenths_mph: None,
             points: 0,
         }
     }
@@ -1388,26 +1388,26 @@ pub struct BestTimeRow {
     pub car: String,
     /// The time, in milliseconds: 0 to [`MAX_RESULT_TIME_MS`](crate::limits::MAX_RESULT_TIME_MS),
     /// shown in hundredths of a second.
-    pub time: u32,
+    pub time_ms: u32,
     /// `true`: the row is drawn in the game's marked colours, as the game marks the player's own
     /// best times.
     pub marked: bool,
 }
 
 impl BestTimeRow {
-    /// The time `time` (in milliseconds) of the driver `name` of the nationality `nation` in the
+    /// The time `time_ms` of the driver `name` of the nationality `nation` in the
     /// car `car`, not marked. Set the fields to change the rest.
     pub fn new(
         name: impl Into<String>,
         nation: u8,
         car: impl Into<String>,
-        time: u32,
+        time_ms: u32,
     ) -> BestTimeRow {
         BestTimeRow {
             name: name.into(),
             nation,
             car: car.into(),
-            time,
+            time_ms,
             marked: false,
         }
     }
@@ -1703,14 +1703,14 @@ mod tests {
         standings.rows[2].points = 7;
         let mut player = PlayerResult::new("Result", "Cup rally", "text:me", 3, "sample:van");
         player.subheading = "Stage 1/1: Quarry run".into();
-        player.time = Some(183_450);
-        player.top_speed = Some(1_234);
+        player.time_ms = Some(183_450);
+        player.top_speed_tenths_mph = Some(1_234);
         let mut banner = Banner::new("text:lost");
         banner.title = "Level 3".into();
         banner.second_line = "Better luck next time".into();
         let mut ann = PlayersRow::new("Ann", 0, "game:4");
-        ann.time = Some(61_230);
-        ann.top_speed = Some(1_000);
+        ann.time_ms = Some(61_230);
+        ann.top_speed_tenths_mph = Some(1_000);
         ann.points = 10;
         let mut stage_players = PlayersTable::new(
             "Results",
