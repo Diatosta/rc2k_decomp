@@ -15,17 +15,25 @@ fn drawn_edges_row(ui: &Ui, editor: &mut Editor, section: &RoadSection, set: Set
         .run
         .textures(section.road.texture)
         .into_iter()
-        .map(|t| super::road_edges(editor, &table, t, section.road.kind & 7))
-        .try_fold(DrawnEdges::default(), |all, one| Some(all.widest(one?)));
-    let now = section.drawn_edges.or(measured).unwrap_or_default();
+        .map(|t| {
+            super::road_edges(editor, &table, t, section.road.kind & 7)
+                .map_err(|why| format!("texture {t}: {why}"))
+        })
+        .try_fold(DrawnEdges::default(), |all, one| {
+            Ok::<_, String>(all.widest(one?))
+        });
+    let (now, unread) = match (section.drawn_edges, measured) {
+        (Some(kept), _) => (kept, None),
+        (None, Ok(found)) => (found, None),
+        (None, Err(why)) => (DrawnEdges::default(), Some(why)),
+    };
     ui.text("Edges drawn in the picture:");
     let field = |name: &str, percent: u8| -> Option<u8> {
-        let mut typed = i32::from(percent);
-        ui.same_line();
-        ui.set_next_item_width(ui.current_font_size() * 5.0);
-        ui.input_int(format!("{name} %##secedge{name}"), &mut typed);
-        let typed = typed.clamp(0, i32::from(drawn_edges::MOST)) as u8;
-        (ui.is_item_deactivated_after_edit() && typed != percent).then_some(typed)
+        ui.set_next_item_width(ui.current_font_size() * 9.0);
+        let label = format!("{name} (%)##secedge{name}");
+        let asked = crate::editor::number_field::input(ui, &label, i32::from(percent))?;
+        let asked = asked.clamp(0, i32::from(drawn_edges::MOST)) as u8;
+        (asked != percent).then_some(asked)
     };
     let (left, right) = (field("left", now.left), field("right", now.right));
     if left.is_some() || right.is_some() {
@@ -35,6 +43,10 @@ fn drawn_edges_row(ui: &Ui, editor: &mut Editor, section: &RoadSection, set: Set
                 right: right.unwrap_or(now.right),
             });
         });
+    }
+    if let Some(why) = unread {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text(format!("Not measured ({why}): laid as no drawn edge."));
     }
     crate::editor::hint::note(
         ui,

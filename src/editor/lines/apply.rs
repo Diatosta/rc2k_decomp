@@ -163,7 +163,7 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
 /// Whether it waits for its build (started here: the apply is asked again when it is done).
 fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
     let planning = crate::editor::step_time::StepTime::start();
-    super::settle_drawn_edges(editor);
+    let unread = super::settle_drawn_edges(editor);
     // The kinds of the textures numbered after the stage's own (a game stage's edit list has some).
     let listed: Vec<u32> = if matches!(editor.target, crate::editor::state::Target::Edits) {
         editor
@@ -221,7 +221,7 @@ fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
     planning.log("the road line's Apply planned");
     match editor.lines.jobs.take_apply(&inputs) {
         Some(Ok(applied)) => {
-            take_new_stage(editor, bare, applied);
+            take_new_stage(editor, bare, applied, unread);
             false
         }
         Some(Err(why)) => {
@@ -295,10 +295,15 @@ fn start_road_apply(
 
 /// The stage the road line's Apply made is the editor's next: the stage as it was goes to the
 /// Apply's history, what there is to tell is told, and the run loop takes the new stage
-/// (`Editor::new_stage`) in one step.
-fn take_new_stage(editor: &mut Editor, bare: bool, applied: Applied) {
+/// (`Editor::new_stage`) in one step. `unread` tells of the road pictures that could not be read.
+fn take_new_stage(
+    editor: &mut Editor,
+    bare: bool,
+    applied: Applied,
+    unread: Vec<rc2k_core::stage_edit::trouble::Warning>,
+) {
     let Applied {
-        settled,
+        mut settled,
         before_failed,
     } = applied;
     // The thread worked from the stage as it was when the Apply was asked.
@@ -308,6 +313,7 @@ fn take_new_stage(editor: &mut Editor, bare: bool, applied: Applied) {
         );
         return;
     }
+    settled.warnings.extend(unread);
     editor.lines.preview.set_place(None);
     // The stage as it was, with its history of edits, to give back when the Apply is undone.
     let (image, session) = settled.before;

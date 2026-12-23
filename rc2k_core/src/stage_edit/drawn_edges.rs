@@ -251,38 +251,68 @@ pub fn measure(
     })
 }
 
-/// The sections of `line`, if it is a road's: its first and those that start at its points.
-fn sections_mut(line: &mut Line) -> Vec<&mut RoadSection> {
+/// The sections of `line`, if it is a road's: its first and those that start at its points, each
+/// with its point's number.
+fn sections_mut(line: &mut Line) -> Vec<(usize, &mut RoadSection)> {
     let Spec::Road(road) = &mut line.spec else {
         return Vec::new();
     };
-    std::iter::once(&mut road.first)
-        .chain(line.points.iter_mut().filter_map(|p| p.section.as_mut()))
+    let own = line.points.iter_mut().enumerate();
+    std::iter::once((0, &mut road.first))
+        .chain(own.filter_map(|(k, p)| Some((k, p.section.as_mut()?))))
         .collect()
+}
+
+/// A road's picture whose drawn edges could not be measured.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unread {
+    /// The road line and the number of the point whose section shows the picture.
+    pub line: u32,
+    pub point: usize,
+    pub texture: u16,
+    pub why: String,
 }
 
 /// Gives each section of the road lines `lines` that has none yet the drawn edges of its pictures,
 /// the widest of its road's own and its run's (`of`: those of a texture as a road of the given
-/// look's order shows it; `None` where the picture cannot be read, which leaves the section as it
-/// is). Whether any was given.
-pub fn fill(lines: &mut [Line], mut of: impl FnMut(u16, u8) -> Option<DrawnEdges>) -> bool {
+/// look's order shows it, or why they cannot be told). Whether any was given, and the pictures
+/// that could not be read, each once a line: a section with one stays as it is.
+pub fn fill(
+    lines: &mut [Line],
+    mut of: impl FnMut(u16, u8) -> Result<DrawnEdges, String>,
+) -> (bool, Vec<Unread>) {
     let mut given = false;
-    for section in lines.iter_mut().flat_map(sections_mut) {
-        if section.drawn_edges.is_some() {
-            continue;
-        }
-        let edges = section
-            .run
-            .textures(section.road.texture)
-            .into_iter()
-            .map(|t| of(t, section.road.kind & 7))
-            .try_fold(DrawnEdges::default(), |all, one| Some(all.widest(one?)));
-        if edges.is_some() {
-            section.drawn_edges = edges;
-            given = true;
+    let mut unread: Vec<Unread> = Vec::new();
+    for line in lines {
+        let id = line.id;
+        for (point, section) in sections_mut(line) {
+            if section.drawn_edges.is_some() {
+                continue;
+            }
+            let mut widest = Some(DrawnEdges::default());
+            for texture in section.run.textures(section.road.texture) {
+                match of(texture, section.road.kind & 7) {
+                    Ok(one) => widest = widest.map(|all| all.widest(one)),
+                    Err(why) => {
+                        widest = None;
+                        if !unread.iter().any(|u| u.line == id && u.texture == texture) {
+                            unread.push(Unread {
+                                line: id,
+                                point,
+                                texture,
+                                why,
+                            });
+                        }
+                    }
+                }
+            }
+            if widest.is_some() {
+                section.drawn_edges = widest;
+                given = true;
+            }
         }
     }
-    given
+    (given, unread)
 }
 
 /// Takes the drawn edges off each section of `after` whose road pictures are not those `before`
@@ -459,11 +489,36 @@ mod tests {
         };
         let mut lines = vec![line()];
         lines[0].points[0].section.as_mut().unwrap().drawn_edges = Some(typed);
-        assert!(!fill(&mut lines, |_, _| None));
+        assert!(!fill(&mut lines, |_, _| Err("no file".into())).0);
         assert_eq!(edges_of(&lines[0]), [Some(typed), None]);
-        assert!(fill(&mut lines, |_, _| Some(measured)));
+        assert_eq!(fill(&mut lines, |_, _| Ok(measured)), (true, vec![]));
         assert_eq!(edges_of(&lines[0]), [Some(typed), Some(measured)]);
-        assert!(!fill(&mut lines, |_, _| Some(typed)));
+        assert_eq!(fill(&mut lines, |_, _| Ok(typed)), (false, vec![]));
+    }
+
+    #[test]
+    fn a_picture_that_cannot_be_read_is_told_once_a_line_and_the_others_are_measured() {
+        let measured = DrawnEdges { left: 9, right: 8 };
+        let mut lines = vec![line(), line()];
+        lines[1].id = 2;
+        let good = lines[0].points[0].section.unwrap().road.texture;
+        lines[0].points[1].section.as_mut().unwrap().road.texture = good + 1;
+        lines[1].points[1].section.as_mut().unwrap().road.texture = good + 1;
+        let (given, unread) = fill(&mut lines, |texture, _| {
+            if texture == good {
+                Ok(measured)
+            } else {
+                Err("no file".into())
+            }
+        });
+        assert!(given);
+        assert_eq!(edges_of(&lines[0]), [Some(measured), None]);
+        let told: Vec<_> = unread
+            .iter()
+            .map(|u| (u.line, u.point, u.texture))
+            .collect();
+        assert_eq!(told, [(1, 1, good + 1), (2, 1, good + 1)]);
+        assert_eq!(unread[0].why, "no file");
     }
 
     #[test]

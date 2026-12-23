@@ -74,7 +74,7 @@ struct Store {
     room: Vec<u8>,
     failures: usize,
     /// The edges drawn in the pictures asked for as roads (`road_edges`).
-    edges: HashMap<EdgesOf, Option<DrawnEdges>>,
+    edges: HashMap<EdgesOf, Result<DrawnEdges, String>>,
     /// The built course the fade textures' thumbnails were made for (its address): a course built
     /// again makes other fades, so theirs are made again.
     fades_for: usize,
@@ -176,14 +176,22 @@ impl Store {
 }
 
 /// The edges drawn in the picture of texture `id`, of kind `kind` with the info record `record`, as
-/// a road that lays it in the corner order `order` shows it (`drawn_edges::measure`); none when the
+/// a road that lays it in the corner order `order` shows it (`drawn_edges::measure`), or why the
 /// picture cannot be read.
-pub fn road_edges(id: &TextureId, kind: u32, record: &[u8], order: u8) -> Option<DrawnEdges> {
-    let corners: [u8; EDGES_RECORD] = record.get(..EDGES_RECORD)?.try_into().ok()?;
+pub fn road_edges(
+    id: &TextureId,
+    kind: u32,
+    record: &[u8],
+    order: u8,
+) -> Result<DrawnEdges, String> {
+    let corners: [u8; EDGES_RECORD] = record
+        .get(..EDGES_RECORD)
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or("its record is cut short")?;
     STORE.with_borrow_mut(|store| {
         let key = (id.clone(), corners, order);
-        if let Some(&found) = store.edges.get(&key) {
-            return found;
+        if let Some(found) = store.edges.get(&key) {
+            return found.clone();
         }
         let found = store
             .sheet_of(id)
@@ -191,8 +199,7 @@ pub fn road_edges(id: &TextureId, kind: u32, record: &[u8], order: u8) -> Option
         if let Err(why) = &found {
             crate::program_log::log(&format!("editor: the drawn edges of {id} not found: {why}"));
         }
-        let found = found.ok();
-        store.edges.insert(key, found);
+        store.edges.insert(key, found.clone());
         found
     })
 }

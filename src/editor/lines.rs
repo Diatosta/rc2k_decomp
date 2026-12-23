@@ -62,6 +62,7 @@ use rc2k_core::stage_edit::road_sections::{
 };
 use rc2k_core::stage_edit::selection::{Combine, Rect};
 use rc2k_core::stage_edit::stream::{self as stream_rules, Stream};
+use rc2k_core::stage_edit::trouble::{Warning, Where};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -365,29 +366,55 @@ pub(super) fn note_records(race: &crate::race::owner::Race, editor: &mut Editor)
 }
 
 /// The edges drawn in the picture of `texture` as a road that lays it in the corner order `order`
-/// shows it; none until its record is at hand (`note_records`), or when its picture cannot be read.
+/// shows it, or why they cannot be told (its record is not at hand, its picture cannot be read).
 pub(super) fn road_edges(
     editor: &Editor,
     table: &[u32],
     texture: u16,
     order: u8,
-) -> Option<DrawnEdges> {
-    let kind = *table.get(usize::from(texture))?;
-    let (_, record) = editor.lines.records.iter().find(|(n, _)| *n == texture)?;
-    let id = super::browser::id_of_texture(editor, table, texture)?;
+) -> Result<DrawnEdges, String> {
+    let kind = *table
+        .get(usize::from(texture))
+        .ok_or("the stage has no such texture")?;
+    let (_, record) = (editor.lines.records.iter())
+        .find(|(n, _)| *n == texture)
+        .ok_or("its record cannot be read")?;
+    let id = super::browser::id_of_texture(editor, table, texture)
+        .ok_or("the stage has no such texture")?;
     super::thumbs::road_edges(&id, kind, record, order)
 }
 
 /// The drawn edges of the pictures of every road section that has none yet, measured and kept with
-/// the section, with no step of undo (an Apply does it, and what it builds is told by them).
-pub(super) fn settle_drawn_edges(editor: &mut Editor) {
+/// the section, with no step of undo (an Apply does it, and what it builds is told by them). A
+/// warning for each picture that cannot be read: its road is laid as if no edge was drawn in it.
+pub(super) fn settle_drawn_edges(editor: &mut Editor) -> Vec<Warning> {
     let mut lines = editor.session.lines().to_vec();
     let table = editor.texture_table();
-    if drawn_edges::fill(&mut lines, |texture, order| {
+    let (given, unread) = drawn_edges::fill(&mut lines, |texture, order| {
         road_edges(editor, &table, texture, order)
-    }) {
+    });
+    let told = unread
+        .iter()
+        .filter_map(|picture| {
+            let line = lines.iter().find(|l| l.id == picture.line)?;
+            let at = line.points.get(picture.point)?;
+            let at = [at.x, at.z].map(|mm| f64::from(mm) / 1000.0);
+            Some(Warning::new(
+                Where::point(picture.point, at).on(line.id),
+                format!(
+                    "{}: the edges drawn in the picture of texture {}, from point {}, cannot be measured ({}), so the road is laid as if the picture had none; type them in the Road band (\"Edges drawn in the picture\")",
+                    line.label(),
+                    picture.texture,
+                    picture.point + 1,
+                    picture.why
+                ),
+            ))
+        })
+        .collect();
+    if given {
         editor.session.restore_lines(lines);
     }
+    told
 }
 
 /// Whether the picture of texture `texture` is laid from the world's x and z (as far as the record
