@@ -14,7 +14,7 @@ use super::save::{self, LinesSave, SectionsPlace, StageFiles};
 use super::sections_ui;
 use super::state::{Editor, Target};
 use super::step_time::StepTime;
-use rc2k_core::mods::stage::{self, StageDetails};
+use rc2k_core::mods::stage;
 use rc2k_core::stage_edit::check::texture_problem;
 use rc2k_core::stage_edit::pace_doc::PaceDoc;
 use rc2k_core::stage_edit::sections::SectionsDoc;
@@ -34,7 +34,11 @@ struct Order {
     shot: Shot,
     /// The stage's lines on the disk could not be opened: they are left as they are.
     lines_unread: bool,
-    details: StageDetails,
+    /// The details typed, fitted to the course when it is packed.
+    details: super::details_ui::Typed,
+    /// The per-place times left out when the mod was read are not in the details: the save
+    /// says so.
+    times_left_out: bool,
     sections: sections_ui::Plan,
     /// The look files the stage's folder holds.
     sections_held: Vec<String>,
@@ -210,7 +214,7 @@ fn begin(editor: &mut Editor) -> Result<(), String> {
     let extras = editor.extras_to_save()?;
     // The sections and the details are checked before anything is written.
     let sections = sections_ui::plan(editor)?;
-    let details = super::details_ui::details_of(editor)?;
+    let details = super::details_ui::typed(editor)?;
     let place = place_of(&mod_id, &name);
     let map_key = map_key(editor.session.lines(), editor.session.junctions());
     let map_there = save::stage_file_exists(&mod_id, &name, stage::MAP).unwrap_or(false);
@@ -229,6 +233,7 @@ fn begin(editor: &mut Editor) -> Result<(), String> {
         },
         lines_unread,
         details,
+        times_left_out: editor.details.times_left_out.is_some(),
         sections,
         sections_held: editor.sections.doc.files_held().to_vec(),
         pace,
@@ -305,7 +310,8 @@ fn write_steps(order: &Order, ended: &mut Done) -> Result<String, String> {
         Some(doc) => pace_notes::plan_of(doc, order.mod_id.trim(), &order.name, &course)?,
         None => pace_notes::Plan::Nothing,
     };
-    step.log("save: the pace notes checked");
+    let (details, left_out) = order.details.for_course(&course);
+    step.log("save: the pace notes checked, the details fitted to the course");
     let step = StepTime::start();
     let mut done = save::save_stage(
         &order.mod_id,
@@ -316,11 +322,12 @@ fn write_steps(order: &Order, ended: &mut Done) -> Result<String, String> {
             course: &course,
             lines: lines_save,
             map: map.bytes(),
-            details: &order.details,
+            details: &details,
         },
         false,
     )?;
     ended.written = true;
+    done = super::details_ui::said_with_left_out(done, left_out.as_ref(), order.times_left_out);
     if let MapOut::Write { map, made: true } = map {
         ended.map_made = Some(map);
     }
@@ -397,6 +404,8 @@ fn finish(editor: &mut Editor, marks: Marks, asked: StepTime, ended: Ended) -> b
     } = ended;
     if written {
         editor.session.save_done();
+        // The save told of the per-place times left out when the mod was read: once is enough.
+        editor.details.times_left_out = None;
         super::run::remember_mod_stage(marks.mod_id.trim(), &marks.name);
         if let (Some(key), Some(map)) = (&marks.map_key, map_made) {
             editor.maps.keep(key.clone(), map);

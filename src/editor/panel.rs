@@ -656,15 +656,8 @@ pub(super) fn put_stage(
     editor.rebase = Some(file);
     editor.rebase_lines = lines;
     editor.keep_message = true;
-    let mut done = done;
-    if let Some(left) = left_out {
-        done = format!("{done}; the splits changed: {}", left.text());
-    }
-    if editor.details.times_left_out.take().is_some() {
-        done = format!(
-            "{done}; saved without the per-place times left out when the mod was read (made for other splits): time the stage again"
-        );
-    }
+    let at_read = editor.details.times_left_out.take().is_some();
+    let mut done = super::details_ui::said_with_left_out(done, left_out.as_ref(), at_read);
     for line in [
         super::sections_ui::commit(editor, Some(name), sections)?,
         super::pace_notes::commit(editor, name, pace)?,
