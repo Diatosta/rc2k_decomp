@@ -288,6 +288,10 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 - **Wheels** work in the menus: the hat moves, the second button enters, the third goes back.
 - **Hotplug.** A controller plugged in while the game runs can be chosen and driven with at once;
   one unplugged and plugged back takes its place again. Force feedback effects are set up again.
+- **A controller unplugged in a race pauses it.** When the controller a player is driving with goes
+  (unplugged, or its battery dead), the race pauses as when the window loses the focus, until a
+  key or a pad's button. Not when that player drives with the keyboard, not for a
+  controller no player drives with, and not in a network race, which goes on for the others.
 - **Rumble.** A pad with only rumble motors rumbles for the engine and knocks, at the strength of
   the controller page's force feedback row.
 - **No force feedback in replays.** A replay played back shakes no wheel, pad or phone: its

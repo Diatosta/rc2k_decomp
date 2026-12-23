@@ -45,6 +45,11 @@ pub struct Input {
     /// The profile each device record reads through in the race, taken when the race sets the
     /// device up (`input::set_up_device`).
     pub race_profiles: Mutex<[Option<rc2k_core::input::profile::Profile>; 4]>,
+    /// Whether the controller each race device drives with is still there (the input thread's).
+    pub in_use: Mutex<[rc2k_core::input::in_use::InUse; 4]>,
+    /// A bit for each race device whose controller has gone while the player drove with it, until
+    /// it is back or the race has taken it (`take_lost_controllers`).
+    lost_controllers: AtomicU32,
     /// A player's profile as it was when the controller's bindings page was entered, for its
     /// "cancel changes" item to put back.
     pub profile_undo: Mutex<Option<(u32, rc2k_core::input::profile::Profile)>>,
@@ -93,6 +98,46 @@ impl Input {
             _ => 0,
         }
     }
+    /// Notes one reading of race device `device` (`InUse::read`): a controller that goes while
+    /// the player drives with it is kept as lost until the race takes it or it is back.
+    pub fn note_in_use(
+        &self,
+        device: usize,
+        controller: bool,
+        raw: Option<&rc2k_core::input::profile::RawInput>,
+        key_down: bool,
+    ) {
+        use rc2k_core::input::in_use::Change;
+        let mut all = self.in_use.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(in_use) = all.get_mut(device) else {
+            return;
+        };
+        match in_use.read(controller, raw, key_down) {
+            Some(Change::Lost) => {
+                self.lost_controllers.fetch_or(1 << device, Relaxed);
+            }
+            Some(Change::Back) => {
+                self.lost_controllers.fetch_and(!(1 << device), Relaxed);
+            }
+            None => {}
+        }
+    }
+
+    /// Race device `device` is set up anew: what it read before counts no more.
+    pub fn forget_in_use(&self, device: usize) {
+        let mut all = self.in_use.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(in_use) = all.get_mut(device) {
+            *in_use = rc2k_core::input::in_use::InUse::new();
+        }
+        self.lost_controllers.fetch_and(!(1 << device), Relaxed);
+    }
+
+    /// The race devices (a bit each) whose controller has gone since the last call and is not
+    /// back, once.
+    pub fn take_lost_controllers(&self) -> u32 {
+        self.lost_controllers.swap(0, Relaxed)
+    }
+
     /// The pad's presses so far: a loop that ends on any key notes this at its start.
     pub fn pad_marker(&self) -> PadMarker {
         PadMarker {
@@ -152,6 +197,8 @@ impl Input {
                 AtomicU32::new(3),
             ],
             race_profiles: Mutex::new([const { None }; 4]),
+            in_use: Mutex::new([const { rc2k_core::input::in_use::InUse::new() }; 4]),
+            lost_controllers: AtomicU32::new(0),
             profile_undo: Mutex::new(None),
             learn_rest: Mutex::new(None),
             devices_listed: std::sync::atomic::AtomicBool::new(false),

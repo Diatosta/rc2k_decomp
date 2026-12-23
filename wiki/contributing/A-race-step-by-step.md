@@ -80,7 +80,8 @@ for every picture drawn:
    this frame".
 3. **Escape**, or a player's pause binding going down (a pad's START sends Escape), asks
    whether to leave (`drive::quit_question`); the answer goes into the cars. A window that is
-   not the active one pauses the race until a key (`drive::pause_until_key`).
+   not the active one, or a driver's controller unplugged, pauses the race until a key
+   (`drive::pause_until_key`).
 4. **Race keys.** `race_keys` (`src/race/frame.rs`): view changes and the like.
 5. **Simulation.** `drive::race_step` works out how many steps of a hundredth of a second have
    gone by since the last time round and calls `drive::race_tick` that many times. A slow
