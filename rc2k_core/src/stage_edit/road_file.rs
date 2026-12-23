@@ -1143,7 +1143,7 @@ smooth = true
         if let Spec::Road(r) = &mut line.spec {
             r.split_every = 300_000;
         }
-        assert!(line.problem().is_some_and(|why| why.contains("two")));
+        assert!(line.problem().is_some_and(|why| why.contains("needs 2")));
         let text = toml::to_string(&LineText::of(&line)).unwrap();
         let mut notes = Vec::new();
         let back = read(&text, &mut notes);
