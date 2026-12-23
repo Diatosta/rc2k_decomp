@@ -124,7 +124,9 @@ fn load_and_run(o: Owners<'static>, slot: u32) -> Result<(), Refused> {
     // A game played with mods plays with exactly those, whatever is switched on: they are put in
     // force for it (`load_savegame` puts the player's back).
     let made_with = crate::saves::read_savegame_slot::last_read_mods();
-    if let Some(why) = crate::mods::refusal(&made_with) {
+    // A saved game's later races are not known: every mod it keeps counts.
+    let every = rc2k_core::mods::record::Weigh::Every;
+    if let Some(why) = crate::mods::refusal(&made_with, every) {
         crate::program_log::log(&format!("saves::load_savegame: slot {slot} refused: {why}"));
         crate::notices::notice(&format!("This saved game cannot be loaded here: {why}."));
         go_back::go_back(menus);

@@ -61,6 +61,10 @@ fn is_model_file(key: &str) -> bool {
 /// object models and the mod's own data. The key is already checked, so `..` and the like cannot
 /// be in it.
 pub fn may_read(kind: Kind, key: &str) -> bool {
+    // What saving leaves beside a file is never a program's: it stays out of the fingerprints.
+    if crate::mods::fingerprint::is_save_leftover(key) {
+        return false;
+    }
     if key.starts_with(OWN_FOLDER) {
         return true;
     }
@@ -132,6 +136,8 @@ mod tests {
             "stages/a/b/cdat00c",
             "files/a/textinfo2",
             "mods/other/mod.toml",
+            "programs/joins.toml.bak",
+            "programs/joins.toml.4242-7.tmp",
             "rc2k.toml",
             "",
         ] {

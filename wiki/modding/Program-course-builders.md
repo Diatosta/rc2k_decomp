@@ -255,7 +255,7 @@ second start of the same rally reads it instead of running the program.
 
 | File | Holds | Named by |
 | --- | --- | --- |
-| `<inputs key>.deps` | The mod and the route the build is of, and the game files the program read: each path with the SHA-256 of what it got, or a mark for a file that was not there. | The SHA-256 of the kind, the API version, the module, the game's host revision and the input block. |
+| `<inputs key>.deps` | The mod and the route the build is of, the SHA-256 of its output (the course a replay names), and the game files the program read: each path with the SHA-256 of what it got, or a mark for a file that was not there. | The SHA-256 of the kind, the API version, the module, the game's host revision and the input block. |
 | `<build key>.bin` | The program's output block. | The inputs key and every file read with its hash. |
 
 - A start finds the list by the inputs key, hashes the files again, and takes the result only if each is
@@ -300,20 +300,29 @@ A race on a built course is recorded as any race is, with one more section in th
 mod, the rally, the module's hash, the API version and host revision, the arguments, the stages with their
 ways, and the SHA-256 of the program's output. A replay holds no course bytes.
 
-Playing it builds the course again, or reads the kept build, and refuses with the reason when:
+Playing it first looks for a kept build whose output has that hash, among all those in `var/cache/programs`
+(whatever module, inputs or files made it, found by the hashes the lists hold): one found is played, counts as
+used (the folder keeps it as its route's newest), and nothing below is asked. Otherwise it builds the course
+again, or reads the kept build of the inputs as they are now, and the hash of what is built decides: the
+recorded course is played without a question, whatever else of the mod changed (another module or host
+revision that builds the very course is only noted in the log, `... ; the course built decides`). It is
+refused with the reason when:
 
 | Reason shown | Cause |
 | --- | --- |
 | the mod is not switched on | The builder's mod is not in force. |
-| `was made with another version of the program of <mod> ...` | The module is not the one the race was made with. |
-| `was made with another revision of the game's program host ...` | The game's side of the API changed. |
-| `was made on a course that the program of <mod> built from other files ...` | The stages, models or the mod's data are not what they were. |
+| `was made on a course that the program of <mod> built from other files ...` | The course built is not the recorded one: the stages, models, the program or the mod's data (the hand work of that course's documents) are not what they were. |
+
+Instead of the last the player is asked whether to watch it anyway ("the course My Mod builds is not the one
+the race was driven on"). On Yes the difference is told in the log (`... ; played as the player chose`) and
+the course built now is played; on No it is refused as above.
 
 A replay with a `PROG` section has the modded version number, so a game that does not know it refuses the
 file. The format is on [Replay files](Replay-files).
 
-Since the module is in the mod's fingerprint, a new build of the builder is another mod to replays, saved
-games, records and network games ([Mods in play](Mods-in-play)). Keep the module of a released version.
+Since the module is in the mod's fingerprint, a new build of the builder is another mod to saved games,
+records and network games ([Mods in play](Mods-in-play)); a replay is decided by its course's hash alone.
+Keep the module of a released version.
 
 ## A builder and the stage editor
 
@@ -503,8 +512,9 @@ rc2k_program::course_builder!(build_course);
 3. **The race starts.** The game reads the kept build and loads it as it loads a stage: no
    program runs. If a file the builder read has changed since, the course is built again.
 4. **A replay of the race** holds the rally's stages and arguments and a hash of the course,
-   never the course: playing it reads the kept build or builds the course again, and refuses
-   to play when the course is not the one that was raced.
+   never the course: playing it reads a kept build of that course or builds the course again,
+   and refuses to play when the course is not the one that was raced (unless the player chose
+   to watch it anyway).
 
 So a builder must be a function of its `BuildIn` and of the files it reads: it has no
 clock and no random numbers, and nothing stays in its memory from one build to the next.

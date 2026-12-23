@@ -381,7 +381,9 @@ pub fn begin(o: Owners<'static>, key: &str, offer: &Offer) -> Result<(), String>
         areas,
         rallies: true,
     };
-    let result = enter(Reach::Menus(o), &made_with, changed).map_err(|e| format!("{e:?}"));
+    // A session's races are not known when it is joined: every mod of the host's counts.
+    let every = rc2k_core::mods::record::Weigh::Every;
+    let result = enter(Reach::Menus(o), &made_with, every, changed).map_err(|e| format!("{e:?}"));
     let kept = {
         let guard = state();
         guard

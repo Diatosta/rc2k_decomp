@@ -283,6 +283,8 @@ struct Opening {
     new_stage: bool,
     /// What the stage of a mod sets itself over its base stage's.
     details: rc2k_core::mods::stage::StageDetails,
+    /// Why the stage's times made for each timed place were left out when the mod was read.
+    times_left_out: Option<String>,
     /// The stages a new stage may take its look from (`NewStageForm::looks`).
     looks: Vec<(u32, String)>,
     /// The mode of a mod and its target, when the course is one the mod's program builds.
@@ -344,6 +346,7 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
         stages: drive_stages,
         document: None,
         expect: None,
+        may_differ: false,
         rules: rc2k_core::mods::rally::ResolvedRules {
             damage: rc2k_core::mods::rally::Damage::AsStage,
             tyres: false,
@@ -361,6 +364,7 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
         mod_id: Some(request.mod_id.clone()),
         new_stage: false,
         details: Default::default(),
+        times_left_out: None,
         looks: Vec::new(),
         program: Some(request.clone()),
     })
@@ -489,10 +493,10 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
             opening
         } else {
             let new_stage = choice == list::Choice::New;
-            let (stage, target, mod_id, details) = match choice {
+            let (stage, target, mod_id, details, times_left_out) = match choice {
                 list::Choice::Game(course) => {
                     LOOK.store(course, Ordering::Relaxed);
-                    (course, Target::Edits, None, Default::default())
+                    (course, Target::Edits, None, Default::default(), None)
                 }
                 // A new stage's page starts with no description, not the base stage's text.
                 list::Choice::New => (
@@ -503,6 +507,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                         description: Some(String::new()),
                         ..Default::default()
                     },
+                    None,
                 ),
                 list::Choice::Mode(_) => {
                     return Err(crate::errors::BadInput(
@@ -537,6 +542,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                                 .filter(|_| !made.length_from_route),
                             ..made.def.details.clone()
                         },
+                        made.def.times_left_out.clone(),
                     )
                 }
             };
@@ -551,6 +557,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                 mod_id,
                 new_stage,
                 details,
+                times_left_out,
                 looks,
                 program: None,
             }
@@ -776,6 +783,8 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
     let spare = crate::race::program_course::spare_points().min(image.points.len());
     let own = image.points.len() - spare;
     image.points.truncate(own);
+    // The stage's per-place times are those of the course as it is saved.
+    let opened_places = rc2k_core::stage_edit::check::timing(&image);
     // A stage of a mod saved with lines opens as it was: the course without what its lines made,
     // and the list that adds it (and takes away what they cut) over it.
     let mut kept_lines = None;
@@ -884,7 +893,9 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         stage,
         target: target.clone(),
         form: NewStageForm::default(),
-        details: super::details_ui::State::of(&opening.details),
+        details: super::details_ui::State::of(&opening.details)
+            .made_for(opened_places.as_deref())
+            .left_out_at_read(opening.times_left_out.clone()),
         details_save: false,
         pictures: Default::default(),
         measure: Default::default(),
@@ -1834,18 +1845,25 @@ fn make_stage(editor: &mut Editor) -> Result<String, String> {
     }
 }
 
-/// The stage's details written into its manifest.
+/// The stage's details written into its manifest, fitted to the course it has on the disk.
 fn save_details(editor: &Editor) -> Result<String, String> {
     let Target::Stage(stage) = &editor.target else {
         return Err("only a stage of a mod has details to save".to_owned());
     };
-    super::save::save_details(
+    let course = super::save::saved_course(&editor.mod_id, &stage.name)?;
+    let (details, left_out) = super::details_ui::details_to_save(editor, &course)?;
+    let done = super::save::save_details(
         &editor.mod_id,
         &stage.name,
         &stage.display,
         editor.stage,
-        &super::details_ui::details_of(editor)?,
-    )
+        &details,
+        &course,
+    )?;
+    Ok(match left_out {
+        Some(left) => format!("{done}; {}", left.text()),
+        None => done,
+    })
 }
 
 /// The editor made to work on `file`, the course of the stage of a mod it has just saved: the
