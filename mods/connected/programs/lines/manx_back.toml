@@ -1,0 +1,58 @@
+# The lines of the Lines tool for this target, and the entries of the document each made.
+format = 1
+edits = """
+# A stage edit list (the stage editor writes it): faces of the stage's own course
+# file taken away, each checked by its type byte, points moved, each checked by the
+# place it has in the file (16.16 fixed point: 65536 is one unit; y is up), faces
+# whose look changes (checked by the look the file has), and faces and points added
+# after the file's own.
+format = 1
+stage = 41
+
+[[line]]
+id = 1
+kind = "wall"
+texture = 272
+height = 9688
+spacing = 8000
+solid = true
+snap = false
+reach = 5000
+thickness = 0
+top_texture = 0
+stands = "Centred"
+one_sided = false
+turned = false
+made_for = 963812934
+
+[[line.more]]
+height = 4688
+texture = 266
+
+[[line.more]]
+height = 0
+texture = 0
+
+[[line.more]]
+height = 0
+texture = 0
+
+[line.pattern]
+columns = 2
+across = [[271, 265, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]
+orders = [[1, 1, 0, 0], [1, 1, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]
+
+[[line.points]]
+x = 647277
+z = 9245577
+smooth = true
+
+[[line.points]]
+x = 681575
+z = 9153824
+smooth = true
+"""
+
+[[built]]
+line = 1
+entries = ["eaa04b71f86db0db", "d79044eeafda5f0e", "7138bd144f0fca39", "f0bd3c6abb624cf0", "9f8e0af9fce22217", "b68616a730ff20a0", "46eda358bcb464a7", "0e2044707509ad03", "c45246b02acc044b", "1f26ec821ccc9095", "bd74f9dcf8621cd5", "ff6266473ccbea21", "c3ee7fba3cd3962e", "c0ca549a94022f18", "0651af52cff0dec2", "03d69006671a1967", "56931788f5f73dc5", "5346e6b66908fe18", "72e52806027ff917", "60325b43eeb8449d", "65e1d7154aa4390b", "7231bb95df736f85", "05c188c9f30fcc21", "36dcfe187442d8f4", "6dfeaa49b6235985", "888d606c6f859fe7", "a4283dbfd0729a44", "42c472375a0a1a08", "b97b478bfb3ecbdf", "da89d53637ae6220", "6c9b2b696ffda917", "08b6fb655ed13ce9", "b893eabfc4c5768e", "8bb96cad9032bcff", "b5de33c83d1e5930", "14be8e8cf893fe2e", "1a37059530a3c592", "95867035f537b771", "0ee5b87de3c9e47a", "abc6ab4f37f10197", "89b51c6f58711301", "0bd8487acf57a476", "e55c1da784b303d1", "e5f6bf5f326aef63", "7897f6aa5f82c569", "1058c0bdf642d813", "021dc6509744c1e8", "53eed70aa210690e", "761465c7f11268e5", "7709fa1f1d4ed189", "4f868586ae810a3a", "0a77f84276b77fbd", "72ca1f3e62da0bdd", "6515d698c655618b", "e1cfef6381b92326", "d67a2e020f84216f", "2efe51a202edbeee", "b80d2a3f48b6bbd4", "2bc87ce43feb269e", "9d591cc5f4744440", "7834ec0b6180dd29", "bcc4a4b39da7e849", "1e87929e5f43aa53", "18f082eae6819c97", "fb599fa331234167", "116dcadbf6bbc310", "eee6fd538043b2ea", "1bdc9b0cfdcb88d6", "d7e10c2b08a80d88", "84ca3cc46039f2da", "3dc3a8fcd745c2a2", "d4f7ab0725f5b749", "a08d4e0e07acd78c", "efd988ca403cf2ce", "8c72853df4ac9080", "e556e55910a0a70e", "edc5f021d470d727", "9faada6d36ee2680", "aede19f33ce5aea1", "0b9cf369c7d9a10c", "4ea989ceab9e0c29", "a50cabc3268024f8", "c98df0662e394c16", "f241a748cb2903f6", "78a29a8b21801181", "2b1327a9362c970f", "7d5d391944d28a4d", "7c90da97fb963248", "fec95b90cef1894b", "c746ed0675b75667", "090dbd269c40eb59", "40f0f97ef8706437", "b69bde3fe076d617", "ffa7bfdeba4ba5dc", "3e4d4b2b70255e96", "0459e88d688bc07f", "85452409617ddcc4", "430a4bab0a2cca94", "9bb4f6eee3ae6655", "2941ff3726ae8acd", "88da818b2d167947", "caa9cd008a13fdfc", "691d553cb9395545", "e126204d9a752df8", "3361460a50dc3153", "732ae2c054e92f4b", "45c5b9223341e290", "fcd321e1a34b9f98", "c604273d76a67c05", "21615c46c690d975", "ef18bbb32b2b9871", "e181d4358d74a1a4", "40fb0789bb504e08", "8ba6ceeca085b524", "d739fed2d859c577", "76ca1570e67ec383", "3aaad6b23fa9b390", "77651ec4f3512bf5", "787e2689e5c005e9", "30b1c265f0a6705c", "b272ff0af332fc48", "8eb98e0c9d3714b3", "02be0a7262cd7485", "19979f095d070ab9", "cbdff710b58f4e64", "b1406030976d42c2", "d99dd6f20a778c6f", "7da4ab932e469cc5", "64eee8cb18af23c8", "f931f413693c3a28", "906f2d89a28293e3", "f8d385dc904f6546", "62aeb8206352e272", "762b9113b07af324", "b869482983c3fabf"]

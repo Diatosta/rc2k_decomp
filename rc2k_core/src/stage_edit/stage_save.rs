@@ -161,6 +161,18 @@ impl MapsKept {
             None => {}
         }
     }
+
+    /// The fuller map of the stage ("Make the map") was written into the folder `place`, drawn of
+    /// roads whose key is `key`: it is these roads' map from now on, so a save leaves it there and
+    /// writes it, not the build's plain one, where the file is gone (roads not built have no key:
+    /// the map of the next build takes its place).
+    pub fn drawn(&mut self, place: &str, key: Option<MapKey>, map: Arc<[u8]>) {
+        let Some(key) = key else {
+            return;
+        };
+        self.keep(key.clone(), map);
+        self.written(place, Some(key), false);
+    }
 }
 
 /// What a save writes as the stage's route map.
@@ -496,7 +508,10 @@ mod tests {
         // one), unless a build of them was kept.
         assert_eq!(maps.plan(place, Some(&key), true), MapPlan::Make);
         maps.keep(key.clone(), map.clone());
-        assert_eq!(maps.plan(place, Some(&key), true), MapPlan::Held(map));
+        assert_eq!(
+            maps.plan(place, Some(&key), true),
+            MapPlan::Held(map.clone())
+        );
         // A road changed and not built: no map goes with the stage, the folder's stays.
         let mut edited = session.clone();
         move_end(&mut image, &mut edited);
@@ -505,6 +520,17 @@ mod tests {
         assert_eq!(route_map(edited.lines(), edited.junctions()), Ok(None));
         maps.written(place, None, false);
         assert_eq!(maps.plan(place, Some(&longer_key), true), MapPlan::OnDisk);
+        // The fuller map drawn of these roads and written: a save leaves it, and has it at hand.
+        let full: Arc<[u8]> = vec![7; 3].into();
+        maps.keep(key.clone(), map.clone());
+        maps.drawn(place, Some(key.clone()), full.clone());
+        assert_eq!(maps.plan(place, Some(&key), true), MapPlan::OnDisk);
+        assert_eq!(maps.plan(place, Some(&key), false), MapPlan::Held(full));
+        // Other roads have their own map again; one drawn of roads not built changes nothing.
+        assert_ne!(maps.plan(place, Some(&longer_key), true), MapPlan::OnDisk);
+        maps.drawn(place, None, vec![8].into());
+        assert_eq!(maps.plan(place, Some(&key), true), MapPlan::OnDisk);
+        maps.written(place, Some(longer_key.clone()), false);
         // A new folder made with no map has none.
         maps.written("track/three", None, true);
         assert_ne!(maps.plan(place, Some(&longer_key), true), MapPlan::OnDisk);
