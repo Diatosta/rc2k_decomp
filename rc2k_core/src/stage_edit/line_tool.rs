@@ -2264,7 +2264,8 @@ mod tests {
     #[test]
     fn a_typed_road_width_is_kept_to_what_a_road_can_be_and_starts_a_section() {
         assert_eq!(typed_half_width(8.0), 4000);
-        assert_eq!(typed_half_width(1.0), 2000);
+        assert_eq!(typed_half_width(1.0), 500);
+        assert_eq!(typed_half_width(0.4), 500);
         assert_eq!(typed_half_width(500.0), 10_000);
         let road = Road::default();
         let mut line = Line::new(1, Spec::Road(road));
