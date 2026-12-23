@@ -297,7 +297,7 @@ path, a file, another mod, the race, a verb or a setting.
 | `Group { label, ops }` | Ops that are one step of undo. A group does not hold a group, and is not empty. |
 | `Select(Selection)` | Selects faces, corner places or entries of the document. |
 | `FocusCamera(place)` | Looks at a place. |
-| `Status { text, refused }` | A line for the status bar (at most 128 characters); `refused` shows it as a refusal. |
+| `Status { text, refused }` | A line for the status bar (at most 256 characters); `refused` shows it as a refusal. |
 | `Popup { items }` | A menu at the mouse (1 to 16 items); the pick comes back as `editor.menu_pick`. |
 | `Hide { faces }` | Hides faces for the session, as the editor's own H does. |
 
@@ -605,7 +605,7 @@ What the game does with the second phase's result:
 | Entries of a document, payload of an entry, all of a document | 8192, 4096 bytes, 4 MB |
 | History of a document | 200 steps, 8 MB |
 | Ops of a call, bytes of a group | 2048, 1 MB |
-| Status line, selection | 128 characters, 8192 |
+| Status line, selection | 256 characters, 8192 |
 | Popup items | 16 |
 | Places of a mode, note of a place | 256, 40 characters |
 | Output of an editor call | 1 MB |

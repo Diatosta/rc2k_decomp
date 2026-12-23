@@ -2879,6 +2879,19 @@ mod tests {
         );
     }
 
+    /// The longest a stage's number and the metres of a stretch are written.
+    #[test]
+    fn what_is_told_of_an_entry_and_of_rows_that_do_not_pair_fits_a_status_line() {
+        let most = rc2k_program::limits::MAX_EDITOR_STATUS_CHARS;
+        let far = (100_000.0, 100_020.0);
+        let said = entry_said("the wall of trees dropped", u32::MAX, "right", far, false);
+        assert!(said.chars().count() <= most, "{said}");
+        // Each second place stands nearer another's partner than its own.
+        let crossed = [[0; 3], [65_536, 0, 0], [0, 0, 9], [0, 0, 7]];
+        let why = pairing::pair_rows(&crossed).unwrap_err();
+        assert!(why.chars().count() <= most, "{why}");
+    }
+
     #[test]
     fn a_join_the_course_takes_again_is_named_with_its_time() {
         let mut places = Vec::new();
