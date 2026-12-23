@@ -242,6 +242,7 @@ pub(super) fn junction_corner_options(ui: &Ui, editor: &mut Editor, line: &Line,
     {
         // (A road's end is not a square corner: it just ends, on another road or on none.)
         end_junction_options(ui, editor, line, road, *k);
+        closed_end_options(ui, editor, line, road, *k);
         return;
     }
     let first = chosen.first().and_then(|&k| line.points.get(k)).copied();
@@ -349,6 +350,82 @@ pub(super) fn end_junction_options(
             f64::from(road_line::DEFAULT_BLEND_LENGTH) / 1000.0
         ),
     );
+}
+
+/// "Closed to cars" on an end of a road that meets another: a Road Closed barrier across the road
+/// near the junction (`road_closed`), made again from the road at every Apply; how far from the
+/// met road's edge it stands, and whether cones stand in front of it.
+fn closed_end_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
+    if !road_closed::offered(line, k) {
+        return;
+    }
+    let was = line.points[k].closed;
+    let mut on = was.is_some();
+    if road.main && !on {
+        ui.text_disabled("Closed to cars: not on the main road");
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(ui, road_closed::ON_MAIN_ROAD);
+        }
+        return;
+    }
+    let mut changed = None;
+    if ui.checkbox("Closed to cars##endclosed", &mut on) {
+        changed = Some(on.then(|| was.unwrap_or_default()));
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "Stands a Road Closed barrier (a concrete bar with its board) across this road near where it meets the other road; it is made again from the road at every Apply.",
+        );
+    }
+    if let Some(closed) = was {
+        let mut metres = closed.from_edge_metres();
+        ui.set_next_item_width(ui.current_font_size() * 7.0);
+        if let Ok(field) = ui
+            .input_double_config("Barrier from the road met (m)##endclosedat")
+            .try_display_format("%.1f")
+        {
+            field.build(&mut metres);
+        }
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(
+                ui,
+                "How far the barrier stands from the edge of the road this one meets, in metres. It never stands nearer than the junction's corners and middle piece allow.",
+            );
+        }
+        if ui.is_item_deactivated_after_edit() {
+            let (least, most) = (
+                *road_closed::FROM_EDGES.start(),
+                *road_closed::FROM_EDGES.end(),
+            );
+            let mm = ((metres * 1000.0).round() as i32).clamp(least, most);
+            changed = Some(Some(road_closed::Closed {
+                from_edge: Some(mm),
+                ..closed
+            }));
+        }
+        let mut cones = closed.cones;
+        if ui.checkbox("Cones in front##endclosedcones", &mut cones) {
+            changed = Some(Some(road_closed::Closed { cones, ..closed }));
+        }
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(
+                ui,
+                "A row of traffic cones across the road a few metres in front of the barrier, on the junction's side.",
+            );
+        }
+    }
+    if let Some(closed) = changed {
+        let mut test = line.clone();
+        if let Err(why) = road_closed::set(&mut test, k, closed) {
+            editor.refuse(why.0);
+            return;
+        }
+        edit(editor, |l, _| {
+            // Checked on a copy of the line just before: it cannot be refused here.
+            let _ = road_closed::set(l, k, closed);
+        });
+    }
 }
 
 /// "Split here": the chosen points of the main road are timed places (splits) of the stage, besides

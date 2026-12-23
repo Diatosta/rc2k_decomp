@@ -867,6 +867,7 @@ const TOPICS: [Topic; 28] = [
                 "Grass or a line drawn along a road picture's sides goes round a junction's corners. The Road band's \"Edges drawn in the picture\" says how wide it is: measured from the picture, 0 for none.",
                 "A secondary road ends on another by having its last point on that road. Where it meets or crosses a road a junction is made: the faces join with no step or seam.",
                 "A side road may leave at a shallow angle, from 5 degrees up (a fork), and a junction may stand at any height and grade.",
+                "Closed to cars (the Point tab of a secondary road's end that meets another road) stands the game's Road Closed barrier across the road: one straight concrete bar sunk into the ground, each end going on to the wall beside the road (or just past the edge where there is none), one Road Closed board over the road facing the junction, and cones in front if asked. It stands about 9 m beyond the edge of the road it meets unless set, on the nearest place the road is already cut across, never in the junction, and is made again from the road at every Apply. A car meets it there, with no face cut. The main road cannot be closed.",
             ]),
             Block::Heading("Streams"),
             Block::Bullets(&[

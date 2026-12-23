@@ -129,8 +129,9 @@ There are three lists.
 | Stone walls | Stone wall, Stone wall block |
 | Hedges | Hedge, Low hedge, Mixed hedge, Hedge block |
 | Tree walls | Pine wall, Dense pine wall, Spruce wall, Low spruce wall, Spruce wall with a white foot, Tall spruce wall |
+| Barriers | Road closed (the game's concrete bar with one Road Closed board on top, one straight block from the line's first point to its last; see [A road closed to cars](Stage-editor-junctions#a-road-closed-to-cars)) |
 
-The two blocks are laid as blocks, the others as thin walls with their layers piled up. A look whose pictures the stage lacks is added only by a click on it.
+The blocks (the two of the stone wall and the hedge, and Road closed) are laid as blocks, the others as thin walls with their layers piled up. A look whose pictures the stage lacks is added only by a click on it.
 
 **From the game's stages**: the walls of every stage of the game, read from your install the first time the section is shown (the program brings none of them). They are listed by the rally's region and then by stage; open a stage's header to see its looks.
 
@@ -223,6 +224,7 @@ columns = [{ texture = "game:2017", order = 1 }, { texture = "game:2016", order 
 | `solid` | no (true) | |
 | `one_sided` | no (false) | Only without a thickness. |
 | `top` | no | A picture; only with a thickness. |
+| `board` | no | Only with a thickness: the wall is a bar, one straight block from the line's first point to its last, sunk below the ground, with one board on its far edge, `{ front = <picture>, back = <picture>, height = <mm>, length = <mm> }`; the two pictures have the same `order`, `height` 1 to 20000, `length` 500 to 200000. |
 | `[[preset.layer]]` | at least one | 1 to 4 layers from the ground up, each with a `height` (millimetres, 1 to 20000; all together less than 20000) and `columns` (1 to 4 pictures; every layer has the same number). |
 
 A picture is one of:
@@ -323,7 +325,7 @@ The way between two points is searched in a corridor as wide as the reach on eac
 - a picture the game maps from the world's x and z (a setting of the texture) shows exactly as before on the pieces;
 - any other picture is laid on each piece the way it ran on the face, squeezed to fit, so the picture changes along the wall.
 
-**The foot follows the ground.** A wall's foot stands on the ground at every post and, between posts, where the ground bends under it: a ridge or a dip more than 2 cm off the straight foot gets a post of its own. A corner point is a place of the wall and of its posts, so the wall goes right up to the corner on both sides. A chosen point's place in the Item panel names its height on the ground.
+**The foot follows the ground.** A wall's foot stands on the ground at every post and, between posts, where the ground bends under it: a ridge or a dip more than 2 cm off the straight foot gets a post of its own. The top of a block (a thick wall's, a closed road's bar) is not ground: a line that meets a block or crosses it keeps its foot on the land under it, and does not snap to the block's corners. A corner point is a place of the wall and of its posts, so the wall goes right up to the corner on both sides. A chosen point's place in the Item panel names its height on the ground.
 
 ### Poles
 

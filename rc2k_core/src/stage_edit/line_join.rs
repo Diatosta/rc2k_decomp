@@ -238,6 +238,8 @@ fn welded(first: &LinePoint, second: &LinePoint, section: Option<RoadSection>) -
         attach: None,
         free: first.free,
         land: first.land.or(second.land),
+        // A road closed at an end is not closed where its ends are welded.
+        closed: None,
     }
 }
 

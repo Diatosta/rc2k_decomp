@@ -49,6 +49,7 @@ use rc2k_core::stage_edit::road_apply;
 use rc2k_core::stage_edit::road_attach::{self, Renumber};
 use rc2k_core::stage_edit::road_blend;
 use rc2k_core::stage_edit::road_carry;
+use rc2k_core::stage_edit::road_closed;
 use rc2k_core::stage_edit::road_file::ReadNote;
 use rc2k_core::stage_edit::road_ford::{BANKS, BOTTOMS, DEPTHS, Ford};
 use rc2k_core::stage_edit::road_gates;

@@ -45,7 +45,8 @@ pub struct PresetPanel {
 
 /// What a preset waiting for its textures will lay.
 pub(super) enum Laying {
-    Wall(Preset),
+    /// Boxed: a preset is much larger than the others.
+    Wall(Box<Preset>),
     /// A road preset on the section at point `point` of the line.
     Road(rc2k_core::stage_edit::road_preset::RoadPreset, usize),
     /// A road look laid along the water, bed or banks of the stream line being edited.
@@ -176,13 +177,13 @@ fn lay(editor: &mut Editor, preset: &Preset) -> Result<String, String> {
     let template = wall.texture;
     match add_missing(editor, missing, template)? {
         Added::Asked(n) => {
-            wait_for(editor, Laying::Wall(preset.clone()), template);
+            wait_for(editor, Laying::Wall(Box::new(preset.clone())), template);
             Ok(format!(
                 "{n} texture(s) asked for \"{}\": the wall is laid when the stage has them",
                 preset.name
             ))
         }
-        Added::Now(n) => lay_now(editor, &Laying::Wall(preset.clone()), n),
+        Added::Now(n) => lay_now(editor, &Laying::Wall(Box::new(preset.clone())), n),
     }
 }
 

@@ -75,6 +75,7 @@ The original game has no editor: all of it is new. What changed in play is on
 - **New line buttons** (Road, Wall, Poles, Stream) start a line at the next click, wherever it lands: [Laying and editing a line](Stage-editor-lines#laying-and-editing-a-line).
 - **A new wall snaps on new land**: its reach is the size of the land's faces, and a point with no corner in reach is laid where it is: [Solid walls and the ground under them](Stage-editor-lines#solid-walls-and-the-ground-under-them).
 - **Deleting a wall or stream line puts back the ground it cut**, in whatever order lines are deleted; a cut face with a piece edited by hand stays away with its pieces: [Solid walls and the ground under them](Stage-editor-lines#solid-walls-and-the-ground-under-them).
+- **Lines keep to the land**: a wall's or a line's foot never stands on a block's top (a thick wall's, a closed road's bar), so a hedge meeting a barrier stays on the ground: [the foot follows the ground](Stage-editor-lines#solid-walls-and-the-ground-under-them).
 
 ## Roads
 
@@ -103,6 +104,7 @@ The original game has no editor: all of it is new. What changed in play is on
 - **Kerbs and sidewalks turn the corner** by a kerb radius each end sets: [Kerb radius and junction blend](Stage-editor-junctions#kerb-radius-and-junction-blend-per-end).
 - **Two lines are joined**, and a road's end is attached to another road and follows it: [Joining two lines](Stage-editor-junctions#joining-two-lines), [Attaching a road's end to another road](Stage-editor-junctions#attaching-a-roads-end-to-another-road).
 - **Which road runs through a junction** can be chosen: [Which road runs through a junction](Stage-editor-junctions#which-road-runs-through-a-junction).
+- **A road closed to cars**: the game's Road Closed barrier across a side road near where it meets another (one straight bar from wall to wall with one board), made with the road at every Apply, stopping cars without cutting the road: [A road closed to cars](Stage-editor-junctions#a-road-closed-to-cars).
 - **A new road started beside another** is offered that road's junction (T, Fork, Crossroads): [A new road started beside another](Stage-editor-junctions#a-new-road-started-beside-another).
 - **Evenly shaped faces** round a junction, and no picture drawn out over a sliver: [How a junction is laid](Junction-laying).
 

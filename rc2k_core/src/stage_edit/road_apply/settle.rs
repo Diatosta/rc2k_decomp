@@ -272,7 +272,7 @@ mod tests {
     use super::super::super::road_looks::Textures;
     use super::super::super::road_sections::RoadSection;
     use super::super::super::road_work::{RoadWork, was_cancelled};
-    use super::super::plan;
+    use super::super::{Kits, plan};
     use super::*;
     use crate::race::faces::BYTE_TEXTURES;
 
@@ -360,7 +360,7 @@ mod tests {
             extras: &mut extras,
             listed: &[],
         };
-        let plan = plan(&image, &session, &mut textures, 1, false, None).unwrap();
+        let plan = plan(&image, &session, &mut textures, 1, false, Kits::default()).unwrap();
         let built = plan.inputs().build_now(&RoadWork::new()).unwrap();
         let job = Settle {
             plan,

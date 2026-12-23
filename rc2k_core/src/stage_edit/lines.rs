@@ -141,6 +141,10 @@ pub struct LinePoint {
     /// follows the points around it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub land: Option<PointLand>,
+    /// For the first or last point of a secondary road that ends on another road: the road is
+    /// closed to cars there by a barrier across it (`road_closed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<super::road_closed::Closed>,
 }
 
 impl LinePoint {
@@ -164,6 +168,7 @@ impl LinePoint {
             attach: None,
             free: false,
             land: None,
+            closed: None,
         }
     }
 
@@ -229,6 +234,9 @@ pub struct Wall {
         skip_serializing_if = "super::wall_pattern::Pattern::is_plain"
     )]
     pub pattern: super::wall_pattern::Pattern,
+    /// One board on a block's top, on its far edge (`wall_board`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<super::wall_board::WallBoard>,
 }
 
 impl Wall {
@@ -284,6 +292,7 @@ impl Default for Wall {
             turned: false,
             more: [WallBand::default(); MORE_BANDS],
             pattern: super::wall_pattern::Pattern::default(),
+            board: None,
         }
     }
 }
@@ -1512,6 +1521,68 @@ impl Ground {
     }
 }
 
+/// How much lower, in metres, a corner of an upright face is than another for that one to be on
+/// its top.
+const TOP_ABOVE: f64 = 0.001;
+
+/// The faces of `image` that are the tops of blocks (a thick wall's, a closed road's bar): faces
+/// flat enough to be ground (`Ground`), not driven on, each of whose corners tops an upright face
+/// (the upright has a corner lower). A line's foot stands on the land under a block, not on its
+/// top: a wall that meets a block or crosses it goes on along the land (the game's own ground
+/// that is not driven on is not on top of upright faces).
+pub fn block_tops(image: &CourseImage) -> std::collections::HashSet<u32> {
+    let unit = f64::from(UNIT);
+    let share = |c: &[[f64; 3]]| -> Option<f64> {
+        let (a, b, d) = (c.first()?, c.get(1)?, c.get(2)?);
+        let (u, w) = (
+            [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+            [d[0] - a[0], d[1] - a[1], d[2] - a[2]],
+        );
+        let n = [
+            u[1] * w[2] - u[2] * w[1],
+            u[2] * w[0] - u[0] * w[2],
+            u[0] * w[1] - u[1] * w[0],
+        ];
+        let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        (length > 0.0).then(|| n[1].abs() / length)
+    };
+    let mut tops: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    let mut flat: Vec<u32> = Vec::new();
+    for (n, face) in image.faces.iter().enumerate() {
+        if !is_drawn(face) {
+            continue;
+        }
+        let numbers = image.corner_numbers(face);
+        let c: Vec<[f64; 3]> = numbers
+            .iter()
+            .map(|&p| image.points[p as usize].map(|v| f64::from(v) / unit))
+            .collect();
+        let Some(share) = share(&c) else {
+            continue;
+        };
+        if share >= GROUND_SHARE {
+            if Look::of(face).switches & NOT_DRIVEN_ON != 0 {
+                flat.push(n as u32);
+            }
+            continue;
+        }
+        let lowest = c.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+        for (&p, at) in numbers.iter().zip(&c) {
+            if at[1] > lowest + TOP_ABOVE {
+                tops.insert(p);
+            }
+        }
+    }
+    flat.into_iter()
+        .filter(|&n| {
+            image
+                .corner_numbers(&image.faces[n as usize])
+                .iter()
+                .all(|p| tops.contains(p))
+        })
+        .collect()
+}
+
 /// What building a line makes: new points, then the faces over them (numbered from the course's
 /// point count) and what is to be told.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1735,12 +1806,53 @@ pub fn free_runs(followed: &super::lines_follow::Followed) -> Vec<Vec<[f64; 2]>>
     runs
 }
 
-/// The faces of a fence line: for each piece between two posts an upright two-sided face (the
-/// picture) from the ground up by the height, and with `solid` a wall for the car: the ground faces
-/// beside the edges the line runs along get the wall bits, and the faces it crosses elsewhere are cut
-/// along it (`lines_cut`). `cuttable` says which faces of
-/// the course may be cut, `named` holds the faces the markers name as their ground.
-fn build_wall_run(
+/// How far, in metres, a bar's skirt reaches below the lowest ground under it.
+const SINK_MARGIN: f64 = 0.2;
+/// How far apart, in metres, the ground under a bar is looked at for its skirt.
+const SINK_SAMPLE: f64 = 0.25;
+/// How far in from a bar's ends, in metres, the ground is looked at: an end against another wall's
+/// face would find that wall's top.
+const SINK_INSET: f64 = 0.01;
+
+/// Whether `fence` is a bar: a block with a board on it (`Wall::board`), as a Road Closed barrier.
+pub fn is_bar(fence: &Wall) -> bool {
+    fence.thickness > 0 && fence.board.is_some()
+}
+
+/// How far below a bar's feet its skirt goes: the bar stands from `ends[0]` (its foot at the height
+/// `feet[0]`) straight to `ends[1]` (`feet[1]`), and the skirt reaches `SINK_MARGIN` below the
+/// lowest the ground under it falls from that line, so no gap shows under the bar where the ground
+/// falls away. Refused where there is no ground under the bar.
+pub fn bar_sink(ends: [[f64; 2]; 2], feet: [f64; 2], ground: &Ground) -> Result<f64, EditError> {
+    let length = distance(ends[0], ends[1]);
+    let inset = SINK_INSET.min(length / 2.0);
+    let count = ((length / SINK_SAMPLE).ceil() as usize).max(1);
+    let mut deepest = 0.0f64;
+    for k in 0..=count {
+        let along = (length * k as f64 / count as f64).clamp(inset, length - inset);
+        let t = if length > 0.0 { along / length } else { 0.0 };
+        let at = [
+            ends[0][0] + (ends[1][0] - ends[0][0]) * t,
+            ends[0][1] + (ends[1][1] - ends[0][1]) * t,
+        ];
+        let Some((height, _)) = ground.at(at[0], at[1]) else {
+            return Err(EditError::new(format!(
+                "no ground under the bar at {:.2}, {:.2}",
+                at[0], at[1]
+            )));
+        };
+        let foot = feet[0] + (feet[1] - feet[0]) * t;
+        deepest = deepest.max(foot - height);
+    }
+    Ok(deepest + SINK_MARGIN)
+}
+
+/// A bar (`is_bar`): one straight block from the line's first point to its last (the points between
+/// are passed over), its foot a straight line between the heights there (the points' own, or the
+/// ground's), the board on its top. Under it a skirt of its first picture goes down below the ground
+/// (`bar_sink`), so the bar sinks into whatever is below it and its pictures keep their size. The
+/// ground is cut along the bar's foot only when it is `solid` (the skirt never is).
+fn build_bar(
     line: &Line,
     fence: &Wall,
     ground: &Ground,
@@ -1751,7 +1863,78 @@ fn build_wall_run(
     if let Some(why) = line.problem() {
         return Err(EditError::new(why));
     }
-    // A line tied to a road is worked out from the road's own edge: it does not snap.
+    let (Some(first), Some(last)) = (line.points.first(), line.points.last()) else {
+        return Err(EditError::new(format!("{} has no points", line.label())));
+    };
+    let ends = [first.metres(), last.metres()];
+    let feet = [
+        point_height(line, ground, first)?,
+        point_height(line, ground, last)?,
+    ];
+    let sink = bar_sink(ends, feet, ground)
+        .map_err(|e| EditError::new(format!("{}: {}", line.label(), e.0)))?;
+    let straight = |feet: [f64; 2]| Line {
+        points: ends
+            .iter()
+            .zip(feet)
+            .map(|(at, foot)| LinePoint {
+                height: Some((foot * MM).round() as i32),
+                smooth: false,
+                ..LinePoint::new((at[0] * MM).round() as i32, (at[1] * MM).round() as i32)
+            })
+            .collect(),
+        tie: None,
+        ..line.clone()
+    };
+    let bar = Wall {
+        snap: false,
+        ..*fence
+    };
+    let mut made = build_wall_body(&straight(feet), &bar, ground, image, cuttable, named)?;
+    let skirt = Wall {
+        height: (sink * MM).round() as i32,
+        solid: false,
+        snap: false,
+        more: [WallBand::default(); MORE_BANDS],
+        board: None,
+        ..*fence
+    };
+    let under = build_wall_body(
+        &straight([feet[0] - sink, feet[1] - sink]),
+        &skirt,
+        ground,
+        image,
+        &|_| false,
+        named,
+    )?;
+    join(image.points.len() as u32, &mut made, under);
+    Ok(made)
+}
+
+/// A run of a wall line: a bar (`build_bar`) or a fence (`build_wall_body`).
+fn build_wall_run(
+    line: &Line,
+    fence: &Wall,
+    ground: &Ground,
+    image: &CourseImage,
+    cuttable: &dyn Fn(u32) -> bool,
+    named: &std::collections::HashSet<u32>,
+) -> Result<Made, EditError> {
+    if is_bar(fence) {
+        build_bar(line, fence, ground, image, cuttable, named)
+    } else {
+        build_wall_body(line, fence, ground, image, cuttable, named)
+    }
+}
+
+/// A fence line `line` taken to the ground's corners (`wall_follow`) when it snaps; a line tied to a
+/// road is worked out from the road's own edge and does not. Refused where it cannot follow.
+fn followed_of(
+    line: &Line,
+    fence: &Wall,
+    image: &CourseImage,
+    cuttable: &dyn Fn(u32) -> bool,
+) -> Result<Option<super::lines_follow::Followed>, EditError> {
     let followed = (fence.snap && line.tie.is_none())
         .then(|| wall_follow(line, fence, &CornerGraph::new(image, cuttable)));
     if let Some(f) = &followed
@@ -1768,6 +1951,60 @@ fn build_wall_run(
             why.join("; ")
         )));
     }
+    Ok(followed)
+}
+
+/// The ways on the plan (metres) the faces of wall line `line` (`wall` its settings) are laid along
+/// on `image` by `build_wall` (with the same `cuttable`): one for each run, from post to post, the
+/// path snapped to the ground's corners where the line snaps, smoothed as the build smooths it where
+/// it does not; a bar from its first point to its last. Refused as the build refuses to follow.
+pub fn wall_ways(
+    line: &Line,
+    wall: &Wall,
+    image: &CourseImage,
+    cuttable: &dyn Fn(u32) -> bool,
+) -> Result<Vec<Vec<[f64; 2]>>, EditError> {
+    let mut ways = Vec::new();
+    let all = if line.points.iter().any(|p| p.gap) {
+        runs(line)
+    } else {
+        vec![line.clone()]
+    };
+    for run in &all {
+        let (Some(first), Some(last)) = (run.points.first(), run.points.last()) else {
+            continue;
+        };
+        if is_bar(wall) {
+            ways.push(vec![first.metres(), last.metres()]);
+            continue;
+        }
+        let spacing = f64::from(wall.spacing) / MM;
+        // The posts the ground's bends add lie on the way between two others: left out.
+        ways.push(match followed_of(run, wall, image, cuttable)? {
+            Some(f) => follow_posts(&f, spacing, None),
+            None => run.path(spacing),
+        });
+    }
+    Ok(ways)
+}
+
+/// The faces of a fence line: for each piece between two posts an upright two-sided face (the
+/// picture) from the ground up by the height, and with `solid` a wall for the car: the ground faces
+/// beside the edges the line runs along get the wall bits, and the faces it crosses elsewhere are cut
+/// along it (`lines_cut`). `cuttable` says which faces of
+/// the course may be cut, `named` holds the faces the markers name as their ground.
+fn build_wall_body(
+    line: &Line,
+    fence: &Wall,
+    ground: &Ground,
+    image: &CourseImage,
+    cuttable: &dyn Fn(u32) -> bool,
+    named: &std::collections::HashSet<u32>,
+) -> Result<Made, EditError> {
+    if let Some(why) = line.problem() {
+        return Err(EditError::new(why));
+    }
+    let followed = followed_of(line, fence, image, cuttable)?;
     // A foot that stands on the ground (no point gives a height) follows its bends between posts.
     let on_ground = line.points.iter().all(|p| p.height.is_none());
     let path = match &followed {
@@ -1886,6 +2123,18 @@ fn build_wall_run(
             };
             made.faces.push(unlit(look, n));
         }
+        if let Some(board) = fence.board {
+            lay_board(
+                &block,
+                bands.tops.len(),
+                fence.turned,
+                &board,
+                first,
+                &mut made,
+                unlit,
+            )
+            .map_err(|e| EditError::new(format!("{}: {}", line.label(), e.0)))?;
+        }
     } else {
         // The feet, then each band's top, as one row of points each.
         let mut rows: Vec<Vec<u32>> = vec![
@@ -1976,6 +2225,78 @@ fn build_wall_run(
         tell_cut(line, cut, &mut made);
     }
     Ok(made)
+}
+
+/// The one board (`wall_board`) on `block`'s top, on its far edge: the left side's when the wall is read
+/// from the right of the way its line runs, the right side's when `turned`. The board is two faces
+/// of its own, the front read from the near side and the back from the far side, so that neither
+/// picture is ever seen mirrored. `bands` is the block's count of bands; the points are
+/// numbered from `first`.
+fn lay_board(
+    block: &super::thick_wall::Block,
+    bands: usize,
+    turned: bool,
+    board: &super::wall_board::WallBoard,
+    first: u32,
+    made: &mut Made,
+    face: impl Fn(Look, [u32; 4]) -> AddedFace,
+) -> Result<(), EditError> {
+    if board.height <= 0 || board.length <= 0 {
+        return Err(EditError::new("a wall's board is above 0 high and long"));
+    }
+    // The points of each foot: the left side's from the foot up, then the right side's.
+    let stride = 2 * (bands + 1);
+    let feet = block.points.len() / stride;
+    let top = if turned { 2 * bands + 1 } else { bands };
+    let unit = f64::from(UNIT);
+    let far: Vec<[f64; 3]> = (0..feet)
+        .map(|k| {
+            let p = block.points[stride * k + top];
+            [
+                f64::from(p[0]) / unit,
+                f64::from(p[1]) / unit,
+                f64::from(p[2]) / unit,
+            ]
+        })
+        .collect();
+    let high = f64::from(board.height) / MM;
+    let look = Look {
+        kind: board.order,
+        switches: NOT_DRIVEN_ON,
+        ..Look::default()
+    };
+    let at = board.at.map(|mm| f64::from(mm) / MM);
+    if let Some((a, b)) = super::wall_board::ends(&far, f64::from(board.length) / MM, at) {
+        let base = first + made.points.len() as u32;
+        for p in [a, b] {
+            made.points.push([fixed(p[0]), fixed(p[1]), fixed(p[2])]);
+            made.points
+                .push([fixed(p[0]), fixed(p[1] + high), fixed(p[2])]);
+        }
+        let (foot_a, top_a, foot_b, top_b) = (base, base + 1, base + 2, base + 3);
+        // Corners listed top left, top right, bottom left, bottom right as seen from the side the
+        // face is drawn from: walking from a to b, the right-hand side.
+        let (front, back) = (
+            [top_a, top_b, foot_a, foot_b],
+            [top_b, top_a, foot_b, foot_a],
+        );
+        let (front, back) = if turned { (back, front) } else { (front, back) };
+        made.faces.push(face(
+            Look {
+                texture: board.front,
+                ..look
+            },
+            front,
+        ));
+        made.faces.push(face(
+            Look {
+                texture: board.back,
+                ..look
+            },
+            back,
+        ));
+    }
+    Ok(())
 }
 
 /// What is to be told of the ground a solid wall line cut: nothing cut (the wall is not solid), or
@@ -2839,6 +3160,45 @@ mod tests {
             }
             .fingerprint()
         );
+    }
+
+    #[test]
+    fn a_block_s_top_is_not_ground_for_a_line_s_foot() {
+        let image = straight(8, 0, 0);
+        let ground = Ground::new(&image, |_| true);
+        let l = line(&[(10_000, 100), (30_000, 100)]);
+        let Spec::Wall(f) = l.spec else {
+            unreachable!()
+        };
+        let block = Wall {
+            snap: false,
+            thickness: 2_000,
+            top_texture: 9,
+            ..f
+        };
+        let none = std::collections::HashSet::new();
+        let made = build_wall(&l, &block, &ground, &image, &all, &none).unwrap();
+        let mut with = image.clone();
+        with.points.extend(made.points.iter().copied());
+        with.faces
+            .extend(made.faces.iter().map(AddedFace::to_bytes));
+        let tops = block_tops(&with);
+        let of_top: std::collections::HashSet<u32> = (0..with.faces.len() as u32)
+            .filter(|&n| {
+                let face = &with.faces[n as usize];
+                is_drawn(face) && Look::of(face).texture == 9
+            })
+            .collect();
+        assert!(!of_top.is_empty());
+        // The block's top, and nothing of the ground (not even where it is not driven on).
+        assert_eq!(tops, of_top);
+        let mut off_road = image.clone();
+        for face in &mut off_road.faces {
+            let mut look = Look::of(face);
+            look.switches |= NOT_DRIVEN_ON;
+            look.put(face);
+        }
+        assert!(block_tops(&off_road).is_empty());
     }
 
     #[test]

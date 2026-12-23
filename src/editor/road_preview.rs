@@ -158,7 +158,7 @@ pub(super) fn refresh(editor: &mut Editor) {
                     })
                     .collect(),
                 was: None,
-                gates: None,
+                kits: None,
                 pictures: Default::default(),
                 told: editor.session.junctions().to_vec(),
             };

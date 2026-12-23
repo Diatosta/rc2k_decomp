@@ -1086,18 +1086,22 @@ pub fn line_through_message(line: &Line, faces: usize, took: Option<&str>) -> St
     )
 }
 
-/// The ground as line `line` finds it to build on: what the line cut is as it was before, and
-/// what the line made stands aside.
+/// The ground as line `line` finds it to build on: what the line cut is as it was before, what the
+/// line made stands aside, and the tops of blocks are not ground (`lines::block_tops`).
 pub fn ground_for(image: &CourseImage, session: &Session, line: &Line) -> Ground {
     let replaced: HashSet<u32> = line.replaced.iter().copied().collect();
     let owned: HashSet<u32> = line.owned.iter().map(|o| o.face).collect();
+    let tops = super::lines::block_tops(image);
     Ground::new(image, |f| {
-        !owned.contains(&f) && (!session.is_removed(f) || replaced.contains(&f))
+        !owned.contains(&f)
+            && !tops.contains(&f)
+            && (!session.is_removed(f) || replaced.contains(&f))
     })
 }
 
-/// Whether a face of the course may be cut by line `line` (and so carry a wall bit for it): a face of
-/// the stage's file that is drawn and not taken away, or taken away by the line itself.
+/// Whether a face of the course may be cut by line `line` (and so carry a wall bit for it, or be
+/// snapped to): a face of the stage's file that is drawn and not taken away, or taken away by the
+/// line itself, and not the top of a block (`lines::block_tops`).
 pub fn cuttable<'a>(
     image: &'a CourseImage,
     session: &'a Session,
@@ -1105,8 +1109,10 @@ pub fn cuttable<'a>(
 ) -> impl Fn(u32) -> bool + 'a {
     let replaced: HashSet<u32> = line.replaced.iter().copied().collect();
     let base = session.base().faces;
+    let tops = super::lines::block_tops(image);
     move |face: u32| {
         face < base
+            && !tops.contains(&face)
             && image.faces.get(face as usize).is_some_and(is_drawn)
             && (!session.is_removed(face) || replaced.contains(&face))
     }
