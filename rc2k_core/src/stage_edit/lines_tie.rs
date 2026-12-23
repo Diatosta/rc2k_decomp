@@ -920,9 +920,13 @@ mod tests {
         assert_eq!(retie(&main, &tied[0], "wall", &[side]).unwrap(), main_made);
     }
 
+    /// A case of a stage: its name, the side roads' points and the cuts expected on the right and
+    /// the left.
+    type Case<'a> = (&'a str, Vec<&'a [(i32, i32)]>, [usize; 2]);
+
     #[test]
     fn crossroads_a_fork_a_slant_and_two_near_junctions() {
-        let cases: [(&str, Vec<&[(i32, i32)]>, [usize; 2]); 4] = [
+        let cases: [Case; 4] = [
             (
                 "crossroads",
                 vec![
