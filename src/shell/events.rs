@@ -340,6 +340,7 @@ pub(crate) fn pad_report() -> String {
 
 /// The joysticks SDL lists now, in the log (with what the moment is): when a library such as
 /// Steam's client takes over the controllers, this shows which devices are left.
+#[cfg(steam_support)]
 pub(crate) fn log_pads(moment: &str) {
     use crate::platform::ffi::sdl_input as sdl;
     let list = sdl::joystick_ids().unwrap_or_default();
