@@ -26,6 +26,7 @@ use rc2k_core::stage_edit::objects::{self, NATURAL_SIZE};
 use rc2k_core::stage_edit::pick::{Ray, pick};
 use rc2k_core::stage_edit::selection::{self, Combine};
 use rc2k_core::stage_edit::session::Changed;
+use rc2k_core::stage_edit::stage_save::Outcome;
 use rc2k_core::stage_edit::timeline::Owner;
 use rc2k_core::stage_edit::view::Projection;
 use rc2k_core::stage_edit::weld::{MergeKind, Place, merge_rungs, pair_picks, strip_places};
@@ -540,13 +541,27 @@ fn save_edits_and_document(editor: &mut Editor) -> bool {
         Target::Stage(_) => return super::save_job::ask(editor),
         Target::Program => unreachable!("a program's course saves its document above"),
     };
-    let worked = saved.is_ok() && !document;
-    editor.message = match saved {
-        Ok(done) if document => format!(
-            "{done}; the mode's document is not written to a file yet, its entries stay in this session"
-        ),
-        Ok(done) => format!("{done}; {}", super::foreign_mod::line(&editor.mod_id)),
-        Err(why) => format!("not saved: {why}"),
+    let worked = match saved {
+        Ok(mut said) => {
+            if document {
+                said.add(
+                    "the mode's document is not written to a file yet, its entries stay in this session",
+                );
+            } else {
+                said.add(&super::foreign_mod::line(&editor.mod_id));
+            }
+            if said.whole() {
+                editor.message = said.line();
+            } else {
+                // The edits are saved; the part named is not, and stays unsaved.
+                editor.refuse(said.line());
+            }
+            said.whole() && !document
+        }
+        Err(why) => {
+            editor.message = format!("not saved: {why}");
+            false
+        }
     };
     crate::program_log::log(&format!("editor: {}", editor.message));
     worked
@@ -554,7 +569,7 @@ fn save_edits_and_document(editor: &mut Editor) -> bool {
 
 /// The edit list saved: without the points no added face uses, with every texture it names in the
 /// stage's table.
-fn save_edits(editor: &mut Editor) -> Result<String, String> {
+fn save_edits(editor: &mut Editor) -> Result<Outcome, String> {
     let list = editor.session.list().without_unused_points();
     list.check_textures(&editor.base_table)
         .map_err(|e| {
@@ -568,10 +583,12 @@ fn save_edits(editor: &mut Editor) -> Result<String, String> {
     let done = save::save(&list, &editor.mod_id)?;
     editor.session.saved();
     editor.road_work_unsaved = false;
-    match super::sections_ui::commit(editor, None, sections)? {
-        Some(line) => Ok(format!("{done}; {line}")),
-        None => Ok(done),
-    }
+    let mut said = Outcome::of(done);
+    said.part(
+        super::save_job::SECTIONS,
+        super::sections_ui::commit(editor, None, sections),
+    );
+    Ok(said)
 }
 
 /// The stage `name` saved into the mod named in the panel, as its whole course, at once (a stage
@@ -582,7 +599,7 @@ pub(super) fn save_stage(
     name: &str,
     display: &str,
     new: bool,
-) -> Result<String, String> {
+) -> Result<Outcome, String> {
     if let Some(why) = texture_problem(&editor.image, &editor.texture_table()) {
         return Err(why);
     }
@@ -616,7 +633,8 @@ pub(super) fn save_stage(
 }
 
 /// The course `file` saved as the stage `name` of the mod named in the panel, the editor going on
-/// from it.
+/// from it. Once the stage's files are written the stage is saved: its sections and pace notes
+/// are each written or named as not saved in what is told.
 pub(super) fn put_stage(
     editor: &mut Editor,
     name: &str,
@@ -625,7 +643,7 @@ pub(super) fn put_stage(
     new: bool,
     lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
     map: Option<&[u8]>,
-) -> Result<String, String> {
+) -> Result<Outcome, String> {
     // The lines on the disk that could not be opened are the player's: they are left alone, and
     // lines made now would write over them.
     let unread = editor.lines_unread.as_deref() == Some(name);
@@ -640,7 +658,8 @@ pub(super) fn put_stage(
     // The sections and the pace notes are checked before anything is written.
     let sections = super::sections_ui::plan(editor)?;
     let pace = super::pace_notes::plan(editor, name, &file)?;
-    let (details, left_out) = super::details_ui::details_to_save(editor, &file)?;
+    let typed = super::details_ui::typed(editor)?;
+    let (details, left_out) = typed.for_course(&file);
     let done = save::save_stage(
         &editor.mod_id,
         name,
@@ -664,18 +683,23 @@ pub(super) fn put_stage(
     editor.rebase = Some(file);
     editor.rebase_lines = lines;
     editor.keep_message = true;
+    // The manifest was written with the details typed.
+    editor.details.mark_saved(typed.details);
     let at_read = editor.details.times_left_out.take().is_some();
-    let mut done = super::details_ui::said_with_left_out(done, left_out.as_ref(), at_read);
-    for line in [
-        super::sections_ui::commit(editor, Some(name), sections)?,
-        super::pace_notes::commit(editor, name, pace)?,
-    ]
-    .into_iter()
-    .flatten()
-    {
-        done = format!("{done}; {line}");
-    }
-    Ok(done)
+    let mut said = Outcome::of(super::details_ui::said_with_left_out(
+        done,
+        left_out.as_ref(),
+        at_read,
+    ));
+    said.part(
+        super::save_job::SECTIONS,
+        super::sections_ui::commit(editor, Some(name), sections),
+    );
+    said.part(
+        super::save_job::PACE_NOTES,
+        super::pace_notes::commit(editor, name, pace),
+    );
+    Ok(said)
 }
 
 /// The next face the last click met, farther along its line of sight. With `add` (Shift) it takes
@@ -2749,7 +2773,7 @@ pub(super) fn units_text(p: Point) -> String {
 }
 
 /// What is not saved and where it goes, for the question asked before the editor closes.
-fn unsaved_words(editor: &Editor) -> String {
+pub(super) fn unsaved_words(editor: &Editor) -> String {
     use super::words::count;
     let list = editor.session.list();
     let edits = list.removed.len()
@@ -2779,6 +2803,9 @@ fn unsaved_words(editor: &Editor) -> String {
     }
     if editor.kind_props.unsaved() {
         parts.push("object properties".to_owned());
+    }
+    if editor.details_unsaved() {
+        parts.push("the stage details".to_owned());
     }
     let what = if parts.is_empty() {
         "edits".to_owned()

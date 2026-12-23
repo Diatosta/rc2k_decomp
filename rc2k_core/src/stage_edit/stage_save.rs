@@ -278,6 +278,61 @@ impl Turns {
     }
 }
 
+/// What a save says once the stage itself is written: the stage's line, the lines of the parts
+/// that go beside it (its sections, its pace notes) and, by name with the reason, the parts that
+/// could not be written. A part that failed does not make the stage unsaved: only that part is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Outcome {
+    said: String,
+    not_saved: Vec<String>,
+}
+
+impl Outcome {
+    /// The save whose stage was written, told as `stage`.
+    pub fn of(stage: String) -> Self {
+        Self {
+            said: stage,
+            not_saved: Vec::new(),
+        }
+    }
+
+    /// The part `what` ("the sections") ended as `result` says: its line when it has one, or why
+    /// it was not written. True when it was written.
+    pub fn part(&mut self, what: &str, result: Result<Option<String>, String>) -> bool {
+        match result {
+            Ok(line) => {
+                if let Some(line) = line {
+                    self.said = format!("{}; {line}", self.said);
+                }
+                true
+            }
+            Err(why) => {
+                self.not_saved.push(format!("{what} ({why})"));
+                false
+            }
+        }
+    }
+
+    /// A line added to what is said of the parts written.
+    pub fn add(&mut self, line: &str) {
+        self.said = format!("{}; {line}", self.said);
+    }
+
+    /// Whether every part was written.
+    pub fn whole(&self) -> bool {
+        self.not_saved.is_empty()
+    }
+
+    /// The line to tell the player: what was saved, then what was not and why.
+    pub fn line(&self) -> String {
+        if self.whole() {
+            self.said.clone()
+        } else {
+            format!("{}; NOT saved: {}", self.said, self.not_saved.join("; "))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::edits::Base;
@@ -497,5 +552,27 @@ mod tests {
         // Nothing asked for meanwhile: nothing follows.
         assert!(!turns.ended());
         assert!(!turns.writing() && !turns.waiting());
+    }
+
+    #[test]
+    fn a_save_whose_stage_was_written_names_the_parts_that_were_not() {
+        let mut whole = Outcome::of("saved the stage m:s".to_owned());
+        assert!(whole.part("the sections", Ok(Some("3 sections saved".to_owned()))));
+        assert!(whole.part("the pace notes", Ok(None)));
+        assert!(whole.whole());
+        assert_eq!(whole.line(), "saved the stage m:s; 3 sections saved");
+
+        let mut partly = Outcome::of("saved the stage m:s".to_owned());
+        assert!(!partly.part("the sections", Err("sections.toml: read-only".to_owned())));
+        assert!(partly.part(
+            "the pace notes",
+            Ok(Some("the pace notes saved".to_owned()))
+        ));
+        partly.add("told once");
+        assert!(!partly.whole());
+        assert_eq!(
+            partly.line(),
+            "saved the stage m:s; the pace notes saved; told once; NOT saved: the sections (sections.toml: read-only)"
+        );
     }
 }

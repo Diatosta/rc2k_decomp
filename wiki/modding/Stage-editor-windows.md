@@ -253,7 +253,7 @@ drive is never ticked: it is done each time. **Fold** shortens the strip to a li
 
 ### Test drive
 
-**Test drive** (F9, the "6 Test drive" button of the strip, or the command palette) saves the stage, closes the editor, races the stage as a time trial and opens the editor
+**Test drive** (F9, the "6 Test drive" button of the strip, or the command palette) saves the stage (when anything in it is unsaved: a stage with nothing unsaved is not written again), closes the editor, races the stage as a time trial and opens the editor
 again on it as it was when Escape leaves the race (Escape leaves at once, without the quit question): every undo and redo step, the road lines' Apply history, the
 unsaved marks, the picks, the tool, the windows and the view. The save before the race marks the steps saved, so undoing past it marks the stage unsaved again; a race
 left any other way (finished, retired, or ended by a refusal of the game's) comes back the same way. The car starts from the checkpoint nearest where the camera looks when that is within 60 m of the road, else from the start line. The race is the
