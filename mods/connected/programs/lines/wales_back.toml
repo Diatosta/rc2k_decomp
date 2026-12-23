@@ -1,0 +1,47 @@
+# The lines of the Lines tool for this target, and the entries of the document each made.
+format = 1
+edits = """
+# A stage edit list (the stage editor writes it): faces of the stage's own course
+# file taken away, each checked by its type byte, points moved, each checked by the
+# place it has in the file (16.16 fixed point: 65536 is one unit; y is up), faces
+# whose look changes (checked by the look the file has), and faces and points added
+# after the file's own.
+format = 1
+stage = 41
+
+[[line]]
+id = 2
+kind = "wall"
+texture = 91
+height = 6990
+spacing = 4000
+solid = true
+snap = false
+reach = 5000
+thickness = 0
+top_texture = 0
+stands = "Centred"
+made_for = 3588958173
+
+[[line.more]]
+height = 0
+texture = 0
+
+[[line.more]]
+height = 0
+texture = 0
+
+[[line.more]]
+height = 0
+texture = 0
+
+[[line.points]]
+x = 300939
+z = 2382457
+smooth = true
+
+[[line.points]]
+x = 289592
+z = 2398267
+smooth = true
+"""

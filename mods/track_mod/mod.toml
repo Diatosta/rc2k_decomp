@@ -1,0 +1,5 @@
+id = "track_mod"
+name = "track_mod"
+version = "0.1.0"
+author = "the stage editor"
+description = "Stage edits made with the stage editor."

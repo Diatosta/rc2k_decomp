@@ -50,11 +50,13 @@ mods/connected/                     the mod: what the game loads
   programs/joins.toml               the builder's file of hand-fixed joins (only the format, in comments)
   programs/joins/<drive>_fwd.toml   the join editor's document of a drive, driven forwards
   programs/joins/<drive>_back.toml  and driven backwards (twelve files: manx, scotland, wales, ireland, kielder, jimclark)
+  programs/lines/<drive>_<way>.toml the lines (walls, fences) drawn in the join editor, where a drive has any
   programs/connected_builder.wasm   the course builder (built, not kept in git)
   programs/connected_editor.wasm    the interface program with the editor mode (built, not kept in git)
 ```
 
-The twelve documents hold only their header until the player saves hand work in the join editor. The format of
+The twelve documents hold the hand work done in the join editor for this mod: merged corners, faces taken away, pictures
+changed where the stages meet. Saving in the join editor writes over them. The format of
 an entry is in the wiki.
 
 The programs' source is `tools/programs/connected_builder/` and `tools/programs/connected_editor/`. Their READMEs,
