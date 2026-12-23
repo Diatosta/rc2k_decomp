@@ -82,6 +82,11 @@ pub enum Request {
     /// The pace notes the editor holds (no words), or a change of them, an undo or a redo
     /// (`pace_notes::remote`).
     Pace(Vec<String>),
+    /// The Stage details: told, a field typed, or their Save pressed.
+    Details(Vec<String>),
+    /// A copy of the open stage made as a new stage of the mod with this folder name, as the New
+    /// stage form's Create does.
+    NewStage(String),
     /// The texture put on the selected faces, as a click on it in the browser does.
     Put(u16),
     /// What the next texture put goes on: the faces' own picture or the picture over it (the
@@ -240,6 +245,13 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             words[1..].iter().map(|w| (*w).to_owned()).collect(),
         )),
         Some("pace") => Ok(Request::Pace(
+            words[1..].iter().map(|w| (*w).to_owned()).collect(),
+        )),
+        Some("newstage") => words
+            .get(1)
+            .map(|name| Request::NewStage((*name).to_owned()))
+            .ok_or_else(|| "the new stage's folder name expected".to_owned()),
+        Some("details") => Ok(Request::Details(
             words[1..].iter().map(|w| (*w).to_owned()).collect(),
         )),
         Some("put") => words
@@ -806,6 +818,18 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
         Request::Map(open) => super::overview_map::ask(editor, *open),
         Request::MakePicture(save) => super::menu_picture::remote(o.race, editor, *save),
         Request::Measure(ask) => super::measure_ui::remote(editor, *ask),
+        Request::NewStage(name) => {
+            editor.form.kind = super::state::NewKind::Copy;
+            editor.form.name.clone_from(name);
+            editor.form.name_typed = true;
+            editor.form.display.clone_from(name);
+            editor.form.create = true;
+            format!("a copy of the stage asked for as the new stage {name}")
+        }
+        Request::Details(words) => {
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            super::details_ui::remote(editor, &words)
+        }
         Request::Info => {
             let c = editor.camera;
             let tool = match editor.tool {
@@ -855,11 +879,17 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 editor.apply_history.redoable()
             );
             let saved = if editor.save_job.writing() {
-                "save: being written"
+                "save: being written".to_owned()
+            } else if editor.confirm_close {
+                // The question before the editor closes is up, with what it names.
+                format!(
+                    "save: unsaved, asked about ({})",
+                    super::panel::unsaved_words(editor)
+                )
             } else if editor.unsaved() {
-                "save: unsaved"
+                "save: unsaved".to_owned()
             } else {
-                "save: saved"
+                "save: saved".to_owned()
             };
             format!(
                 "placing {}; camera {:.1} {:.1} {:.1} yaw {:.1} pitch {:.1}; view {}; tool {tool}; mode {mode}; \

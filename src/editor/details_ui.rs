@@ -101,6 +101,9 @@ pub struct State {
     /// What the route tells of the times (`RoutePace`), and the course revision and base stage it
     /// was worked out for.
     pub pace: Option<(u32, u32, Option<RoutePace>)>,
+    /// The details the fields gave when the stage was opened or last saved: what is typed counts
+    /// as unsaved while it gives other ones (none: a window made for no stage, never judged).
+    pub saved: Option<StageDetails>,
 }
 
 /// What the course's route tells of the computer drivers' times: how much slower a metre of it is
@@ -194,6 +197,14 @@ where
 impl State {
     /// The window for a stage whose own details are `details`.
     pub fn of(details: &StageDetails) -> Self {
+        let mut state = Self::fields_of(details);
+        // What the fields give, not `details` itself: a file may spell a detail another way.
+        state.saved = state.details().ok();
+        state
+    }
+
+    /// The fields showing `details`.
+    fn fields_of(details: &StageDetails) -> Self {
         Self {
             open: false,
             own_description: details.description.as_deref() == Some(""),
@@ -243,6 +254,34 @@ impl State {
             editing: None,
             base: None,
             pace: None,
+            saved: None,
+        }
+    }
+
+    /// Whether what is typed is not what the stage was opened or last saved with. Details that
+    /// are not a stage's (a save would refuse them) are unsaved too.
+    pub fn unsaved(&self) -> bool {
+        self.saved
+            .as_ref()
+            .is_some_and(|saved| self.details().ok().as_ref() != Some(saved))
+    }
+
+    /// A save wrote the stage with `details`, as the fields gave them when it took them.
+    pub fn mark_saved(&mut self, details: StageDetails) {
+        self.saved = Some(details);
+    }
+
+    /// `change`, which only makes the fields follow the base stage or the course, done without
+    /// making saved details unsaved: a typed value that has become the base's or the route's is
+    /// then a blank, which the player did not change.
+    fn following(&mut self, change: impl FnOnce(&mut Self)) {
+        let was_saved = !self.unsaved();
+        change(self);
+        if was_saved
+            && self.saved.is_some()
+            && let Ok(now) = self.details()
+        {
+            self.saved = Some(now);
         }
     }
 
@@ -311,6 +350,10 @@ impl State {
     /// The fields filled from the base stage `stage`'s values `base`: a blank field, and a field
     /// that still has the previous base's value, take the new one; what was typed stays.
     pub fn follow_base(&mut self, stage: u32, base: Base) {
+        self.following(|state| state.take_base(stage, base));
+    }
+
+    fn take_base(&mut self, stage: u32, base: Base) {
         let old = self.base.take().map(|(_, b)| b).unwrap_or_default();
         let fill = |field: &mut String, was: &str, now: &str| {
             if is_base(field, was) {
@@ -339,9 +382,12 @@ impl State {
     /// The shares of the route `road` (the course changed): the surfaces that were the road's (or
     /// the base's, while there was no road) are the new ones.
     pub fn follow_road(&mut self, road: Option<[u32; 4]>) {
-        if road == self.road {
-            return;
+        if road != self.road {
+            self.following(|state| state.take_road(road));
         }
+    }
+
+    fn take_road(&mut self, road: Option<[u32; 4]>) {
         let base = self
             .base
             .as_ref()
@@ -370,9 +416,12 @@ impl State {
     /// The route's length `route` (the course changed): a length that was the route's (or the
     /// base's, while there was no route) is the new one.
     pub fn follow_route(&mut self, route: Option<u32>) {
-        if route == self.route {
-            return;
+        if route != self.route {
+            self.following(|state| state.take_route(route));
         }
+    }
+
+    fn take_route(&mut self, route: Option<u32>) {
         let Some((_, base)) = self.base.clone() else {
             self.route = route;
             return;
@@ -604,17 +653,6 @@ fn whole_metres(ways: &[f64]) -> Vec<u32> {
     ways.iter().map(|w| w.round().max(0.0) as u32).collect()
 }
 
-/// The details typed as a save writes them with the course `course`: the per-place times left out
-/// when the course's timed places are not those they were made for (told in the `LeftOut`). The
-/// reason when the typed details are not a stage's; a course with no timed route keeps them, for
-/// the save's own check to tell.
-pub(super) fn details_to_save(
-    editor: &Editor,
-    course: &[u8],
-) -> Result<(StageDetails, Option<LeftOut>), String> {
-    Ok(typed(editor)?.for_course(course))
-}
-
 /// The line a save of the stage says (`done`) with what it left out of the details: the per-place
 /// times that were for other splits (`left_out`), and those left out already when the mod was
 /// read (`at_read`).
@@ -638,7 +676,8 @@ pub(super) fn said_with_left_out(
 /// The details typed, as a save takes them when it is asked for: the course they are fitted to
 /// may be packed later, elsewhere (`Typed::for_course`).
 pub(super) struct Typed {
-    details: StageDetails,
+    /// The details as the fields give them, before they are fitted to a course.
+    pub(super) details: StageDetails,
     /// The timed places the per-place times were made for.
     places_then: Option<Vec<f64>>,
 }
@@ -652,13 +691,69 @@ pub(super) fn typed(editor: &Editor) -> Result<Typed, String> {
 }
 
 impl Typed {
-    /// The details as a save writes them with the course `course` (`details_to_save`).
+    /// The details as a save writes them with the course `course`: the per-place times left out
+    /// when the course's timed places are not those they were made for (told in the `LeftOut`).
+    /// A course with no timed route keeps them, for the save's own check to tell.
     pub(super) fn for_course(&self, course: &[u8]) -> (StageDetails, Option<LeftOut>) {
         let Ok(now) = stage_timing::timed_places(course) else {
             return (self.details.clone(), None);
         };
         stage_timing::fit_for_save(&self.details, self.places_then.as_deref(), &now)
     }
+}
+
+/// The remote probe's `details`: what is typed and whether it is saved; `set FIELD TEXT` types
+/// a field as the window does (the arcade clock as its numbers with commas between); `save`
+/// presses the window's "Save the details".
+#[cfg(feature = "remote")]
+pub(super) fn remote(editor: &mut Editor, words: &[&str]) -> String {
+    match words {
+        [] => {}
+        ["save"] => editor.details_save = true,
+        ["set", field, text @ ..] => {
+            let text = text.join(" ");
+            let d = &mut editor.details;
+            match *field {
+                "description" => d.description = text,
+                "length" => d.length = text,
+                "temperature" => d.temperature = text,
+                "start" => d.start = text,
+                "total" => d.duration = text,
+                // The arcade clock's numbers, with commas between them.
+                "arcade" => {
+                    d.arcade = text
+                        .split(',')
+                        .map(|number| number.trim().to_owned())
+                        .filter(|number| !number.is_empty())
+                        .collect();
+                }
+                other => {
+                    return format!(
+                        "details: {other} is not a field (description, length, temperature, start, total, arcade)"
+                    );
+                }
+            }
+        }
+        _ => return "details: nothing, `set FIELD TEXT` or `save` expected".to_owned(),
+    }
+    let d = &editor.details;
+    format!(
+        "details: {}; description {:?} length {:?} temperature {:?} start {:?} total {:?}; {}",
+        if editor.details_unsaved() {
+            "unsaved"
+        } else {
+            "saved"
+        },
+        d.description,
+        d.length,
+        d.temperature,
+        d.start,
+        d.duration,
+        match d.details() {
+            Ok(_) => "a stage's".to_owned(),
+            Err(why) => format!("refused: {why}"),
+        }
+    )
 }
 
 /// The base stage `course`'s details from the game's stage tables, as the fields show them; none
@@ -1552,5 +1647,54 @@ mod tests {
         assert_eq!(state.times_left_out, Some(why));
         assert!(!state.per_place_set());
         assert_eq!(state.times_places, None);
+    }
+
+    #[test]
+    fn typed_details_are_unsaved_until_a_save_wrote_them() {
+        let own = StageDetails {
+            length_m: Some(1234),
+            ..StageDetails::default()
+        };
+        let mut state = State::of(&own);
+        assert!(!state.unsaved(), "as opened");
+        state.follow_base(7, base("5000"));
+        state.follow_road(Some([25, 25, 25, 25]));
+        state.follow_route(Some(4321));
+        assert!(
+            !state.unsaved(),
+            "the base and the course read: nothing typed"
+        );
+        state.temperature = "30".to_owned();
+        assert!(state.unsaved());
+        // A save takes the details as they are, and more is typed while it is written.
+        let taken = state.details().unwrap();
+        state.start = "11:00".to_owned();
+        state.mark_saved(taken);
+        assert!(state.unsaved(), "typed after the save took its copy");
+        state.start = "9:30".to_owned();
+        assert!(!state.unsaved(), "back at what was saved");
+        // What a save would refuse is not saved either.
+        state.temperature = "warm".to_owned();
+        assert!(state.details().is_err());
+        assert!(state.unsaved());
+    }
+
+    #[test]
+    fn a_saved_value_that_is_the_bases_is_not_unsaved_when_the_base_is_read() {
+        // The file sets what the base stage has anyway: once the base is read the field is the
+        // base's, which is not a change of the player's.
+        let own = StageDetails {
+            temperature: Some(12),
+            ..StageDetails::default()
+        };
+        let mut state = State::of(&own);
+        state.follow_base(7, base("5000"));
+        assert_eq!(state.details().unwrap().temperature, None);
+        assert!(!state.unsaved());
+        // What was typed before the base was read stays unsaved through it.
+        let mut typed = State::of(&StageDetails::default());
+        typed.start = "11:00".to_owned();
+        typed.follow_base(7, base("5000"));
+        assert!(typed.unsaved());
     }
 }

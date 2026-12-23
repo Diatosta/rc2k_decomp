@@ -18,7 +18,9 @@ use rc2k_core::mods::stage;
 use rc2k_core::stage_edit::check::texture_problem;
 use rc2k_core::stage_edit::pace_doc::PaceDoc;
 use rc2k_core::stage_edit::sections::SectionsDoc;
-use rc2k_core::stage_edit::stage_save::{Asked, MapKey, MapOut, MapPlan, Shot, Turns, map_key};
+use rc2k_core::stage_edit::stage_save::{
+    Asked, MapKey, MapOut, MapPlan, Outcome, Shot, Turns, map_key,
+};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread::JoinHandle;
@@ -48,16 +50,21 @@ struct Order {
 
 /// How the thread's save ended.
 struct Ended {
-    /// The line to tell the player, or why the save did not go through.
-    said: Result<String, String>,
-    /// The stage's files (course, lines, map, manifest) were written.
-    written: bool,
+    /// What was written, or why nothing was (the stage's files are as they were).
+    stage: Result<Written, String>,
+    /// What the save was to write of the sections.
+    sections: sections_ui::Plan,
+}
+
+/// A save that wrote the stage's files (course, lines, map, manifest with the details).
+struct Written {
+    /// What to tell the player: the stage, and each part beside it, written or not.
+    said: Outcome,
     /// The map the roads were built for now.
     map_made: Option<Arc<[u8]>>,
-    /// What the save was to write of the sections, and whether it was written.
-    sections: sections_ui::Plan,
-    sections_written: bool,
-    /// What was written of the pace notes, likewise.
+    /// Whether the sections were written.
+    sections: bool,
+    /// What was written of the pace notes (none: they could not be).
     pace: Option<pace_notes::Plan>,
 }
 
@@ -70,9 +77,10 @@ struct Marks {
     map_key: Option<MapKey>,
     /// The road work was unsaved before the save.
     road_work: bool,
-    /// The sections and the pace notes as the save took them.
+    /// The sections, the pace notes and the details typed as the save took them.
     sections: SectionsDoc,
     pace: PaceDoc,
+    details: rc2k_core::mods::stage::StageDetails,
 }
 
 /// The save being written.
@@ -246,6 +254,7 @@ fn begin(editor: &mut Editor) -> Result<(), String> {
         road_work: editor.road_work_unsaved,
         sections: editor.sections.doc.clone(),
         pace: editor.pace.doc.clone(),
+        details: order.details.details.clone(),
     };
     let work = Work::start("stage save", move || write(order))
         .map_err(|e| format!("the thread that writes the stage could not be started: {e}"))?;
@@ -259,33 +268,38 @@ fn begin(editor: &mut Editor) -> Result<(), String> {
 
 /// The thread's work: the files made of the copy and written.
 fn write(order: Order) -> Ended {
-    let mut done = Done::default();
-    let said = write_steps(&order, &mut done);
+    let stage = write_steps(&order);
     Ended {
-        said,
-        written: done.written,
-        map_made: done.map_made,
+        stage,
         sections: order.sections,
-        sections_written: done.sections_written,
-        pace: done.pace,
     }
 }
 
-/// How far the thread's save came.
-#[derive(Default)]
-struct Done {
-    written: bool,
-    map_made: Option<Arc<[u8]>>,
-    sections_written: bool,
-    pace: Option<pace_notes::Plan>,
-}
-
-/// The steps of the thread's save, each told in the log with its time; `ended` says how far they
-/// came when one refuses.
-fn write_steps(order: &Order, ended: &mut Done) -> Result<String, String> {
+/// The steps of the thread's save, each told in the log with its time. What refuses before the
+/// stage's files are written ends the save with nothing written; once they are, the sections and
+/// the pace notes are each written or told as not saved, the stage staying saved.
+fn write_steps(order: &Order) -> Result<Written, String> {
     let step = StepTime::start();
     let course = order.shot.course().map_err(|e| e.0)?;
     step.log("save: the course packed");
+    // What the course decides is checked before the longer work (the lines' files, and the roads
+    // built when no map of them is at hand): the pace notes against it, the details fitted to
+    // it, the stage as the game takes it.
+    let step = StepTime::start();
+    let pace = match &order.pace {
+        Some(doc) => pace_notes::plan_of(doc, order.mod_id.trim(), &order.name, &course)?,
+        None => pace_notes::Plan::Nothing,
+    };
+    let (details, left_out) = order.details.for_course(&course);
+    save::stage_problem(
+        &order.mod_id,
+        &order.name,
+        &order.display,
+        order.base,
+        &details,
+        &course,
+    )?;
+    step.log("save: the pace notes and the details checked against the course");
     let step = StepTime::start();
     let lines = order.shot.lines(&course).map_err(|e| e.0)?;
     step.log("save: the lines' files made");
@@ -304,16 +318,8 @@ fn write_steps(order: &Order, ended: &mut Done) -> Result<String, String> {
         (Some(side), false) => LinesSave::Write(side),
         (None, false) => LinesSave::Remove,
     };
-    // The pace notes are checked against the course before anything is written.
     let step = StepTime::start();
-    let pace = match &order.pace {
-        Some(doc) => pace_notes::plan_of(doc, order.mod_id.trim(), &order.name, &course)?,
-        None => pace_notes::Plan::Nothing,
-    };
-    let (details, left_out) = order.details.for_course(&course);
-    step.log("save: the pace notes checked, the details fitted to the course");
-    let step = StepTime::start();
-    let mut done = save::save_stage(
+    let done = save::save_stage(
         &order.mod_id,
         &order.name,
         &order.display,
@@ -326,29 +332,43 @@ fn write_steps(order: &Order, ended: &mut Done) -> Result<String, String> {
         },
         false,
     )?;
-    ended.written = true;
-    done = super::details_ui::said_with_left_out(done, left_out.as_ref(), order.times_left_out);
-    if let MapOut::Write { map, made: true } = map {
-        ended.map_made = Some(map);
-    }
+    let mut said = Outcome::of(super::details_ui::said_with_left_out(
+        done,
+        left_out.as_ref(),
+        order.times_left_out,
+    ));
+    let map_made = match map {
+        MapOut::Write { map, made: true } => Some(map),
+        MapOut::Write { made: false, .. } | MapOut::Stays => None,
+    };
     step.log("save: the files written");
     let step = StepTime::start();
-    let sections = sections_ui::write(
-        &order.mod_id,
-        SectionsPlace::Stage(&order.name),
-        &order.sections,
-        &order.sections_held,
-    )?;
-    ended.sections_written = true;
-    pace_notes::write(order.mod_id.trim(), &order.name, &pace)?;
-    let pace_said = pace_notes::said(&pace);
-    ended.pace = Some(pace);
+    let sections = said.part(
+        SECTIONS,
+        sections_ui::write(
+            &order.mod_id,
+            SectionsPlace::Stage(&order.name),
+            &order.sections,
+            &order.sections_held,
+        ),
+    );
+    let pace_written = said.part(
+        PACE_NOTES,
+        pace_notes::write(order.mod_id.trim(), &order.name, &pace)
+            .map(|()| pace_notes::said(&pace)),
+    );
     step.log("save: the sections and pace notes written");
-    for line in [sections, pace_said].into_iter().flatten() {
-        done = format!("{done}; {line}");
-    }
-    Ok(done)
+    Ok(Written {
+        said,
+        map_made,
+        sections,
+        pace: pace_written.then_some(pace),
+    })
 }
+
+/// The parts written beside a stage's files, as a save names the one it could not write.
+pub(super) const SECTIONS: &str = "the sections";
+pub(super) const PACE_NOTES: &str = "the pace notes";
 
 /// The editor's frame: a save that has ended is taken (and the one that waited for it begun).
 pub(super) fn poll(editor: &mut Editor) {
@@ -379,14 +399,10 @@ pub(super) fn wait(editor: &mut Editor) -> bool {
 /// What a thread that ended without an answer is taken to say.
 fn lost() -> Ended {
     Ended {
-        said: Err(
+        stage: Err(
             "the thread that writes the stage ended without an answer: see rc2k.log".to_owned(),
         ),
-        written: false,
-        map_made: None,
         sections: sections_ui::Plan::Nothing,
-        sections_written: false,
-        pace: None,
     }
 }
 
@@ -394,47 +410,50 @@ fn lost() -> Ended {
 /// it (`marks`: what it was made of), the player is told, and a save asked for meanwhile is begun.
 /// True when the stage is saved.
 fn finish(editor: &mut Editor, marks: Marks, asked: StepTime, ended: Ended) -> bool {
-    let Ended {
-        said,
-        written,
-        map_made,
-        sections,
-        sections_written,
-        pace,
-    } = ended;
-    if written {
-        editor.session.save_done();
-        // The save told of the per-place times left out when the mod was read: once is enough.
-        editor.details.times_left_out = None;
-        super::run::remember_mod_stage(marks.mod_id.trim(), &marks.name);
-        if let (Some(key), Some(map)) = (&marks.map_key, map_made) {
-            editor.maps.keep(key.clone(), map);
-        }
-        editor.maps.written(&marks.place, marks.map_key, false);
-        if sections_written {
-            sections_ui::mark_written(editor, &sections, marks.sections);
-        }
-        if let Some(plan) = &pace {
-            pace_notes::mark_written(&mut editor.pace.doc, plan, marks.pace);
-        }
-    } else {
-        editor.session.save_failed();
-        editor.road_work_unsaved |= marks.road_work;
-    }
+    let Ended { stage, sections } = ended;
     let document = editor.modes.document_dirty();
-    let worked = said.is_ok() && !document;
-    match said {
-        Ok(done) if document => {
-            editor.message = format!(
-                "{done}; the mode's document is not written to a file yet, its entries stay in this session"
-            );
+    let worked = match stage {
+        Ok(written) => {
+            editor.session.save_done();
+            // The manifest was written with the details as the save took them.
+            editor.details.mark_saved(marks.details);
+            // The save told of the per-place times left out when the mod was read: once is enough.
+            editor.details.times_left_out = None;
+            super::run::remember_mod_stage(marks.mod_id.trim(), &marks.name);
+            if let (Some(key), Some(map)) = (&marks.map_key, written.map_made) {
+                editor.maps.keep(key.clone(), map);
+            }
+            editor.maps.written(&marks.place, marks.map_key, false);
+            if written.sections {
+                sections_ui::mark_written(editor, &sections, marks.sections);
+            }
+            if let Some(plan) = &written.pace {
+                pace_notes::mark_written(&mut editor.pace.doc, plan, marks.pace);
+            }
+            let mut said = written.said;
+            if document {
+                said.add(
+                    "the mode's document is not written to a file yet, its entries stay in this session",
+                );
+            } else {
+                said.add(&super::foreign_mod::line(&marks.mod_id));
+            }
+            if said.whole() {
+                editor.message = said.line();
+            } else {
+                // The part not written stays unsaved; in red, as a save that failed is.
+                editor.refuse(said.line());
+            }
+            said.whole() && !document
         }
-        Ok(done) => {
-            editor.message = format!("{done}; {}", super::foreign_mod::line(&marks.mod_id));
+        Err(why) => {
+            editor.session.save_failed();
+            editor.road_work_unsaved |= marks.road_work;
+            // Shown in red and kept in the Messages window: the player may be elsewhere by now.
+            editor.refuse(format!("not saved: {why}"));
+            false
         }
-        // Shown in red and kept in the Messages window: the player may be elsewhere by now.
-        Err(why) => editor.refuse(format!("not saved: {why}")),
-    }
+    };
     crate::program_log::log(&format!("editor: {}", editor.message));
     if worked && let Some(line) = super::lines::old_shape_saved(editor) {
         crate::program_log::log(&format!("editor: {line}"));

@@ -88,8 +88,11 @@
     remote.py editorpicture BUTTON       a Picture section button pressed (turn-left, turn-right, flip-along, flip-across, lay-along, from-above, repeat-2, repeat-half, mirror-across[-off], mirror-up-down[-off], shift-left/right/up/down)
     remote.py editormap [open|close]     the map window opened or closed; where its picture lies on the window (x y w h in pixels), its view and the camera's place on it
     remote.py editormakepicture [save]   the Stage details "Make the map" button pressed (the map shown on the question), or written at once with save
+    remote.py editordetails [set FIELD TEXT | save]  the Stage details: what is typed and whether it is saved; a field typed (description, length, temperature, start, total, or arcade as numbers with commas); or the window's "Save the details" pressed
+    remote.py editornewstage NAME        a copy of the open stage made as the new stage NAME of the mod, as the New stage form's Create does
     remote.py editormeasure [start|cancel]  the Stage details "Measure with the game's driver": started or stopped; the answer says how it stands (running and its percent, failed and why, or the measured times and the fields they filled)
-    remote.py editorinfo                 the editor's camera, tool, mode, picks, whether the stage is saved ("save: saved", "unsaved" or "being written") and message
+    remote.py quit                       the game asked to close as its window's close button does, and left running: the editor asks first when something is unsaved (stop ends it whatever it answers)
+    remote.py editorinfo                 the editor's camera, tool, mode, picks, whether the stage is saved ("save: saved", "unsaved", "unsaved, asked about (...)" while the question before closing is up, or "being written") and message
     remote.py editorbumps [KEY VALUE ..] the Sculpt tool's Bumps stroke up, its settings set as the Item panel sets them (place box|outline|brush|road,
                                          shape rolling|mounds|hollows, height, size, detail, seed, edge, clear, radius, side both|left|right, from, to,
                                          bandedge); the answer says the settings and how many points the bumps shown move
@@ -618,6 +621,8 @@ def main():
         start('--software' in own, '--fresh' in own, '--profile' in own, game_args)
     elif command == 'stop':
         stop()
+    elif command == 'quit':
+        put_cmd('0 quit')
     elif command == 'shot':
         shot(rest[0])
     elif command == 'wshot':
@@ -651,7 +656,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('steer', 'follow', 'counting', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'damage', 'setup', 'lit', 'cars', 'carplace', 'time', 'clock', 'chat', 'renderer', 'debugui', 'nettab', 'netdrop', 'netbad', 'nethealth', 'ending', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editoroverlaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorpace', 'editorobject', 'editorline', 'editorobjects', 'editorslot', 'editorscene', 'editornewscene', 'editorput', 'editortarget', 'editorpicture', 'editoraddpicture', 'editoraddasset', 'editorchoose', 'editormap', 'editormakepicture', 'editormeasure', 'editorbumps', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('steer', 'follow', 'counting', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'damage', 'setup', 'lit', 'cars', 'carplace', 'time', 'clock', 'chat', 'renderer', 'debugui', 'nettab', 'netdrop', 'netbad', 'nethealth', 'ending', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editoroverlaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorpace', 'editorobject', 'editorline', 'editorobjects', 'editorslot', 'editorscene', 'editornewscene', 'editorput', 'editortarget', 'editorpicture', 'editoraddpicture', 'editoraddasset', 'editorchoose', 'editormap', 'editormakepicture', 'editormeasure', 'editorbumps', 'editordetails', 'editornewstage', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)
