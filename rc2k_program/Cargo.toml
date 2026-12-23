@@ -2,6 +2,14 @@
 name = "rc2k_program"
 version = "0.1.0"
 edition = "2024"
+description = "The API of the programs (WebAssembly modules) that mods bring to the game Rally Championship (rc2k)"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Diatosta/rc2k_decomp"
+homepage = "https://github.com/Diatosta/rc2k_decomp/wiki/Mod-programs"
+documentation = "https://docs.rs/rc2k_program"
+readme = "README.md"
+keywords = ["game", "modding", "wasm", "rally"]
+categories = ["game-development", "wasm"]
 
 # What a mod's program (a WebAssembly module the game runs in a sandbox) and the game say to each other:
 # the block format, the kinds of program, the versioned API's names, signatures and codes. No
@@ -24,6 +32,9 @@ guest = []
 host = []
 
 [dependencies]
+
+[package.metadata.docs.rs]
+targets = ["wasm32-unknown-unknown"]
 
 [lints]
 workspace = true
