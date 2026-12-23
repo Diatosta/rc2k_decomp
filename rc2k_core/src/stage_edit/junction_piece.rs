@@ -53,7 +53,7 @@ pub(super) const LEAST_REACH: f64 = 1.0;
 pub(super) const MOST_REACH: f64 = 400.0;
 /// Two arms whose directions are within this of opposite, in radians, run on from one another:
 /// the side between them has no corner.
-const STRAIGHT: f64 = 0.12;
+pub(super) const STRAIGHT: f64 = 0.12;
 /// How far a chord of an arc may lie from the circle, in metres, and the most chords an arc has.
 const SAG: f64 = 0.12;
 const MOST_CHORDS: usize = 12;
