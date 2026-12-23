@@ -8,7 +8,8 @@
 //! The rule at the places a line may not run: where a road that meets this one on the line's side
 //! takes its mouth, and where the road makes a ford, the line is cut (it stops short of the place
 //! and goes on beyond it), so that a wall never stands across a road or in the water. On the side
-//! no road leaves the line goes on along the road's edge. At a junction the line stops where the
+//! no road leaves the line goes on along the road's edge, round a square corner of the road's own
+//! by one corner of its own on either side. At a junction the line stops where the
 //! corner begins to turn, at the line's own way out (`tie_corner`); a line that goes round the
 //! corners (`Tie::round`) follows each corner round to the road that leaves there, and ends in the
 //! corner's middle where a line of its kind tied to that road goes round the corner too (its mate),
@@ -29,6 +30,9 @@ pub const STEP: f64 = 3.0;
 pub const LEAST_PIECE: f64 = 1.0;
 /// A place of a tied line nearer than this to the one before it is that place, in metres.
 const SAME_PLACE: f64 = 0.25;
+/// How near the place where a road turns in one place a line on the outside of the turn runs along
+/// each leg, in metres (at the place itself the road's way across is neither leg's).
+const TURN_REACH: f64 = 0.01;
 /// The most a line may be from the road's edge, in millimetres.
 pub const MOST_DISTANCE: i32 = 100_000;
 
@@ -326,17 +330,28 @@ pub fn retie(tie: &Tie, road: &TieRoad, label: &str, mates: &[Tie]) -> Result<Ti
                 })
                 .find_map(|&(c, k)| at_corner(c, k, tie, mates, distance))
         };
-        // Where the road turns at a junction and nothing leaves on this side, the edge as laid is
-        // the corner between the road's own two legs: the line goes round it, gone round or not
-        // (beside a tight turn the line along the road would fold back on itself).
+        // Where the road turns at a junction, or by a square corner, and nothing leaves on this
+        // side, the edge as laid is the corner between the road's own two legs: the line goes round
+        // it, gone round or not (beside a tight turn the line along the road would fold back on
+        // itself, and on the outside of a square one cut across the road's corner). On the outside
+        // of a turn the road makes in a curve the line follows the road.
+        let in_one_place = |way: f64| {
+            let a = road.place(side, way - TURN_REACH, distance);
+            let b = road.place(side, way + TURN_REACH, distance);
+            (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) > SAME_PLACE * SAME_PLACE
+        };
         let bends: Vec<(f64, f64)> = corners
             .iter()
             .filter(|(c, k)| c.arm(*k).2 < 0.0)
             .filter_map(|&(c, k)| {
                 let at = at_corner(c, k, tie, mates, distance)?;
                 let (lo, hi) = (at.path.ends[k], at.path.ends[1 - k]);
-                (at.through && lo < hi && !cuts.iter().any(|&(a, b)| a <= hi && lo <= b))
-                    .then_some((lo, hi))
+                let outside = lo >= c.meets(k) - TURN_REACH;
+                (at.through
+                    && lo < hi
+                    && (!outside || in_one_place(c.meets(k)))
+                    && !cuts.iter().any(|&(a, b)| a <= hi && lo <= b))
+                .then_some((lo, hi))
             })
             .collect();
         let mut zones: Vec<(f64, f64)> = cuts.iter().chain(&bends).copied().collect();
@@ -448,7 +463,18 @@ fn at_corner(
     if let Some(m) = mate {
         distances[other] = f64::from(m.distance) / MM;
     }
-    let path = corner.path(distances)?;
+    let mut path = corner.path(distances)?;
+    // On the outside of a turn the lines cross beyond the place the roads meet: each runs along its
+    // road as far as that place, where the road turns away, and straight on from there.
+    for (k, end) in path.ends.iter_mut().enumerate() {
+        let (_, _, outward) = corner.arm(k);
+        let nearest = corner.meets(k) + outward * TURN_REACH;
+        *end = if outward > 0.0 {
+            end.max(nearest)
+        } else {
+            end.min(nearest)
+        };
+    }
     Some(AtCorner {
         path,
         own,
@@ -1032,6 +1058,66 @@ mod tests {
                 was = way;
             }
             off_the_roads(&line.points, &tied);
+        }
+    }
+
+    /// A square corner of the road's own is no opening: a line on either side of it is one run round
+    /// it, by one corner, gone round or not, at its distance from the road all along.
+    #[test]
+    fn a_line_goes_round_a_square_corner_of_its_road_once_on_either_side() {
+        let course = [(300, 100), (300, 200), (400, 200), (400, 300)];
+        let mut turning = side_road(2, &course);
+        // (One turn each way, so that each side is outside one and inside the other.)
+        for k in [1, 2] {
+            turning.0.points[k].corner = Some(3000);
+        }
+        let tied = worked(&[along_x(1, 100, 600, true), turning]);
+        let road = &tied[1];
+        // How far a place is from the road: its legs lie along the axes, each as long as to the
+        // outer edge of the corners.
+        let off_the_road = |at: [f64; 2], edge: f64| -> f64 {
+            course
+                .windows(2)
+                .map(|leg| {
+                    let beyond = |v: f64, a: i32, b: i32| {
+                        (f64::from(a.min(b)) - v).max(v - f64::from(a.max(b))) - edge
+                    };
+                    beyond(at[0], leg[0].0, leg[1].0).max(beyond(at[1], leg[0].1, leg[1].1))
+                })
+                .fold(f64::INFINITY, f64::min)
+        };
+        for side in [RoadSide::Right, RoadSide::Left] {
+            // (Only where the road leaves the main one.)
+            assert_eq!(road.cuts(side).len(), 1, "{side:?}");
+            for round in [false, true] {
+                for distance in [0, 1000, 4000, 12_000] {
+                    let told = format!("{side:?} round {round} at {distance}");
+                    let line = retie(
+                        &tie_on(side.into(), round, road, distance),
+                        road,
+                        "wall",
+                        &[],
+                    )
+                    .unwrap();
+                    assert_eq!(runs(&line.points).len(), 1, "{told}");
+                    let mut was = 0.0;
+                    for pair in line.points.windows(2) {
+                        let [a, b] = [pair[0].metres(), pair[1].metres()];
+                        for k in 0..=8 {
+                            let t = f64::from(k) / 8.0;
+                            let at = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                            let (way, _, _) = road.nearest(at);
+                            let away = off_the_road(at, road.edge(side, way));
+                            assert!(way > was - 0.05, "{told}: {at:?} folds back from {was} m");
+                            assert!(
+                                away > f64::from(distance) / MM - 0.05,
+                                "{told}: {at:?} is {away} m out"
+                            );
+                            was = way;
+                        }
+                    }
+                }
+            }
         }
     }
 
