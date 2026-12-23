@@ -115,28 +115,34 @@ pub(super) fn refresh(o: &crate::owners::Owners<'static>, screen: &Screen, edito
         EditorEvent::Places,
         &call,
         snap,
-        |bytes| decode_places(bytes).map_err(|why| format!("returned places that {}", why.0)),
+        |bytes| {
+            decode_places(bytes).map_err(|why| format!("returned a list of places that {}", why.0))
+        },
     );
+    let (list, failure) = match result {
+        EditorCall::Done(list) => (list, None),
+        EditorCall::Refused(why) | EditorCall::Skipped(why) => (Vec::new(), Some(why)),
+        EditorCall::Off => (Vec::new(), Some("its editor handler is off".to_owned())),
+    };
+    // The status bar says it once: the list may be closed or scrolled away.
+    let news = editor.modes.open.as_ref().and_then(|open| {
+        let why = failure
+            .as_ref()
+            .filter(|_| failure != open.places.failure)?;
+        let title = open.spec.places.as_ref().map(|spec| spec.title.as_str())?;
+        Some(format!("{title}: not listed: {why}"))
+    });
+    if let Some(why) = news {
+        crate::program_log::log(&format!("editor: {mod_id}: {why}"));
+        editor.refuse(why);
+    }
     let Some(open) = editor.modes.open.as_mut() else {
         return;
     };
     let places = &mut open.places;
     places.made_for = Some(key);
     places.wanted = None;
-    let list = match result {
-        EditorCall::Done(list) => {
-            places.failure = None;
-            list
-        }
-        EditorCall::Refused(why) | EditorCall::Skipped(why) => {
-            places.failure = Some(why);
-            Vec::new()
-        }
-        EditorCall::Off => {
-            places.failure = Some("its editor handler is off".to_owned());
-            Vec::new()
-        }
-    };
+    places.failure = failure;
     // The place gone to last keeps its mark by its name, wherever the new list has it.
     let current = places
         .current
@@ -177,8 +183,13 @@ pub(super) fn go(editor: &mut Editor, n: usize) {
     keep_last(&mode, &target, &name);
 }
 
-/// The camera put at the next place of the open mode's list (`forward`) or the one before.
+/// The camera put at the next place of the open mode's list (`forward`) or the one before; with none
+/// listed the status bar says why.
 pub(super) fn go_next(editor: &mut Editor, forward: bool) {
+    if let Some(why) = why_not(editor) {
+        editor.refuse(why);
+        return;
+    }
     let Some(places) = editor.modes.open.as_ref().map(|m| &m.places) else {
         return;
     };
@@ -188,12 +199,22 @@ pub(super) fn go_next(editor: &mut Editor, forward: bool) {
 }
 
 /// Why the next and previous place cannot be gone to now.
-pub(super) fn why_not(editor: &Editor) -> Option<&'static str> {
-    match editor.modes.open.as_ref() {
-        Some(open) if open.spec.places.is_some() && !open.places.list.is_empty() => None,
-        Some(open) if open.spec.places.is_some() => Some("the open mod mode lists no places now"),
-        _ => Some("no open mod mode lists places"),
+pub(super) fn why_not(editor: &Editor) -> Option<String> {
+    let listing = editor
+        .modes
+        .open
+        .as_ref()
+        .filter(|open| open.spec.places.is_some());
+    let Some(open) = listing else {
+        return Some("no open mod mode lists places".to_owned());
+    };
+    if !open.places.list.is_empty() {
+        return None;
     }
+    Some(match &open.places.failure {
+        Some(why) => format!("the open mod mode's places are not listed: {why}"),
+        None => "the open mod mode lists no places now".to_owned(),
+    })
 }
 
 /// The Item panel's list of the open mode's places, under the title the mode gave: the first

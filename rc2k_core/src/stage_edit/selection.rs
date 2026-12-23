@@ -5,7 +5,7 @@
 //! What is hidden is found with a depth map of the box: every face that can be seen is drawn into
 //! it, nearest depth kept, and a point is seen where nothing nearer was drawn over it.
 
-use super::image::{Point, UNIT};
+use super::image::{Point, UNIT, distance_squared};
 use std::collections::{BTreeSet, HashSet};
 
 /// How near, in the course's fixed point, corners must be to count as one place: 2 cm.
@@ -18,19 +18,11 @@ const DEPTH_SLACK: f64 = 0.01;
 /// The points that stand within `reach` of `target` (a point's number each, in order), the target's
 /// own among them if it is one of `points`.
 pub fn coincident(points: &[Point], target: Point, reach: i32) -> Vec<u32> {
-    let limit = i64::from(reach) * i64::from(reach);
+    let limit = i128::from(reach).pow(2);
     points
         .iter()
         .enumerate()
-        .filter(|(_, p)| {
-            let squared: i64 = (0..3)
-                .map(|k| {
-                    let d = i64::from(p[k]) - i64::from(target[k]);
-                    d * d
-                })
-                .sum();
-            squared <= limit
-        })
+        .filter(|&(_, &p)| distance_squared(p, target) <= limit)
         .map(|(n, _)| n as u32)
         .collect()
 }

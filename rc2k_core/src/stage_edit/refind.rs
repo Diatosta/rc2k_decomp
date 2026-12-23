@@ -14,7 +14,7 @@
 //! - a corner is its face's same corner while the face is kept, else the corner standing at its
 //!   place.
 
-use super::image::{Point, UNIT};
+use super::image::{Point, UNIT, distance_squared};
 use super::weld::Corner;
 use std::collections::{BTreeSet, HashMap};
 
@@ -163,23 +163,13 @@ fn bounds(places: &[Point]) -> ([f64; 3], [f64; 3]) {
     (low, high)
 }
 
-/// How far apart two places are, squared.
-fn squared(a: Point, b: Point) -> i64 {
-    (0..3)
-        .map(|k| {
-            let d = i64::from(a[k]) - i64::from(b[k]);
-            d * d
-        })
-        .sum()
-}
-
 /// How far the corners of a face stand from a name's, summed, when each corner of the name has a
 /// corner of the face within `REFIND_WITHIN` (taken once) and the two have as many: else `None`.
-fn standing_apart(name: &[Point], face: &[Point]) -> Option<i64> {
+fn standing_apart(name: &[Point], face: &[Point]) -> Option<i128> {
     if name.len() != face.len() {
         return None;
     }
-    let reach = i64::from(REFIND_WITHIN) * i64::from(REFIND_WITHIN);
+    let reach = i128::from(REFIND_WITHIN).pow(2);
     let mut taken = vec![false; face.len()];
     let mut total = 0;
     for &want in name {
@@ -187,7 +177,7 @@ fn standing_apart(name: &[Point], face: &[Point]) -> Option<i64> {
             .iter()
             .enumerate()
             .filter(|(k, _)| !taken[*k])
-            .map(|(k, &p)| (k, squared(p, want)))
+            .map(|(k, &p)| (k, distance_squared(p, want)))
             .min_by_key(|&(_, d)| d)?;
         if d > reach {
             return None;
@@ -424,8 +414,13 @@ pub fn corners(
             })
             .filter_map(|k| places.get(&k))
             .flatten()
-            .map(|c| (*c, squared(after.points[c.point as usize], name.place)))
-            .filter(|&(_, d)| d <= reach * reach)
+            .map(|c| {
+                (
+                    *c,
+                    distance_squared(after.points[c.point as usize], name.place),
+                )
+            })
+            .filter(|&(_, d)| d <= i128::from(reach).pow(2))
             .min_by_key(|&(c, d)| (d, c.face, c.point));
         if let Some((corner, _)) = nearest {
             found.push(corner);

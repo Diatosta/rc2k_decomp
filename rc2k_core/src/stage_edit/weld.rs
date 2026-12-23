@@ -13,7 +13,7 @@ use rc2k_program::pairing;
 use std::collections::HashSet;
 
 /// How far apart, in the course's fixed point, the two ends of an upright edge may be across (x and z).
-const UPRIGHT: i32 = 1 << 8;
+const UPRIGHT: u32 = 1 << 8;
 
 /// Where the merged corner goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,8 +105,8 @@ fn upright_partner(image: &CourseImage, face: u32, point: u32) -> Option<u32> {
         .filter(|&p| p != point)
         .find(|&p| {
             let there = image.points[p as usize];
-            (there[0] - here[0]).abs() <= UPRIGHT
-                && (there[2] - here[2]).abs() <= UPRIGHT
+            there[0].abs_diff(here[0]) <= UPRIGHT
+                && there[2].abs_diff(here[2]) <= UPRIGHT
                 && there[1] != here[1]
         })
 }

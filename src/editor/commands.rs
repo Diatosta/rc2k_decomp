@@ -171,7 +171,7 @@ pub(super) fn why_not(editor: &Editor, cmd: Cmd) -> Option<String> {
         Cmd::ShowProblem => (!super::problem_spot::has_place(editor))
             .then(|| "no refusal of a road line has a place to show".to_owned()),
         Cmd::NextPlace | Cmd::PreviousPlace => {
-            super::mode_places::why_not(editor).map(str::to_owned)
+            super::mode_places::why_not(editor)
         }
         Cmd::StageDetails | Cmd::SectionsWindow | Cmd::MakeMap
             if matches!(editor.target, Target::Program) =>

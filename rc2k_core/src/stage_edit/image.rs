@@ -52,6 +52,17 @@ pub type FaceBytes = [u8; FACE];
 /// A scene point: x, y and z in 16.16.
 pub type Point = [i32; 3];
 
+/// How far apart two places are, squared. (Two places at opposite ends of the course are so far
+/// apart that the square is past an `i64`.)
+pub fn distance_squared(a: Point, b: Point) -> i128 {
+    (0..3)
+        .map(|k| {
+            let d = i128::from(a[k]) - i128::from(b[k]);
+            d * d
+        })
+        .sum()
+}
+
 /// The dword at `at`.
 pub fn dword(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
