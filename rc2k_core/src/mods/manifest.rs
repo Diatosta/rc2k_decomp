@@ -375,13 +375,16 @@ pub struct Manifest {
     pub hud_pieces: Vec<HudPieceDef>,
 }
 
-impl Manifest {
-    /// The reason the program of version `game` is not what the mod needs, if so.
-    pub fn game_problem(&self, game: Version) -> Option<String> {
-        let need = self.game?;
-        (!need.met_by(game))
-            .then(|| format!("the mod needs the game {need}, this is the game {game}"))
-    }
+/// Why the program of version `game` is too old for the mod whose manifest is `text`, if it is:
+/// the manifest's `game`, read alone. It is asked before anything else of the mod is judged, so a
+/// mod that uses what only a later game knows (a key, a kind of file, an API) is refused with the
+/// version it needs and not with the first thing this game does not know. `None` when the text has
+/// no `game` to compare: [`Manifest::parse`] says what is wrong with one that cannot be read.
+pub fn needs_newer_game(text: &str, game: Version) -> Option<String> {
+    super::check_text_size(text, super::MOST_MANIFEST_BYTES, "mod.toml").ok()?;
+    let table: toml::Table = toml::from_str(text).ok()?;
+    let need: Requirement = table.get("game")?.as_str()?.parse().ok()?;
+    (!need.met_by(game)).then(|| format!("the mod needs the game {need}, this is the game {game}"))
 }
 
 /// The most mods a mod may need, programs it may hold.
@@ -469,6 +472,13 @@ impl Manifest {
             if program.kind == Kind::Interface && programs.iter().any(|p| p.kind == Kind::Interface)
             {
                 return Err("mod.toml: programs: a mod has one interface program".to_owned());
+            }
+            // A rally names a builder by its mod alone (`<mod>:course_builder`), so a second one
+            // could never be asked for.
+            if program.kind == Kind::CourseBuilder
+                && programs.iter().any(|p| p.kind == Kind::CourseBuilder)
+            {
+                return Err("mod.toml: programs: a mod has one course builder".to_owned());
             }
             programs.push(program);
         }
@@ -563,7 +573,7 @@ mod tests {
     fn programs_are_a_file_and_an_api() {
         let m = Manifest::parse(&format!(
             "{GOOD}[[programs]]\nfile = \"Programs/Build.wasm\"\napi = 1\n\
-             [[programs]]\nfile = \"programs/other.wasm\"\napi = 1\n"
+             [[programs]]\nfile = \"programs/other.wasm\"\napi = 1\nkind = \"interface\"\n"
         ))
         .unwrap();
         let files: Vec<_> = m
@@ -576,7 +586,7 @@ mod tests {
             [("programs/build.wasm", 1), ("programs/other.wasm", 1)]
         );
         assert!(Manifest::parse(GOOD).unwrap().programs.is_empty());
-        assert!(m.programs.iter().all(|p| p.kind == Kind::CourseBuilder));
+        assert_eq!(m.programs[0].kind, Kind::CourseBuilder);
     }
 
     #[test]
@@ -598,6 +608,15 @@ mod tests {
              [[programs]]\nfile = \"b.wasm\"\napi = 1\nkind = \"interface\"\n"
         );
         assert!(Manifest::parse(&two).unwrap_err().contains("one interface"));
+        let two = format!(
+            "{GOOD}[[programs]]\nfile = \"a.wasm\"\napi = 1\n\
+             [[programs]]\nfile = \"b.wasm\"\napi = 1\n"
+        );
+        assert!(
+            Manifest::parse(&two)
+                .unwrap_err()
+                .contains("one course builder")
+        );
     }
 
     #[test]
@@ -743,16 +762,26 @@ mod tests {
 
     #[test]
     fn a_game_that_is_too_old_is_named_with_both_versions() {
-        let m = Manifest::parse(&format!("{GOOD}game = \">= 2.0\"")).unwrap();
-        let why = m.game_problem(version("1.9.9")).unwrap();
+        let text = format!("{GOOD}game = \">= 2.0\"");
+        let why = needs_newer_game(&text, version("1.9.9")).unwrap();
         assert!(why.contains(">= 2.0.0") && why.contains("1.9.9"), "{why}");
-        assert_eq!(m.game_problem(version("2.0.0")), None);
-        assert_eq!(
-            Manifest::parse(GOOD)
-                .unwrap()
-                .game_problem(version("0.0.1")),
-            None
+        assert_eq!(needs_newer_game(&text, version("2.0.0")), None);
+        assert_eq!(needs_newer_game(GOOD, version("0.0.1")), None);
+    }
+
+    #[test]
+    fn what_a_later_game_knows_is_no_reason_before_the_games_version() {
+        let later = format!(
+            "{GOOD}game = \">= 2.0\"\nweather = \"wet\"\n[[programs]]\nfile = \"p.wasm\"\napi = 9\nkind = \"sound\"\n"
         );
+        assert!(Manifest::parse(&later).is_err());
+        assert!(needs_newer_game(&later, version("1.9.9")).is_some());
+        // The parser tells what is wrong with a `game` that cannot be read.
+        for unread in ["game = 2", "game = \"2\"", "game = "] {
+            let text = format!("{GOOD}{unread}");
+            assert_eq!(needs_newer_game(&text, version("1.0.0")), None);
+            assert!(Manifest::parse(&text).is_err(), "{unread}");
+        }
     }
 
     const UI: &str = "[[programs]]\nfile = \"ui.wasm\"\napi = 1\nkind = \"interface\"\n";
