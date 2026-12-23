@@ -181,6 +181,8 @@ mod run;
 #[cfg(debug_ui)]
 mod save;
 #[cfg(debug_ui)]
+mod save_job;
+#[cfg(debug_ui)]
 mod sculpt;
 #[cfg(debug_ui)]
 mod sculpt_bumps;

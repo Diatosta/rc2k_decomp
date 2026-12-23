@@ -660,6 +660,20 @@ impl SectionsDoc {
         self.saved = self.items.clone();
     }
 
+    /// Whether the sections are those of `other` (a copy taken earlier): no change was made since,
+    /// or every one was taken back.
+    pub fn same_sections(&self, other: &Self) -> bool {
+        self.items == other.items
+    }
+
+    /// What is saved is what `written` holds as saved (a copy of these sections taken when a save
+    /// began, marked saved when it was written): the changes made since stay unsaved, and the
+    /// next save is written over the files that save left.
+    pub fn saved_as_in(&mut self, written: &Self) {
+        self.saved = written.saved.clone();
+        self.files = written.files.clone();
+    }
+
     /// The look files the stage's folder had when the sections were loaded or last saved: all of
     /// them are to go when the sections are left out.
     pub fn files_held(&self) -> &[String] {
@@ -897,6 +911,18 @@ mod tests {
         assert!(!back.is_changed());
         // Saved again with nothing changed, the same files come out.
         assert_eq!(back.to_files(FINISH, &own()).unwrap(), saved);
+        // A save written from a copy while a section is renamed: the name stays unsaved, and
+        // the files that save left are the ones the next is written over.
+        let mut live = doc.clone();
+        let mut written = doc.clone();
+        live.rename(FINISH, 1, "Dusk").unwrap();
+        assert!(!live.same_sections(&written));
+        written.mark_saved(&saved);
+        live.saved_as_in(&written);
+        assert!(live.is_changed());
+        assert_eq!(live.files_held(), written.files_held());
+        assert!(live.undo());
+        assert!(live.same_sections(&doc));
         // A section's look put away leaves its file to be taken away when no section names it.
         doc.mark_saved(&saved);
         doc.set_look(FINISH, 1, None).unwrap();

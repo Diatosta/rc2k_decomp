@@ -612,15 +612,53 @@ pub(super) fn details_to_save(
     editor: &Editor,
     course: &[u8],
 ) -> Result<(StageDetails, Option<LeftOut>), String> {
-    let details = editor.details.details()?;
-    let Ok(now) = stage_timing::timed_places(course) else {
-        return Ok((details, None));
-    };
-    Ok(stage_timing::fit_for_save(
-        &details,
-        editor.details.places_then().as_deref(),
-        &now,
-    ))
+    Ok(typed(editor)?.for_course(course))
+}
+
+/// The line a save of the stage says (`done`) with what it left out of the details: the per-place
+/// times that were for other splits (`left_out`), and those left out already when the mod was
+/// read (`at_read`).
+pub(super) fn said_with_left_out(
+    done: String,
+    left_out: Option<&LeftOut>,
+    at_read: bool,
+) -> String {
+    let mut done = done;
+    if let Some(left) = left_out {
+        done = format!("{done}; the splits changed: {}", left.text());
+    }
+    if at_read {
+        done = format!(
+            "{done}; saved without the per-place times left out when the mod was read (made for other splits): time the stage again"
+        );
+    }
+    done
+}
+
+/// The details typed, as a save takes them when it is asked for: the course they are fitted to
+/// may be packed later, elsewhere (`Typed::for_course`).
+pub(super) struct Typed {
+    details: StageDetails,
+    /// The timed places the per-place times were made for.
+    places_then: Option<Vec<f64>>,
+}
+
+/// The details typed now; the reason when they are not a stage's.
+pub(super) fn typed(editor: &Editor) -> Result<Typed, String> {
+    Ok(Typed {
+        details: editor.details.details()?,
+        places_then: editor.details.places_then(),
+    })
+}
+
+impl Typed {
+    /// The details as a save writes them with the course `course` (`details_to_save`).
+    pub(super) fn for_course(&self, course: &[u8]) -> (StageDetails, Option<LeftOut>) {
+        let Ok(now) = stage_timing::timed_places(course) else {
+            return (self.details.clone(), None);
+        };
+        stage_timing::fit_for_save(&self.details, self.places_then.as_deref(), &now)
+    }
 }
 
 /// The base stage `course`'s details from the game's stage tables, as the fields show them; none

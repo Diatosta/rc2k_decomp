@@ -125,6 +125,8 @@ pub struct Settled {
     pub extras: Extras,
     /// What the road lines laid, to be kept beside the stage's lines.
     pub laid: Option<Vec<u8>>,
+    /// The route map the roads' build made.
+    pub map: Vec<u8>,
     /// The stage's lines are kept beside the course (a stage with no line has none).
     pub from_lines: bool,
     /// The new course file as the roads made it (before the other lines).
@@ -248,6 +250,7 @@ pub fn settle(
         session,
         extras,
         laid: finished.side.as_ref().and_then(|side| side.laid.clone()),
+        map: laid.built.map,
         from_lines: finished.side.is_some(),
         file: finished.file,
         message: said,
@@ -431,6 +434,14 @@ mod tests {
         assert_eq!(settled.others.len(), 1);
         assert!(settled.others[0].result.is_ok());
         assert_eq!(settled.others[0].label, "Wall line 2");
+        // The map given with it is the one a save would build the new stage's roads for.
+        assert_eq!(
+            super::super::super::stage_save::route_map(
+                settled.session.lines(),
+                settled.session.junctions()
+            ),
+            Ok(Some(settled.map.clone()))
+        );
         // The fence stands on the new stage, and the stage given is given back as it was.
         assert!(settled.session.line(2).is_some_and(Line::is_built));
         assert_eq!(settled.before.0.faces.len(), faces_before);

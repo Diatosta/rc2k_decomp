@@ -79,6 +79,26 @@ fn each_change_is_one_step_and_the_save_keeps_the_files_comments() {
 }
 
 #[test]
+fn notes_changed_while_a_save_was_written_stay_unsaved_over_what_it_wrote() {
+    let mut doc = read();
+    assert_eq!(doc.add(Direction::Forward, note(200.0, "left 2")), Ok(1));
+    // The save takes a copy; a note is put in while it is written.
+    let mut written = doc.clone();
+    assert_eq!(doc.add(Direction::Forward, note(250.0, "right 4")), Ok(2));
+    assert!(!doc.same_notes(&written));
+    written.mark_saved(written.text().text);
+    doc.saved_as_in(&written);
+    assert!(doc.is_changed());
+    // The next save is written over the file that save left, with the note it had not.
+    assert_eq!(doc.text().text.matches("[[forward]]").count(), 4);
+    // The later note taken back: the notes are the saved ones.
+    assert!(doc.undo());
+    assert!(doc.same_notes(&written));
+    assert!(!doc.is_changed());
+    assert_eq!(doc.text().text, written.text().text);
+}
+
+#[test]
 fn swapping_and_importing_are_one_step_each() {
     let mut doc = read();
     doc.swap_directions().unwrap();

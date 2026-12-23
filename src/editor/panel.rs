@@ -454,6 +454,10 @@ fn step_stage(editor: &mut Editor, redo: bool) -> bool {
 /// The edits saved into the mod named in the panel: the edit list of a stage of the game, or the
 /// whole course of a stage of the mod's.
 pub(super) fn save_now(editor: &mut Editor) -> bool {
+    // A stage of a mod is written on a thread of its own, the editor going on meanwhile.
+    if super::save_job::takes(editor) {
+        return super::save_job::ask(editor);
+    }
     let worked = save_edits_and_document(editor);
     if worked && let Some(line) = super::lines::old_shape_saved(editor) {
         crate::program_log::log(&format!("editor: {line}"));
@@ -467,6 +471,11 @@ pub(super) fn save_now(editor: &mut Editor) -> bool {
         editor.message = format!("{}; {line}", editor.message);
     }
     worked
+}
+
+/// `save_now`, waited for: true when everything is saved (what leaves the stage asks this way).
+pub(super) fn save_and_wait(editor: &mut Editor) -> bool {
+    save_now(editor) && super::save_job::wait(editor)
 }
 
 /// The stage just saved kept as the editor holds it: the saved course it was to begin again from
@@ -527,10 +536,8 @@ fn save_edits_and_document(editor: &mut Editor) -> bool {
     }
     let saved = match &editor.target {
         Target::Edits => save_edits(editor),
-        Target::Stage(stage) => {
-            let (name, display) = (stage.name.clone(), stage.display.clone());
-            save_stage(editor, &name, &display, false)
-        }
+        // A stage of a mod is the save thread's (`save_now` sends it there before this).
+        Target::Stage(_) => return super::save_job::ask(editor),
         Target::Program => unreachable!("a program's course saves its document above"),
     };
     let worked = saved.is_ok() && !document;
@@ -567,26 +574,9 @@ fn save_edits(editor: &mut Editor) -> Result<String, String> {
     }
 }
 
-/// The course file the editor's image makes: the faces taken away left out, in the plain format
-/// when the textures fit a byte and in the extended one when they do not.
-pub(super) fn course_file(editor: &Editor) -> Result<Vec<u8>, String> {
-    let removed = &editor.session.list().removed;
-    let extras = editor.extras_to_save()?;
-    editor
-        .image
-        .pack_keeping_file_named(
-            |n, _| !removed.contains_key(&(n as u32)),
-            &extras,
-            false,
-            0,
-            editor.session.list().textures_named_by_lines(),
-        )
-        .map(|packed| packed.file)
-        .map_err(|e| e.0)
-}
-
-/// The stage `name` saved into the mod named in the panel, as its whole course; the editor then
-/// goes on from the file saved (`run`'s rebase). `new`: the stage must not be in the mod yet.
+/// The stage `name` saved into the mod named in the panel, as its whole course, at once (a stage
+/// made new of the one open; the open stage's own saves are `save_job`'s); the editor then goes on
+/// from the file saved (`run`'s rebase). `new`: the stage must not be in the mod yet.
 pub(super) fn save_stage(
     editor: &mut Editor,
     name: &str,
@@ -596,47 +586,33 @@ pub(super) fn save_stage(
     if let Some(why) = texture_problem(&editor.image, &editor.texture_table()) {
         return Err(why);
     }
-    let file = course_file(editor)?;
-    let lines = rc2k_core::stage_edit::line_sidecar::make(
-        &editor.image,
-        editor.session.list(),
-        &editor.extras_to_save()?,
-        &file,
-    )
-    .map_err(|e| e.0)?
-    .map(|side| side.with_laid(editor.laid_reference.clone()));
-    let map = road_map(editor)?;
-    put_stage(editor, name, display, file, new, lines, map.as_deref())
-}
-
-/// The route map of the stage's road lines, when they were applied (the course on the editor is what
-/// they made, so the map is the main road's).
-fn road_map(editor: &Editor) -> Result<Option<Vec<u8>>, String> {
-    use rc2k_core::stage_edit::lines::Spec;
-    let roads = super::lines::road_lines(editor);
-    if roads.is_empty()
-        || roads
-            .iter()
-            .filter(|l| l.points.len() >= 2)
-            .any(|l| !l.is_built())
-    {
-        return Ok(None);
+    use rc2k_core::stage_edit::stage_save::{MapOut, Shot, map_key};
+    // A save of the open stage being written is ended first: its files are not written twice
+    // at once.
+    super::save_job::wait(editor);
+    let place = super::save_job::place_of(&editor.mod_id, name);
+    let key = map_key(editor.session.lines(), editor.session.junctions());
+    let map_there = !new
+        && save::stage_file_exists(&editor.mod_id, name, rc2k_core::mods::stage::MAP)
+            .unwrap_or(false);
+    let shot = Shot {
+        image: editor.image.clone(),
+        list: editor.session.list().clone(),
+        extras: editor.extras_to_save()?,
+        laid: editor.laid_reference.clone(),
+        // The map the roads' last build made, when it is at hand: the roads are built for it
+        // only when it is not.
+        map: editor.maps.plan(&place, key.as_ref(), map_there),
+    };
+    let file = shot.course().map_err(|e| e.0)?;
+    let lines = shot.lines(&file).map_err(|e| e.0)?;
+    let map = shot.map().map_err(|e| e.0)?;
+    let done = put_stage(editor, name, display, file, new, lines, map.bytes())?;
+    if let (Some(key), MapOut::Write { map, made: true }) = (&key, map) {
+        editor.maps.keep(key.clone(), map);
     }
-    let built: Vec<_> = roads
-        .iter()
-        .filter(|l| l.points.len() >= 2 && l.is_built())
-        .filter_map(|&l| match l.spec {
-            Spec::Road(r) => Some((l, r)),
-            _ => None,
-        })
-        .collect();
-    rc2k_core::stage_edit::road_line::build_stage_with(
-        &built,
-        editor.session.junctions(),
-        &rc2k_core::stage_edit::road_work::RoadWork::new(),
-    )
-    .map(|built| Some(built.map))
-    .map_err(|e| e.0)
+    editor.maps.written(&place, key, new);
+    Ok(done)
 }
 
 /// The course `file` saved as the stage `name` of the mod named in the panel, the editor going on
@@ -655,11 +631,7 @@ pub(super) fn put_stage(
     let unread = editor.lines_unread.as_deref() == Some(name);
     let lines_save = match (&lines, unread) {
         (Some(_), true) => {
-            return Err(format!(
-                "the lines of {name} on the disk could not be opened, so lines made now would write over them: \
-                 move the files of mods/{}/stage_lines/{name} away (or put back what the stage was made from), then open the stage again",
-                editor.mod_id
-            ));
+            return Err(super::save_job::unread_lines_refusal(&editor.mod_id, name));
         }
         (None, true) => save::LinesSave::Keep,
         (Some(side), false) => save::LinesSave::Write(side),
@@ -692,15 +664,8 @@ pub(super) fn put_stage(
     editor.rebase = Some(file);
     editor.rebase_lines = lines;
     editor.keep_message = true;
-    let mut done = done;
-    if let Some(left) = left_out {
-        done = format!("{done}; the splits changed: {}", left.text());
-    }
-    if editor.details.times_left_out.take().is_some() {
-        done = format!(
-            "{done}; saved without the per-place times left out when the mod was read (made for other splits): time the stage again"
-        );
-    }
+    let at_read = editor.details.times_left_out.take().is_some();
+    let mut done = super::details_ui::said_with_left_out(done, left_out.as_ref(), at_read);
     for line in [
         super::sections_ui::commit(editor, Some(name), sections)?,
         super::pace_notes::commit(editor, name, pace)?,
@@ -2876,7 +2841,7 @@ pub(super) fn close_question(ui: &Ui, editor: &mut Editor) {
     editor.confirm_close = false;
     editor.escape_eaten = answer == Answer::Cancel;
     let (save, close) = follow(answer);
-    let saved = !save || save_now(editor);
+    let saved = !save || save_and_wait(editor);
     editor.close = close && saved;
     if !editor.close {
         // Stayed (Cancel, or the save failed): the window's close is not carried on.

@@ -360,6 +360,9 @@ pub struct Session {
     /// How many steps were done when the edits were last saved (or the session began); `None`
     /// once those steps cannot be come back to (some were undone and a new step made instead).
     saved_at: Option<usize>,
+    /// While a save is being written (`save_begun`): what `saved_at` was before it, which a save
+    /// that fails gives back.
+    saved_before: Option<Option<usize>>,
     /// How the last step done, undone or done again numbered the faces anew, in order.
     renumbered: Vec<Renumber>,
 }
@@ -417,6 +420,7 @@ impl Session {
             undo: Vec::new(),
             redo: Vec::new(),
             saved_at: Some(0),
+            saved_before: None,
             renumbered: Vec::new(),
         }
     }
@@ -472,6 +476,7 @@ impl Session {
         self.undo.clear();
         self.redo.clear();
         self.saved_at = Some(0);
+        self.saved_before = None;
         self.renumbered.clear();
     }
 
@@ -496,9 +501,11 @@ impl Session {
 
     fn push(&mut self, image: &mut CourseImage, step: Step) -> Changed {
         // The saved steps undone are forgotten with what could be redone: the save is out of reach.
-        if self.saved_at.is_some_and(|saved| saved > self.undo.len()) {
-            self.saved_at = None;
-        }
+        let steps = self.undo.len();
+        self.saved_at = self.saved_at.filter(|&saved| saved <= steps);
+        self.saved_before = self
+            .saved_before
+            .map(|before| before.filter(|&saved| saved <= steps));
         self.redo.clear();
         self.undo.push(step.clone());
         self.renumbered.clear();
@@ -1985,6 +1992,29 @@ impl Session {
     /// The edits are saved: nothing is unsaved now (the steps stay for undo).
     pub fn saved(&mut self) {
         self.saved_at = Some(self.undo.len());
+        self.saved_before = None;
+    }
+
+    /// A save of the edits as they stand has begun and is written elsewhere: they count as saved
+    /// from here, so the steps made while it is written are unsaved, until `save_done` or
+    /// `save_failed` says how it ended.
+    pub fn save_begun(&mut self) {
+        // A save begun while another is being written keeps what the first one would give back.
+        self.saved_before.get_or_insert(self.saved_at);
+        self.saved_at = Some(self.undo.len());
+    }
+
+    /// The save begun was written: what it saved stays saved.
+    pub fn save_done(&mut self) {
+        self.saved_before = None;
+    }
+
+    /// The save begun was not written: the edits are unsaved as they were before it (the steps
+    /// made since are unsaved either way).
+    pub fn save_failed(&mut self) {
+        if let Some(before) = self.saved_before.take() {
+            self.saved_at = before;
+        }
     }
 }
 
@@ -2274,6 +2304,58 @@ mod tests {
         s.undo(&mut image).unwrap();
         assert!(s.changed());
         s.saved();
+        assert!(!s.changed());
+    }
+
+    #[test]
+    fn steps_made_while_a_save_is_written_stay_unsaved_when_it_is_done() {
+        let (mut image, mut s) = session();
+        s.remove(&mut image, 1).unwrap();
+        s.save_begun();
+        // What is being written counts as saved; a step made meanwhile does not.
+        assert!(!s.changed());
+        s.remove(&mut image, 3).unwrap();
+        assert!(s.changed());
+        s.save_done();
+        assert!(s.changed());
+        // Back at what was written: nothing is unsaved.
+        s.undo(&mut image).unwrap();
+        assert!(!s.changed());
+    }
+
+    #[test]
+    fn a_save_that_fails_leaves_the_edits_unsaved_as_before_it() {
+        let (mut image, mut s) = session();
+        s.saved();
+        s.remove(&mut image, 1).unwrap();
+        s.save_begun();
+        s.save_failed();
+        assert!(s.changed());
+        // The edits saved before it are still the saved ones.
+        s.undo(&mut image).unwrap();
+        assert!(!s.changed());
+        // Not when a step made meanwhile put them out of reach.
+        s.remove(&mut image, 1).unwrap();
+        s.remove(&mut image, 3).unwrap();
+        s.saved();
+        s.remove(&mut image, 4).unwrap();
+        s.save_begun();
+        s.undo(&mut image).unwrap();
+        s.undo(&mut image).unwrap();
+        s.remove(&mut image, 2).unwrap();
+        s.save_failed();
+        s.undo(&mut image).unwrap();
+        assert!(s.changed());
+        // A second save begun while the first is written gives back what the first would.
+        let (mut image, mut s) = session();
+        s.remove(&mut image, 1).unwrap();
+        s.save_begun();
+        s.remove(&mut image, 3).unwrap();
+        s.save_begun();
+        s.save_failed();
+        assert!(s.changed());
+        s.undo(&mut image).unwrap();
+        s.undo(&mut image).unwrap();
         assert!(!s.changed());
     }
 

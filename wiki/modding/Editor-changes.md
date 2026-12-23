@@ -108,6 +108,7 @@ The original game has no editor: all of it is new. What changed in play is on
 ## Saving, new stages, maps, sections, pace notes
 
 - **Save writes into a mod**: an edit list for a stage of the game, the whole course for a mod's stage; it says which mod it went into and asks before writing into one you did not make: [Saving](Stage-editor-stages#saving).
+- **A mod stage is saved in the background**, the editor usable meanwhile, and the undo history is kept through every save: [Saving](Stage-editor-stages#saving).
 - **The game's own course format** unless something needs the extended one; a Format line says which and why: [Saving](Stage-editor-stages#saving).
 - **New stages**: flat ground with a straight road, or a copy of a stage, with a form that lists the mods; **New mod...** makes the mod: [New stages](Stage-editor-stages#new-stages).
 - **Stage details**: the stage's name, figures, computer drivers' times and arcade clock; **Time the stage** has the game's own driver drive it: [Stage details](Stage-editor-stages#stage-details).

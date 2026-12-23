@@ -854,9 +854,16 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 editor.apply_history.undoable(),
                 editor.apply_history.redoable()
             );
+            let saved = if editor.save_job.writing() {
+                "save: being written"
+            } else if editor.unsaved() {
+                "save: unsaved"
+            } else {
+                "save: saved"
+            };
             format!(
                 "placing {}; camera {:.1} {:.1} {:.1} yaw {:.1} pitch {:.1}; view {}; tool {tool}; mode {mode}; \
-                 corners {:?}; merge_picks [{}]; faces {:?}; {}; tour {:?}; {}; {stage}; message: {}",
+                 corners {:?}; merge_picks [{}]; faces {:?}; {}; tour {:?}; {}; {stage}; {saved}; message: {}",
                 editor.placing,
                 c.place[0],
                 c.place[1],

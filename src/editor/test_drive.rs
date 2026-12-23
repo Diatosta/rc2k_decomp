@@ -63,7 +63,8 @@ pub(super) fn begin(race: &Race, editor: &mut Editor) -> Result<bool, Refused> {
         return Ok(false);
     }
     // What is shown is what is saved: the mod's files are the stage the race loads.
-    if !super::panel::save_now(editor) {
+    // The race loads the files: the save is waited for.
+    if !super::panel::save_and_wait(editor) {
         // A question about a mod the editor did not make is up: the save waits for its answer.
         if editor.foreign_ask.is_none() {
             let why = editor.message.clone();

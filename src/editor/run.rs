@@ -617,7 +617,11 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     crate::mods::stage_redirect::clear();
     crate::race::program_course::finish();
     super::sections_ui::finish();
-    let closed = state::take();
+    let mut closed = state::take();
+    // A save still being written is ended before the mods are read again.
+    if let Some(editor) = closed.as_mut() {
+        super::save_job::wait(editor);
+    }
     let quit_after = closed.as_ref().is_some_and(|e| e.quit_after);
     // An editor closed for a test drive is kept to open again as it was (not after a refusal).
     super::test_drive::keep(closed.filter(|_| result.is_ok()));
@@ -877,6 +881,14 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
     // The scene is the stage's own file: the points the list moves are to be shown where it puts them.
     let touched = list.moved.keys().copied().collect();
     let sections = sections_of(race, stage, target, &mod_id);
+    // A stage of a mod opened: its folder's route map is the one of its roads as they were read.
+    let maps = match target {
+        Target::Stage(opened) => rc2k_core::stage_edit::stage_save::MapsKept::of_opened(
+            &super::save_job::place_of(&mod_id, &opened.name),
+            rc2k_core::stage_edit::stage_save::map_key(&list.lines, &list.junctions),
+        ),
+        Target::Edits | Target::Program => Default::default(),
+    };
     let mut editor = Editor {
         stage,
         target: target.clone(),
@@ -890,6 +902,8 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         blank: false,
         fresh_blank: false,
         rebase: None,
+        save_job: Default::default(),
+        maps,
         rebase_kept: None,
         new_stage: None,
         rebase_unpacked: false,
@@ -1983,6 +1997,12 @@ fn take_new_stage(editor: &mut Editor, new: state::NewStage) -> bool {
     editor.users = new.image.point_users();
     if !new.from_lines {
         editor.pending = Some(Built::of_file(&new.image));
+    }
+    // The map the build made is the new stage's: a save writes it without building the roads.
+    if let Some(key) =
+        rc2k_core::stage_edit::stage_save::map_key(new.session.lines(), new.session.junctions())
+    {
+        editor.maps.keep(key, new.map.into());
     }
     let refused = new.refused;
     let went_on = go_on(
@@ -3244,7 +3264,10 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             }
             super::menu_picture::make(race, editor);
             super::measure_ui::tick(editor);
+            super::save_job::poll(editor);
             if std::mem::take(&mut editor.details_save) {
+                // The details go into the manifest a save being written writes too: after it.
+                super::save_job::wait(editor);
                 editor.message = match save_details(editor) {
                     Ok(done) => done,
                     Err(why) => format!("not saved: {why}"),
