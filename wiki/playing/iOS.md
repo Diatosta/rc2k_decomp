@@ -43,6 +43,17 @@ Steps:
    the first time, signs the app and installs it as "Rally Championship".
 5. Put the game's files in ([below](#the-games-files)) and start the app.
 
+### Updating
+
+Install the new `.ipa` over the installed application, with the same tool (AltStore or xtool) and the same Apple ID. The
+Documents folder, with the game's files, the saves and the mods, stays.
+
+- **Do not delete the old application first**: that deletes its Documents folder.
+- With another tool or another Apple ID the new one may be installed beside the old one, as an application of its own
+  with no game files.
+
+### A free Apple ID
+
 What a free Apple ID means:
 
 - The signing lasts 7 days. After that the app no longer opens until it is signed again:

@@ -29,7 +29,7 @@ cd "$(dirname "$0")"
 
 usage() {
     cat <<'EOF'
-usage: ./build.sh <target> [--deploy] [--release|--debug] [--pgo]
+usage: ./build.sh <target> [--deploy] [--release|--debug] [--pgo] [--no-mods]
 
 targets:
   windows       Windows, 32 bits (crossed with cargo-xwin)    dist/windows/
@@ -50,6 +50,7 @@ targets:
 --deploy   also copy dist/<target>/ where deploy.local says (see the top of this script)
 --debug    an unoptimised build (default: --release)
 --pgo      a profile-guided build, with the profile tools/pgo/pgo.sh made (stops where there is none)
+--no-mods  without the sample mods: neither built nor put in dist/<target>/mods/
 EOF
 }
 
@@ -65,12 +66,14 @@ DEPLOY=false
 PROFILE=release
 PGO=false
 MAC_ARCH=""
+MODS=true
 while [ $# -gt 0 ]; do
     case "$1" in
         --deploy) DEPLOY=true ;;
         --release) PROFILE=release ;;
         --debug) PROFILE=debug ;;
         --pgo) PGO=true ;;
+        --no-mods) MODS=false ;;
         --arch) shift; [ $# -gt 0 ] || fail "--arch takes x64 or a64"; MAC_ARCH="$1" ;;
         -h|--help) usage; exit 0 ;;
         -*) usage >&2; fail "unknown switch $1" ;;
@@ -166,9 +169,10 @@ need_deploy_line() {
 # The sample mods (`mods/`, the reference for modders) with their programs built, into
 # dist/<target>/mods/: put in the game's folder, the game finds them at options, mods. Their
 # programs are WebAssembly (tools/programs/build_mods.sh), which stops here when the toolchain's
-# WebAssembly target is missing. The browser build holds no game folder, so none there.
+# WebAssembly target is missing. The browser build holds no game folder, so none there; none with
+# --no-mods either (a release has the mods as zips of their own: tools/mod_zips.sh).
 add_mods() {
-    [ "$TARGET" = web ] && return 0
+    if [ "$TARGET" = web ] || ! $MODS; then return 0; fi
     tools/programs/build_mods.sh
     rm -rf "$DIST/mods"
     mkdir -p "$DIST/mods"

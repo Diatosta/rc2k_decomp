@@ -704,13 +704,34 @@ impl<T> std::ops::Deref for PlainRead<T> {
 /// not the record. A write (`borrow_mut`) copies the record only if a lent `Arc` is still alive
 /// (`Arc::make_mut`), so a lent copy never changes.
 ///
-/// The `Arc` is made on first use from `make` (an `Arc` cannot be made in a `static`'s initialiser).
+/// The `Arc` is made on first use from `make` (an `Arc` cannot be made in a `static`'s initialiser),
+/// a large one on a thread of its own (`make_arc`).
 pub struct DrawArc<T> {
     make: fn() -> T,
     arc: GameThread<std::cell::RefCell<Option<std::sync::Arc<T>>>>,
 }
 
-impl<T> DrawArc<T> {
+/// A record larger than this is made on a thread with room for it, not on the caller's stack.
+const LARGE_RECORD_BYTES: usize = 64 << 10;
+
+/// `make`'s record in an `Arc`. A value is made on the stack before it is moved to the heap, twice
+/// over (`make`'s own and the `Arc`'s), and the game's thread has only 1 MiB of stack on a phone (iOS
+/// gives the main thread no more, Android a Java thread about as much): a large record is
+/// made on a thread whose stack holds the copies. An unoptimised build keeps every temporary copy.
+fn arc_of<T: Send + Sync + 'static>(make: fn() -> T) -> std::sync::Arc<T> {
+    if size_of::<T>() <= LARGE_RECORD_BYTES {
+        return std::sync::Arc::new(make());
+    }
+    let copies = if cfg!(debug_assertions) { 12 } else { 4 };
+    std::thread::Builder::new()
+        .stack_size(copies * size_of::<T>() + (1 << 20))
+        .spawn(move || std::sync::Arc::new(make()))
+        .expect("a thread to make a large record on")
+        .join()
+        .expect("the record is made")
+}
+
+impl<T: Send + Sync + 'static> DrawArc<T> {
     pub const fn new(make: fn() -> T) -> Self {
         Self {
             make,
@@ -731,7 +752,7 @@ impl<T> DrawArc<T> {
     #[cold]
     #[inline(never)]
     fn make_arc(&self) -> std::sync::Arc<T> {
-        std::sync::Arc::new((self.make)())
+        arc_of(self.make)
     }
 
     /// The record, read, on the game's thread outside a drawing scope.
@@ -750,7 +771,7 @@ impl<T> DrawArc<T> {
     }
 }
 
-impl<T: Clone> DrawArc<T> {
+impl<T: Clone + Send + Sync + 'static> DrawArc<T> {
     /// The record, to write, on the game's thread outside a drawing scope: no other borrow may
     /// be held.
     pub fn borrow_mut(&self) -> std::cell::RefMut<'_, T> {
@@ -766,7 +787,7 @@ impl<T: Clone> DrawArc<T> {
 /// scope opened (a later write copies it first).
 pub struct ArcRead<T>(std::sync::Arc<T>);
 
-impl<T> ArcRead<T> {
+impl<T: Send + Sync + 'static> ArcRead<T> {
     /// The scope's share of `store`'s record.
     pub fn lend(store: &DrawArc<T>, scope: &crate::memory::draw_order::DrawScope) -> Self {
         let _ = scope;
@@ -799,6 +820,22 @@ mod arc_tests {
         let before = std::ptr::from_ref(&*store.borrow());
         store.borrow_mut()[1] = 8;
         assert_eq!(before, std::ptr::from_ref(&*store.borrow()));
+    }
+
+    /// A phone's game thread has 1 MiB of stack: a record larger than the whole stack is still made.
+    #[test]
+    fn a_record_larger_than_the_threads_stack_is_made() {
+        const WORDS: usize = 1 << 19;
+        std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(|| {
+                let store = DrawArc::new(|| [7u32; WORDS]);
+                store.borrow_mut()[WORDS - 1] = 9;
+                assert_eq!((store.borrow()[0], store.borrow()[WORDS - 1]), (7, 9));
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }
 

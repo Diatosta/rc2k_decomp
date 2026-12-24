@@ -58,6 +58,9 @@ otherwise by the program's own software rasteriser, which needs no GPU at all.
 Windows itself. The program's first thread reserves 8 MiB of stack (what Linux gives; Windows gives
 1 MiB unless the executable asks), so the deep menu and drawing frames of the busier pages fit.
 
+**Phones.** iOS gives the game's thread 1 MiB of stack and Android about as much, whatever the program asks, so a
+large record is never made on it: `memory::session::DrawArc` makes one on a thread with room.
+
 **Linux.** The installer puts the game in `~/.local/share/rally-championship` and its menu
 entries in `~/.local/share/applications`. The game's files are named the Windows way (mixed
 capitals, backslashes in paths); the program finds them without regard to case, so nothing

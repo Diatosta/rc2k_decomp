@@ -133,6 +133,37 @@ Windows `SDL3.dll`) into the folder that holds `files` and `var` and start it th
 original's saved games, replays, best times and options are read as they are; see
 [Options files](Options-files) for how the options are brought over.
 
+## Updating the game
+
+Close the game first. The saved games, the options and the mods stay.
+
+| System | What to do |
+| --- | --- |
+| Windows | Copy the new `rc2k.exe` and `SDL3.dll` over the ones in the game's folder |
+| Linux, Steam Deck | Copy the new `rc2k` over the one in the game's folder |
+| macOS | [Below](#updating-on-macos): **do not drag the new application over an installed one** |
+| Anbernic RG34XXSP | [Its section](#anbernic-rg34xxsp-knulli) |
+| iPhone, iPad | [Updating on iOS](iOS#updating) |
+
+### Updating on macOS
+
+The installed application holds the game's data (`Contents/Resources/files`). Putting the new application
+in its place deletes that data, and the game must then be installed again from the CD's files. Replace only the program
+inside it. With the new `Rally Championship.app` in Downloads, in Terminal:
+
+```sh
+APP="/Applications/Rally Championship.app"
+cp "$HOME/Downloads/Rally Championship.app/Contents/MacOS/rc2k" "$APP/Contents/MacOS/rc2k"
+xattr -dr com.apple.quarantine "$APP"
+codesign --force --deep --sign - "$APP"
+```
+
+- Make a copy of the installed application first: these steps have not been tried on a Mac yet.
+- When the game was installed for one user only, the application is in `~/Applications`: use
+  `APP="$HOME/Applications/Rally Championship.app"`.
+- macOS may ask to let Terminal change applications (System Settings, Privacy & Security, App Management).
+- An application kept in the game's folder, beside `files` and `var`, holds no data: replace it whole.
+
 ## Removing the game
 
 Use "Uninstall Rally". It starts the installed program with the switch `-u`, which asks
