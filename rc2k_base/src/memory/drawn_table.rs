@@ -18,7 +18,7 @@ impl<T> Clone for DrawnTable<'_, T> {
 
 impl<T> Copy for DrawnTable<'_, T> {}
 
-impl<T> DrawnTable<'_, T> {
+impl<T: Send + Sync + 'static> DrawnTable<'_, T> {
     /// `f` on the table as it stands (a short read: nothing in `f` may write the store).
     pub fn read<R>(self, f: impl FnOnce(&T) -> R) -> R {
         match self {
@@ -28,7 +28,7 @@ impl<T> DrawnTable<'_, T> {
     }
 }
 
-impl<'a, T> DrawnTable<'a, T> {
+impl<'a, T: Send + Sync + 'static> DrawnTable<'a, T> {
     /// The table for a short read (the store's own, on the game's thread, must not be written
     /// while the guard lives).
     pub fn borrow(self) -> TableGuard<'a, T> {
