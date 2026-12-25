@@ -504,7 +504,8 @@ const fn credit_car_kinds() -> [u32; 23] {
     out
 }
 
-/// The names of the number textures, 48 characters for each of the 32 car kinds.
+/// The rev counter's picture for each 250 revolutions of the engine, 48 characters for each of the 32
+/// car kinds: '0' alone for a car whose dashboard has one dial picture and a needle.
 const NUMBER_NAMES: [&[u8; 48]; 32] = [
     b"00000000000011112222333344445566789abcdddddddddd",
     b"00001111222233334444555566778899aabbbbbbbbbbdddd",
@@ -530,7 +531,7 @@ const NUMBER_NAMES: [&[u8; 48]; 32] = [
     b"000000000000000000000000000000000000000000000000",
     b"000000000000000000000000000000000000000000000000",
     b"00000000000011112222333344445566789abcdddddddddd",
-    b"00000000000011112222333344445566789abcdddddddddd",
+    b"000000000000000000000000000000000000000000000000",
     b"00000000000011112222333344445566789abcdddddddddd",
     b"00000000000011112222333344445566789abcdddddddddd",
     b"00000000000011112222333344445566789abcdddddddddd",

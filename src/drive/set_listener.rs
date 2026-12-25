@@ -25,10 +25,10 @@ fn figures(race: &Race, net_race: Option<NetRace>, viewed: u32) -> Result<[i32; 
     rc2k_core::drive::sharing::check_light_record(n)?;
     let mut out = [0i32; 6];
     for (k, o) in out.iter_mut().enumerate() {
-        // The car file's light record's `axles[5 + k]`.
+        // The windscreen's two corners.
         *o = listener::light_figure(
             race.light_records()
-                .read(|l| l.records[n as usize].axles[5 + k]),
+                .read(|l| l.records[n as usize].windscreen.as_flattened()[k]),
         )?;
     }
     Ok(out)

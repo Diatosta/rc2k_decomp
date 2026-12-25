@@ -59,7 +59,7 @@ title cannot be changed. A spec key that is not in the table is refused.
 
 | Field | Values | What it is |
 | --- | --- | --- |
-| `has_views` | true or false | the car has the camera views of a car (the game's cars 22 to 32 have none) |
+| `has_views` | true or false | the car has the camera views of a car (the game's cars 23 and 25 to 32 have none) |
 | `gets_mud` | true or false | mud gathers on it |
 | `hit_sounds` | true or false | its hits sound |
 | `shows_parts` | true or false | its parts show (and so can fall off) |
@@ -73,7 +73,7 @@ name ([Running and options](Running-and-options)).
 
 | `NN` | Car | `NN` | Car | `NN` | Car |
 | --- | --- | --- | --- | --- | --- |
-| 00 | Renault Maxi Megane | 12 | Honda Civic | 24 | MF Boyota |
+| 00 | Renault Maxi Megane | 12 | Honda Civic | 24 | MF Boyota (MF Hothatch in the menus) |
 | 01 | Vauxhall Astra | 13 | Nissan Micra | 25 | Pug 309 |
 | 02 | Seat Cordoba | 14 | Peugeot 206 | 26 | Skip |
 | 03 | Hyundai Coupe | 15 | Ford Escort RS2000 | 27 | Potato |

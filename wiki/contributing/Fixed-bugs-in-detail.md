@@ -15,6 +15,15 @@ A new entry goes at the top here, with one row in its group on [Fixed bugs](Fixe
 
 ---
 
+## The Seat Cordoba lost its roll cage instead of its rear bumper
+
+*Fixed*: 2026-12-25.
+
+- **What**: each car's record names which group of its model's faces is which part. The Seat Cordoba's names group 16 (`0x10`) as its rear bumper; in the car's model that group is the roll cage inside the cabin, and the rear bumper is group 17 (`0x11`). The other 22 cars whose records name a rear bumper name the right group.
+- **In game**: when the Cordoba's rear bumper broke, the bumper stayed on the car and the roll cage went from the cabin.
+- **Seen or read**: reported from play; the groups measured in the car's model.
+- **Fix**: the record names group 17 (`src/race/light_records_store.rs`). A part that has come off touches no car, so races and their replays drive as before; a replay recorded earlier shows the bumper come off where the cage went. The Blender add-on's table of the game's cars has the same number put right.
+
 ## A damaged part broke off when a frame was drawn, not by the steps
 
 *Fixed*: 2026-12-22.

@@ -33,7 +33,7 @@ part of the body):
 | `bonnet` | 8 | comes off | no |
 | `rear_bumper` | 9 | comes off | no |
 | `spoiler` | 10 | comes off | no |
-| `lamps` | 11 | the lamp unit, comes off | no |
+| `lamps` | 11 | the night lamps on the bonnet: drawn only on night stages, come off | no |
 | `mirror_a`, `mirror_b` | 12, 13 | the mirrors, come off; drawn from inside | no |
 | `hull` | | the collision points (see below) | no |
 

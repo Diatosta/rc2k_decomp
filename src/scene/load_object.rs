@@ -31,6 +31,7 @@ use crate::scene::list_object_textures::list_object_textures;
 use crate::scene::measure_object::measure_object;
 use crate::scene::objects::{FACES, FILE_ROOM, SLOTS};
 use crate::scene::set_object_file_names::set_object_file_names;
+use rc2k_core::race::car_model::GroupWord;
 use rc2k_core::scene::object_shape::{ALL_GROUPS, NO_GROUP};
 use rc2k_core::scene::object_shape::{
     PARTS, Parsed, ShapeRequest, car_masks, first_part_slots, parse_shape,
@@ -40,9 +41,19 @@ use rc2k_core::scene::objects::{Measures, measure};
 // ---- game data ----
 
 const KNOWN_KINDS: u32 = 0x22;
-/// Where each part's group number is in the kind's light record.
-const GROUPS: [u32; PARTS] = [
-    0x00, 0x04, 0x08, 0x0C, 0x14, 0x34, 0x38, 0x2C, 0x30, 0x28, 0x3C,
+/// Each part's word of the kind's light record.
+const GROUPS: [GroupWord; PARTS] = [
+    GroupWord::WheelFrontLeft,
+    GroupWord::WheelFrontRight,
+    GroupWord::WheelRearLeft,
+    GroupWord::WheelRearRight,
+    GroupWord::NightLamps,
+    GroupWord::FrontBumper,
+    GroupWord::RearBumper,
+    GroupWord::MirrorA,
+    GroupWord::MirrorB,
+    GroupWord::Bonnet,
+    GroupWord::Spoiler,
 ];
 /// The first slot a car's object is loaded into is 0x50; a car has 0x14 slots.
 const FIRST_CAR_SLOT: u32 = 0x50;
@@ -195,10 +206,10 @@ pub fn load_object(
     // The kind's light record, from its groups; a kind none of the known ones takes the place
     // after the 34 records, which reads on into the gear figures (`group_at`).
     let mut groups = [NO_GROUP; PARTS];
-    for (group, &offset) in groups.iter_mut().zip(&GROUPS) {
+    for (group, &word) in groups.iter_mut().zip(&GROUPS) {
         *group = race
             .light_records()
-            .group_at(&race.physics.gear(), known, offset)?;
+            .group_at(&race.physics.gear(), known, word)?;
     }
     let masks = car_masks(groups, known);
     let (car, part) = (

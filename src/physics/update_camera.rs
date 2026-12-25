@@ -39,6 +39,7 @@ use crate::physics::flow::{ZERO_BITS as ZERO, hold_high, hold_low, hold_low_bits
 use crate::physics::step_families::CameraInputs;
 use crate::physics::tables_store::PhysicsTables;
 use crate::race::groups_store::ViewAndRecords;
+use crate::race::light_records_store::Eyes;
 use crate::race::numbers_store::Numbers;
 use crate::race::view_vars_store::ViewVars;
 
@@ -121,21 +122,20 @@ pub fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     // The light record of the car's model (a model one past the 34 would read on into the gear
     // figures: refused).
     let model = crate::race::active_cars::shape_of(kind);
-    let head = c
+    let eyes = c
         .light_records
-        .read(|records| records.record(model).map(|record| record.head))
+        .read(|records| records.record(model).map(|record| record.eyes))
         .ok_or(crate::errors::BadInput(
             "a car kind past the 34 light records",
         ))?;
-    set_view_focus_points(&c.tables.borrow(), c.numbers, c.view_records, &head);
+    set_view_focus_points(&c.tables.borrow(), c.numbers, c.view_records, &eyes);
     {
         let mut records = c.view_records.borrow_mut();
         // The first figure is written, then overwritten by the second, as in the original.
-        ViewVars::record_mut(&mut records, 3).angles[0] = head[3];
-        ViewVars::record_mut(&mut records, 3).angles[0] = head[7];
+        ViewVars::record_mut(&mut records, 3).angles[0] = eyes.driver_tilt;
+        ViewVars::record_mut(&mut records, 3).angles[0] = eyes.interior_tilt;
         if !camera_view::keeps_light_figure(kind, || c.kind_tables.kind_has_views[kind as usize]) {
-            ViewVars::record_mut(&mut records, 1).focus[2] =
-                crate::math::x87::loaded(head[10]).to_bits();
+            ViewVars::record_mut(&mut records, 1).focus[2] = eyes.plain_bonnet_ahead.to_bits();
         }
     }
     if !car.camera_switch_active
@@ -277,34 +277,33 @@ fn set_focus(view_records: &DrawArc<ViewAndRecords>, record: usize, axis: usize,
     ViewVars::record_mut(&mut view_records.borrow_mut(), record).focus[axis] = st(value);
 }
 
-/// The focus points of the view records 1 to 3 from the whole-number words `d`: records 2 and 3
-/// take three words over 65536 (the second less the camera drop), record 1 the float at `d[9]`
-/// and `d[8]` over 65536.
+/// The focus points of the view records 1 to 3 (the bonnet's, the driver's and the interior view)
+/// from the model's eyes, their heights less the camera drop but for the bonnet's.
 fn set_view_focus_points(
     tables: &PhysicsTables,
     numbers: &Numbers,
     view_records: &DrawArc<ViewAndRecords>,
-    d: &[u32; 11],
+    eyes: &Eyes,
 ) {
     let over_65536 = |word: u32| int(word as i32) * numbers.one_over_65536.ld();
-    set_focus(view_records, 2, 0, over_65536(d[0]));
+    set_focus(view_records, 2, 0, over_65536(eyes.driver[0]));
     set_focus(
         view_records,
         2,
         1,
-        over_65536(d[1]) - tables.camera_drop.ld(),
+        over_65536(eyes.driver[1]) - tables.camera_drop.ld(),
     );
-    set_focus(view_records, 2, 2, over_65536(d[2]));
-    set_focus(view_records, 3, 0, over_65536(d[4]));
+    set_focus(view_records, 2, 2, over_65536(eyes.driver[2]));
+    set_focus(view_records, 3, 0, over_65536(eyes.interior[0]));
     set_focus(
         view_records,
         3,
         1,
-        over_65536(d[5]) - tables.camera_drop.ld(),
+        over_65536(eyes.interior[1]) - tables.camera_drop.ld(),
     );
-    set_focus(view_records, 3, 2, over_65536(d[6]));
-    set_focus(view_records, 1, 1, ld(d[9]));
-    set_focus(view_records, 1, 2, over_65536(d[8]));
+    set_focus(view_records, 3, 2, over_65536(eyes.interior[2]));
+    set_focus(view_records, 1, 1, ld(eyes.bonnet_height));
+    set_focus(view_records, 1, 2, over_65536(eyes.bonnet_ahead));
 }
 
 /// The camera switch's share: the clock's step into it over the switch's length.

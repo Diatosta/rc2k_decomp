@@ -335,6 +335,9 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 
 ## Racing and the HUD
 
+- The **MF Hothatch**, a car the cheats give, has its **driver and interior views** like the other rally cars, with
+  its wipers, its rain on the windscreen and its rev counter working. The original has everything for them in the
+  car's model and files but left the views off.
 - The **tyre change's** title and prompt are drawn at the font's own spacing, centred, with the
   button's picture on a pad; the second player's too in split screen.
 - The **pause binding** (a button on a pad and a key on the keyboard) asks the same "leave?"

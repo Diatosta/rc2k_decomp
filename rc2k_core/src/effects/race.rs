@@ -12,8 +12,9 @@ pub const ROW_LEN: usize = 0x134;
 /// The stages' records.
 pub(crate) const STAGE_RECORDS: u32 = 0x34;
 
-/// The groups of a kind's row (counted from the row's first group) the record's `slot_kinds` (its
-/// first seven) are set from.
+/// The groups of a kind's row (counted from the row's first group, the night lamps') the record's
+/// `slot_kinds` (its first seven) are set from: the night lamps, the front and the rear bumper, the two
+/// mirrors, the bonnet and the spoiler (`race::car_model::GroupWord`).
 pub const SLOT_KIND_GROUPS: [usize; 7] = [0, 8, 9, 6, 7, 5, 10];
 /// The seventeen numbers of the record's `kinds`.
 pub(crate) const FIXED: [u32; 17] = [

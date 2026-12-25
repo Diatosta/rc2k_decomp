@@ -11,14 +11,13 @@ use crate::scene::matrix::{
 };
 
 /// The five axle values (`rc2k_core::race::car_parts::axles`) from the model's record
-/// (`light_records.records[0].axles[0]` .. of its 0x134-byte record) and the lift.
+/// (`LightRecord::axles`) and the lift.
 fn axles(race: &Race, model: u32) -> Result<Option<[u32; 5]>, BadInput> {
     let axles = race
         .light_records()
-        .read(|l| l.record(model).map(|record| record.axles))
+        .read(|l| l.record(model).map(|record| record.axles.words()))
         .ok_or(BadInput("a car model past the light records"))?;
-    let record: [u32; 5] = std::array::from_fn(|k| axles[k]);
-    Ok(rc2k_core::race::car_parts::axles(record, GROUND_DROP))
+    Ok(rc2k_core::race::car_parts::axles(axles, GROUND_DROP))
 }
 
 /// For a car: `shown_engine_speed` the engine speed (not below `idle_engine_speed`); the switch

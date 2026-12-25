@@ -52,6 +52,20 @@ pub fn table_entry(car: u32) -> usize {
     (car as i32).clamp(0, TABLE_CARS as i32 - 1) as usize
 }
 
+/// The MF Boyota's file number, and the number its windscreen's files have (the rain's and the
+/// wipers' masks, the wipers' paths): the place it had among the cars before the game came out.
+const BOYOTA: u32 = 24;
+const BOYOTA_WINDSCREEN: u32 = 6;
+
+/// The number of a car's windscreen files, from its file number.
+pub fn windscreen_number(file_number: u32) -> u32 {
+    if file_number == BOYOTA {
+        BOYOTA_WINDSCREEN
+    } else {
+        file_number
+    }
+}
+
 /// The kinds the kind tables hold.
 pub const KINDS: u32 = 0x17;
 

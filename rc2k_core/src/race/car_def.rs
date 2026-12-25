@@ -852,8 +852,11 @@ mod tests {
 
     #[test]
     fn the_original_cars_keep_the_kind_tables_bit_for_bit() {
-        let cars = original_cars();
+        let mut cars = original_cars();
         assert_eq!(cars.len(), CARS);
+        // But for the MF Boyota's inside views, which the original left off.
+        assert_eq!(cars[24].kinds.has_views, 1);
+        cars[24].kinds.has_views = 0;
         let hash = fnv(cars.iter().flat_map(|c| c.kinds.words()));
         assert_eq!(hash, 0x274a_59d7_8b87_8285);
     }
