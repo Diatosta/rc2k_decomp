@@ -79,7 +79,7 @@ pub enum Role {
     Bonnet,
     RearBumper,
     Spoiler,
-    /// The front lamp unit.
+    /// The night lamps on the bonnet: drawn, and able to come off, only where it is night.
     Lamps,
     MirrorA,
     MirrorB,
@@ -308,7 +308,7 @@ impl OwnModel {
 }
 
 /// The nineteen group words of a light record for the standard numbering: the four wheels, the
-/// windows, the front bumper, four wiper groups (none), the bonnet, the two mirrors, the lamps, the
+/// windows, the night lamps, four wiper groups (none), the bonnet, the two mirrors, the front bumper, the
 /// rear bumper, the spoiler, then the masks of the groups drawn far, from inside and from the bonnet.
 pub fn group_words() -> [u32; 19] {
     let g = Role::group;
@@ -320,7 +320,7 @@ pub fn group_words() -> [u32; 19] {
         g(Role::WheelRearLeft),
         g(Role::WheelRearRight),
         g(Role::Windows),
-        g(Role::FrontBumper),
+        g(Role::Lamps),
         NO_GROUP,
         NO_GROUP,
         NO_GROUP,
@@ -328,7 +328,7 @@ pub fn group_words() -> [u32; 19] {
         g(Role::Bonnet),
         g(Role::MirrorA),
         g(Role::MirrorB),
-        g(Role::Lamps),
+        g(Role::FrontBumper),
         g(Role::RearBumper),
         g(Role::Spoiler),
         far,
@@ -630,7 +630,8 @@ mod tests {
         assert_eq!(check_files(&spec, &body(), None, &hull), Ok(()));
         assert_eq!(spec.axle_words(), [1300, 1200, 605, 300, 300]);
         let words = group_words();
-        assert_eq!(words[0..6], [3, 4, 5, 6, 2, 7]);
+        assert_eq!(words[0..6], [3, 4, 5, 6, 2, Role::Lamps.group()]);
+        assert_eq!(words[13], Role::FrontBumper.group());
         // No wiper groups; the bonnet view shows the body and the bonnet.
         assert_eq!(words[6..10], [NO_GROUP; 4]);
         assert_eq!(words[18], 1 | 1 << 8);

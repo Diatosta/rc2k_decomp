@@ -346,9 +346,8 @@ const FIRST_RECORDS: [([u32; 11], [u32; 11], [u32; 19]); 34] = [
             0x4CF, 0x51D, 0x274, 0x12C, 0x1F4, 0x1F0, 0x51D, 0x70, 0x2A7, 0x37D, 0x2CD,
         ],
         [
-            0xC, 0xD, 0xB, 0xE, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
-            0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
-            0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+            0xC, 0xD, 0xB, 0xE, 4, 0xFFFFFFFF, 0x17, 0x18, 0x1D, 0x1E, 0xFFFFFFFF, 0xFFFFFFFF,
+            0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0x6E658642, 0x40,
         ],
     ),
     (
@@ -655,7 +654,11 @@ mod tests {
         for (car, record) in records.records[..CARS_WITH_PARTS].iter().enumerate() {
             for part in [5, 10, 11, 12, 13, 14, 15] {
                 let group = record.groups[part];
-                assert_ne!(record.groups[FAR_GROUPS] >> group & 1, 0, "car {car}, part {part}");
+                assert_ne!(
+                    record.groups[FAR_GROUPS] >> group & 1,
+                    0,
+                    "car {car}, part {part}"
+                );
             }
         }
         assert_eq!(records.records[2].groups[14], 0x11);

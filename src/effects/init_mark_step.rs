@@ -58,10 +58,10 @@ pub fn init_mark_step(
         // The one object the effects' shapes are made from: the player's car (the first car,
         // not a joined machine's).
         let own = race.shared.own_car_number(net.race_slot.get()) as u32;
-        let file = crate::race::mud::car_file_number(
+        let file = rc2k_core::race::cars::windscreen_number(crate::race::mud::car_file_number(
             race.kind_tables(),
             race.shared.own_car(net.race_slot.get()).car_kind,
-        );
+        ));
         {
             let mut settings = race.effects_settings_mut();
             settings.cars_copy = race.shared.view().race_cars;

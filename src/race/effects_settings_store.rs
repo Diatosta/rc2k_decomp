@@ -215,7 +215,7 @@ pub struct EffectsSettings {
     pub engine_speed_copy: f32,
     /// The viewed car's `engine_speed_scaled` (float), copied by `drive::set_listener`.
     pub engine_speed_scaled_copy: f32,
-    /// The work car's file number (`effects::init_mark_step`). The effects' marks kind
+    /// The number of the work car's windscreen files (`effects::init_mark_step`). The effects' marks kind
     /// (`effects::init_marks` refuses 0x22 or more).
     pub mark_car_file_number: u32,
     /// ..: the viewed car's `position` (three whole numbers) as floats

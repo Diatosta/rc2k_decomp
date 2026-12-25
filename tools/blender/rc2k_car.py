@@ -302,8 +302,8 @@ GAME_CARS = [
     (1264, 570, 570, 571, (9, 7, 8, 31, 6, 1, 16, 17, 29, 30, 10, 15, 14, 13, 11, 12), (0x8000FFE6, 0xE3F8C01C), (-24064, 70656, -13056), (0, 71168, -32256)),  # car 33
 ]
 # The parts the game's car records name a group for, in the records' order; a wiper's group is body to a mod car.
-GAME_ROLES = ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "windows", "front_bumper", "body", "body", "body", "body",
-              "bonnet", "mirror_a", "mirror_b", "lamps", "rear_bumper", "spoiler"]
+GAME_ROLES = ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "windows", "lamps", "body", "body", "body", "body",
+              "bonnet", "mirror_a", "mirror_b", "front_bumper", "rear_bumper", "spoiler"]
 GAME_PICTURES = 8
 
 
