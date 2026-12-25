@@ -126,6 +126,9 @@ stage Mod Track, the others are the [sample mods](Sample-mods).
 
 `sample_rally` and `championship_sample` need `sample_track`: add that one first. More on [Mods](Mods).
 
+`rc2k_blender-<version>.zip`, beside them, is not a mod: it is the add-on for making cars and models in Blender
+([Installing the Blender extension](Adding-models-and-pictures#installing-the-blender-extension)).
+
 ## Using an existing installation of the original
 
 An installed copy of the original game works without the installer. Put the program (and on

@@ -15,8 +15,8 @@ Scripting workspace's text editor.
 
 ## Start from a sample
 
-1. Install the add-ons as one Blender extension: `python3 tools/blender/build_extension.py` writes
-   `dist/rc2k_blender-1.0.0.zip`; in Blender (4.2 or later, tested with 5.3) Edit > Preferences > Get Extensions, the
+1. Install the add-ons as one Blender extension: get `rc2k_blender-<version>.zip` from the game's release page (or
+   make it in `dist/` with `python3 tools/blender/build_extension.py`); in Blender (4.2 or later, tested with 5.3) Edit > Preferences > Get Extensions, the
    arrow menu at the top right > Install from Disk, and choose the zip.
 2. Open the sample, save it under your own name, and change the meshes, pictures and properties. Keep the names'
    roles (`body`, `wheel_fl`, ...) and the axes (metres, the ground at z = 0, the car's front towards -Y).
