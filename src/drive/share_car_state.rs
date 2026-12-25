@@ -62,10 +62,10 @@ macro_rules! blk {
 
 /// The light record's (record field, light record field) moves.
 const LIGHT_MOVES: [(RecordWord, LightField); 4] = [
-    (|o| &mut o.axles[2], |l| &l.axles[2]),
-    (|o| &mut o.axles[3], |l| &l.axles[3]),
-    (|o| &mut o.axles[0], |l| &l.axles[0]),
-    (|o| &mut o.axles[1], |l| &l.axles[1]),
+    (|o| &mut o.axles[2], |l| &l.axles.track),
+    (|o| &mut o.axles[3], |l| &l.axles.height),
+    (|o| &mut o.axles[0], |l| &l.axles.front),
+    (|o| &mut o.axles[1], |l| &l.axles.rear),
 ];
 
 /// (record field, block field) moves after the light record: the four wheels' flags, second

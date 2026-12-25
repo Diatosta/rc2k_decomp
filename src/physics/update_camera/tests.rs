@@ -102,13 +102,18 @@ fn blocks() -> Vec<Block> {
                     &race().shared.physics_tables(),
                     &crate::test_support::race_places::numbers(),
                     &race().frame.view_and_records,
-                    &core::array::from_fn(|k| {
-                        if k < 10 {
-                            crate::math::x87_mem::Base::dword(a[0], 4 * k)
-                        } else {
-                            0
+                    &{
+                        let word = |k: usize| crate::math::x87_mem::Base::dword(a[0], 4 * k);
+                        Eyes {
+                            driver: [word(0), word(1), word(2)],
+                            driver_tilt: word(3),
+                            interior: [word(4), word(5), word(6)],
+                            interior_tilt: word(7),
+                            bonnet_ahead: word(8),
+                            bonnet_height: f32::from_bits(word(9)),
+                            plain_bonnet_ahead: 0.0,
                         }
-                    }),
+                    },
                 );
             },
         },

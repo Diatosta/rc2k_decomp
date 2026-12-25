@@ -14,6 +14,7 @@ use crate::race::work_store::RaceWorkReads;
 use crate::scene::draw_described_object::{DescribedMatrix, Description};
 use crate::scene::matrix::{Matrix, product};
 use crate::scene::view_matrices::ViewMatrices;
+use rc2k_core::race::car_model::GroupWord;
 use rc2k_core::scene::lamps::LightKind;
 use rc2k_core::scene::object_shape::NO_GROUP;
 
@@ -126,21 +127,16 @@ pub fn car_number_textures(
     Ok(())
 }
 
-/// The group number at byte `offset` of model `model`'s groups.
-fn model_field(lights: LightRecordsRef<'_>, model: u32, offset: u32) -> Result<u32, BadInput> {
+/// A part's group, or a view's groups, of model `model`.
+fn model_field(lights: LightRecordsRef<'_>, model: u32, word: GroupWord) -> Result<u32, BadInput> {
     lights
-        .read(|l| {
-            l.record(model)
-                .and_then(|record| record.groups.get((offset / 4) as usize))
-                .copied()
-        })
+        .of_model(model, |record| record.group(word))
         .ok_or(BadInput("a model's record"))
 }
 
-/// The model's bit at byte `offset` of its groups
-/// (`light_records.records[0].groups[0]` ..): 1 << it, 0 for no group.
-fn model_bit(lights: LightRecordsRef<'_>, model: u32, offset: u32) -> Result<u32, BadInput> {
-    let c = model_field(lights, model, offset)?;
+/// The mask of a part's group of model `model`: 0 for no group.
+fn model_bit(lights: LightRecordsRef<'_>, model: u32, word: GroupWord) -> Result<u32, BadInput> {
+    let c = model_field(lights, model, word)?;
     Ok(if c == NO_GROUP { 0 } else { 1u32 << (c & 31) })
 }
 
@@ -153,18 +149,30 @@ fn with_bit(value: u32, bit: u32) -> u32 {
     value | 1u32 << (bit & 31)
 }
 
-/// A mask slot of the view's group masks (`CarDrawState::group_masks`) and the index into the
-/// model's `groups` whose bit it takes, in the order they are set.
-const BODY_GROUPS: [(usize, usize); 5] = [(0, 0), (1, 1), (2, 2), (3, 3), (6, 5)];
+/// A mask slot of the view's group masks (`CarDrawState::group_masks`) and the part of the model
+/// whose bit it takes, in the order they are set.
+const FIRST_PARTS: [(usize, GroupWord); 5] = [
+    (0, GroupWord::WheelFrontLeft),
+    (1, GroupWord::WheelFrontRight),
+    (2, GroupWord::WheelRearLeft),
+    (3, GroupWord::WheelRearRight),
+    (6, GroupWord::NightLamps),
+];
 
-/// The mask slot of the lamps and the model's group they come from.
-const LAMPS: (usize, usize) = (9, 0xD);
+/// The front bumper's mask slot.
+const FRONT_BUMPER_SLOT: usize = 9;
 
-/// Models whose lamp mask gets extra bits, and the bits.
-const EXTRA_LAMP_BITS: [(&[u32], u32); 2] = [(&[4, 7], 0x600_0000), (&[0xD], 0x300_0000)];
+/// Models whose front bumper is more groups than the record names, and those groups' bits.
+const EXTRA_BUMPER_BITS: [(&[u32], u32); 2] = [(&[4, 7], 0x600_0000), (&[0xD], 0x300_0000)];
 
-/// The mask slots set after the lamps, as `BODY_GROUPS`.
-const OTHER_GROUPS: [(usize, usize); 5] = [(10, 0xE), (7, 0xB), (8, 0xC), (11, 0xA), (12, 0xF)];
+/// The mask slots set after the front bumper's, as `FIRST_PARTS`.
+const OTHER_PARTS: [(usize, GroupWord); 5] = [
+    (10, GroupWord::RearBumper),
+    (7, GroupWord::MirrorA),
+    (8, GroupWord::MirrorB),
+    (11, GroupWord::Bonnet),
+    (12, GroupWord::Spoiler),
+];
 
 /// A part's switch bit (`parts_present`): when it is clear the part's group, in this mask slot, is
 /// not shown.
@@ -184,22 +192,21 @@ fn set_group_masks(
     cars: &CarDrawState,
     model: u32,
 ) -> Result<(), BadInput> {
-    for (to, group) in BODY_GROUPS {
-        let bit = model_bit(lights, model, group as u32 * 4)?;
+    for (to, part) in FIRST_PARTS {
+        let bit = model_bit(lights, model, part)?;
         cars.borrow_mut().group_masks[to] = bit;
     }
-    let (slot, group) = LAMPS;
-    let mut lamps = model_bit(lights, model, group as u32 * 4)?;
-    if lamps != 0 {
-        for (models, bits) in EXTRA_LAMP_BITS {
+    let mut bumper = model_bit(lights, model, GroupWord::FrontBumper)?;
+    if bumper != 0 {
+        for (models, bits) in EXTRA_BUMPER_BITS {
             if models.contains(&model) {
-                lamps |= bits;
+                bumper |= bits;
             }
         }
     }
-    cars.borrow_mut().group_masks[slot] = lamps;
-    for (to, group) in OTHER_GROUPS {
-        let bit = model_bit(lights, model, group as u32 * 4)?;
+    cars.borrow_mut().group_masks[FRONT_BUMPER_SLOT] = bumper;
+    for (to, part) in OTHER_PARTS {
+        let bit = model_bit(lights, model, part)?;
         cars.borrow_mut().group_masks[to] = bit;
     }
     Ok(())
@@ -255,8 +262,8 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
     let switches = ctx.reads.frame_cars.car(car)?.parts_present;
     let shown = shown_groups(&ctx.view.cars.borrow().group_masks, switches);
     ctx.view.cars.borrow_mut().shown_groups = shown;
-    let field = |offset: u32| model_field(ctx.reads.light_records, model, offset);
-    ctx.view.face.borrow_mut().faded_bits = field(0x10)?;
+    let field = |word: GroupWord| model_field(ctx.reads.light_records, model, word);
+    ctx.view.face.borrow_mut().faded_bits = field(GroupWord::Windows)?;
     let masks = ctx.view.cars.borrow().group_masks;
     ctx.view.cars.borrow_mut().group_masks[4] = u32::MAX
         .wrapping_sub(masks[0])
@@ -264,23 +271,23 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
         .wrapping_sub(masks[2])
         .wrapping_sub(masks[3]);
     ctx.view.cars.borrow_mut().car_draw_kept = 0x210_0000;
-    for (to, offset) in [
-        (13usize, 0x18u32),
-        (14, 0x1C),
-        (15, 0x20),
-        (16, 0x24),
-        (17, 0x14),
+    for (to, word) in [
+        (13, GroupWord::WiperRight),
+        (14, GroupWord::WiperLeft),
+        (15, GroupWord::InsideWiperA),
+        (16, GroupWord::InsideWiperB),
+        (17, GroupWord::NightLamps),
     ] {
-        ctx.view.cars.borrow_mut().group_masks[to] = field(offset)?;
+        ctx.view.cars.borrow_mut().group_masks[to] = field(word)?;
     }
     let state = ctx.view.cars.borrow().state_of(car)?;
     let bit = ctx.view.cars.borrow().group_masks[17];
     ctx.view.cars.borrow_mut().group_mask = u32::MAX;
     if state & 2 != 0 {
-        ctx.view.cars.borrow_mut().group_mask = with_bit(field(0x48)?, bit);
+        ctx.view.cars.borrow_mut().group_mask = with_bit(field(GroupWord::BonnetGroups)?, bit);
     }
     if state & 4 != 0 {
-        ctx.view.cars.borrow_mut().group_mask = with_bit(field(0x44)?, bit);
+        ctx.view.cars.borrow_mut().group_mask = with_bit(field(GroupWord::InsideGroups)?, bit);
     }
     ctx.view.cars.borrow_mut().car_nearness = ctx.reads.numbers.zero.get();
     let mut stage = ctx.view.state.borrow().view_car_stage;
@@ -309,7 +316,7 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
         // when `and` writes the same record.
         let masks = ctx.view.cars.borrow().group_masks;
         if !below(depth, 0x14_0000) {
-            and(with_bit(field(0x40)?, bit));
+            and(with_bit(field(GroupWord::FarGroups)?, bit));
             for var in [13usize, 14, 15, 16] {
                 and(!(1u32 << (masks[var] & 31)));
             }
@@ -330,7 +337,7 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
     ctx.view.cars.borrow_mut().car_draw_word = fade_alpha;
     if state & 0x100 != 0 {
         if state & 6 == 0 {
-            and(with_bit(field(0x40)?, bit));
+            and(with_bit(field(GroupWord::FarGroups)?, bit));
         }
         fade_alpha = 0xF0;
     }

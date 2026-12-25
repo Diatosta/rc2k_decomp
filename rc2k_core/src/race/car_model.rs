@@ -307,34 +307,69 @@ impl OwnModel {
     }
 }
 
-/// The nineteen group words of a light record for the standard numbering: the four wheels, the
-/// windows, the night lamps, four wiper groups (none), the bonnet, the two mirrors, the front bumper, the
-/// rear bumper, the spoiler, then the masks of the groups drawn far, from inside and from the bonnet.
-pub fn group_words() -> [u32; 19] {
-    let g = Role::group;
-    let bit = |roles: &[Role]| roles.iter().fold(0u32, |m, &r| m | 1 << g(r));
-    let far = (0..=LAST_GROUP).fold(0u32, |m, n| m | 1 << n) & !(1 << g(Role::Interior));
-    [
-        g(Role::WheelFrontLeft),
-        g(Role::WheelFrontRight),
-        g(Role::WheelRearLeft),
-        g(Role::WheelRearRight),
-        g(Role::Windows),
-        g(Role::Lamps),
-        NO_GROUP,
-        NO_GROUP,
-        NO_GROUP,
-        NO_GROUP,
-        g(Role::Bonnet),
-        g(Role::MirrorA),
-        g(Role::MirrorB),
-        g(Role::FrontBumper),
-        g(Role::RearBumper),
-        g(Role::Spoiler),
-        far,
-        bit(&[Role::Body, Role::Interior, Role::MirrorA, Role::MirrorB]),
-        bit(&[Role::Body, Role::Bonnet]),
-    ]
+/// The words of a light record's groups, in their order: the group of the model's faces each part is (or
+/// `NO_GROUP`: the car has no such part, or it cannot be told from the rest), then three masks of groups.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(usize)]
+pub enum GroupWord {
+    WheelFrontLeft,
+    WheelFrontRight,
+    WheelRearLeft,
+    WheelRearRight,
+    /// The glass, drawn see-through.
+    Windows,
+    /// The lamps on the bonnet: drawn, and able to come off, only on a night stage.
+    NightLamps,
+    /// The wipers as the outside views show them.
+    WiperRight,
+    WiperLeft,
+    /// The wipers as the driver's and the interior view show them, in place of the other two.
+    InsideWiperA,
+    InsideWiperB,
+    Bonnet,
+    MirrorA,
+    MirrorB,
+    FrontBumper,
+    RearBumper,
+    Spoiler,
+    /// The groups drawn from afar: all but what is inside the car.
+    FarGroups,
+    /// The groups drawn in the driver's and the interior view.
+    InsideGroups,
+    /// The groups drawn in the bonnet view.
+    BonnetGroups,
+}
+
+/// How many words a light record's groups are.
+pub const GROUP_WORDS: usize = GroupWord::BonnetGroups as usize + 1;
+
+/// The group words of a light record for the standard numbering (`Role::group`): no wipers, the far
+/// groups all but the interior.
+pub fn group_words() -> [u32; GROUP_WORDS] {
+    let bit = |roles: &[Role]| roles.iter().fold(0u32, |m, r| m | 1 << r.group());
+    let mut words = [NO_GROUP; GROUP_WORDS];
+    for (word, role) in [
+        (GroupWord::WheelFrontLeft, Role::WheelFrontLeft),
+        (GroupWord::WheelFrontRight, Role::WheelFrontRight),
+        (GroupWord::WheelRearLeft, Role::WheelRearLeft),
+        (GroupWord::WheelRearRight, Role::WheelRearRight),
+        (GroupWord::Windows, Role::Windows),
+        (GroupWord::NightLamps, Role::Lamps),
+        (GroupWord::Bonnet, Role::Bonnet),
+        (GroupWord::MirrorA, Role::MirrorA),
+        (GroupWord::MirrorB, Role::MirrorB),
+        (GroupWord::FrontBumper, Role::FrontBumper),
+        (GroupWord::RearBumper, Role::RearBumper),
+        (GroupWord::Spoiler, Role::Spoiler),
+    ] {
+        words[word as usize] = role.group();
+    }
+    let every_group = (0..=LAST_GROUP).fold(0u32, |m, n| m | 1 << n);
+    words[GroupWord::FarGroups as usize] = every_group & !bit(&[Role::Interior]);
+    words[GroupWord::InsideGroups as usize] =
+        bit(&[Role::Body, Role::Interior, Role::MirrorA, Role::MirrorB]);
+    words[GroupWord::BonnetGroups as usize] = bit(&[Role::Body, Role::Bonnet]);
+    words
 }
 
 // ---- the files ----
@@ -631,7 +666,10 @@ mod tests {
         assert_eq!(spec.axle_words(), [1300, 1200, 605, 300, 300]);
         let words = group_words();
         assert_eq!(words[0..6], [3, 4, 5, 6, 2, Role::Lamps.group()]);
-        assert_eq!(words[13], Role::FrontBumper.group());
+        assert_eq!(
+            words[GroupWord::FrontBumper as usize],
+            Role::FrontBumper.group()
+        );
         // No wiper groups; the bonnet view shows the body and the bonnet.
         assert_eq!(words[6..10], [NO_GROUP; 4]);
         assert_eq!(words[18], 1 | 1 << 8);

@@ -14,19 +14,20 @@ use crate::errors::BadInput;
 use crate::errors::Refused;
 use crate::race::light_records_store::LightRecordsRef;
 use crate::race::owner::Race;
-/// Group `group` of the kind's row: the rows start at the sixth group of a record, and the kind
-/// is held to the 23 records the rows are laid in, so the groups asked (up to the tenth) fall
-/// inside that record's groups.
+use rc2k_core::race::car_model::GroupWord;
+/// Group word `group` of the kind's row: the rows start at a record's night lamps, and the kind is
+/// held to the 23 records the rows are laid in, so the words asked (up to the spoiler's) fall inside
+/// that record's groups.
 fn kind_row_word(records: LightRecordsRef<'_>, kind: i32, group: usize) -> Result<u32, BadInput> {
     use rc2k_core::effects::race;
-    const SIXTH_GROUP: usize = 5;
+    const FIRST: usize = GroupWord::NightLamps as usize;
     records.read(|records| {
         let record = records
             .record((race::kind_row(kind) / race::ROW_LEN) as u32)
             .ok_or(BadInput("a kind's row past the light records"))?;
         record
             .groups
-            .get(SIXTH_GROUP + group)
+            .get(FIRST + group)
             .copied()
             .ok_or(BadInput("a kind's row field past the groups"))
     })
@@ -112,17 +113,12 @@ mod tests {
                 *word = 0x1000 * k as u32 + g as u32;
             }
         }
-        // The records' words in their layout: head, axles, groups, lights.
+        // The records' words in their layout: what comes before the groups (0x58 bytes), the groups, the
+        // lights.
         let laid: Vec<u8> = records
             .records
             .iter()
-            .flat_map(|r| {
-                r.head
-                    .iter()
-                    .chain(&r.axles)
-                    .chain(&r.groups)
-                    .chain(&r.lights)
-            })
+            .flat_map(|r| [0; 0x58 / 4].iter().chain(&r.groups).chain(&r.lights))
             .flat_map(|word| word.to_le_bytes())
             .collect();
         for kind in -3..40 {

@@ -37,6 +37,7 @@ use crate::race::work_store::RaceWorkReads;
 use crate::scene::face_faces_away::face_faces_away;
 use crate::scene::face_list::FaceList;
 use crate::scene::face_sort_key::face_sort_key;
+use rc2k_core::race::car_model::GroupWord;
 use rc2k_core::scene::face_drop_rules::{Face, FaceWorld, dropped, listed_key};
 
 // ---- game data ----
@@ -70,7 +71,7 @@ impl FaceWorld for GameFace<'_> {
         self.0.kind_tables().known_object_kinds[place]
     }
     fn kind_groups(&self, place: usize) -> [u32; 2] {
-        // Groups 6 and 7 of the kind's light record.
+        // The kind's wipers of the outside views.
         self.1.keep(
             self.0
                 .light_records()
@@ -78,8 +79,9 @@ impl FaceWorld for GameFace<'_> {
                     // A car with a model of its own has a record of its own.
                     let record = crate::race::active_cars::own_record_of(place as u32)
                         .unwrap_or(place as u32);
-                    l.record(record)
-                        .map(|record| [record.groups[6], record.groups[7]])
+                    l.record(record).map(|record| {
+                        [GroupWord::WiperRight, GroupWord::WiperLeft].map(|w| record.group(w))
+                    })
                 })
                 .ok_or(crate::errors::BadInput("a kind's record")),
         )
