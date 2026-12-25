@@ -6,7 +6,8 @@
 # (`tools/fetch_sdl3.sh`); Linux with SDL built from source and linked in, so the program
 # needs only the C library. The films are decoded in Rust: no media library is built.
 # The mods are the same for every platform: the `mods` job builds them once and zips each
-# (`tools/mod_zips.sh`); the platforms' builds are made without them (`--no-mods`).
+# (`tools/mod_zips.sh`); the platforms' builds are made without them (`--no-mods`). The same job
+# makes the Blender extension for cars and asset packs (`tools/blender/build_extension.py`).
 # `third_party/` is cached by the SDL script's contents. Ubuntu 24.04, not
 # `ubuntu-latest`: the Linux program needs the glibc it is built against or newer (2.38
 # there; 26.04's 2.43 would leave out most systems in use).
@@ -33,7 +34,8 @@ concurrency:
 
 jobs:
   mods:
-    # The repository's mods with their programs (WebAssembly), each in a zip of its own.
+    # The repository's mods with their programs (WebAssembly), each in a zip of its own, and the
+    # Blender extension's zip.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -51,6 +53,9 @@ jobs:
 
       - name: Zip each mod
         run: tools/mod_zips.sh dist/mods
+
+      - name: Zip the Blender extension
+        run: python3 tools/blender/build_extension.py dist/mods
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -462,7 +467,7 @@ jobs:
           pattern: rc2k-*
           path: builds
 
-      # A zip for each mod already.
+      # Zips already: one for each mod, and the Blender extension's.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: mods-${{ github.sha }}

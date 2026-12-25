@@ -40,7 +40,7 @@ The two Blender samples' sources are Blender files to open and start from, in `t
 what each part is in a Text block, and exported unchanged gives its mod's files ([Making a car](Making-a-car),
 [Adding models and pictures](Adding-models-and-pictures)).
 
-To use them, install the Blender extension that holds both add-ons: `python3 tools/blender/build_extension.py` writes `dist/rc2k_blender-<version>.zip`, and in Blender (4.2 or later) Edit > Preferences > Get Extensions, the arrow menu at the top right > Install from Disk takes the zip.
+To use them, install [the Blender extension](Adding-models-and-pictures#installing-the-blender-extension).
 
 ## Where to start
 

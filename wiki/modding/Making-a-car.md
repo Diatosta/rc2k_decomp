@@ -77,7 +77,7 @@ Racer's). The add-on writes a `title` in `assets.toml` only for a model that has
 
 ## 2. Export
 
-Build the Blender extension with `python3 tools/blender/build_extension.py` (it writes `dist/rc2k_blender-<version>.zip` in the source folder; `dist/` is not committed), then in Blender (4.2 or later; tested with 5.3) open Edit > Preferences > Get Extensions, the arrow menu at the top right > **Install from Disk**, and choose the zip. One extension holds both add-ons (the car's uses the asset pack's). Its permission "files" is the exporter and importer reading and writing the mod's folder; it uses no network. Select the car's meshes (with none
+Install [the Blender extension](Adding-models-and-pictures#installing-the-blender-extension) first. Select the car's meshes (with none
 selected the active collection's meshes are taken) and choose **File > Export > Rally Championship car**; name the file `cars/<id>.toml` inside the mod's folder, `<id>` being
 lower-case letters, digits, `_` and `-`. The add-on checks the limits first and refuses with the reason (a missing
 wheel, a wheel on the wrong side, more than 8 images, too many points). It writes:

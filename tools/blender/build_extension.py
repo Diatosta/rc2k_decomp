@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Builds the installable Blender extension zip of both add-ons (rc2k_assets.py and rc2k_car.py) into
-`<repository>/dist/rc2k_blender-<version>.zip` (`dist/` is not committed). Install it in Blender 4.2 or later:
+`<repository>/dist/rc2k_blender-<version>.zip` (`dist/` is not committed), or into the folder given. Install it in Blender 4.2 or later:
 Preferences > Get Extensions > the arrow menu at the top right > Install from Disk, then choose the zip.
 
-    python3 tools/blender/build_extension.py
+    python3 tools/blender/build_extension.py [out folder]
 
 The zip holds `blender_manifest.toml` and `__init__.py` (from `extension/`) and the two add-on files as they are.
 Run `blender --command extension validate dist/rc2k_blender-<version>.zip` to check it with Blender's own checks.
@@ -11,6 +11,7 @@ Run `blender --command extension validate dist/rc2k_blender-<version>.zip` to ch
 
 import os
 import re
+import sys
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,12 +24,12 @@ FILES = [
 ]
 
 
-def build():
-    """Writes the zip and returns its path."""
+def build(out):
+    """Writes the zip into the folder `out` and returns its path."""
     with open(os.path.join(HERE, "extension", "blender_manifest.toml"), encoding="utf-8") as f:
         version = re.search(r'^version = "([^"]+)"', f.read(), re.M).group(1)
-    os.makedirs(DIST, exist_ok=True)
-    path = os.path.abspath(os.path.join(DIST, "rc2k_blender-%s.zip" % version))
+    os.makedirs(out, exist_ok=True)
+    path = os.path.abspath(os.path.join(out, "rc2k_blender-%s.zip" % version))
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zipped:
         for source, name in FILES:
             # A fixed time keeps the zip the same for the same files.
@@ -41,4 +42,6 @@ def build():
 
 
 if __name__ == "__main__":
-    print(build())
+    if len(sys.argv) > 2:
+        sys.exit(__doc__)
+    print(build(sys.argv[1] if len(sys.argv) == 2 else DIST))
