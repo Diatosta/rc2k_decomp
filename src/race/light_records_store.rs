@@ -63,7 +63,7 @@ const FIRST_RECORDS: [([u32; 11], [u32; 11], [u32; 19]); 34] = [
             0x48D, 0x4F6, 0x26F, 0x12C, 0x1F4, 0x1D9, 0x4EA, 0x50, 0x2A8, 0x34C, 0x2CD,
         ],
         [
-            0x17, 0x15, 0x16, 0x14, 0xB, 0x19, 6, 7, 0x1E, 0x1D, 0x12, 5, 4, 1, 0x10, 0x13,
+            0x17, 0x15, 0x16, 0x14, 0xB, 0x19, 6, 7, 0x1E, 0x1D, 0x12, 5, 4, 1, 0x11, 0x13,
             0x62FE0DFF, 0xFE05B334, 0x40404,
         ],
     ),
@@ -644,6 +644,22 @@ impl LightRecords {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The parts that can come off a car are outside it, so each is among the groups drawn from
+    /// afar; the Seat Cordoba's rear bumper was once its roll cage, which is not.
+    #[test]
+    fn the_parts_that_come_off_are_outside_the_car() {
+        const CARS_WITH_PARTS: usize = 23;
+        const FAR_GROUPS: usize = 16;
+        let records = LightRecords::new();
+        for (car, record) in records.records[..CARS_WITH_PARTS].iter().enumerate() {
+            for part in [5, 10, 11, 12, 13, 14, 15] {
+                let group = record.groups[part];
+                assert_ne!(record.groups[FAR_GROUPS] >> group & 1, 0, "car {car}, part {part}");
+            }
+        }
+        assert_eq!(records.records[2].groups[14], 0x11);
+    }
 
     #[test]
     fn a_record_past_the_last_reads_on_into_the_gear_figures_and_no_further() {
