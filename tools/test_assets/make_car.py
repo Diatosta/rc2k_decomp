@@ -1,5 +1,7 @@
 """Makes the test car mod `rc2k_test_car` and its Blender file: a clearly made-up boxy car (body, cabin, windows, four
-wheels, bumpers, bonnet, spoiler, lamps, mirrors, a hull and a dented shape), from nothing but this script:
+wheels, bumpers, bonnet, spoiler, lamps, mirrors, a hull and a dented shape; the race number and the rally's plate on
+the doors, lamps that light, wheels that blur, glass that cracks, a rev display and the lights' places), from nothing
+but this script:
 
     blender -b --factory-startup --python tools/test_assets/make_car.py -- <folder>/rc2k_test_car [<file>.blend]
 
@@ -22,14 +24,20 @@ from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import car_pictures  # noqa: E402
 import sample_blend  # noqa: E402
 
 SIDE = 256
 CAR_ID = "rc2k_test_car"
+WHEEL_CORNERS, WHEEL_RADIUS, WHEEL_WIDTH = 12, 0.3, 0.22
+# How far a face that lies on another stands off it, metres, and one on that.
+OFF, OFF_TWICE = 0.006, 0.012
+# The game's picture of a cracked window.
+GAME_CRACKS = 1826
 
 MOD_TOML = """id = "rc2k_test_car"
 name = "Test car"
-version = "1.0.0"
+version = "1.1.0"
 author = "rc2k"
 description = "A made-up boxy car with a model of its own (Blender script tools/test_assets/make_car.py): try it in the car choice."
 game = ">= 0.1"
@@ -66,12 +74,40 @@ is fine (wheel_fl.001), and a mesh named none of these is part of the body.
   hull            what the car hits walls with: 2 to 55 points, none lower than 0.14 m (drawn
                   here as wire; the game does not draw it)
 
+THE THINGS THAT CHANGE: a mesh named by a look is drawn only while the car shows that look. They are in the
+collections numbers, lamps and cracks inside the car's own, or beside its parts; all but one look
+of each are hidden with the eye in the Outliner, and are exported all the same.
+  number_tens, number_units, number_below_10
+                  the race number on the doors: the tens and the units of a number from 10, and the
+                  one digit of a number below 10, in the middle of the board. Each is a panel: its
+                  UVs lie on the digit 0 of the picture "marks", and the exporter finds the other
+                  digits to its right, as wide each, then in the next row. (Ten meshes, number_tens_0 to
+                  number_tens_9, do the same with a face and UVs of your own each.)
+  rally_plate     the rally's plate above the number, a panel of 7: no rally (the menus), then
+                  Wales, Kielder, Scotland, Jim Clark, Ulster, Isle of Man
+  rev_display     the display on the dashboard, a panel of 14
+  lit_head_left, lit_head_right, lit_tail_left ... lit_brake_middle
+                  a lamp's lit face, over the dark one (lamp_lenses, part of the body)
+  lit_spot_1 to lit_spot_4 (part of the lamps), lit_spot_5 and lit_spot_6 (of the front bumper)
+                  the night stages' lamps
+  wheel_fl_slow, wheel_fl_fast ...
+                  a wheel's rim, and the same blurred when it turns fast
+  crack_windscreen, crack_front_left, crack_rear_left, crack_back, crack_rear_right, crack_front_right
+                  a window's cracks, over its glass. They show once the car's damage has moved the
+                  window by a tenth of the way to its place in the shape key "dent": a window the
+                  dent does not move never cracks. The same bend puts a lamp out.
+Empties named light_head, light_brake ... are where the lights glow, on the car's right side (-X): the
+game mirrors them. Without any the car has its base car's.
+
 PICTURES: each face's material has an Image Texture node feeding Base Color (the images
-"paint" and "tyre", 256 x 256, packed in this file). At most 8 images; UVs give the place.
+"paint", "tyre", "marks" and "rims", 256 x 256, packed in this file). At most 8 images; UVs give the place.
+The cracks' material has the custom property rc2k_game_picture: in the game they are the game's own
+picture of broken glass (its lower half: keep the UVs there), and the image here only shows them
+in Blender.
 
 THE COLLECTION'S CUSTOM PROPERTIES (Properties editor > Collection > Custom Properties):
   rc2k_name               "Box Racer"  the name in the menus (up to 21 characters)
-  rc2k_base               3            the game's car whose sounds, lights and pages it takes
+  rc2k_base               3            the game's car whose sounds and pages it takes
   rc2k_driver_eye         the driver's eye (x sideways, y up, z forward, metres)
   rc2k_interior_eye       the interior view's eye
   rc2k_icon, rc2k_icon_mask              the HUD icon's pictures (in assets.toml)
@@ -151,9 +187,13 @@ def shell(bm, centre, size, cuts):
 
 
 def wheel(bm, centre):
-    result = bmesh.ops.create_cone(bm, cap_ends=True, segments=12, radius1=0.3, radius2=0.3, depth=0.22)
+    """A wheel with no outer side: that is its rim's, a mesh of its own for each look."""
+    result = bmesh.ops.create_cone(bm, cap_ends=True, segments=WHEEL_CORNERS, radius1=WHEEL_RADIUS,
+                                   radius2=WHEEL_RADIUS, depth=WHEEL_WIDTH)
     verts = result["verts"]
     bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=Matrix.Rotation(math.radians(90), 3, "Y"), verts=verts)
+    outer = [f for f in bm.faces if f.calc_center_median().x * centre[0] > 0 and abs(f.normal.x) > 0.9]
+    bmesh.ops.delete(bm, geom=outer, context="FACES_ONLY")
     bmesh.ops.translate(bm, vec=centre, verts=verts)
 
 
@@ -179,6 +219,206 @@ def unwrap(obj):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
+def flat_faces(name, faces, mat, collection):
+    """A mesh of loose faces: each (corners, their places on the picture in pixels)."""
+    mesh = bpy.data.meshes.new(name)
+    points, rings = [], []
+    for corners, _ in faces:
+        rings.append(range(len(points), len(points) + len(corners)))
+        points += corners
+    mesh.from_pydata(points, [], rings)
+    layer = mesh.uv_layers.new(name="UVMap")
+    for spot, (u, v) in zip(layer.data, [uv for _, uvs in faces for uv in uvs]):
+        spot.uv = (u / SIDE, 1.0 - v / SIDE)
+    mesh.materials.append(mat)
+    obj = bpy.data.objects.new(name, mesh)
+    collection.objects.link(obj)
+    return obj
+
+
+def sheet(middle, right, up, cell):
+    """A flat quad facing the one who sees `right` on their right and `up` above, both from its middle to its edge;
+    `cell` its place on the picture."""
+    middle, right, up = Vector(middle), Vector(right), Vector(up)
+    left_px, top_px, right_px, bottom_px = cell
+    return ([middle - right - up, middle + right - up, middle + right + up, middle - right + up],
+            [(left_px, bottom_px), (right_px, bottom_px), (right_px, top_px), (left_px, top_px)])
+
+
+def skin_faces(body, facing, low, high, cell):
+    """The faces of the body that look towards `facing` with their middle between `low` and `high` (points; None for
+    a side that does not matter), raised off it, each with the whole of `cell`: they bend as the body does."""
+    out = []
+    left_px, top_px, right_px, bottom_px = cell
+    for poly in body.data.polygons:
+        inside = all((lo is None or lo < c) and (hi is None or c < hi) for c, lo, hi in zip(poly.center, low, high))
+        if inside and len(poly.vertices) == 4 and poly.normal.dot(Vector(facing)) > 0.99:
+            corners = [body.data.vertices[v].co + poly.normal * OFF for v in poly.vertices]
+            out.append((corners, [(left_px, bottom_px), (right_px, bottom_px), (right_px, top_px), (left_px, top_px)]))
+    assert out, "no face of the body there"
+    return out
+
+
+def rim(side, axle, cell):
+    """A wheel's outer side (`side` 1 the car's left, -1 its right): the ring of corners `wheel` left open."""
+    x = side * (0.8 + WHEEL_WIDTH / 2)
+    middle, half = ((cell[0] + cell[2]) / 2, (cell[1] + cell[3]) / 2), (cell[2] - cell[0]) / 2
+    corners, uvs = [], []
+    for n in range(WHEEL_CORNERS):
+        turn = 2 * math.pi * n / WHEEL_CORNERS
+        # Counted round against the clock as seen from outside the car.
+        across, above = math.cos(turn), math.sin(turn)
+        corners.append(Vector((x, axle + side * across * WHEEL_RADIUS, 0.3 + above * WHEEL_RADIUS)))
+        uvs.append((middle[0] + across * half, middle[1] - above * half))
+    return corners, uvs
+
+
+# The panes of the windows: name of the cracks, middle, half to the viewer's right, half up (seen from outside).
+PANES = [
+    ("windscreen", (0, -0.5, 1.05), (0.64, 0, 0), (0, 0, 0.2)),
+    ("back", (0, 1.2, 1.05), (-0.64, 0, 0), (0, 0, 0.2)),
+    ("front_left", (0.7, -0.075, 1.05), (0, 0.365, 0), (0, 0, 0.2)),
+    ("rear_left", (0.7, 0.775, 1.05), (0, 0.365, 0), (0, 0, 0.2)),
+    ("front_right", (-0.7, -0.075, 1.05), (0, -0.365, 0), (0, 0, 0.2)),
+    ("rear_right", (-0.7, 0.775, 1.05), (0, -0.365, 0), (0, 0, 0.2)),
+]
+
+
+def cabin(bm):
+    """The roof, its posts between the panes."""
+    box(bm, (0, 0.35, 1.28), (1.5, 1.8, 0.06))
+    for x in (-0.68, 0.68):
+        for y in (-0.48, 0.35, 1.18):
+            box(bm, (x, y, 1.03), (0.08, 0.08, 0.46))
+
+
+def cockpit(bm):
+    """The dashboard, two seats and a bench behind them."""
+    box(bm, (0, -0.4, 0.92), (1.3, 0.1, 0.2))
+    for x in (-0.35, 0.35):
+        box(bm, (x, 0.6, 0.98), (0.45, 0.12, 0.36))
+    box(bm, (0, 1.08, 0.95), (1.2, 0.12, 0.3))
+
+
+def changing_parts(collection, body, marks, rims, cracks):
+    """The car's things that change: their meshes, in collections of their own, and the empties of the lights."""
+    inner = {}
+    for title in ("numbers", "lamps", "cracks"):
+        inner[title] = bpy.data.collections.new(title)
+        collection.children.link(inner[title])
+    colour = car_pictures.colour_cell
+    # The doors' boards: for the one who looks at the car's left side its rear is on the right.
+    doors = [(side, Vector((0, side, 0))) for side in (1, -1)]
+
+    def on_doors(across, height, wide, high, cell, off):
+        """A sheet on each door, `across` metres to the viewer's right of the board's middle."""
+        return [sheet((side * (0.8 + off), 0.3 + side * across, height), right * wide / 2, (0, 0, high / 2), cell)
+                for side, right in doors]
+
+    boards = flat_faces("door_boards", on_doors(0, 0.55, 0.6, 0.42, colour("board"), OFF), marks, collection)
+    for name, across, cell, height, size in (
+        ("number_tens", -0.15, car_pictures.DIGITS, 0.49, (0.3, 0.3)),
+        ("number_units", 0.15, car_pictures.DIGITS, 0.49, (0.3, 0.3)),
+        ("number_below_10", 0.0, car_pictures.DIGITS, 0.49, (0.3, 0.3)),
+        ("rally_plate", 0.0, car_pictures.PLATES, 0.7, (0.6, 0.095)),
+    ):
+        flat_faces(name, on_doors(across, height, *size, cell, OFF_TWICE), marks, inner["numbers"])
+    flat_faces("rev_display", [sheet((-0.35, -0.344, 0.95), (-0.04, 0, 0), (0, 0, 0.055), car_pictures.REVS)], marks,
+               collection)
+
+    # The lamps on the body: (lamps, facing, low, high, dark, lit) of the right side; the left is its mirror.
+    front, rear = (0, -1, 0), (0, 1, 0)
+    lenses = []
+    for name, facing, low, high, dark, lit in (
+        ("head", front, (-0.8, None, 0.63), (-0.53, None, 0.8), "clear dark", "clear lit"),
+        ("tail", rear, (-0.8, None, 0.71), (-0.53, None, 0.8), "red dark", "red lit"),
+        ("brake", rear, (-0.8, None, 0.63), (-0.53, None, 0.72), "red dark", "red bright"),
+        ("reverse", rear, (-0.54, None, 0.63), (-0.26, None, 0.72), "clear dark", "clear lit"),
+        ("fog", rear, (-0.54, None, 0.71), (-0.26, None, 0.8), "red dark", "red bright"),
+        ("brake_middle", rear, (-0.27, None, 0.71), (0.27, None, 0.8), "red dark", "red bright"),
+    ):
+        sides = [("_right", low, high), ("_left", (-high[0],) + low[1:], (-low[0],) + high[1:])]
+        for side, lo, hi in [("", low, high)] if name == "brake_middle" else sides:
+            lenses += skin_faces(body, facing, lo, hi, colour(dark))
+            lamp = flat_faces("lit_" + name + side, skin_faces(body, facing, lo, hi, colour(lit)), marks,
+                              inner["lamps"])
+            for v in lamp.data.vertices:
+                v.co += Vector(facing) * (OFF_TWICE - OFF)
+    lenses = flat_faces("lamp_lenses", lenses, marks, collection)
+    for obj in (boards, lenses):
+        # Faces of the body that lie on others of it: drawn after them.
+        obj.data.attributes.new("rc2k_over", "INT", "FACE").data.foreach_set("value", [1] * len(obj.data.polygons))
+    # The night stages' lamps: four on the lamps' bar, two in the front bumper.
+    for number, (x, y, z) in enumerate(((-0.4, -1.9, 0.7), (-0.15, -1.9, 0.7), (0.15, -1.9, 0.7), (0.4, -1.9, 0.7),
+                                        (-0.55, -2.1, 0.45), (0.55, -2.1, 0.45)), 1):
+        flat_faces("lit_spot_%d" % number, [sheet((x, y - OFF, z), (0.09, 0, 0), (0, 0, 0.05), colour("yellow lit"))],
+                   marks, inner["lamps"])
+
+    for wheel_name, side, axle in (("wheel_fl", 1, -1.3), ("wheel_fr", -1, -1.3), ("wheel_rl", 1, 1.3),
+                                   ("wheel_rr", -1, 1.3)):
+        for look, cell in (("slow", car_pictures.SLOW), ("fast", car_pictures.FAST)):
+            flat_faces("%s_%s" % (wheel_name, look), [rim(side, axle, cell)], rims, collection)
+
+    glass = [sheet(middle, right, up, colour("glass")) for _, middle, right, up in PANES]
+    # The panes from inside, too.
+    glass += [sheet(middle, -Vector(right), up, colour("glass")) for _, middle, right, up in PANES]
+    flat_faces("windows", glass, marks, collection)
+    for name, middle, right, up in PANES:
+        out = Vector(right).cross(Vector(up)).normalized()
+        flat_faces("crack_" + name, [sheet(Vector(middle) + out * OFF, right, up, car_pictures.CRACKS)], cracks,
+                   inner["cracks"])
+
+    for name, place in (
+        ("head", (-0.667, -1.82, 0.72)), ("spot_1", (-0.4, -1.92, 0.7)), ("spot_2", (-0.15, -1.92, 0.7)),
+        ("spot_3", (-0.55, -2.12, 0.45)), ("brake", (-0.667, 1.82, 0.675)), ("brake_middle", (0.0, 1.82, 0.76)),
+        ("tail", (-0.667, 1.82, 0.76)), ("reverse", (-0.4, 1.82, 0.675)), ("fog", (-0.4, 1.82, 0.76)),
+    ):
+        light = bpy.data.objects.new("light_" + name, None)
+        light.empty_display_type, light.empty_display_size, light.location = "SPHERE", 0.05, place
+        collection.objects.link(light)
+
+
+# The crumpled shape: the same points moved, each by a named push. A push moves the points within `radius` metres of
+# `centre` by `move` (x, y, z in metres), the most at the centre and less towards the edge. The car's front is -Y and
+# its left +X, so the pushes go back along +Y at the front and forwards along -Y at the rear. None reaches the doors'
+# boards; each lamp and window has one, so that a lamp can fail and a window crack.
+PUSHES = [
+    # name,                 centre,              radius, move
+    ("front left corner", (0.8, -1.8, 0.55), 0.7, (-0.12, 0.20, -0.03)),  # a hit on the left of the nose
+    ("front right corner", (-0.8, -1.8, 0.55), 0.6, (0.06, 0.14, -0.02)),  # a lighter touch on the right
+    ("bonnet edge", (0.1, -1.8, 0.8), 0.6, (0.0, 0.10, -0.12)),  # the bonnet's front edge folds down
+    ("left side", (0.8, -0.6, 0.55), 0.5, (-0.10, 0.0, 0.0)),  # a scrape along the left wing
+    ("rear left corner", (0.8, 1.8, 0.55), 0.6, (-0.06, -0.12, -0.02)),  # a touch on the other rear corner
+    ("rear right corner", (-0.8, 1.8, 0.55), 0.65, (0.10, -0.20, -0.04)),  # a crushed rear corner
+    ("tail edge", (0.0, 1.8, 0.8), 0.5, (0.0, -0.08, -0.05)),  # the boot's edge folds
+    ("windscreen's top", (0.2, -0.5, 1.3), 0.8, (0.0, 0.08, -0.07)),  # the roof comes down at the front
+    ("roof's left", (0.7, 0.4, 1.3), 0.8, (-0.08, 0.0, -0.05)),  # and is pushed in from each side
+    ("roof's right", (-0.7, 0.4, 1.3), 0.8, (0.08, 0.0, -0.05)),
+    ("roof's rear", (0.0, 1.2, 1.3), 0.8, (0.0, -0.08, -0.06)),
+]
+# The parts the pushes bend: the body with what lies on it, the glass and its cracks.
+BENT = ("body", "door_boards", "lamp_lenses", "windows", "crack_", "lit_head", "lit_tail", "lit_brake", "lit_reverse",
+        "lit_fog")
+
+
+def crumple(objects):
+    """Gives the bent parts their shape key `dent`."""
+    for obj in objects:
+        if not obj.name.startswith(BENT):
+            continue
+        obj.shape_key_add(name="Basis")
+        dent = obj.shape_key_add(name="dent")
+        # Value 0: Blender shows the car whole (as the game draws it); the key is the crumpled shape at value 1.
+        dent.value = 0.0
+        for point, v in zip(dent.data, obj.data.vertices):
+            moved = Vector(v.co)
+            for _, centre, radius, move in PUSHES:
+                distance = (v.co - Vector(centre)).length
+                if distance < radius:
+                    moved += Vector(move) * (1.0 - (distance / radius) ** 2)
+            point.co = moved
+
+
 def main():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     if not args:
@@ -199,11 +439,14 @@ def main():
     bpy.context.view_layer.active_layer_collection = bpy.context.view_layer.layer_collection.children[CAR_ID]
     skin = material("paint", picture("paint", paint))
     rubber = material("tyre", picture("tyre", tyre))
+    marks = material("marks", picture("marks", car_pictures.marks))
+    rims = material("rims", picture("rims", car_pictures.rims))
+    cracks = material("cracks", picture("cracks", car_pictures.cracks))
+    cracks["rc2k_game_picture"] = GAME_CRACKS
     # Blender's axes: the car's front is -Y, its left +X (its right -X), the ground z = 0. Length 4 m, width 1.7 m.
     parts = [
-        ("body", skin, lambda bm: shell(bm, (0, 0, 0.55), (1.6, 3.6, 0.5), 5)),
-        ("interior", rubber, lambda bm: box(bm, (0, 0.2, 0.85), (1.3, 1.6, 0.3))),
-        ("windows", skin, lambda bm: box(bm, (0, -0.5, 1.0), (1.4, 0.05, 0.35))),
+        ("body", skin, lambda bm: (shell(bm, (0, 0, 0.55), (1.6, 3.6, 0.5), 5), cabin(bm))),
+        ("interior", rubber, cockpit),
         ("wheel_fl", rubber, lambda bm: wheel(bm, (0.8, -1.3, 0.3))),
         ("wheel_fr", rubber, lambda bm: wheel(bm, (-0.8, -1.3, 0.3))),
         ("wheel_rl", rubber, lambda bm: wheel(bm, (0.8, 1.3, 0.3))),
@@ -212,7 +455,7 @@ def main():
         ("bonnet", skin, lambda bm: box(bm, (0, -1.1, 0.85), (1.5, 1.2, 0.15))),
         ("rear_bumper", skin, lambda bm: box(bm, (0, 1.95, 0.45), (1.7, 0.3, 0.3))),
         ("spoiler", rubber, lambda bm: box(bm, (0, 1.75, 0.88), (1.5, 0.3, 0.08))),
-        ("lamps", skin, lambda bm: box(bm, (0, -1.85, 0.7), (1.5, 0.1, 0.12))),
+        ("lamps", skin, lambda bm: box(bm, (0, -1.85, 0.7), (1.05, 0.1, 0.12))),
         ("mirror_a", skin, lambda bm: box(bm, (-0.85, -0.35, 0.95), (0.12, 0.1, 0.1))),
         ("mirror_b", skin, lambda bm: box(bm, (0.85, -0.35, 0.95), (0.12, 0.1, 0.1))),
         ("hull", skin, lambda bm: box(bm, (0, 0, 0.6), (1.7, 4.0, 0.7))),
@@ -222,30 +465,8 @@ def main():
         obj = build(name, fill, mat, collection)
         unwrap(obj)
         objects[name] = obj
-    # The crumpled shape: the same points moved, each by a named push. A push moves the points within `radius` metres
-    # of `centre` by `move` (x, y, z in metres), the most at the centre and less towards the edge. The car's front
-    # is -Y and its left +X, so the pushes go back along +Y at the front and forwards along -Y at the rear.
-    pushes = [
-        # name,                 centre,              radius, move
-        ("front left corner", (0.8, -1.8, 0.55), 0.7, (-0.12, 0.20, -0.03)),  # a hit on the left of the nose
-        ("front right corner", (-0.8, -1.8, 0.55), 0.6, (0.06, 0.14, -0.02)),  # a lighter touch on the right
-        ("bonnet edge", (0.1, -1.8, 0.8), 0.6, (0.0, 0.10, -0.12)),  # the bonnet's front edge folds down
-        ("left side", (0.8, -0.2, 0.55), 0.6, (-0.10, 0.0, 0.0)),  # a scrape along the left door
-        ("rear right corner", (-0.8, 1.8, 0.55), 0.65, (0.10, -0.20, -0.04)),  # a crushed rear corner
-    ]
-    body = objects["body"]
-    body.shape_key_add(name="Basis")
-    dent = body.shape_key_add(name="dent")
-    # Value 0: Blender shows the car whole (as the game draws it); the key is the crumpled shape at value 1.
-    dent.value = 0.0
-    for point, v in zip(dent.data, body.data.vertices):
-        moved = Vector(v.co)
-        for _, centre, radius, move in pushes:
-            distance = (v.co - Vector(centre)).length
-            if distance < radius:
-                share = 1.0 - (distance / radius) ** 2
-                moved += Vector(move) * share
-        point.co = moved
+    changing_parts(collection, objects["body"], marks, rims, cracks)
+    crumple(collection.all_objects)
     # The hull is only points the car hits with: drawn as wire, so the car shows through it.
     objects["hull"].display_type = "WIRE"
     collection["rc2k_name"] = "Box Racer"
@@ -253,9 +474,11 @@ def main():
     # The HUD icon and the car's own sounds and menu pictures: files made by make_car_icon.py and make_car_media.py,
     # named by the collection's properties for the exporter.
     run_script("make_car_media.py", folder)
-    # The driver's eye behind the windscreen, not inside the glass: glass drawn around the eye covers the whole view.
-    collection["rc2k_driver_eye"] = (0.0, 1.1, 0.0)
-    collection["rc2k_interior_eye"] = (0.0, 1.1, 0.0)
+    # The driver's eye in the right seat, and the interior view's behind the seats' middle. Neither inside the glass:
+    # glass drawn around the eye covers the whole view. The dashboard is far enough from both to be drawn (what is
+    # within some 0.4 m of the eye is not).
+    collection["rc2k_driver_eye"] = (0.35, 1.1, -0.35)
+    collection["rc2k_interior_eye"] = (0.0, 1.1, -0.45)
     collection["rc2k_icon"] = "box_icon"
     collection["rc2k_icon_mask"] = "box_icon_mask"
     collection["rc2k_sound_revs"] = "media/box_revs.wav"
@@ -264,6 +487,9 @@ def main():
     collection["rc2k_picture_service"] = "media/box_service.png"
     collection["rc2k_pictures_pages"] = ",".join("media/box_page%d.png" % n for n in range(1, 5))
     collection["rc2k_picture_results"] = "media/box_small.pcx"
+    # One look of each thing in sight, as the add-on's importer leaves them.
+    for obj in collection.all_objects:
+        obj.hide_set(obj.name.startswith(("lit_", "crack_", "number_below_10")) or obj.name.endswith("_fast"))
     text = sample_blend.readme("README", README)
     sample_blend.show(text, (0.0, 0.0, 0.6), 7.5, objects["body"], "COLLECTION")
     os.makedirs(os.path.dirname(blend), exist_ok=True)

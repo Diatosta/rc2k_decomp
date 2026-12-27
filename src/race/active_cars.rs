@@ -175,6 +175,13 @@ pub fn own_record_of(number: u32) -> Option<u32> {
         .map(|own| own.record)
 }
 
+/// Whether car `number` gives its lights' places itself (else it has its model's).
+pub fn has_own_lights(number: u32) -> bool {
+    let car = active().cars.get(number as usize);
+    car.and_then(|car| car.own)
+        .is_some_and(|own| own.lights.is_some())
+}
+
 /// How many cars are in force.
 pub fn count() -> usize {
     active().count()

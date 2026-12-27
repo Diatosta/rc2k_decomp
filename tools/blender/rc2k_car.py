@@ -11,18 +11,24 @@ and writes a `mod.toml` when the folder has none. Both files are in the Blender 
 Preferences > Get Extensions > Install from Disk). Run without Blender (`python3 rc2k_car.py --self-test`) it
 checks the file writers and readers.
 
-The car is the selected meshes (or, with none selected, the active collection's). Metres; ground at z = 0, the
-car's front towards -Y, +X to its left, Z up. A mesh's name begins with its part's role:
+The car is the selected meshes with the hidden looks of the same car (or, with none selected, the active
+collection's meshes). Metres; ground at z = 0, the car's front towards -Y, +X to its left, Z up. A mesh's name begins with its part's role:
   body (also any name that is none of the others), interior, windows, wheel_fl, wheel_fr, wheel_rl, wheel_rr
   (front/rear, left/right: left is +X), front_bumper, bonnet, rear_bumper, spoiler, lamps, mirror_a, mirror_b,
   hull (the collision points: its vertices, 2 to 55, none below 0.14 m; without it the body's bounding box is used).
+  the things that change on the car, by the names of their looks (`rc2k_looks`): the race number (number_tens,
+  number_units and, for a number below 10, number_below_10), rally_plate, the lit lamps (lit_head_left, ...), the
+  windows' cracks (crack_windscreen, ...), the rims (wheel_fl_slow and wheel_fl_fast, ...), rev_display. Each belongs
+  to a part of the car, another than its usual one if the mesh's custom property `rc2k_part` names it.
+An empty named light_head, light_brake, ... is where that light glows, on the car's right side (the game mirrors it);
+with none of them the car has its base car's lights.
 The four wheels are needed. A wheel's mesh is centred on its axle; the axles' places are measured from the wheels.
 A shape key named `dent` on any mesh makes the dented twin: the car as it is crumpled (same points and faces).
 UV maps and the Image Texture of each face's material give the pictures (at most 8 images, scaled to 256 x 256);
 a material whose custom property `rc2k_game_picture` is set (an imported game car's glass) gives its faces that
 picture of the game instead, and a face of an imported car with no picture keeps its file's (`rc2k_texture`).
 Custom properties of the active collection: `rc2k_name` (the car's name, up to 21 characters), `rc2k_base` (the
-game's car 0 to 33 whose sounds, lights and menu pages the car takes; default 3), `rc2k_driver_eye` and
+game's car 0 to 33 whose sounds, menu pages and, without its own, lights the car takes; default 3), `rc2k_driver_eye` and
 `rc2k_interior_eye` (x, y, z in metres, the driver's and the interior view's eye; optional), `rc2k_icon` with
 `rc2k_icon_mask` (the names of 256 x 256 pictures of the mod's `assets.toml`, the car's HUD icon in the top left
 82 x 42, and its mask; both or none: without them the car shows its base car's icon), and the car's own sounds
@@ -33,6 +39,7 @@ picture of the results rows): see the wiki page "Car files". The add-on names th
 each is in the folder; the files themselves are made elsewhere.
 """
 
+import contextlib
 import math
 import os
 import struct
@@ -41,13 +48,15 @@ import sys
 if __package__:
     # Installed as part of the Blender extension: the asset pack's module is the package's.
     from . import rc2k_assets as assets  # noqa: E402
+    from . import rc2k_looks as looks  # noqa: E402
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, HERE)
     try:
         import rc2k_assets as assets  # noqa: E402
+        import rc2k_looks as looks  # noqa: E402
     except ImportError as why:
-        raise ImportError("rc2k_car.py needs rc2k_assets.py beside it") from why
+        raise ImportError("rc2k_car.py needs rc2k_assets.py and rc2k_looks.py beside it") from why
 
 ROLES = [
     "body", "interior", "windows", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "front_bumper", "bonnet",
@@ -71,10 +80,18 @@ def role_of(name):
     return best or "body"
 
 
+def file_normal(n):
+    """A direction in the axes a car file keeps its normals in (to the right, up, ahead), which are not its points'
+    (to the back, up, to the right): `n` is in the points'."""
+    return (n[2], n[1], -n[0])
+
+
 def car_ro3(points, faces):
     """The bytes of a car model file. `points`: (x, y, z) in the file's axes (metres, x towards the back, y up,
     z to the right). `faces`: dicts with `corners` (point number, u, v in pixels), `place` (0 to 7 or a game
-    picture number from 1000, None for none), `group` (0 to 30) and `normal`."""
+    picture number from 1000, None for none), `group` (0 to 30), `normal` and, each 0 when left out, `variant` and
+    `look` (which look of which thing on the car the face is) and `over` (drawn after the faces it lies on). A
+    `normal` is in the file's axes for them (`file_normal`)."""
     if len(points) > assets.MOST_PARTS or len(faces) > assets.MOST_PARTS:
         raise ValueError("a model has at most %d points and %d faces" % (assets.MOST_PARTS, assets.MOST_PARTS))
     out = bytearray(assets.HEADER_BYTES)
@@ -88,8 +105,8 @@ def car_ro3(points, faces):
         if not 0 <= face["group"] <= 30:
             raise ValueError("a face of group %d (0 to 30)" % face["group"])
         place = face["place"]
-        word = (0 if place is None else place) | face["group"] << 24
-        out += struct.pack("<4I", len(corners), word, 0, n)
+        word = (0 if place is None else place) | face.get("variant", 0) << 16 | face["group"] << 24
+        out += struct.pack("<4I", len(corners), word, face.get("over", 0) | face.get("look", 0) << 24, n)
         for point, u, v in corners:
             out += struct.pack("<4i", point, assets.fixed(u), assets.fixed(v), n)
     for face in faces:
@@ -135,9 +152,10 @@ SOUND_KEYS = ("revs", "throttle", "announcer")
 PICTURE_KEYS = ("service", "pages", "results")
 
 
-def car_toml(car_id, name, base, body, dented, hull, pictures, wheels, eyes, icon=None, icon_mask=None, media=None):
+def car_toml(car_id, name, base, body, dented, hull, pictures, wheels, eyes, icon=None, icon_mask=None, media=None,
+             lights=None):
     """The car's file; `media` maps the names `revs`, `throttle`, `announcer`, `service`, `pages` (a list of 4)
-    and `results` to the mod's files."""
+    and `results` to the mod's files, `lights` the lights' names to their places."""
     media = media or {}
     text = '[car]\nname = "%s"\nmodel = %d\n' % (name.replace('"', "'"), base)
     if icon and icon_mask:
@@ -164,7 +182,7 @@ def car_toml(car_id, name, base, body, dented, hull, pictures, wheels, eyes, ico
         for key in ("driver_eye", "interior_eye"):
             if eyes.get(key):
                 text += "%s = [%s]\n" % (key, ", ".join(repr(round(v, 3)) for v in eyes[key]))
-    return text
+    return text + looks.lights_text(lights)
 
 
 def assets_text(old, car_id, models, pictures, extra_pictures=()):
@@ -206,7 +224,13 @@ def group_of(word):
 
 def place_of(word):
     """A car face's picture: its place, 0 to 7, in the car's list, or a picture of the game from 1000."""
-    return word & 0xFFFFFF
+    return word & 0xFFFF
+
+
+def look_of(face):
+    """What a read face is a look of: (variant, look), (0, 0) for a face always drawn."""
+    variant = face["word"] >> 16 & 0xFF
+    return (variant, face["extra"]) if variant else (0, 0)
 
 
 def role_name(group):
@@ -215,29 +239,30 @@ def role_name(group):
     return ROLES[group] if group < len(ROLES) else "group_%d" % group
 
 
+def part_name(part):
+    """The mesh name of a split part (group, variant, look): its look's, or its role's."""
+    group, variant, look = part
+    return looks.BY_VARIANT[variant].looks[look] if variant else role_name(group)
+
+
 def car_parts(model):
-    """A car model split into its parts: (group, point numbers, face numbers) in the order of the groups. A point
-    goes with the part of the first face that uses it, and a point no face uses with the part of the nearest point
-    before it that one does (the exporter writes each part's points one after another)."""
-    point_group = [None] * len(model["points"])
+    """A car model split into its parts: ((group, variant, look), point numbers, face numbers) in that order, the
+    order the exporter writes them in. A point goes with the part of the first face that uses it, and a point no face
+    uses with the part of the nearest point before it that one does (the exporter writes each part's points one after another)."""
+    point_part = [None] * len(model["points"])
     faces_of = {}
     for n, face in enumerate(model["faces"]):
-        group = group_of(face["word"])
-        faces_of.setdefault(group, []).append(n)
+        part = (group_of(face["word"]),) + look_of(face)
+        faces_of.setdefault(part, []).append(n)
         for point, _, _ in face["corners"]:
-            if point_group[point] is None:
-                point_group[point] = group
-    last = min(faces_of) if faces_of else 0
-    for i, group in enumerate(point_group):
-        if group is None:
-            point_group[i] = last
-        else:
-            last = group
-    parts = []
-    for group in sorted(set(point_group) | set(faces_of)):
-        points = [i for i, g in enumerate(point_group) if g == group]
-        parts.append((group, points, faces_of.get(group, [])))
-    return parts
+            if point_part[point] is None:
+                point_part[point] = part
+    last = min(faces_of) if faces_of else (0, 0, 0)
+    points_of = {}
+    for i, part in enumerate(point_part):
+        last = part or last
+        points_of.setdefault(last, []).append(i)
+    return [(part, points_of.get(part, []), faces_of.get(part, [])) for part in sorted(set(points_of) | set(faces_of))]
 
 
 def car_properties(car):
@@ -355,29 +380,20 @@ def game_car_roles(row):
     return roles
 
 
-def is_ordinary_look(face):
-    """Whether a game car's face is drawn in the car's ordinary look: a face with no variant, and the faces of
-    variants 1 to 4 with extra 0, which are the four wheels' outer faces (the rim picture) as they are drawn
-    while the wheel turns slowly (the same face with extra 1 is the picture of a fast-turning wheel). The
-    other variants are the car's numbers, letters and decals, left out."""
-    variant = face["word"] >> 16 & 0xFF
-    return variant == 0 or (1 <= variant <= 4 and face["extra"] == 0)
-
-
 def game_car_model(model, roles, first_picture):
-    """A game car's body (or dented twin) as a mod car's: only the faces of its ordinary look (no variant), each
-    face's group made its role's, and the points no face uses left out (the same for the body and its twin, so
-    `used` is the body's points: None to work them out)."""
-    faces = [f for f in model["faces"] if is_ordinary_look(f) and len(f["corners"]) >= 3]
+    """A game car's body (or dented twin) as a mod car's: each face's group made its role's, a face of a look the
+    game never shows left out, and the points no face uses too (the same for the body and its twin, whose faces are
+    looks of the same things)."""
+    faces = [f for f in model["faces"] if len(f["corners"]) >= 3 and (look_of(f)[0] == 0 or looks.is_look(*look_of(f)))]
     used = sorted({c[0] for f in faces for c in f["corners"]})
     number = {old: new for new, old in enumerate(used)}
     out = []
     for f in faces:
         group = ROLES.index(roles.get(group_of(f["word"]), "body"))
-        picture = f["word"] & 0xFFFF
+        picture = place_of(f["word"])
         place = picture - first_picture if first_picture <= picture < first_picture + GAME_PICTURES else picture
-        out.append({"corners": [(number[p], u, v) for p, u, v in f["corners"]], "word": place | group << 24,
-                    "normal": f["normal"]})
+        out.append(dict(f, corners=[(number[p], u, v) for p, u, v in f["corners"]],
+                        word=place | look_of(f)[0] << 16 | group << 24))
     return {"points": [model["points"][i] for i in used], "faces": out}
 
 
@@ -416,9 +432,19 @@ def _self_test():
     assert len(GAME_CAR_NAME_TEXTS) == len(GAME_CARS) == 34 and game_car_names("/nonexistent")[5] == "Car 5"
     assert len(GAME_CARS) == 34 and game_car_roles(GAME_CARS[0])[31] == "wheel_rr"
     assert game_car_roles(GAME_CARS[0]).get(6) == "windows" and game_car_properties(0, GAME_CARS[0])["rc2k_base"] == 0
-    split = car_parts({"points": [0] * 5, "faces": [{"word": 0, "corners": [(0, 0, 0), (1, 0, 0), (2, 0, 0)]},
-                                                  {"word": 3 << 24, "corners": [(4, 0, 0), (4, 0, 0), (4, 0, 0)]}]})
-    assert split == [(0, [0, 1, 2, 3], [0]), (3, [4], [1])], split
+    # The car's front, back, right and top faces.
+    assert [file_normal(n) for n in ((-1, 0, 0), (1, 0, 0), (0, 0, 1), (0, 1, 0))] == [
+        (0, 0, 1), (0, 0, -1), (1, 0, 0), (0, 1, 0)]
+    split = car_parts({"points": [0] * 5, "faces": [
+        {"word": 0, "extra": 9, "corners": [(0, 0, 0), (1, 0, 0), (2, 0, 0)]},
+        {"word": 6 << 16, "extra": 4, "corners": [(4, 0, 0), (4, 0, 0), (4, 0, 0)]}]})
+    assert split == [((0, 0, 0), [0, 1, 2, 3], [0]), ((0, 6, 4), [4], [1])], split
+    assert [part_name(p) for p, _, _ in split] == ["body", "number_tens_4"]
+    data = car_ro3(points, [{"corners": [(0, 0, 0), (1, 256, 0), (2, 0, 256)], "place": 3, "group": 5, "variant": 6,
+                             "look": 4, "over": 1, "normal": (0, 0, 1)}])
+    face = assets.read_ro3(data)["faces"][0]
+    assert look_of(face) == (6, 4) and place_of(face["word"]) == 3 and group_of(face["word"]) == 5 and face["flags"] == 1
+    looks.self_test()
     assets_test = getattr(assets, "tomllib", None)
     here = os.path.join(HERE, "..", "..", "mods", "rc2k_test_car")
     if assets_test is not None and os.path.isdir(here):
@@ -431,18 +457,19 @@ def _self_test_sample(folder):
     car = assets.read_toml(os.path.join(folder, "cars", "rc2k_test_car.toml"))
     mod = assets.ModFolder(folder)
     props = car_properties(car)
-    assert props["rc2k_name"] == "Box Racer" and props["rc2k_base"] == 3 and props["rc2k_driver_eye"] == (0.0, 1.1, 0.0)
+    assert props["rc2k_name"] == "Box Racer" and props["rc2k_base"] == 3 and props["rc2k_driver_eye"] == (0.35, 1.1, -0.35)
     assert props["rc2k_pictures_pages"].count(",") == 3
     model = car["model"]
     for key in ("body", "dented", "hull"):
         data = open(mod.model_file(model[key]), "rb").read()
         read = assets.read_ro3(data)
         faces = [{"corners": f["corners"], "place": place_of(f["word"]), "group": group_of(f["word"]),
+                  "variant": look_of(f)[0], "look": look_of(f)[1], "over": f["flags"] & 1,
                   "normal": f["normal"]} for f in read["faces"]]
         assert car_ro3(read["points"], faces) == data, key
         if key == "body":
             parts = car_parts(read)
-            assert [role_name(g) for g, _, _ in parts] == ROLES, [g for g, _, _ in parts]
+            assert [part_name(p) for p, _, _ in parts if not p[1]] == ROLES, [p for p, _, _ in parts]
             # The parts' points one after another, as the exporter writes them.
             assert [p for _, points, _ in parts for p in points] == list(range(len(read["points"])))
 
@@ -455,8 +482,9 @@ except ImportError:
 if bpy:
     from bpy_extras.io_utils import ExportHelper, ImportHelper
 
-    def mesh_faces(obj, depsgraph, group, images, key_value=None):
-        """The points and faces of a mesh object in the car files' axes; `key_value` the value of its `dent` key."""
+    def mesh_faces(obj, depsgraph, group, images, key_value=None, thing=None, look=0):
+        """The points and faces of a mesh object in the car files' axes; `key_value` the value of its `dent` key;
+        `look` the look of `thing` the faces are, for a mesh that is one (or a panel of all of them)."""
         keys = obj.data.shape_keys
         saved = None
         dented = keys is not None and "dent" in keys.key_blocks
@@ -493,9 +521,18 @@ if bpy:
                 u, v = (uv.data[loop].uv if uv else (0.0, 0.0))
                 corners.append((mesh.loops[loop].vertex_index, u * assets.PICTURE_SIDE, (1.0 - v) * assets.PICTURE_SIDE))
             corners = assets.mirrored_corners(corners)
-            n = assets.blender_to_car_file(world.to_3x3() @ poly.normal)
+            n = file_normal(assets.blender_to_car_file(world.to_3x3() @ poly.normal))
             normal = assets.kept_normal(assets.face_attribute(mesh, normals, poly.index), n)
             faces.append({"corners": corners, "place": place, "group": group, "normal": normal})
+            over = assets.face_attribute(mesh, assets.OVER_ATTRIBUTE, poly.index)
+            if over or (over is None and thing and thing.over):
+                faces[-1]["over"] = 1
+            if thing:
+                faces[-1].update(variant=thing.variant, look=look)
+        if thing and len(looks.looks_of(obj.name)[1]) > 1:
+            du, dv = looks.panel_shift(obj.name, [c[1:] for f in faces for c in f["corners"]] or [(0, 0)], look)
+            for face in faces:
+                face["corners"] = [(point, u + du, v + dv) for point, u, v in face["corners"]]
         obj.evaluated_get(depsgraph).to_mesh_clear()
         if saved is not None:
             keys.key_blocks["dent"].value = saved
@@ -513,6 +550,59 @@ if bpy:
                 face["corners"] = [(c[0] + base, c[1], c[2]) for c in face["corners"]]
                 faces.append(face)
         return points, faces
+
+    def car_collection(context, objects):
+        """The collection that carries the car's properties: the first with some that holds one of the meshes, else
+        the active one."""
+        names = {o.name for o in objects}
+        mine = [c for c in bpy.data.collections if names & {o.name for o in c.all_objects}]
+        active = context.view_layer.active_layer_collection.collection
+        return next((c for c in mine + [active, context.scene.collection] if "rc2k_name" in c or "rc2k_base" in c),
+                    active)
+
+    @contextlib.contextmanager
+    def in_sight(context, objects):
+        """Shows `objects`, and the collections they may be hidden with, for the time of the `with`: Blender works out
+        a mesh (its shape keys, its modifiers) only while it is in sight."""
+        def layers(layer):
+            yield layer
+            for child in layer.children:
+                yield from layers(child)
+
+        out = [o.name for o in objects if o.name not in context.view_layer.objects]
+        if out:
+            raise ValueError("%s is in a collection left out of the view layer: tick the collection in the Outliner"
+                             % out[0])
+        held = [(place, "hide_viewport", place.hide_viewport) for layer in layers(context.view_layer.layer_collection)
+                for place in (layer, layer.collection)]
+        held += [(o, "hide_viewport", o.hide_viewport) for o in objects]
+        eyes = [o for o in objects if o.hide_get()]
+        try:
+            for thing, key, _ in held:
+                setattr(thing, key, False)
+            for obj in eyes:
+                obj.hide_set(False)
+            context.view_layer.update()
+            yield
+        finally:
+            for obj in eyes:
+                obj.hide_set(True)
+            for thing, key, value in held:
+                setattr(thing, key, value)
+
+    def light_places(objects):
+        """The car's lights from its empties: {name: (x to the right, y up, z ahead)}."""
+        lights = {}
+        for obj in objects:
+            name = looks.light_of(obj.name) if obj.type == "EMPTY" else None
+            if name is None:
+                continue
+            if name in lights:
+                raise ValueError("two empties are the light %s: the game mirrors the right one" % name)
+            x, y, z = obj.matrix_world.translation
+            # A pair's light may stand on either side: it is given by the right one.
+            lights[name] = (-x if name == looks.MIDDLE_LIGHT else abs(x), z, -y)
+        return lights
 
     class ExportCar(bpy.types.Operator, ExportHelper):
         bl_idname = "export_scene.rc2k_car"
@@ -534,32 +624,52 @@ if bpy:
             folder = os.path.dirname(self.filepath)
             if os.path.basename(folder) == "cars":
                 folder = os.path.dirname(folder)
-            objects = [o for o in context.selected_objects if o.type == "MESH"] or [
-                o for o in context.view_layer.active_layer_collection.collection.all_objects if o.type == "MESH"
-            ]
+            objects = [o for o in context.selected_objects if o.type == "MESH"]
+            if objects:
+                # What a car does not show at once is hidden, and cannot be selected: it goes with the rest.
+                objects += [o for o in car_collection(context, objects).all_objects
+                            if o.type == "MESH" and o not in objects and not o.visible_get()
+                            and looks.looks_of(o.name)]
+            else:
+                objects = [o for o in context.view_layer.active_layer_collection.collection.all_objects
+                           if o.type == "MESH"]
             if not objects:
                 raise ValueError("no meshes: select the car's meshes")
+            with in_sight(context, objects):
+                self.write_car(context, car_id, folder, objects)
+
+        def write_car(self, context, car_id, folder, objects):
             depsgraph = context.evaluated_depsgraph_get()
-            images, body_parts, dent_parts, centres, hull_obj = [], [], [], {}, None
+            images, body_parts, dent_parts, wheel_bounds, hull_obj = [], [], [], {}, None
             low, high = [math.inf] * 3, [-math.inf] * 3
             has_dent = any(o.data.shape_keys and "dent" in o.data.shape_keys.key_blocks for o in objects)
-            for obj in sorted(objects, key=lambda o: (ROLES.index(role_of(o.name)) if role_of(o.name) != "hull" else 99, o.name)):
-                role = role_of(obj.name)
-                if role == "hull":
+            pieces = []
+            for obj in objects:
+                found = looks.looks_of(obj.name)
+                if found:
+                    thing, shown = found
+                    part = ROLES.index(looks.part_of(thing, obj.get("rc2k_part"), ROLES))
+                    pieces += [((part, thing.variant, look, obj.name), obj, thing) for look in shown]
+                elif role_of(obj.name) == "hull":
                     hull_obj = obj
-                    continue
-                group = ROLES.index(role)
-                part = mesh_faces(obj, depsgraph, group, images, 0.0 if has_dent else None)
-                body_parts.append(part)
+                else:
+                    pieces.append(((ROLES.index(role_of(obj.name)), 0, 0, obj.name), obj, None))
+            # The order the parts are read back in (`car_parts`).
+            for (group, _, look, _), obj, thing in sorted(pieces, key=lambda p: p[0]):
+                body_parts.append(mesh_faces(obj, depsgraph, group, images, 0.0 if has_dent else None, thing, look))
                 if has_dent:
-                    dent_parts.append(mesh_faces(obj, depsgraph, group, [], 1.0))
+                    dent_parts.append(mesh_faces(obj, depsgraph, group, images, 1.0, thing, look))
                 bpts = [obj.matrix_world @ v.co for v in obj.data.vertices]
                 lo = [min(p[k] for p in bpts) for k in range(3)]
                 hi = [max(p[k] for p in bpts) for k in range(3)]
                 low = [min(a, b) for a, b in zip(low, lo)]
                 high = [max(a, b) for a, b in zip(high, hi)]
-                if role in WHEELS:
-                    centres[role] = tuple((a + b) / 2 for a, b in zip(lo, hi))
+                if ROLES[group] in WHEELS:
+                    bounds = wheel_bounds.setdefault(ROLES[group], (lo, hi))
+                    wheel_bounds[ROLES[group]] = ([min(a, b) for a, b in zip(bounds[0], lo)],
+                                                  [max(a, b) for a, b in zip(bounds[1], hi)])
+            # A wheel's middle is that of its mesh and its rims' together.
+            centres = {role: tuple((a + b) / 2 for a, b in zip(lo, hi)) for role, (lo, hi) in wheel_bounds.items()}
             if len(images) > MOST_PICTURES:
                 raise ValueError("the car uses %d images (at most %d)" % (len(images), MOST_PICTURES))
             wheels = wheel_places(centres)
@@ -571,7 +681,7 @@ if bpy:
                        "group": 0,
                        "normal": assets.kept_normal(
                            assets.face_attribute(hull_obj.data, assets.NORMAL_ATTRIBUTE, poly.index),
-                           assets.blender_to_car_file(hull_obj.matrix_world.to_3x3() @ poly.normal))}
+                           file_normal(assets.blender_to_car_file(hull_obj.matrix_world.to_3x3() @ poly.normal)))}
                       for poly in hull_obj.data.polygons]
             else:
                 bp, quads = box_hull(low, high)
@@ -584,11 +694,8 @@ if bpy:
                 raise ValueError("a hull point is lower than %.2f m: the game takes the lowest points for the wheels' "
                                  "contacts and adds them itself, so keep the hull above that" % HULL_FLOOR)
             hull = car_ro3(hp, hf)
-            # The collection that carries the car's properties: the first of the meshes' collections that
-            # has one, else the active one.
-            candidates = [c for o in objects for c in o.users_collection] + [
-                context.view_layer.active_layer_collection.collection, context.scene.collection]
-            collection = next((c for c in candidates if "rc2k_name" in c or "rc2k_base" in c), candidates[-1])
+            collection = car_collection(context, objects)
+            lights = light_places(collection.all_objects)
             name = str(collection.get("rc2k_name", car_id))[:MOST_NAME]
             eyes = {k: collection.get("rc2k_" + k) for k in ("driver_eye", "interior_eye")}
             eyes = {k: ([float(x) for x in v] if v else None) for k, v in eyes.items()}
@@ -622,7 +729,7 @@ if bpy:
             with open(os.path.join(folder, "cars", car_id + ".toml"), "w") as f:
                 f.write(car_toml(car_id, name, int(collection.get("rc2k_base", 3)), "%s_body" % car_id,
                                  "%s_dent" % car_id if dent else None, "%s_hull" % car_id, used, wheels, eyes,
-                                 icon, icon_mask, media))
+                                 icon, icon_mask, media, lights))
             path = os.path.join(folder, "assets.toml")
             old = open(path).read() if os.path.exists(path) else ""
             with open(path, "w") as f:
@@ -636,9 +743,10 @@ if bpy:
 
     # ---- import ----
 
-    def build_car(context, car_id, props, body, dent, hull, face_image, drop_low_hull=False):
+    def build_car(context, car_id, props, body, dent, hull, face_image, lights, drop_low_hull=False):
         """A car in a new collection named `car_id`: a mesh a part, named by its role, the wheels standing at their
-        axles, the dented twin as the `dent` shape key of the parts it moves, the hull. `body`, `dent` and `hull`
+        axles, the dented twin as the `dent` shape key of the parts it moves, the hull, the things that change on the
+        car (`rc2k_looks`; hidden but for one look of each) and an empty for each of `lights`. `body`, `dent` and `hull`
         are read models (the car files' axes; `dent` None for none); `face_image(face)` gives a body face's image,
         or None. `drop_low_hull` leaves out the hull's points under the hull's floor (the game's own hulls have the
         wheels' contact points, which the game adds itself to a mod car's)."""
@@ -646,7 +754,28 @@ if bpy:
         context.scene.collection.children.link(collection)
         for key, value in props.items():
             collection[key] = value
-        for group, points, numbers in car_parts(body):
+        inner = {}
+
+        def place_of_look(name):
+            title = looks.collection_of(name)
+            if title is None:
+                return collection
+            if title not in inner:
+                inner[title] = bpy.data.collections.new("%s %s" % (car_id, title))
+                collection.children.link(inner[title])
+            return inner[title]
+
+        parts = car_parts(body)
+        # The wheels' middles, their rims counted in, are their meshes' origins.
+        middles = {}
+        for group in {part[0] for part, _, _ in parts}:
+            if role_name(group) in WHEELS:
+                at = [assets.car_file_to_blender(body["points"][i]) for part, points, _ in parts if part[0] == group
+                      for i in points]
+                middles[role_name(group)] = tuple((min(p[k] for p in at) + max(p[k] for p in at)) / 2 for k in range(3))
+        for part, points, numbers in parts:
+            group, variant, _ = part
+            thing = looks.BY_VARIANT.get(variant)
             # A point faces of two parts share (the game's own cars have some) is in each part's mesh.
             shared = sorted({c[0] for n in numbers for c in body["faces"][n]["corners"]} - set(points))
             points = points + shared
@@ -658,17 +787,22 @@ if bpy:
                               "word": place_of(f["word"]), "normal": f["normal"]})
             images = [face_image(body["faces"][n]) for n in numbers]
             part_points = [body["points"][i] for i in points]
-            role = role_name(group)
-            origin = (0.0, 0.0, 0.0)
-            if role in WHEELS:
-                axes = [assets.car_file_to_blender(p) for p in part_points]
-                origin = tuple((min(p[k] for p in axes) + max(p[k] for p in axes)) / 2 for k in range(3))
+            role = part_name(part)
+            origin = middles.get(role_name(group), (0.0, 0.0, 0.0))
             moved = dent is not None and any(dent["points"][i] != body["points"][i] for i in points)
             extra = (assets.DENT_NORMAL_ATTRIBUTE, [dent["faces"][n]["normal"] for n in numbers]) if moved else None
             mesh = assets.model_mesh(role, part_points, faces, images, assets.car_file_to_blender, origin, extra)
+            usual = int(bool(thing and thing.over))
+            over = [body["faces"][n]["flags"] & 1 for n in numbers]
+            if any(o != usual for o in over):
+                mesh.attributes.new(assets.OVER_ATTRIBUTE, "INT", "FACE").data.foreach_set("value", over)
             obj = bpy.data.objects.new(role, mesh)
             obj.location = origin
-            collection.objects.link(obj)
+            place_of_look(role).objects.link(obj)
+            if thing:
+                if role_name(group) != thing.part and group < len(ROLES):
+                    obj["rc2k_part"] = role_name(group)
+                obj.hide_set(role not in looks.SHOWN and not role.endswith("_slow"))
             if moved:
                 obj.shape_key_add(name="Basis")
                 key = obj.shape_key_add(name="dent")
@@ -688,6 +822,11 @@ if bpy:
         obj = bpy.data.objects.new("hull", mesh)
         obj.display_type = "WIRE"
         collection.objects.link(obj)
+        for name, (x, y, z) in lights.items():
+            obj = bpy.data.objects.new(looks.LIGHT_NAME + name, None)
+            obj.empty_display_type, obj.empty_display_size = "SPHERE", 0.06
+            obj.location = (-x, -z, y)
+            collection.objects.link(obj)
         assets.make_active(context, collection)
         return collection
 
@@ -727,7 +866,8 @@ if bpy:
                 images[name] = assets.picture_image(own.replace("/", "_"), file) if file else None
             return images[name]
 
-        return build_car(context, car_id, car_properties(car), body, dent, hull, face_image)
+        lights = {k: tuple(v) for k, v in model.get("lights", {}).items() if k in looks.LIGHTS}
+        return build_car(context, car_id, car_properties(car), body, dent, hull, face_image, lights)
 
     def import_game_car(context, game, number, car_id):
         """The game's car `number` from the game's files, laid out as a mod car to start from."""
@@ -761,8 +901,13 @@ if bpy:
             image = assets.game_image(files, place, cache)
             return (image, place) if image else None
 
+        lights_file = assets.find_path(files, looks.LIGHTS_FILE)
+        lights = {}
+        if lights_file:
+            with open(lights_file, "rb") as f:
+                lights = looks.game_lights(f.read(), number, assets.UNIT)
         return build_car(context, car_id, game_car_properties(number, row), body, dent, read(kinds[2]), face_image,
-                         drop_low_hull=True)
+                         lights, drop_low_hull=True)
 
     class ImportCar(bpy.types.Operator, ImportHelper):
         """A mod's car (cars/<id>.toml): its parts, wheels, hull, dent and pictures, as the exporter wants them"""

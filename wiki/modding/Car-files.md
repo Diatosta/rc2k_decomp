@@ -63,7 +63,7 @@ title cannot be changed. A spec key that is not in the table is refused.
 | `gets_mud` | true or false | mud gathers on it |
 | `hit_sounds` | true or false | its hits sound |
 | `shows_parts` | true or false | its parts show (and so can fall off) |
-| `lights` | a car's number, whole, 0 to 33 | the light record the car's lights are drawn with |
+| `lights` | a car's number, whole, 0 to 33 | the light record the car's lights are drawn with (a car with a model of its own can give its lights' places: [`[model.lights]`](Making-a-car#3-the-cars-file)) |
 
 ## The cars' numbers
 

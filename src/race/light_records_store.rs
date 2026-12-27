@@ -1146,7 +1146,7 @@ impl LightRecords {
     }
 
     /// The record of each car with a model of its own made from its base car's (the figures the model
-    /// does not name, and the lights' places) and the model's figures. The record is not touched
+    /// does not name, the lights' places among them) and the model's figures. The record is not touched
     /// when its place is not one of the own records'.
     pub fn lay_own(&mut self, base: usize, own: &rc2k_core::race::car_model::OwnModel) {
         let Some(at) = own
@@ -1169,6 +1169,12 @@ impl LightRecords {
         }
         if let Some(eye) = own.interior_eye {
             record.eyes.interior = eye;
+        }
+        if let Some(lights) = &own.lights {
+            record.lights.fill(0);
+            for (place, light) in record.lights.as_chunks_mut::<3>().0.iter_mut().zip(lights) {
+                *place = *light;
+            }
         }
     }
 }

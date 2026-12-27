@@ -18,7 +18,7 @@ results = "media/box_small.pcx"
 body = "rc2k_test_car_body"
 dented = "rc2k_test_car_dent"
 hull = "rc2k_test_car_hull"
-pictures = ["rc2k_test_car_paint", "rc2k_test_car_tyre", "rc2k_test_car_tyre", "rc2k_test_car_tyre", "rc2k_test_car_tyre", "rc2k_test_car_tyre", "rc2k_test_car_tyre", "rc2k_test_car_tyre"]
+pictures = ["rc2k_test_car_paint", "rc2k_test_car_marks", "rc2k_test_car_tyre", "rc2k_test_car_rims", "rc2k_test_car_rims", "rc2k_test_car_rims", "rc2k_test_car_rims", "rc2k_test_car_rims"]
 
 [model.wheels]
 track = 0.8
@@ -27,5 +27,16 @@ rear = 1.3
 height = 0.3
 
 [model.views]
-driver_eye = [0.0, 1.1, 0.0]
-interior_eye = [0.0, 1.1, 0.0]
+driver_eye = [0.35, 1.1, -0.35]
+interior_eye = [0.0, 1.1, -0.45]
+
+[model.lights]
+head = [0.667, 0.72, 1.82]
+spot_1 = [0.4, 0.7, 1.92]
+spot_2 = [0.15, 0.7, 1.92]
+spot_3 = [0.55, 0.45, 2.12]
+brake = [0.667, 0.675, -1.82]
+brake_middle = [0.0, 0.76, -1.82]
+tail = [0.667, 0.76, -1.82]
+reverse = [0.4, 0.675, -1.82]
+fog = [0.4, 0.76, -1.82]

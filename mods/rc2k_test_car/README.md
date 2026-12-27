@@ -9,7 +9,8 @@ and a Text block, `README`, that says what each is).
 ## What it is for
 
 It is the hand-test mod for the car pipeline: the model exporter, the checks on a car's files, the car choice
-with its own pictures and sounds, damage (the dented body) and the HUD icon. No automated test reads this
+with its own pictures and sounds, damage (the dented body, windows that crack, lamps that fail), the race number and the rally's
+plate on the doors, the lit lamps and their glows, the blurred wheels, the rev display and the HUD icon. No automated test reads this
 folder; it is looked at in the game. It is also the shortest complete example of a car with its own model.
 If you want a car with no art, read [sample_car](../sample_car/README.md) instead.
 
@@ -25,6 +26,8 @@ rc2k_test_car/
   models/rc2k_test_car_hull.ro3     the hull the car collides with (a few points)
   pictures/rc2k_test_car_paint.pcx  the body's picture, 256 x 256
   pictures/rc2k_test_car_tyre.pcx   the tyres' picture, 256 x 256
+  pictures/rc2k_test_car_marks.pcx  the digits, the plates, the rev display and the lamps' colours
+  pictures/rc2k_test_car_rims.pcx   the wheels' rims, slow and fast
   pictures/box_icon.pcx             the HUD icon sheet
   pictures/box_icon_mask.pcx        the icon's mask
   media/box_revs.wav                the engine's revs sound
@@ -65,9 +68,13 @@ track = 0.8
 front = 1.3
 rear = 1.3
 height = 0.3
+
+[model.lights]              # where the lights glow, the right one of each pair
+head = [0.667, 0.72, 1.82]
+# ... and the spot, brake, tail, reversing and fog lights
 ```
 
-`[model] pictures` lists exactly 8 pictures (the file has the paint once and the tyre seven times). `[pictures]`
+`[model] pictures` lists exactly 8 pictures (the file has four, the last repeated). `[pictures]`
 names the car choice's pages, the service background and the results picture.
 
 ## Make your own

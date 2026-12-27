@@ -408,7 +408,9 @@ pub fn car_light_flares(ctx: &DrawCtx, car: usize) -> Result<(), Refused> {
     let index =
         race.kind_tables().kind_light_records[(kind as i32).clamp(0, MAX_CARS as i32 - 1) as usize];
     // The entries are 0 .. 33, the 34 records' (a car's own, or its model's).
-    // The cars with special lights are the game's: a new car has its model's.
+    // Two of the game's cars have lamps on one side only, and a new car with its model's lights has them
+    // so too. A car with lights of its own has pairs.
+    let has_own_lights = crate::race::active_cars::has_own_lights(kind);
     let kind = crate::race::active_cars::model_of(kind);
     let record = index as usize;
     ctx.view.light.borrow_mut().view_kind = 1u32;
@@ -423,11 +425,15 @@ pub fn car_light_flares(ctx: &DrawCtx, car: usize) -> Result<(), Refused> {
         pair(0xC8, 0xACE, 0xACF)?;
     }
     // No left light for kind 0xD.
-    let left = if kind == 0xD { u32::MAX } else { 0xAC6 };
+    let left = if kind == 0xD && !has_own_lights {
+        u32::MAX
+    } else {
+        0xAC6
+    };
     pair(0xF8, left, 0xAC7)?;
     ctx.view.light.borrow_mut().other_light = 0x00C0_0000u32;
     // None for kinds 0xD and 0xE.
-    let left = if kind == 0xD || kind == 0xE {
+    let left = if (kind == 0xD || kind == 0xE) && !has_own_lights {
         u32::MAX
     } else {
         0xAC8
