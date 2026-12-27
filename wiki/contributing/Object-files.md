@@ -99,7 +99,7 @@ the most common.
 | --- | --- | --- |
 | `0x00` | u32 | Number of vertices, *n*. |
 | `0x04` | u16 | The face's picture: the number of a texture picture, `TXnnnn.PCX` ([Textures (PCX)](Textures-PCX)). |
-| `0x06` | u8 | Variant. 0: an ordinary face. Another value: the face belongs to an alternative look of a car's part and is drawn only while the car's state asks for that look (see `0x0B`). `0x1C` is a special variant tied to the wake a car part leaves; it is never drawn in the menus. |
+| `0x06` | u8 | Variant. 0: an ordinary face. Another value: the face belongs to an alternative look of a car's part and is drawn only while the car's state asks for that look (see `0x0B`). `0x1C` is a special variant tied to the wake a car part leaves; it is never drawn in the menus. The variants of a car are listed [below](#a-cars-variants). |
 | `0x07` | u8 | The low five bits are the face's **group**, 0 .. 31. |
 | `0x08` | u8 | Flags. Bit 0 changes how the face is ordered among the others when drawn; bits 2 and 3 make the face fade with the object when it is far away. |
 | `0x09` | 2 bytes | Not known. |
@@ -127,7 +127,26 @@ centre or fall off.
 
 ## Normals
 
-Three f32 a normal: x, y, z, a direction of length 1.
+Three f32 a normal: x, y, z, a direction of length 1. In a car's files (body, dented body, hull) the normals are not in
+the points' axes: a point is (towards the back, up, to the right), a normal (to the right, up, ahead).
+
+## A car's variants
+
+| Variant | What | Its looks (`0x0B`) |
+| --- | --- | --- |
+| 1, 2, 3, 4 | the rim of the front left, rear left, rear right, front right wheel | 0 slow, 1 turning fast |
+| 5 | the rev display | 0 .. 35: a digit, then a letter |
+| 6, 7 | the race number's tens and units, from 10 on | the digit |
+| 9 | the race number below 10 | the digit |
+| 8 | the rally's plate | 0 none, 1 Wales, 2 Kielder, 3 Scotland, 4 Jim Clark, 5 Ulster, 6 Isle of Man |
+| 10, 11 | the left and right head lamp | 0 dark, 1 lit |
+| 12, 13, 18 | the left, right and middle brake lamp | the same |
+| 14, 15, 16, 17 | the night lamps on the bonnet, two on the right side, two on the left | the same |
+| 19, 20 | the right and left lamp in the front bumper | the same |
+| 22, 23 | the left and right reversing lamp | the same |
+| 24, 25 | the left and right tail lamp | the same |
+| 26, 27 | the left and right rear fog lamp | the same |
+| 28 | the cracks of a window | 1 windscreen, 2 front left, 3 rear left, 4 back, 5 rear right, 6 front right |
 
 ## How the game loads one
 

@@ -21,12 +21,18 @@
 //! [model.views]                  # optional, metres (x sideways, y above the ground, z forward)
 //! driver_eye = [-0.37, 1.08, -0.2]
 //! interior_eye = [0.0, 1.1, -0.1]
+//!
+//! [model.lights]                 # optional, metres as above: the right one of each pair
+//! head = [0.55, 0.62, 1.9]       # also spot_1, spot_2, spot_3, brake, brake_middle, tail, reverse, fog
 //! ```
 //!
 //! The parts of the car are told by the group of the faces (the low five bits of a face's byte +7),
 //! in one numbering for every model (`Role`). A face names its picture by place 0 to 7 in the car's
 //! `pictures` (or a picture of the game by its number, 1000 and up); the game puts the numbers in when
 //! it reads the file (`patch_pictures`).
+//!
+//! A face may be one look of a thing that changes on the car (its race number, a lamp, a cracked
+//! window): its variant says which thing, its look when it is drawn (`looks_of`).
 
 use serde::Deserialize;
 
@@ -165,6 +171,7 @@ pub(crate) struct RawModel {
     wheels: Wheels,
     #[serde(default)]
     views: Views,
+    lights: Option<RawLights>,
 }
 
 #[derive(Default, Deserialize)]
@@ -172,6 +179,44 @@ pub(crate) struct RawModel {
 struct Views {
     driver_eye: Option<[f64; 3]>,
     interior_eye: Option<[f64; 3]>,
+}
+
+/// Where a car's lights glow from, each optional: a light not named has no glow.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLights {
+    head: Option<[f64; 3]>,
+    spot_1: Option<[f64; 3]>,
+    spot_2: Option<[f64; 3]>,
+    spot_3: Option<[f64; 3]>,
+    brake: Option<[f64; 3]>,
+    brake_middle: Option<[f64; 3]>,
+    tail: Option<[f64; 3]>,
+    reverse: Option<[f64; 3]>,
+    fog: Option<[f64; 3]>,
+}
+
+/// The lights a car's record has places for, in its order: the head lamp, the three spot lamps of a
+/// night stage, the brake lamp, the middle brake lamp, the tail, the reversing and the rear fog lamp.
+/// All but the middle one are pairs, given by the right one.
+pub const LIGHTS: usize = 9;
+/// The middle brake lamp's place among the lights. The game draws it as the left one of a pair.
+const BRAKE_MIDDLE: usize = 5;
+
+impl RawLights {
+    fn places(&self) -> [Option<[f64; 3]>; LIGHTS] {
+        [
+            self.head,
+            self.spot_1,
+            self.spot_2,
+            self.spot_3,
+            self.brake,
+            self.brake_middle,
+            self.tail,
+            self.reverse,
+            self.fog,
+        ]
+    }
 }
 
 /// The `[model]` of a new car: the names it gives, checked in themselves. Places are kept in whole
@@ -186,6 +231,8 @@ pub struct ModelSpec {
     pub wheels_mm: [i32; 4],
     pub driver_eye_mm: Option<[i32; 3]>,
     pub interior_eye_mm: Option<[i32; 3]>,
+    /// The lights' places, all 0 for a light the car does not have; `None`: the base car's lights.
+    pub lights_mm: Option<[[i32; 3]; LIGHTS]>,
 }
 
 fn millimetres(metres: f64) -> i32 {
@@ -221,6 +268,10 @@ impl ModelSpec {
                 finite_in("model.views", v, -5.0, 5.0)?;
             }
         }
+        let lights = raw.lights.map(|lights| lights.places());
+        for v in lights.iter().flatten().flatten().flatten() {
+            finite_in("model.lights", *v, -5.0, 5.0)?;
+        }
         for name in [Some(&raw.body), raw.dented.as_ref(), Some(&raw.hull)]
             .into_iter()
             .flatten()
@@ -241,6 +292,7 @@ impl ModelSpec {
             wheels_mm: [w.track, w.front, w.rear, w.height].map(millimetres),
             driver_eye_mm: eye(raw.views.driver_eye),
             interior_eye_mm: eye(raw.views.interior_eye),
+            lights_mm: lights.map(|l| l.map(|place| eye(place).unwrap_or_default())),
         })
     }
 
@@ -276,6 +328,8 @@ pub struct OwnModel {
     /// The driver's and the interior view's eye places (16.16), where the car gives them.
     pub driver_eye: Option<[u32; 3]>,
     pub interior_eye: Option<[u32; 3]>,
+    /// The lights' places as a light record has them (16.16), where the car gives them.
+    pub lights: Option<[[u32; 3]; LIGHTS]>,
     /// The place of the car's record among the models' records.
     pub record: u32,
 }
@@ -287,9 +341,12 @@ impl OwnModel {
         pictures: [u32; PICTURES],
         record: u32,
     ) -> OwnModel {
-        let eye = |e: Option<[i32; 3]>| {
-            e.map(|e| e.map(|mm| (f64::from(mm) / 1000.0 * UNIT).round() as i32 as u32))
-        };
+        let units = |mm: i32| (f64::from(mm) / 1000.0 * UNIT).round() as i32 as u32;
+        let eye = |e: Option<[i32; 3]>| e.map(|e| e.map(units));
+        let lights = spec.lights_mm.map(|mut lights| {
+            lights[BRAKE_MIDDLE][0] = -lights[BRAKE_MIDDLE][0];
+            lights.map(|place| place.map(units))
+        });
         OwnModel {
             kinds,
             pictures,
@@ -297,6 +354,7 @@ impl OwnModel {
             wheels_mm: spec.wheels_mm,
             driver_eye: eye(spec.driver_eye_mm),
             interior_eye: eye(spec.interior_eye_mm),
+            lights,
             record,
         }
     }
@@ -372,6 +430,32 @@ pub fn group_words() -> [u32; GROUP_WORDS] {
     words
 }
 
+// ---- the looks ----
+
+/// The looks a face of variant `variant` may be, `None` for a variant no car's state answers to. A
+/// variant is a thing on the car that changes, and its faces are drawn while the car's state gives
+/// their look (`scene::face_drop_rules`):
+///
+/// - 0: nothing, the face is always drawn (its look is not read);
+/// - 1 to 4: a wheel's rim (front left, rear left, rear right, front right), slow or turning fast;
+/// - 5: the rev display on the dashboard, a digit or a letter;
+/// - 6, 7 and 9: the race number's tens, units, and the one digit of a number below 10;
+/// - 8: the rally's plate, 0 to 6;
+/// - 10 to 20 and 22 to 27: a lamp, dark or lit;
+/// - 28: the cracks of a window: the windscreen, the front and rear left, the back, the rear and
+///   front right.
+pub fn looks_of(variant: u8) -> Option<core::ops::RangeInclusive<u8>> {
+    match variant {
+        0 => Some(0..=u8::MAX),
+        1..=4 | 10..=20 | 22..=27 => Some(0..=1),
+        5 => Some(0..=35),
+        6 | 7 | 9 => Some(0..=9),
+        8 => Some(0..=6),
+        28 => Some(1..=6),
+        _ => None,
+    }
+}
+
 // ---- the files ----
 
 const HEADER: usize = 0x2C;
@@ -380,6 +464,8 @@ const HEADER: usize = 0x2C;
 struct Face {
     group: u32,
     variant: u8,
+    /// Which look of its variant the face is.
+    look: u8,
     picture: u16,
     /// The offset of the face in the file.
     at: usize,
@@ -418,12 +504,14 @@ fn read(bytes: &[u8], what: &str) -> Result<(Vec<[f64; 3]>, Vec<Face>), String> 
     for _ in 0..faces {
         let corners = word(bytes, at).ok_or_else(cut)? as usize;
         let head = word(bytes, at + 4).ok_or_else(cut)?;
+        let rest = word(bytes, at + 8).ok_or_else(cut)?;
         if !(3..=64).contains(&corners) {
             return Err(format!("{what} has a face of {corners} corners (3 to 64)"));
         }
         let mut face = Face {
             group: head >> 24 & 0x1F,
             variant: (head >> 16) as u8,
+            look: (rest >> 24) as u8,
             picture: head as u16,
             at,
             points: Vec::with_capacity(corners),
@@ -473,10 +561,25 @@ pub fn check_files(
             f.group
         ));
     }
-    if faces.iter().any(|f| f.variant != 0) {
-        return Err(
-            "the body has a face with a variant (only the game's own cars have them)".into(),
-        );
+    for f in &faces {
+        match looks_of(f.variant) {
+            None => {
+                return Err(format!(
+                    "the body has a face of variant {} (0 to 20 and 22 to 28)",
+                    f.variant
+                ));
+            }
+            Some(looks) if !looks.contains(&f.look) => {
+                return Err(format!(
+                    "the body has a face of variant {} and look {} (its looks are {} to {})",
+                    f.variant,
+                    f.look,
+                    looks.start(),
+                    looks.end()
+                ));
+            }
+            Some(_) => {}
+        }
     }
     for role in Role::ALL {
         if role.required() && !faces.iter().any(|f| f.group == role.group()) {
@@ -531,6 +634,13 @@ pub fn check_files(
                 points.len(),
                 faces.len()
             ));
+        }
+        let look = |f: &Face| (f.variant, if f.variant == 0 { 0 } else { f.look });
+        if faces.iter().map(look).ne(dented_faces.iter().map(look)) {
+            return Err(
+                "the dented body's faces have other variants or looks than the body's: they must match"
+                    .into(),
+            );
         }
     }
     let (hull_points, hull_faces) = read(hull, "the hull")?;
@@ -675,6 +785,61 @@ mod tests {
         assert_eq!(words[18], 1 | 1 << 8);
         // Far away the interior is left out, the rest of the 31 groups stays.
         assert_eq!(words[16], 0x7FFF_FFFF & !2);
+    }
+
+    /// `body` with its first face made look `look` of variant `variant`.
+    fn body_with_look(variant: u8, look: u8) -> Vec<u8> {
+        let mut out = body();
+        let first_face = HEADER + 12 * 20;
+        out[first_face + 6] = variant;
+        out[first_face + 0xB] = look;
+        out
+    }
+
+    #[test]
+    fn a_face_may_be_a_look_the_cars_state_has_and_no_other() {
+        let spec = spec();
+        let hull = file(&[(0, 0, [0.0, 0.5, 0.0]), (0, 0, [1.0, 0.5, 0.0])]);
+        for (variant, look) in [(1, 1), (5, 13), (6, 9), (8, 6), (9, 0), (18, 1), (28, 6)] {
+            let body = body_with_look(variant, look);
+            assert_eq!(check_files(&spec, &body, Some(&body), &hull), Ok(()));
+        }
+        for (variant, look) in [(1, 2), (6, 10), (8, 7), (10, 2), (28, 0), (28, 7)] {
+            let why = check_files(&spec, &body_with_look(variant, look), None, &hull).unwrap_err();
+            assert!(why.contains(&format!("look {look}")), "{why}");
+        }
+        for variant in [21, 29, 255] {
+            let why = check_files(&spec, &body_with_look(variant, 0), None, &hull).unwrap_err();
+            assert!(why.contains(&format!("variant {variant}")), "{why}");
+        }
+        let (body, dented) = (body_with_look(6, 1), body_with_look(6, 2));
+        let why = check_files(&spec, &body, Some(&dented), &hull).unwrap_err();
+        assert!(why.contains("variants or looks"), "{why}");
+    }
+
+    #[test]
+    fn a_car_gives_its_own_lights_or_has_its_base_cars() {
+        let own = |text: &str| {
+            let spec = ModelSpec::from_raw(toml::from_str(text).unwrap()).unwrap();
+            OwnModel::new(&spec, [0; 3], [0; PICTURES], 0).lights
+        };
+        assert_eq!(own(SPEC), None);
+        let lights = own(&format!(
+            "{SPEC}[lights]\nhead = [0.5, 0.75, 2.0]\nbrake_middle = [0.25, 1.0, -1.5]\n"
+        ))
+        .unwrap();
+        let units = |metres: f64| (metres * UNIT) as i32 as u32;
+        assert_eq!(lights[0], [units(0.5), units(0.75), units(2.0)]);
+        // The game draws the middle lamp as the left one of a pair, so its side is turned.
+        assert_eq!(lights[5], [units(-0.25), units(1.0), units(-1.5)]);
+        // A light not named has no glow.
+        assert_eq!(lights[8], [0; 3]);
+        let far = format!("{SPEC}[lights]\nfog = [0.5, 0.75, 9.0]\n");
+        let why = ModelSpec::from_raw(toml::from_str(&far).unwrap()).unwrap_err();
+        assert!(why.contains("model.lights"), "{why}");
+        assert!(
+            toml::from_str::<RawModel>(&format!("{SPEC}[lights]\nhorn = [0, 0, 0]\n")).is_err()
+        );
     }
 
     #[test]

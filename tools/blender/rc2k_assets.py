@@ -72,6 +72,8 @@ HEADER_BYTES = 0x2C
 NORMAL_ATTRIBUTE = "rc2k_normal"
 DENT_NORMAL_ATTRIBUTE = "rc2k_dent_normal"
 TEXTURE_ATTRIBUTE = "rc2k_texture"
+# Whether a car's face lies on others and is drawn after them (0 or 1).
+OVER_ATTRIBUTE = "rc2k_over"
 # The material property of a picture of the game shown on imported faces: the word (or car picture) to write.
 GAME_PICTURE = "rc2k_game_picture"
 # How close a face's normal must stay to its file's to keep the file's (the cosine of about 0.08 degrees).
@@ -108,7 +110,8 @@ def build_ro3(points, faces):
 
 def read_ro3(data):
     """A model file's contents: `points` (x, y, z in metres, the file's axes), `faces` (dicts of `corners`, a list of
-    (point number, u, v) with u and v in pixels, `word`, the texture word, `extra`, the high byte of the face's third word, and `normal`, the face's normal) and
+    (point number, u, v) with u and v in pixels, `word`, the texture word, `extra`, the high byte of the face's third word, `flags`, its low byte, and
+    `normal`, the face's normal) and
     `normals`. The faces' normal numbers pick from the file's normals. A file that does not hold together is refused
     with the reason (ValueError)."""
     if len(data) < HEADER_BYTES:
@@ -136,7 +139,8 @@ def read_ro3(data):
                 raise ValueError("a face names point %d of %d" % (point, n_points))
             corners.append((point, u / UNIT, v / UNIT))
         at += 16 * count
-        faces.append({"corners": corners, "word": word, "extra": third >> 24 & 0xFF, "normal_number": normal})
+        faces.append({"corners": corners, "word": word, "extra": third >> 24 & 0xFF, "flags": third & 0xFF,
+                      "normal_number": normal})
     if at + n_normals * 12 > len(data):
         raise ValueError("the file ends inside its normals")
     normals = [struct.unpack_from("<3f", data, at + 12 * i) for i in range(n_normals)]

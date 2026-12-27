@@ -11,7 +11,13 @@ name = "rc2k_test_car_dent"
 name = "rc2k_test_car_paint"
 
 [[picture]]
+name = "rc2k_test_car_marks"
+
+[[picture]]
 name = "rc2k_test_car_tyre"
+
+[[picture]]
+name = "rc2k_test_car_rims"
 
 [[picture]]
 name = "box_icon"
