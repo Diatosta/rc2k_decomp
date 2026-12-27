@@ -7,6 +7,8 @@ pub const OBJECTS: u32 = 0x100;
 pub const OTHER_SET: u32 = 0x108;
 /// The kind of the object outside a race that takes the other texture set.
 const OTHER_WAY_KIND: u32 = 0x23A;
+/// The original car whose model's pictures are in the other texture set (the Clio).
+pub const OTHER_SET_CAR: u32 = 0x21;
 
 /// What the race's tests read, each asked for where they read it: the object, the kind
 /// test's switches, an object's kind, the other way, whether the special objects are shown,
@@ -68,13 +70,13 @@ pub enum SetError {
 }
 
 /// The texture set: outside a race the other set for an object of kind 0x23A; in a race for
-/// objects 0x50 ..= 0xEF (the cars, 0x14 objects each) whose car's word is 0x21
-/// (`car_word(car)`, `None` for a car without its block).
+/// objects 0x50 ..= 0xEF (the cars, 0x14 objects each) whose car has the model of car
+/// `OTHER_SET_CAR` (`car_has(car)`, `None` for a car without its block).
 pub fn texture_set(
     object: u32,
     in_race: bool,
     kind: impl FnOnce(u32) -> u32,
-    car_word: impl FnOnce(u32) -> Option<u32>,
+    car_has: impl FnOnce(u32) -> Option<bool>,
 ) -> Result<u32, SetError> {
     if object >= OBJECTS {
         return Err(SetError::TooHigh);
@@ -87,7 +89,7 @@ pub fn texture_set(
         kind(object) == OTHER_WAY_KIND
     } else {
         let car_object = object.wrapping_sub(0x50);
-        car_object < 0xA0 && car_word(car_object / 0x14).ok_or(SetError::NoBlock)? == 0x21
+        car_object < 0xA0 && car_has(car_object / 0x14).ok_or(SetError::NoBlock)?
     };
     Ok(if other { OTHER_SET } else { 0 })
 }

@@ -17,6 +17,7 @@
 //! plays (what an interface program changed of a race is kept in the replay itself).
 
 use super::id::{ContentId, ModId};
+use crate::race::car_def::Patched;
 use crate::race::replay_v2::{CarEntry, Extension};
 use std::collections::BTreeSet;
 
@@ -33,6 +34,8 @@ pub enum Piece {
     GameStage(u32),
     /// A car of the game the mod patches, by its number.
     GameCar(u32),
+    /// A car another mod adds that the mod patches.
+    OtherCar(ContentId),
     /// A car the mod adds, by its id.
     AddedCar(String),
     /// The mod's course builders and the files they read.
@@ -59,8 +62,9 @@ pub struct Holding<'a> {
     pub interface_files: &'a [&'a str],
     /// Whether it has a course builder.
     pub builds_courses: bool,
-    /// Its car files that patch a car of the game: the file's key and the car's number.
-    pub patches: &'a [(&'a str, u32)],
+    /// Its car files that patch a car: the file's key, the car, and the keys of the sounds and
+    /// pictures it gives it.
+    pub patches: &'a [(&'a str, Patched, Vec<&'a str>)],
     /// The cars it adds: the car file's key, the car's id, and the keys of its sounds and
     /// pictures.
     pub added_cars: &'a [(&'a str, &'a str, Vec<&'a str>)],
@@ -75,8 +79,15 @@ pub fn piece_of(key: &str, holding: &Holding<'_>) -> Option<Piece> {
     {
         return None;
     }
-    if let Some(&(_, car)) = holding.patches.iter().find(|(k, _)| *k == key) {
-        return Some(Piece::GameCar(car));
+    if let Some((_, car, _)) = holding
+        .patches
+        .iter()
+        .find(|(k, _, media)| *k == key || media.contains(&key))
+    {
+        return Some(match car {
+            Patched::Game(number) => Piece::GameCar(*number as u32),
+            Patched::Added(id) => Piece::OtherCar(id.clone()),
+        });
     }
     if let Some((_, id, _)) = holding
         .added_cars
@@ -204,6 +215,7 @@ impl Uses {
             Piece::Rally(name) => own(name).is_some_and(|c| self.rally.as_ref() == Some(&c)),
             Piece::GameStage(course) => self.game_stages.contains(course),
             Piece::GameCar(car) => self.game_cars.contains(car),
+            Piece::OtherCar(car) => self.added_cars.contains(car),
             Piece::AddedCar(name) => own(name).is_some_and(|c| self.added_cars.contains(&c)),
             Piece::Builder => self.builder.as_deref() == Some(id.as_str()),
         }
@@ -322,6 +334,8 @@ mod tests {
             "programs/roads.toml",
             "programs/ui.wasm",
             "cars/05.toml",
+            "cars/05/engine.wav",
+            "cars/other/kart.toml",
             "cars/rocket.toml",
             "cars/rocket/engine.wav",
         ];
@@ -330,7 +344,14 @@ mod tests {
             keys: &keys,
             interface_files: &["programs/ui.wasm"],
             builds_courses: false,
-            patches: &[("cars/05.toml", 5)],
+            patches: &[
+                ("cars/05.toml", Patched::Game(5), vec!["cars/05/engine.wav"]),
+                (
+                    "cars/other/kart.toml",
+                    Patched::Added("other:kart".parse().unwrap()),
+                    Vec::new(),
+                ),
+            ],
             added_cars: &added,
         };
         let got: Vec<Option<Piece>> = keys.iter().map(|k| piece_of(k, &h)).collect();
@@ -352,6 +373,8 @@ mod tests {
                 Some(Piece::Every),
                 None,
                 Some(Piece::GameCar(5)),
+                Some(Piece::GameCar(5)),
+                Some(Piece::OtherCar("other:kart".parse().unwrap())),
                 Some(Piece::AddedCar("rocket".into())),
                 Some(Piece::AddedCar("rocket".into())),
             ]
@@ -422,6 +445,8 @@ mod tests {
         assert!(!uses.uses(&tracks, &Piece::GameStage(41)));
         // The added car's own and the game's car it is made from.
         assert!(uses.uses(&id("garage"), &Piece::AddedCar("rocket".into())));
+        assert!(uses.uses(&id("x"), &Piece::OtherCar("garage:rocket".parse().unwrap())));
+        assert!(!uses.uses(&id("garage"), &Piece::OtherCar("x:rocket".parse().unwrap())));
         assert!(uses.uses(&id("x"), &Piece::GameCar(7)));
         assert!(uses.uses(&id("x"), &Piece::GameCar(3)));
         assert!(!uses.uses(&id("x"), &Piece::GameCar(4)));

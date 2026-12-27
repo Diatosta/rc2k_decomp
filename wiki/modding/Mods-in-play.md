@@ -250,7 +250,8 @@ the replay keeps the mods the race needed; not these, ...`). Each file of a mod 
 | `stages/<name>/`, `stage_lines/<name>/` | the stage `<name>` | was driven on it, or on a course built from it |
 | `rallies/<id>.toml` | the rally | was in it |
 | `srclvls/levelNN/` (a course, edit list, sections, pictures) | the game's stage NN | was on it, on a course built from it, or in its look |
-| `cars/NN.toml` | the game's car NN | had that car, or a car a mod made from it |
+| `cars/NN.toml`, and the sounds and pictures it names | the game's car NN | had that car, or a car a mod made from it |
+| `cars/<mod>/<car>.toml`, likewise | the car `<car>` of the mod `<mod>` | had it |
 | `cars/<id>.toml` and the car's sounds and pictures | the added car | had it |
 | `programs/`, `documents/`, `editor/` of a mod with a course builder | its course builder | was on a course it built |
 | interface programs, `lang/`, `mod.toml`, files the game never opens | none | never |

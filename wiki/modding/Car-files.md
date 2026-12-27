@@ -2,16 +2,16 @@
 
 *Category: [Modding](Modding)*
 
-A mod changes how one of the game's 34 cars drives with a file `cars/<NN>.toml`, and adds a car with a file
-`cars/<id>.toml`. This page is the reference for both: every key, its range and the reason a bad file is refused. An
+A mod changes one of the game's 34 cars (how it drives, its model, its sounds) with a file `cars/<NN>.toml`, a car
+another mod adds with a file `cars/<mod>/<car>.toml`, and adds a car with a file `cars/<id>.toml`. This page is the
+reference for all three: every key, its range and the reason a bad file is refused. An
 overview with the rally files is on [Rallies and cars](Mod-rallies-and-cars).
 
 ## Patching a game car
 
 A file `cars/<NN>.toml`, `NN` the car's two-digit number, 00 to 33 (`cars/00.toml` is the first car; the
 number is the one at the start of the car's title in its spec record). Only what the file names changes; the rest is
-the game's. A mod may have a file for each car. A file with no `[spec]` and no `[flags]` is refused, as it changes
-nothing.
+the game's. A mod may have a file for each car. A file that changes nothing is refused.
 
 <!-- example: car name=07 -->
 
@@ -30,6 +30,63 @@ gets_mud = false
 A car that drives differently is another race, so the file is one of the mod's data files: part of its fingerprint
 (see [Mod folder](Mod-folder)). A replay or a saved game made with the mod is played back only with the same file; see
 [Mods in play](Mods-in-play). If two mods in force change the same field of a car, the later one in the list wins.
+
+### Another model for a car that is there
+
+The same file may give the car **another model**, with the sections a new car's file has: `[model]` (a body, a hull,
+eight pictures: [Making a car](Making-a-car#3-the-cars-file)), `[car]` with an `icon` and its `icon_mask`, `[sounds]`
+and `[pictures]` ([New cars](#new-cars)). Each is optional and stands alone: a file may change only the engine's sound.
+The car keeps its number, its name, its place in every list and how it drives, and everyone who drives it, the
+computer's drivers too, has the new model.
+
+<!-- example: car name=07 -->
+
+```toml
+# cars/07.toml: car 07 looks like this mod's own model
+[car]
+icon = "hatch_icon"         # optional, both or neither
+icon_mask = "hatch_icon_mask"
+
+[model]
+body = "hatch_body"         # models and pictures of the mod's assets.toml
+hull = "hatch_hull"
+pictures = ["hatch", "hatch", "hatch", "hatch", "hatch", "hatch", "hatch", "hatch"]
+
+[model.wheels]
+track = 0.8
+front = 1.3
+rear = 1.2
+height = 0.3
+
+[sounds]                    # optional
+revs = "media/hatch_revs.wav"
+```
+
+What the file leaves out is the car's own: without `[model.views]` or `[model.lights]` its cameras and lights stay where
+they were. Mud no longer gathers on it (the game's mud fits the game's pictures). Every one of the game's cars can have
+another model at once: they do not count among the 6 added cars that may have one. A car a mod made from this car
+(`model = 7`) without a model of its own looks and sounds as the car now does.
+
+## Changing another mod's car
+
+A file `cars/<mod>/<car>.toml` changes the car `<car>` that the mod `<mod>` adds: `cars/rc2k_test_car/rc2k_test_car.toml`
+changes the sample's Box Racer. It has the same sections as a change to a game's car, a new model among them.
+
+<!-- example: car name=other_mod/kart -->
+
+```toml
+# cars/other_mod/kart.toml: the car `kart` of the mod `other_mod` gets a taller gearbox and another engine sound
+[spec]
+gear_count = 6
+
+[sounds]
+revs = "media/kart_revs.wav"
+```
+
+The other mod's files are not touched, and the two mods may be in the list in either order. While the other mod is off
+the file does nothing (the log says so); a mod that is no use without it names it in its manifest's `depends`
+([mod.toml](Mod-manifest)). If several mods change one car, the later one in the list wins, a section's file or figure at
+a time. A mod's own car is changed in its own file: naming your own mod here is refused.
 
 ## `[spec]`: the car's figures
 
@@ -126,8 +183,7 @@ and eight pictures of its own, made in Blender. [Making a car](Making-a-car) is 
 section.
 
 A new car is its model's car, as the patches of the mods in force left it, with its own name and the figures of its file
-written over. It has no model, pictures or sounds of its own: a mod that wants them replaces the files of the model
-([Replacing the game's files](Replacing-the-games-files)). Its number is 34 and its place among the new cars of the mods
+written over. Its number is 34 and its place among the new cars of the mods
 in force (the mods' order, the files by name), so up to 14 new cars at one time. A mod whose cars do not fit after the
 mods before it is left out, with
 `its N new cars do not fit: the mods before it add M and the game has room for 14 in all`.
@@ -196,7 +252,8 @@ reason names the file, the field and the range. Messages, quoted:
 - a patch not named by two digits below 34:
   `cars/34.toml: the file is named by the car's number, 00 to 33, e.g. cars/07.toml`
 - a patch that changes nothing:
-  ``cars/07.toml: the file changes nothing: it has no `[spec]` or `[flags]` to set``
+  ``cars/07.toml: the file changes nothing: it has no `[spec]`, `[flags]`, `[model]`, `[sounds]`, `[pictures]` or icon to set``
+- a change to a car of the mod itself: `cars/my_mod/kart.toml: the car is the mod's own: change its file, cars/kart.toml`
 - a bad id of a new car: `cars/My Car.toml: a new car's file is named by an id of lower-case letters, digits, _ and -
   (at most 32, not only digits: those name the game's cars), e.g. cars/my_rally_car.toml`
 - a spec key that is not one: `cars/07.toml: spec.speed is not a field of a car's spec (the fields are drive_kind,
@@ -213,6 +270,6 @@ reason names the file, the field and the range. Messages, quoted:
 - a model out of range: `car.model: 34 is not an original car's number, 0 to 33`
 - a bad description: `car.description: at most 7 lines of at most 48 printable ASCII characters`
 
-A key or a section the reader does not know (a section other than `[spec]` and `[flags]` in a patch, other than `[car]`,
-`[spec]` and `[flags]` in a new car, any other key in `[car]`) is refused with the first line of the TOML reader's
+A key or a section the reader does not know (a `name` or a `model` in the `[car]` of a change to a car that is there
+among them: it keeps its own) is refused with the first line of the TOML reader's
 message, after the file's name. A new car without `[car]` is refused: ``missing field `car` ``.

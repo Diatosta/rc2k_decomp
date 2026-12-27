@@ -1,5 +1,6 @@
-//! A car with a model of its own: the `[model]` section of a new car's file (`cars/<id>.toml`), the
-//! checks of the model files it names, and the figures the game's tables get from it.
+//! A car with a model of its own: the `[model]` section of a new car's file (`cars/<id>.toml`) or of
+//! a change to a car (`cars/<NN>.toml`, `cars/<mod>/<car>.toml`), the checks of the model files it
+//! names, and the figures the game's tables get from it.
 //!
 //! ```toml
 //! [car]
@@ -21,6 +22,8 @@
 //! [model.views]                  # optional, metres (x sideways, y above the ground, z forward)
 //! driver_eye = [-0.37, 1.08, -0.2]
 //! interior_eye = [0.0, 1.1, -0.1]
+//! bonnet_eye = [0.0, 1.2, 0.35]
+//! bumper_eye = [0.0, 0.55, 1.75]
 //!
 //! [model.lights]                 # optional, metres as above: the right one of each pair
 //! head = [0.55, 0.62, 1.9]       # also spot_1, spot_2, spot_3, brake, brake_middle, tail, reverse, fog
@@ -38,7 +41,8 @@ use serde::Deserialize;
 
 /// The pictures a car has.
 pub const PICTURES: usize = 8;
-/// The most cars with a model of their own together (the menus' picture kinds have room for six).
+/// The most cars mods add with a model of their own together (the menus' picture kinds have room for
+/// six; a car of the game given another model keeps its place there).
 pub const MOST_OWN_MODELS: usize = 6;
 /// The most collision points the game keeps for a car (its tables hold 0x40, two of them made from the rest).
 const MOST_GAME_POINTS: usize = 62;
@@ -179,6 +183,8 @@ pub(crate) struct RawModel {
 struct Views {
     driver_eye: Option<[f64; 3]>,
     interior_eye: Option<[f64; 3]>,
+    bonnet_eye: Option<[f64; 3]>,
+    bumper_eye: Option<[f64; 3]>,
 }
 
 /// Where a car's lights glow from, each optional: a light not named has no glow.
@@ -231,6 +237,8 @@ pub struct ModelSpec {
     pub wheels_mm: [i32; 4],
     pub driver_eye_mm: Option<[i32; 3]>,
     pub interior_eye_mm: Option<[i32; 3]>,
+    pub bonnet_eye_mm: Option<[i32; 3]>,
+    pub bumper_eye_mm: Option<[i32; 3]>,
     /// The lights' places, all 0 for a light the car does not have; `None`: the base car's lights.
     pub lights_mm: Option<[[i32; 3]; LIGHTS]>,
 }
@@ -260,12 +268,15 @@ impl ModelSpec {
                 raw.pictures.len()
             ));
         }
-        for eye in [raw.views.driver_eye, raw.views.interior_eye]
-            .into_iter()
-            .flatten()
-        {
-            for v in eye {
-                finite_in("model.views", v, -5.0, 5.0)?;
+        let views = [
+            ("driver_eye", raw.views.driver_eye),
+            ("interior_eye", raw.views.interior_eye),
+            ("bonnet_eye", raw.views.bonnet_eye),
+            ("bumper_eye", raw.views.bumper_eye),
+        ];
+        for (view, eye) in views {
+            for v in eye.into_iter().flatten() {
+                finite_in(&format!("model.views.{view}"), v, -5.0, 5.0)?;
             }
         }
         let lights = raw.lights.map(|lights| lights.places());
@@ -292,6 +303,8 @@ impl ModelSpec {
             wheels_mm: [w.track, w.front, w.rear, w.height].map(millimetres),
             driver_eye_mm: eye(raw.views.driver_eye),
             interior_eye_mm: eye(raw.views.interior_eye),
+            bonnet_eye_mm: eye(raw.views.bonnet_eye),
+            bumper_eye_mm: eye(raw.views.bumper_eye),
             lights_mm: lights.map(|l| l.map(|place| eye(place).unwrap_or_default())),
         })
     }
@@ -315,7 +328,7 @@ impl ModelSpec {
     }
 }
 
-/// The pieces of the light record a model with a model of its own writes over its base car's.
+/// The pieces of the light record a car with a model of its own writes over its base car's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OwnModel {
     /// The object kinds of the body, its dented twin and its hull.
@@ -328,19 +341,18 @@ pub struct OwnModel {
     /// The driver's and the interior view's eye places (16.16), where the car gives them.
     pub driver_eye: Option<[u32; 3]>,
     pub interior_eye: Option<[u32; 3]>,
+    /// The bonnet's and the bumper view's (16.16, the height above the ground), where the car gives
+    /// them.
+    pub bonnet_eye: Option<[u32; 3]>,
+    pub bumper_eye: Option<[u32; 3]>,
     /// The lights' places as a light record has them (16.16), where the car gives them.
     pub lights: Option<[[u32; 3]; LIGHTS]>,
-    /// The place of the car's record among the models' records.
+    /// The place of the car's record among the models' records (`car_def::cars_with_new` sets it).
     pub record: u32,
 }
 
 impl OwnModel {
-    pub fn new(
-        spec: &ModelSpec,
-        kinds: [u32; 3],
-        pictures: [u32; PICTURES],
-        record: u32,
-    ) -> OwnModel {
+    pub fn new(spec: &ModelSpec, kinds: [u32; 3], pictures: [u32; PICTURES]) -> OwnModel {
         let units = |mm: i32| (f64::from(mm) / 1000.0 * UNIT).round() as i32 as u32;
         let eye = |e: Option<[i32; 3]>| e.map(|e| e.map(units));
         let lights = spec.lights_mm.map(|mut lights| {
@@ -354,8 +366,10 @@ impl OwnModel {
             wheels_mm: spec.wheels_mm,
             driver_eye: eye(spec.driver_eye_mm),
             interior_eye: eye(spec.interior_eye_mm),
+            bonnet_eye: eye(spec.bonnet_eye_mm),
+            bumper_eye: eye(spec.bumper_eye_mm),
             lights,
-            record,
+            record: 0,
         }
     }
 
@@ -821,7 +835,7 @@ mod tests {
     fn a_car_gives_its_own_lights_or_has_its_base_cars() {
         let own = |text: &str| {
             let spec = ModelSpec::from_raw(toml::from_str(text).unwrap()).unwrap();
-            OwnModel::new(&spec, [0; 3], [0; PICTURES], 0).lights
+            OwnModel::new(&spec, [0; 3], [0; PICTURES]).lights
         };
         assert_eq!(own(SPEC), None);
         let lights = own(&format!(
@@ -840,6 +854,23 @@ mod tests {
         assert!(
             toml::from_str::<RawModel>(&format!("{SPEC}[lights]\nhorn = [0, 0, 0]\n")).is_err()
         );
+    }
+
+    #[test]
+    fn a_model_places_the_eyes_of_the_views_it_names() {
+        let own = |views: &str| {
+            let text = format!("{SPEC}[views]\n{views}");
+            ModelSpec::from_raw(toml::from_str(&text).unwrap())
+                .map(|spec| OwnModel::new(&spec, [0; 3], [0; PICTURES]))
+        };
+        let units = |metres: f64| (metres * UNIT) as i32 as u32;
+        let views = "bonnet_eye = [0.0, 1.25, 0.5]\nbumper_eye = [-0.5, 0.75, 2.0]\n";
+        let model = own(views).unwrap();
+        assert_eq!(model.bonnet_eye, Some([0.0, 1.25, 0.5].map(units)));
+        assert_eq!(model.bumper_eye, Some([-0.5, 0.75, 2.0].map(units)));
+        assert_eq!((model.driver_eye, model.interior_eye), (None, None));
+        let why = own("bumper_eye = [0.0, 0.75, 6.0]\n").unwrap_err();
+        assert!(why.contains("model.views.bumper_eye"), "{why}");
     }
 
     #[test]

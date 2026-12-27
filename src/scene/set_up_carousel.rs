@@ -218,8 +218,7 @@ pub(crate) fn menu_pictures(menu: CarouselMenu) -> Vec<u32> {
         .collect()
 }
 
-/// The kind of the object car `number` is shown as on a ring. A car a mod adds is shown as its
-/// model, or as its own model.
+/// The kind of the object car `number` is shown as on a ring: its model's, or its own model.
 pub(crate) fn car_kind(parts: CarListParts, number: u32) -> Result<u32, BadInput> {
     let first = crate::race::active_cars::model_of(number);
     // `car_kinds` has 35 entries; a number past them is refused (fixed: "Four tables read past
@@ -254,7 +253,9 @@ pub fn set_up_carousel(
             CarouselMenu::FixedCars => {
                 parts.carousel.set_list(CarList::A8);
                 scratch.front_end().object.borrow_mut().size = 0xCu32;
-                parts.carousel.write().kinds[..FIXED_KINDS.len()].copy_from_slice(&FIXED_KINDS);
+                let cars = crate::race::active_cars::active();
+                parts.carousel.write().kinds[..FIXED_KINDS.len()]
+                    .copy_from_slice(&FIXED_KINDS.map(|kind| cars.shown_kind(kind)));
                 parts.carousel.write().count = 6u32;
                 parts.cars.table.write().last_car = 5u32;
                 for op in CARS_TAIL {

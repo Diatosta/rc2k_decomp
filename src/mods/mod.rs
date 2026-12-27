@@ -48,7 +48,7 @@ use rc2k_core::programs::edits::StageEdits;
 use rc2k_core::programs::key::Digest;
 use rc2k_core::stage_edit::edits::EditList;
 use rc2k_core::stage_edit::merge::{ModLists, merge_with};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, RwLock};
 
 /// What became of a mod of the list.
@@ -312,18 +312,28 @@ fn choose<'a>(
             }
         };
         // The first mod whose rallies do not fit.
-        let (mut rallies, mut cars, mut own_models) = (0, 0, 0);
+        let (mut rallies, mut cars) = (0, 0);
+        let there: BTreeSet<ContentId> = kept
+            .iter()
+            .flat_map(|f| {
+                let m = accepted(f);
+                m.new_cars.iter().map(|c| c.content_id(&m.manifest.id))
+            })
+            .collect();
+        let mut own_models: BTreeSet<ContentId> = BTreeSet::new();
         let no_room = kept.iter().find_map(|f| {
             let m = accepted(f);
-            let own = m.new_cars.iter().filter(|c| c.own.is_some()).count();
+            let mut own = added_with_own_model(m, &there);
+            own.retain(|car| !own_models.contains(car));
             match room_for_rallies(rallies, m.rallies.len())
                 .and_then(|()| room_for_cars(cars, m.new_cars.len()))
-                .and_then(|()| rc2k_core::mods::switch::room_for_own_models(own_models, own))
-            {
+                .and_then(|()| {
+                    rc2k_core::mods::switch::room_for_own_models(own_models.len(), own.len())
+                }) {
                 Ok(()) => {
                     rallies += m.rallies.len();
                     cars += m.new_cars.len();
-                    own_models += own;
+                    own_models.append(&mut own);
                     None
                 }
                 Err(why) => Some((f.id.clone(), why)),
@@ -332,18 +342,19 @@ fn choose<'a>(
         // The first mod with a car whose model names an asset no mod in force has.
         let no_model = kept.iter().find_map(|f| {
             let m = accepted(f);
-            m.new_cars.iter().find_map(|car| {
-                let icon = car.icon.as_ref().and_then(|spec| {
-                    resolve_icon(spec, &m.manifest.id, &assets)
-                        .err()
-                        .map(|why| (f.id.clone(), format!("cars/{}.toml: {why}", car.id)))
-                });
-                icon.or_else(|| {
-                    let spec = car.own.as_ref()?;
-                    resolve_own(spec, &m.manifest.id, &assets, 0)
-                        .err()
-                        .map(|why| (f.id.clone(), format!("cars/{}.toml: {why}", car.id)))
-                })
+            let patches = m
+                .cars
+                .iter()
+                .map(|p| (p.key(), p.icon.as_ref(), p.own.as_ref()));
+            let added = m
+                .new_cars
+                .iter()
+                .map(|c| (c.key(), c.icon.as_ref(), c.own.as_ref()));
+            patches.chain(added).find_map(|(key, icon, own)| {
+                let id = &m.manifest.id;
+                let icon = icon.and_then(|spec| resolve_icon(spec, id, &assets).err());
+                let why = icon.or_else(|| resolve_own(own?, id, &assets).err())?;
+                Some((f.id.clone(), format!("{key}: {why}")))
             })
         });
         // The mods whose edit lists clash with an earlier mod's.
@@ -438,8 +449,9 @@ fn choose<'a>(
                         .chain(
                             m.new_cars
                                 .iter()
-                                .flat_map(|car| car.media.aliases(&car.content_id(&m.manifest.id))),
+                                .flat_map(|car| car.aliases(&m.manifest.id)),
                         )
+                        .chain(m.cars.iter().flat_map(|p| p.aliases(&m.manifest.id)))
                         .collect(),
                     under: &f.under,
                 }
@@ -713,10 +725,7 @@ pub fn start() {
     log_programs(&folders);
     crate::files::mod_overlay::set(chosen.overlay);
     set_archives(&folders, &chosen.ids);
-    crate::race::active_cars::put_in_force(
-        &car_patches_of(&folders, &chosen.ids),
-        &new_cars_of(&folders, &chosen.ids, &chosen.assets),
-    );
+    put_cars_in_force(&folders, &chosen.ids, &chosen.assets);
     let specs = interface_specs(&folders, &chosen.ids, &chosen.values);
     *state() = Some(State {
         folders,
@@ -2156,11 +2165,61 @@ fn rallies_of(folders: &[Folder], ids: &[String], values: &Values) -> Vec<ModRal
         .collect()
 }
 
-/// The changes to the game's cars the mods `ids` bring, in the mods' order.
-fn car_patches_of(folders: &[Folder], ids: &[String]) -> Vec<rc2k_core::race::car_def::CarPatch> {
+/// The added cars the mod `m` gives a model: its own cars, and those of other mods it changes that are
+/// among the cars there are (`there`).
+fn added_with_own_model(m: &Accepted, there: &BTreeSet<ContentId>) -> BTreeSet<ContentId> {
+    use rc2k_core::race::car_def::Patched;
+    let own = m.new_cars.iter().filter(|c| c.own.is_some());
+    let changed = m.cars.iter().filter(|p| p.own.is_some());
+    own.map(|c| c.content_id(&m.manifest.id))
+        .chain(changed.filter_map(|p| match &p.car {
+            Patched::Added(car) => Some(car.clone()).filter(|car| there.contains(car)),
+            Patched::Game(_) => None,
+        }))
+        .collect()
+}
+
+/// Puts the cars of the mods `ids` in force. A change to a car of a mod that is not in force does
+/// nothing: the log says so.
+fn put_cars_in_force(folders: &[Folder], ids: &[String], assets: &Assets) {
+    use rc2k_core::race::car_def::Patched;
+    let patches = car_patches_of(folders, ids, assets);
+    let added = new_cars_of(folders, ids, assets);
+    for p in &patches {
+        if let Patched::Added(car) = &p.patch.car
+            && !added.iter().any(|a| a.id == *car)
+        {
+            log(&format!(
+                "{}: {} changes the car {car}, which no mod in force adds: it does nothing",
+                p.mod_id,
+                p.patch.key()
+            ));
+        }
+    }
+    crate::race::active_cars::put_in_force(&patches, &added);
+}
+
+/// The changes to cars the mods `ids` bring, in the mods' order. A model or an icon that cannot be
+/// resolved was refused when the mods were chosen.
+fn car_patches_of(
+    folders: &[Folder],
+    ids: &[String],
+    assets: &Assets,
+) -> Vec<rc2k_core::race::car_def::ModPatch> {
     ids.iter()
         .filter_map(|id| accepted_of(folders, id))
-        .flat_map(|accepted| accepted.cars.iter().cloned())
+        .flat_map(|accepted| accepted.cars.iter().map(move |patch| (accepted, patch)))
+        .map(|(accepted, patch)| {
+            let mod_id = &accepted.manifest.id;
+            let own = patch.own.as_ref();
+            let icon = patch.icon.as_ref();
+            rc2k_core::race::car_def::ModPatch {
+                mod_id: mod_id.clone(),
+                patch: patch.clone(),
+                own: own.and_then(|spec| resolve_own(spec, mod_id, assets).ok()),
+                icon: icon.and_then(|spec| resolve_icon(spec, mod_id, assets).ok()),
+            }
+        })
         .collect()
 }
 
@@ -2170,18 +2229,15 @@ fn new_cars_iter<'a>(
     ids: &'a [String],
     assets: &'a Assets,
 ) -> impl Iterator<Item = rc2k_core::race::car_def::ModCar> + 'a {
-    let mut own_models = 0;
     ids.iter()
         .filter_map(|id| accepted_of(folders, id))
         .flat_map(|accepted| accepted.new_cars.iter().map(move |car| (accepted, car)))
         .map(move |(accepted, car)| {
-            // A car's own model has the next record of the own ones, in the mods' order. A model that
-            // cannot be resolved was refused when the mods were chosen.
-            let own = car.own.as_ref().and_then(|spec| {
-                let record = rc2k_core::race::car_def::FIRST_OWN_RECORD + own_models;
-                own_models += 1;
-                resolve_own(spec, &accepted.manifest.id, assets, record).ok()
-            });
+            // A model that cannot be resolved was refused when the mods were chosen.
+            let own = car
+                .own
+                .as_ref()
+                .and_then(|spec| resolve_own(spec, &accepted.manifest.id, assets).ok());
             // An icon that cannot be resolved was refused when the mods were chosen.
             let icon = car
                 .icon
@@ -2223,7 +2279,6 @@ fn resolve_own(
     spec: &rc2k_core::race::car_model::ModelSpec,
     mod_id: &ModId,
     assets: &Assets,
-    record: u32,
 ) -> Result<rc2k_core::race::car_model::OwnModel, String> {
     let id = |name: &str| {
         if name.contains('/') {
@@ -2250,7 +2305,6 @@ fn resolve_own(
         spec,
         [body, dented, hull],
         pictures,
-        record,
     ))
 }
 
@@ -3044,10 +3098,7 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
         };
         crate::files::mod_overlay::set(chosen.overlay);
         set_archives(&s.folders, &chosen.ids);
-        crate::race::active_cars::put_in_force(
-            &car_patches_of(&s.folders, &chosen.ids),
-            &new_cars_of(&s.folders, &chosen.ids, &chosen.assets),
-        );
+        put_cars_in_force(&s.folders, &chosen.ids, &chosen.assets);
         log(&format!(
             "{} mod(s) in force: {}",
             chosen.ids.len(),
@@ -3330,11 +3381,12 @@ pub(crate) mod tests {
             with_car_patch("b", "03", "[spec]\nengine_top = 8000\n"),
         ];
         let ids = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        let patches = car_patches_of(&folders, &ids(&["b", "a"]));
+        let assets = Assets::build(&[]).unwrap();
+        let patches = car_patches_of(&folders, &ids(&["b", "a"]), &assets);
         let cars = rc2k_core::race::car_def::cars_with(&patches);
         assert_eq!(patches.len(), 2);
         assert_eq!(cars[3].spec[23], 9000);
-        assert!(car_patches_of(&folders, &[]).is_empty());
+        assert!(car_patches_of(&folders, &[], &assets).is_empty());
     }
 
     #[test]

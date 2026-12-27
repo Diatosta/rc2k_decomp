@@ -16,13 +16,18 @@
 //! A car a mod adds is a file `cars/<id>.toml` (`NewCar`, `CarFile`): its model, its name and the
 //! figures it changes in its model's spec and flags. It takes the first free number from 34 on.
 //!
+//! A patch may also give its car another model, icon, sounds and menu pictures (`[model]`, `[car] icon`,
+//! `[sounds]`, `[pictures]`): the car keeps its place and its name. A car another mod adds is patched
+//! by a file `cars/<mod>/<car>.toml` (`Patched::Added`), which does nothing while that mod is off.
+//!
 //! A patch or a new car changes how the game plays, so the file is one of the mod's data files: part
 //! of the mod's fingerprint, and a replay or a saved game made with it is played back only with the same
 //! file. Every figure is held to a range the game's own code can use; the reason names the file,
 //! the field and the range.
 
 use super::car_data::{KIND_ROWS, SPEC_ROWS};
-use super::car_model::{ModelSpec, OwnModel, RawModel};
+use super::car_media::{CarMedia, RawPictures, RawSounds, Slot};
+use super::car_model::{MOST_OWN_MODELS, ModelSpec, OwnModel, RawModel};
 use crate::mods::id::{ContentId, ModId};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -108,7 +113,7 @@ pub struct IconPictures {
     pub mask: u32,
 }
 
-/// The names a new car's file gives its HUD icon pictures (`[car] icon`, `icon_mask`): pictures of the
+/// The names a car's file gives its HUD icon pictures (`[car] icon`, `icon_mask`): pictures of the
 /// mod's own `assets.toml`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct IconSpec {
@@ -292,27 +297,83 @@ enum Place {
     LightRecord,
 }
 
-/// What a mod's `cars/<NN>.toml` changes: the places of one car and their new values.
+/// The car a patch changes.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Patched {
+    /// One of the game's, by its number (0 ..= 33): the file `cars/<NN>.toml`.
+    Game(usize),
+    /// One a mod adds: the file `cars/<mod>/<car>.toml`.
+    Added(ContentId),
+}
+
+/// What a mod's `cars/<NN>.toml` or `cars/<mod>/<car>.toml` changes of a car.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CarPatch {
-    /// The car's number, 0 ..= 33.
-    pub car: usize,
+    pub car: Patched,
+    /// The places of the car the file writes and their new values.
     edits: Vec<(Place, u32)>,
+    /// The model the car gets in place of its own (`[model]`).
+    pub own: Option<ModelSpec>,
+    /// The pictures of the HUD icon the car gets (`icon`, `icon_mask` of `[car]`).
+    pub icon: Option<IconSpec>,
+    /// The sounds and menu pictures the car gets (`[sounds]`, `[pictures]`).
+    pub media: CarMedia,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Raw {
     #[serde(default)]
+    car: RawPatchedCar,
+    #[serde(default)]
     spec: BTreeMap<String, toml::Value>,
     #[serde(default)]
     flags: BTreeMap<String, toml::Value>,
+    model: Option<RawModel>,
+    #[serde(default)]
+    sounds: RawSounds,
+    #[serde(default)]
+    pictures: RawPictures,
 }
 
-/// The file stem of a key `cars/<stem>.toml` (a file straight in the folder), if it is one.
+/// The `[car]` of a patch: the car keeps its name and what it is made from.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPatchedCar {
+    icon: Option<String>,
+    icon_mask: Option<String>,
+}
+
+/// The stem of a key `cars/<stem>.toml`, if it is a car's file: a name straight in the folder, or
+/// `<mod>/<car>`, the car another mod adds.
 pub fn stem_of_key(key: &str) -> Option<&str> {
     let stem = key.strip_prefix(FOLDER)?.strip_suffix(ENDING)?;
-    (!stem.is_empty() && !stem.contains('/')).then_some(stem)
+    let mut parts = stem.split('/');
+    let named = parts.by_ref().take(2).all(|part| !part.is_empty());
+    (named && parts.next().is_none()).then_some(stem)
+}
+
+/// The car's number a stem of two digits gives, whether or not there is such a car.
+fn number_of_stem(stem: &str) -> Option<usize> {
+    match stem.as_bytes() {
+        [a, b] if a.is_ascii_digit() && b.is_ascii_digit() => {
+            Some(usize::from(a - b'0') * 10 + usize::from(b - b'0'))
+        }
+        _ => None,
+    }
+}
+
+/// The model of a car's file (`[model]`) with the edits of the file; or the reason they do not go
+/// together.
+fn own_model(raw: Option<RawModel>, edits: &[(Place, u32)]) -> Result<Option<ModelSpec>, String> {
+    let own = raw.map(ModelSpec::from_raw).transpose()?;
+    if own.is_some() && edits.contains(&(Place::GetsMud, 1)) {
+        return Err(
+            "flags.gets_mud: a car with a model of its own has no mud (the game's mud masks fit the game's pictures)"
+                .into(),
+        );
+    }
+    Ok(own)
 }
 
 impl CarPatch {
@@ -320,32 +381,96 @@ impl CarPatch {
     pub fn parse(stem: &str, text: &str) -> Result<CarPatch, String> {
         let file = format!("{FOLDER}{stem}{ENDING}");
         let fail = |why: String| format!("{file}: {why}");
-        let car = match stem.as_bytes() {
-            [a, b] if a.is_ascii_digit() && b.is_ascii_digit() => {
-                usize::from(a - b'0') * 10 + usize::from(b - b'0')
-            }
-            _ => usize::MAX,
+        let car = match stem.split_once('/') {
+            Some((mod_id, car)) => Patched::Added(
+                mod_id
+                    .parse::<ModId>()
+                    .map_err(|e| e.to_string())
+                    .and_then(|id| ContentId::new(id, car).map_err(|e| e.to_string()))
+                    .map_err(|why| {
+                        fail(format!(
+                            "{why} (a car another mod adds is changed by a file named by the mod's id and the car's, e.g. cars/other_mod/its_car.toml)"
+                        ))
+                    })?,
+            ),
+            None => Patched::Game(number_of_stem(stem).filter(|&n| n < CARS).ok_or_else(|| {
+                fail("the file is named by the car's number, 00 to 33, e.g. cars/07.toml".into())
+            })?),
         };
-        if car >= CARS {
-            return Err(fail(
-                "the file is named by the car's number, 00 to 33, e.g. cars/07.toml".into(),
-            ));
-        }
         let raw: Raw =
             toml::from_str(text).map_err(|e| fail(crate::mods::toml_error::first_line(&e)))?;
         let edits = edits_of(&raw.spec, &raw.flags).map_err(fail)?;
-        if edits.is_empty() {
+        let own = own_model(raw.model, &edits).map_err(fail)?;
+        let icon = icon_spec(raw.car.icon, raw.car.icon_mask).map_err(fail)?;
+        let media = CarMedia::from_raw(raw.sounds, raw.pictures).map_err(fail)?;
+        if edits.is_empty() && own.is_none() && icon.is_none() && media.is_empty() {
             return Err(fail(
-                "the file changes nothing: it has no `[spec]` or `[flags]` to set".into(),
+                "the file changes nothing: it has no `[spec]`, `[flags]`, `[model]`, `[sounds]`, `[pictures]` or icon to set".into(),
             ));
         }
-        Ok(CarPatch { car, edits })
+        Ok(CarPatch {
+            car,
+            edits,
+            own,
+            icon,
+            media,
+        })
     }
 
-    /// The patch written into `cars`.
-    pub fn apply(&self, cars: &mut [CarDef]) {
-        write_edits(&mut cars[self.car], &self.edits);
+    /// The file's stem: the car's number, or the mod's id and the car's.
+    pub fn stem(&self) -> String {
+        match &self.car {
+            Patched::Game(number) => format!("{number:02}"),
+            Patched::Added(id) => format!("{}/{}", id.mod_id, id.name()),
+        }
     }
+
+    /// The file's key in its mod's folder.
+    pub fn key(&self) -> String {
+        format!("{FOLDER}{}{ENDING}", self.stem())
+    }
+
+    /// The names the game asks for the patch's sounds and pictures by, the patch being of the mod
+    /// `mod_id`, and the mod's files read for them.
+    pub fn aliases(&self, mod_id: &ModId) -> Vec<(String, String)> {
+        self.media.aliases(&self.media_home(mod_id))
+    }
+
+    fn media_home(&self, mod_id: &ModId) -> String {
+        format!("{mod_id}/{}", self.stem())
+    }
+}
+
+/// A patch a mod in force brings, with the numbers the mods in force gave what it names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModPatch {
+    pub mod_id: ModId,
+    pub patch: CarPatch,
+    /// The model the patch gives, as the mods in force numbered it (its record is set by the car).
+    pub own: Option<OwnModel>,
+    /// The icon's pictures.
+    pub icon: Option<IconPictures>,
+}
+
+impl ModPatch {
+    /// The patch laid on its car `def`, whose own model has the record `record`.
+    fn lay_on(&self, def: &mut CarDef, record: u32) {
+        if let Some(own) = self.own {
+            lay_model(def, OwnModel { record, ..own });
+        }
+        def.icon = self.icon.or(def.icon);
+        write_edits(def, &self.patch.edits);
+    }
+}
+
+/// The car given the model `own`, in place of the one it had.
+fn lay_model(def: &mut CarDef, own: OwnModel) {
+    def.own = Some(own);
+    def.kinds.object = own.kinds[0];
+    def.kinds.table_10 = own.kinds[1];
+    def.kinds.table_11 = own.kinds[2];
+    def.kinds.picture = own.pictures[0];
+    def.kinds.light_record = own.record;
 }
 
 fn write_edits(def: &mut CarDef, edits: &[(Place, u32)]) {
@@ -366,6 +491,10 @@ pub const MOST_NEW_CARS: usize = 14;
 /// The first place of the own models' light records: the place after the game's 34 is the one a kind
 /// that is none of the known ones is read from.
 pub const FIRST_OWN_RECORD: u32 = CARS as u32 + 1;
+/// The first place of the records of the game's cars a mod gave another model: car `n` has the `n`th.
+pub const FIRST_REPLACED_RECORD: u32 = FIRST_OWN_RECORD + MOST_OWN_MODELS as u32;
+/// How many records of own models there are: those of the cars mods add and of the game's cars.
+pub const OWN_RECORDS: usize = MOST_OWN_MODELS + CARS;
 /// The most cars there can be in force: the game's and the new ones.
 pub const MAX_CARS: usize = CARS + MOST_NEW_CARS;
 /// The longest name of a new car (the title is "NN " and the name in 24 bytes).
@@ -403,7 +532,7 @@ pub struct NewCar {
     /// The pictures of the car's HUD icon (`icon`, `icon_mask` of `[car]`), when it names them.
     pub icon: Option<IconSpec>,
     /// The sounds and menu pictures the car's file names (`[sounds]`, `[pictures]`).
-    pub media: super::car_media::CarMedia,
+    pub media: CarMedia,
     edits: Vec<(Place, u32)>,
 }
 
@@ -422,9 +551,9 @@ struct RawNew {
     flags: BTreeMap<String, toml::Value>,
     model: Option<RawModel>,
     #[serde(default)]
-    sounds: super::car_media::RawSounds,
+    sounds: RawSounds,
     #[serde(default)]
-    pictures: super::car_media::RawPictures,
+    pictures: RawPictures,
 }
 
 #[derive(Deserialize)]
@@ -462,14 +591,16 @@ fn icon_spec(icon: Option<String>, mask: Option<String>) -> Result<Option<IconSp
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CarFile {
-    /// A change to one of the game's cars (`cars/<NN>.toml`).
+    /// A change to one of the game's cars (`cars/<NN>.toml`) or of another mod's
+    /// (`cars/<mod>/<car>.toml`).
     Patch(CarPatch),
     /// A car the mod adds (`cars/<id>.toml`).
     New(NewCar),
 }
 
 impl CarFile {
-    /// The file `cars/<stem>.toml` in `text`: a patch when its stem is two digits, else a new car.
+    /// The file `cars/<stem>.toml` in `text`: a patch when its stem is two digits or a mod's id and
+    /// a car's, else a new car.
     pub fn parse(stem: &str, text: &str) -> Result<CarFile, String> {
         Self::parse_with(stem, text, &|text| Ok(text.to_owned()))
     }
@@ -481,7 +612,7 @@ impl CarFile {
         text: &str,
         resolve: &dyn Fn(&str) -> Result<String, String>,
     ) -> Result<CarFile, String> {
-        if stem.len() == 2 && stem.bytes().all(|b| b.is_ascii_digit()) {
+        if number_of_stem(stem).is_some() || stem.contains('/') {
             CarPatch::parse(stem, text).map(CarFile::Patch)
         } else {
             NewCar::parse_with(stem, text, resolve).map(CarFile::New)
@@ -494,6 +625,21 @@ impl NewCar {
     /// game keeps it by.
     pub fn content_id(&self, mod_id: &ModId) -> ContentId {
         ContentId::new(mod_id.clone(), &self.id).expect("a car id is a content name")
+    }
+
+    /// The file's key in its mod's folder.
+    pub fn key(&self) -> String {
+        format!("{FOLDER}{}{ENDING}", self.id)
+    }
+
+    /// The names the game asks for the car's sounds and pictures by, the car being of the mod `mod_id`,
+    /// and the mod's files read for them.
+    pub fn aliases(&self, mod_id: &ModId) -> Vec<(String, String)> {
+        self.media.aliases(&self.media_home(mod_id))
+    }
+
+    fn media_home(&self, mod_id: &ModId) -> String {
+        format!("{mod_id}/{}", self.id)
     }
 
     /// The car in `text`, the file `cars/<stem>.toml` (a stem that is not two digits); or the reason
@@ -565,19 +711,9 @@ impl NewCar {
             )));
         }
         let icon = icon_spec(raw.car.icon, raw.car.icon_mask).map_err(&fail)?;
-        let media =
-            super::car_media::CarMedia::from_raw(raw.sounds, raw.pictures).map_err(&fail)?;
+        let media = CarMedia::from_raw(raw.sounds, raw.pictures).map_err(&fail)?;
         let edits = edits_of(&raw.spec, &raw.flags).map_err(fail)?;
-        let own = raw
-            .model
-            .map(|m| ModelSpec::from_raw(m).map_err(&fail))
-            .transpose()?;
-        if own.is_some() && edits.contains(&(Place::GetsMud, 1)) {
-            return Err(fail(
-                "flags.gets_mud: a car with a model of its own has no mud (the game's mud masks fit the game's pictures)"
-                    .into(),
-            ));
-        }
+        let own = own_model(raw.model, &edits).map_err(fail)?;
         Ok(NewCar {
             id: stem.to_owned(),
             name,
@@ -591,25 +727,19 @@ impl NewCar {
     }
 
     /// The car as data for slot `slot`: the model's car with the file's figures written over, the
-    /// title "<slot> <name>".
+    /// title "<slot> <name>". A car without a model, an icon of its own has its model's as `games`
+    /// (the game's cars as the patches left them) has them.
     fn def(
         &self,
         slot: usize,
-        originals: &[CarDef],
+        games: &[CarDef],
         own: Option<OwnModel>,
         icon: Option<IconPictures>,
     ) -> CarDef {
-        let mut def = originals[self.model];
-        def.model = self.model;
-        def.icon = icon;
+        let mut def = games[self.model];
+        def.icon = icon.or(def.icon);
         if let Some(own) = own {
-            def.own = Some(own);
-            def.kinds.object = own.kinds[0];
-            def.kinds.table_10 = own.kinds[1];
-            def.kinds.table_11 = own.kinds[2];
-            def.kinds.picture = own.pictures[0];
-            def.kinds.light_record = own.record;
-            def.kinds.gets_mud = 0;
+            lay_model(&mut def, own);
         }
         let title = format!("{slot:02} {}", self.name);
         def.name = [b' '; 24];
@@ -625,16 +755,23 @@ pub struct ModCar {
     pub id: ContentId,
     pub car: NewCar,
     /// The car's model of its own with the object kinds and picture numbers the mods in force gave it
-    /// (none for a car without one).
+    /// (none for a car without one); its record is set by its place among the cars.
     pub own: Option<OwnModel>,
     /// The car's icon pictures with the numbers the mods in force gave them (none for a car without).
     pub icon: Option<IconPictures>,
 }
 
+impl ModCar {
+    /// The names the game asks for the car's sounds and pictures by, and the mod's files read for them.
+    pub fn aliases(&self) -> Vec<(String, String)> {
+        self.car.aliases(&self.id.mod_id)
+    }
+}
+
 /// The cars with `patches` and then `added` after the game's 34, in the order given: the car of
 /// `added[k]` is car `34 + k`. A list longer than `MOST_NEW_CARS` or two cars of one content id
-/// are refused.
-pub fn cars_with_new(patches: &[CarPatch], added: &[ModCar]) -> Result<Vec<CarDef>, String> {
+/// are refused. A patch of a car that is not there does nothing.
+pub fn cars_with_new(patches: &[ModPatch], added: &[ModCar]) -> Result<Vec<CarDef>, String> {
     if added.len() > MOST_NEW_CARS {
         return Err(format!(
             "{} new cars; the game has room for {MOST_NEW_CARS}",
@@ -648,19 +785,79 @@ pub fn cars_with_new(patches: &[CarPatch], added: &[ModCar]) -> Result<Vec<CarDe
     {
         return Err(format!("two new cars have the id {}", twin.id));
     }
-    if added.iter().filter(|a| a.own.is_some()).count() > super::car_model::MOST_OWN_MODELS {
-        return Err(format!(
-            "more than {} cars with a model of their own",
-            super::car_model::MOST_OWN_MODELS
-        ));
-    }
     let mut cars = cars_with(patches);
     // A new car starts from the original as the patches left it.
-    let base = cars.clone();
+    let games = cars.clone();
+    let mut own_models = 0;
     for (k, car) in added.iter().enumerate() {
-        cars.push(car.car.def(CARS + k, &base, car.own, car.icon));
+        let changes = patches_of(patches, &car.id);
+        // The record of the car's own model, given to a car that has one.
+        let record = FIRST_OWN_RECORD + own_models;
+        if car.own.is_some() || changes.clone().any(|p| p.own.is_some()) {
+            own_models += 1;
+        }
+        let own = car.own.map(|own| OwnModel { record, ..own });
+        let mut def = car.car.def(CARS + k, &games, own, car.icon);
+        changes.for_each(|p| p.lay_on(&mut def, record));
+        cars.push(without_mud(def));
+    }
+    if own_models as usize > MOST_OWN_MODELS {
+        return Err(format!(
+            "more than {MOST_OWN_MODELS} added cars with a model of their own"
+        ));
     }
     Ok(cars)
+}
+
+/// The patches of the added car `id`, in their order.
+fn patches_of<'a>(
+    patches: &'a [ModPatch],
+    id: &'a ContentId,
+) -> impl Iterator<Item = &'a ModPatch> + Clone {
+    patches
+        .iter()
+        .filter(move |p| matches!(&p.patch.car, Patched::Added(car) if car == id))
+}
+
+/// `def`, which gathers no mud when it has a model of its own: the game's mud masks fit the game's
+/// pictures. (Another mod's patch of the car may ask for mud.)
+fn without_mud(mut def: CarDef) -> CarDef {
+    if def.own.is_some() {
+        def.kinds.gets_mud = 0;
+    }
+    def
+}
+
+/// The files the mods in force gave each car's sounds and menu pictures (the names the game reads them
+/// by), by the car's number: a car's own over its model's, a later patch's over both.
+pub fn media_with_new(patches: &[ModPatch], added: &[ModCar]) -> Vec<Vec<(Slot, String)>> {
+    type Files = Vec<(Slot, String)>;
+    let lay = |files: &mut Files, media: &CarMedia, home: &str| {
+        for (slot, _) in media.files() {
+            files.retain(|(s, _)| s != slot);
+            files.extend(media.game_key(home, *slot).map(|key| (*slot, key)));
+        }
+    };
+    let lay_patch = |files: &mut Files, p: &ModPatch| {
+        lay(files, &p.patch.media, &p.patch.media_home(&p.mod_id));
+    };
+    let mut cars: Vec<Files> = vec![Files::new(); CARS];
+    for p in patches {
+        if let Patched::Game(number) = p.patch.car {
+            lay_patch(&mut cars[number], p);
+        }
+    }
+    for car in added {
+        let mut files = cars[car.car.model].clone();
+        lay(
+            &mut files,
+            &car.car.media,
+            &car.car.media_home(&car.id.mod_id),
+        );
+        patches_of(patches, &car.id).for_each(|p| lay_patch(&mut files, p));
+        cars.push(files);
+    }
+    cars
 }
 
 /// The places the `[spec]` and `[flags]` tables of a car file write, sorted; or the reason one is
@@ -693,14 +890,16 @@ fn edits_of(
     Ok(edits)
 }
 
-/// The original cars with `patches` written in the order given (a later patch of the same place
+/// The original cars with `patches` laid on in the order given (a later patch of the same place
 /// wins).
-pub fn cars_with(patches: &[CarPatch]) -> Vec<CarDef> {
+pub fn cars_with(patches: &[ModPatch]) -> Vec<CarDef> {
     let mut cars = original_cars();
     for patch in patches {
-        patch.apply(&mut cars);
+        if let Patched::Game(number) = patch.patch.car {
+            patch.lay_on(&mut cars[number], FIRST_REPLACED_RECORD + number as u32);
+        }
     }
-    cars
+    cars.into_iter().map(without_mud).collect()
 }
 
 /// The dwords a field's value stands for.
@@ -784,6 +983,138 @@ mod tests {
             own: None,
             icon: None,
         }
+    }
+
+    /// The patch `text` of the mod `mod_id` for the car of `stem`, its `[model]` (when it has one) given
+    /// the object kinds from `kind` on.
+    fn mod_patch(mod_id: &str, stem: &str, text: &str, kind: u32) -> ModPatch {
+        let patch = CarPatch::parse(stem, text).unwrap();
+        ModPatch {
+            mod_id: mod_id.parse().unwrap(),
+            own: patch
+                .own
+                .as_ref()
+                .map(|spec| OwnModel::new(spec, [kind, kind + 1, kind + 2], [kind + 1000; 8])),
+            icon: None,
+            patch,
+        }
+    }
+
+    const MODEL: &str = "[model]\nbody = \"b\"\nhull = \"h\"\n\
+        pictures = [\"p\", \"p\", \"p\", \"p\", \"p\", \"p\", \"p\", \"p\"]\n\
+        [model.wheels]\ntrack = 0.8\nfront = 1.3\nrear = 1.3\nheight = 0.3\n";
+
+    #[test]
+    fn a_patch_gives_a_car_of_the_game_another_model_in_its_own_place() {
+        let mud = mod_patch("a", "07", "[flags]\ngets_mud = true\n", 0);
+        let model = mod_patch("b", "07", MODEL, 700);
+        let cars = cars_with(&[model.clone(), mud]);
+        let old = original_cars();
+        let own = cars[7].own.unwrap();
+        assert_eq!(own.record, FIRST_REPLACED_RECORD + 7);
+        assert_eq!((cars[7].shape(), cars[7].model), (own.record, 7));
+        let kinds = cars[7].kinds;
+        assert_eq!(
+            [kinds.object, kinds.table_10, kinds.table_11],
+            [700, 701, 702]
+        );
+        assert_eq!((kinds.picture, kinds.light_record), (1700, own.record));
+        // No mud, whatever another mod asks for; the rest is the car's.
+        assert_eq!(kinds.gets_mud, 0);
+        assert_eq!((cars[7].name, cars[7].spec), (old[7].name, old[7].spec));
+        assert_eq!(cars[8], old[8]);
+        // A later model wins.
+        let later = mod_patch("c", "07", MODEL, 800);
+        assert_eq!(cars_with(&[model, later])[7].kinds.object, 800);
+    }
+
+    #[test]
+    fn a_patch_changes_a_car_another_mod_adds_and_waits_for_it() {
+        let car = |id: &str| mod_car("m", NewCar::parse(id, NEW).unwrap());
+        let patch = mod_patch(
+            "p",
+            "m/two",
+            &format!("[spec]\nengine_top = 7000\n{MODEL}"),
+            700,
+        );
+        let patches = [patch];
+        let cars = cars_with_new(&patches, &[car("one"), car("two")]).unwrap();
+        assert_eq!((cars[CARS].spec[23], cars[CARS + 1].spec[23]), (9000, 7000));
+        assert_eq!(cars[CARS].own, None);
+        // The first added car with a model of its own.
+        assert_eq!(cars[CARS + 1].own.unwrap().record, FIRST_OWN_RECORD);
+        assert_eq!(&cars[..CARS], &original_cars()[..]);
+        // The car is not there: nothing changes.
+        let cars = cars_with_new(&patches, &[car("one")]).unwrap();
+        assert_eq!(cars, cars_with_new(&[], &[car("one")]).unwrap());
+    }
+
+    #[test]
+    fn a_new_car_looks_like_its_model_as_the_mods_left_it() {
+        let patches = [mod_patch("p", "07", MODEL, 700)];
+        let plain = mod_car("m", NewCar::parse("one", NEW).unwrap());
+        let mut own = mod_car("m", NewCar::parse("two", NEW).unwrap());
+        own.own = Some(OwnModel {
+            kinds: [900; 3],
+            ..patches[0].own.unwrap()
+        });
+        let cars = cars_with_new(&patches, &[plain, own]).unwrap();
+        assert_eq!(cars[CARS].own, cars[7].own);
+        let own = cars[CARS + 1].own.unwrap();
+        assert_eq!((own.kinds, own.record), ([900; 3], FIRST_OWN_RECORD));
+    }
+
+    #[test]
+    fn the_games_cars_with_another_model_do_not_count_against_the_added_ones() {
+        let mut patches: Vec<ModPatch> = (0..CARS)
+            .map(|n| mod_patch("p", &format!("{n:02}"), MODEL, 700))
+            .collect();
+        let added: Vec<ModCar> = (0..=MOST_OWN_MODELS)
+            .map(|k| mod_car("m", NewCar::parse(&format!("c{k}"), NEW).unwrap()))
+            .collect();
+        for k in 0..MOST_OWN_MODELS {
+            patches.push(mod_patch("p", &format!("m/c{k}"), MODEL, 800));
+        }
+        assert!(cars_with_new(&patches, &added).is_ok());
+        patches.push(mod_patch("p", &format!("m/c{MOST_OWN_MODELS}"), MODEL, 800));
+        let why = cars_with_new(&patches, &added).unwrap_err();
+        assert!(why.contains("more than 6 added cars"), "{why}");
+    }
+
+    #[test]
+    fn a_cars_files_are_its_own_over_its_models_and_a_later_patchs_over_both() {
+        let sound = |slot: &str| format!("[sounds]\n{slot} = \"s.wav\"\n");
+        let both = format!("{}throttle = \"t.wav\"\n", sound("revs"));
+        let patches = [
+            mod_patch("p", "07", &both, 0),
+            mod_patch("q", "m/one", &sound("revs"), 0),
+        ];
+        let one = mod_car("m", NewCar::parse("one", NEW).unwrap());
+        let files = media_with_new(&patches, &[one]);
+        let of = |car: usize, slot: Slot| {
+            let found = files[car].iter().find(|(s, _)| *s == slot);
+            found.map(|(_, key)| key.as_str())
+        };
+        assert_eq!(of(7, Slot::Revs), Some("files/s/extr/car/p/07/revs.wav"));
+        assert_eq!(
+            of(CARS, Slot::Revs),
+            Some("files/s/extr/car/q/m/one/revs.wav")
+        );
+        assert_eq!(
+            of(CARS, Slot::Throttle),
+            Some("files/s/extr/car/p/07/throttle.wav")
+        );
+        assert_eq!(of(8, Slot::Revs), None);
+        // The names the game asks for are those the mod's files are given.
+        let q = &patches[1];
+        let aliases = q.patch.aliases(&q.mod_id);
+        assert_eq!(
+            aliases,
+            [(
+                "files/s/extr/car/q/m/one/revs.wav".to_owned(),
+                "s.wav".to_owned()
+            )]
+        );
     }
 
     fn fnv(words: impl IntoIterator<Item = u32>) -> u64 {
@@ -873,8 +1204,9 @@ mod tests {
         let text = "[spec]\nengine_top = 9000\ntorque_curve = [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]\n\
                     grip_scale = 1\n[flags]\nlights = 3\ngets_mud = false\n";
         let patch = CarPatch::parse("07", text).unwrap();
-        assert_eq!(patch.car, 7);
-        let cars = cars_with(&[patch]);
+        assert_eq!(patch.car, Patched::Game(7));
+        assert_eq!(patch.key(), "cars/07.toml");
+        let cars = cars_with(&[mod_patch("m", "07", text, 0)]);
         let old = original_cars();
         for n in 0..CARS {
             if n != 7 {
@@ -897,8 +1229,8 @@ mod tests {
 
     #[test]
     fn a_later_patch_wins_the_places_both_write() {
-        let a = CarPatch::parse("01", "[spec]\nengine_top = 9000\ngear_count = 5\n").unwrap();
-        let b = CarPatch::parse("01", "[spec]\nengine_top = 8000\n").unwrap();
+        let a = mod_patch("a", "01", "[spec]\nengine_top = 9000\ngear_count = 5\n", 0);
+        let b = mod_patch("b", "01", "[spec]\nengine_top = 8000\n", 0);
         let cars = cars_with(&[a, b]);
         assert_eq!(cars[1].spec[23], 8000);
         assert_eq!(cars[1].spec[1], 5);
@@ -913,6 +1245,12 @@ mod tests {
         assert!(reason("34", "[spec]\ngear_count = 5\n").contains("named by the car's number"));
         assert!(reason("7", "[spec]\ngear_count = 5\n").contains("named by the car's number"));
         assert!(reason("07", "").contains("changes nothing"));
+        assert!(reason("07", "[car]\nname = \"X\"\n").contains("name"));
+        assert!(reason("07", "[car]\nicon = \"i\"\n").contains("icon_mask"));
+        assert!(reason("07", &format!("{MODEL}[flags]\ngets_mud = true\n")).contains("no mud"));
+        assert!(
+            reason("Mod A/x", "[spec]\ngear_count = 5\n").contains("cars/other_mod/its_car.toml")
+        );
         assert!(reason("07", "[spec]\nspeed = 5\n").contains("spec.speed is not a field"));
         assert!(reason("07", "[stats]\nx = 1\n").contains("07.toml"));
         assert!(
@@ -955,7 +1293,7 @@ mod tests {
 
     #[test]
     fn a_new_car_starts_from_the_original_as_the_patches_left_it() {
-        let patch = CarPatch::parse("07", "[spec]\ngear_count = 5\n").unwrap();
+        let patch = mod_patch("p", "07", "[spec]\ngear_count = 5\n", 0);
         let car = NewCar::parse("x1", NEW).unwrap();
         let cars = cars_with_new(&[patch], &[mod_car("m", car)]).unwrap();
         assert_eq!(cars[CARS].spec[1], 5);
@@ -1025,7 +1363,9 @@ mod tests {
     #[test]
     fn the_files_of_the_folder_are_found_by_key() {
         assert_eq!(stem_of_key("cars/07.toml"), Some("07"));
-        assert_eq!(stem_of_key("cars/sub/07.toml"), None);
+        assert_eq!(stem_of_key("cars/other/kart.toml"), Some("other/kart"));
+        assert_eq!(stem_of_key("cars/a/b/c.toml"), None);
+        assert_eq!(stem_of_key("cars//c.toml"), None);
         assert_eq!(stem_of_key("rallies/07.toml"), None);
         assert_eq!(stem_of_key("cars/07.txt"), None);
     }

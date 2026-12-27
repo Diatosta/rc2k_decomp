@@ -17,6 +17,7 @@
 //! millimetres.
 
 use crate::memory::session::{ArcRead, DrawArc};
+use rc2k_core::race::car_def::{FIRST_OWN_RECORD, OWN_RECORDS};
 use rc2k_core::race::car_model::{GROUP_WORDS, GroupWord, NO_GROUP};
 
 /// One model's record.
@@ -1115,11 +1116,12 @@ const FIRST_RECORDS: [ModelFigures; 34] = [
 ];
 
 /// The models' records: the game's 34, then (from `FIRST_OWN_RECORD`, after the place a kind that is
-/// none of the known ones is read from) the records of the cars with a model of their own.
+/// none of the known ones is read from) the records of the cars with a model of their own: those mods
+/// add, then those of the game with another model (`FIRST_REPLACED_RECORD`).
 #[derive(Clone)]
 pub struct LightRecords {
     pub records: [LightRecord; 34],
-    pub own: [LightRecord; rc2k_core::race::car_model::MOST_OWN_MODELS],
+    pub own: [LightRecord; OWN_RECORDS],
 }
 
 impl LightRecords {
@@ -1133,13 +1135,13 @@ impl LightRecords {
         }
         LightRecords {
             records,
-            own: [const { LightRecord::EMPTY }; rc2k_core::race::car_model::MOST_OWN_MODELS],
+            own: [const { LightRecord::EMPTY }; OWN_RECORDS],
         }
     }
 
     /// The record of model `place`: one of the game's 34, or a car's own (`FIRST_OWN_RECORD` on).
     pub fn record(&self, place: u32) -> Option<&LightRecord> {
-        match place.checked_sub(rc2k_core::race::car_def::FIRST_OWN_RECORD) {
+        match place.checked_sub(FIRST_OWN_RECORD) {
             None => self.records.get(place as usize),
             Some(own) => self.own.get(own as usize),
         }
@@ -1149,10 +1151,7 @@ impl LightRecords {
     /// does not name, the lights' places among them) and the model's figures. The record is not touched
     /// when its place is not one of the own records'.
     pub fn lay_own(&mut self, base: usize, own: &rc2k_core::race::car_model::OwnModel) {
-        let Some(at) = own
-            .record
-            .checked_sub(rc2k_core::race::car_def::FIRST_OWN_RECORD)
-        else {
+        let Some(at) = own.record.checked_sub(FIRST_OWN_RECORD) else {
             return;
         };
         let Some(base) = self.records.get(base).cloned() else {
@@ -1288,9 +1287,10 @@ mod tests {
                 .group_at(gear, 35, GroupWord::WheelFrontLeft)
                 .is_ok()
         );
+        let past_the_own = FIRST_OWN_RECORD + OWN_RECORDS as u32;
         assert!(
             records
-                .group_at(gear, 41, GroupWord::WheelFrontLeft)
+                .group_at(gear, past_the_own, GroupWord::WheelFrontLeft)
                 .is_err()
         );
     }

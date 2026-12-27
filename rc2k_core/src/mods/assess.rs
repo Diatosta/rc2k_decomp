@@ -6,6 +6,7 @@
 
 use super::added::{self, Added};
 use super::fingerprint::{Area, Fingerprint, combined, fingerprint, race_fingerprint};
+use super::id::ModId;
 use super::looks;
 use super::manifest::Manifest;
 use super::overlay::{ARCHIVE_ENDING, FOLDER, checked_key};
@@ -15,7 +16,9 @@ use super::stage::{self, StageDef};
 use super::texts::{self, Texts};
 use crate::programs::key::{Digest, ModuleHash};
 use crate::programs::limits::MAX_MODULE_BYTES;
-use crate::race::car_def::{CarFile, CarPatch, NewCar, stem_of_key};
+use crate::race::car_def::{CarFile, CarPatch, IconSpec, NewCar, Patched, stem_of_key};
+use crate::race::car_media::CarMedia;
+use crate::race::car_model::ModelSpec;
 use rc2k_program::kind::Kind;
 
 /// A mod that passed.
@@ -43,7 +46,8 @@ pub struct Accepted {
     pub rallies: Vec<Rally>,
     /// The stages the mod adds (`stages/<id>/`), in the order of their names.
     pub stages: Vec<StageDef>,
-    /// The changes to the game's cars (`cars/<NN>.toml`), in the order of their file names.
+    /// The changes to the game's cars (`cars/<NN>.toml`) and to other mods' (`cars/<mod>/<car>.toml`),
+    /// in the order of their file names.
     pub cars: Vec<CarPatch>,
     /// The cars the mod adds (`cars/<id>.toml`), in the order of their file names.
     pub new_cars: Vec<NewCar>,
@@ -71,42 +75,17 @@ impl Accepted {
             .filter(|p| p.kind == Kind::Interface)
             .map(|p| p.file.as_str())
             .collect();
-        let patch_keys: Vec<String> = self
-            .cars
-            .iter()
-            .map(|p| {
-                format!(
-                    "{}{:02}{}",
-                    crate::race::car_def::FOLDER,
-                    p.car,
-                    crate::race::car_def::ENDING
-                )
-            })
-            .collect();
-        let patches: Vec<(&str, u32)> = patch_keys
+        let patch_keys: Vec<String> = self.cars.iter().map(CarPatch::key).collect();
+        let patches: Vec<(&str, Patched, Vec<&str>)> = patch_keys
             .iter()
             .zip(&self.cars)
-            .map(|(key, p)| (key.as_str(), p.car as u32))
+            .map(|(key, p)| (key.as_str(), p.car.clone(), p.media.keys().collect()))
             .collect();
-        let car_keys: Vec<String> = self
-            .new_cars
-            .iter()
-            .map(|c| {
-                format!(
-                    "{}{}{}",
-                    crate::race::car_def::FOLDER,
-                    c.id,
-                    crate::race::car_def::ENDING
-                )
-            })
-            .collect();
+        let car_keys: Vec<String> = self.new_cars.iter().map(NewCar::key).collect();
         let added_cars: Vec<(&str, &str, Vec<&str>)> = car_keys
             .iter()
             .zip(&self.new_cars)
-            .map(|(key, c)| {
-                let media = c.media.files().iter().map(|(_, k)| k.as_str()).collect();
-                (key.as_str(), c.id.as_str(), media)
-            })
+            .map(|(key, c)| (key.as_str(), c.id.as_str(), c.media.keys().collect()))
             .collect();
         let keys: Vec<&str> = self
             .keys
@@ -502,11 +481,12 @@ pub fn judge(
         &mut budget,
     )?;
     let variant_files: Vec<VariantFile> = in_variants.into_iter().map(|(_, _, f)| f).collect();
-    let (cars, new_cars) = cars_of(&behaviour, &resolve)?;
+    let (cars, new_cars) = cars_of(&manifest.id, &behaviour, &resolve)?;
     let programs = programs_of(&manifest, &behaviour)?;
     let added = added_of(&manifest.id, &behaviour, &own)?;
-    car_models_problem(&new_cars, &added, &behaviour)?;
-    car_media_problem(&new_cars, &pairs, read)?;
+    let car_files: Vec<CarFileParts<'_>> = car_files(&cars, &new_cars).collect();
+    car_models_problem(&car_files, &added, &behaviour)?;
+    car_media_problem(&car_files, &pairs, read)?;
     let mut holds: Vec<(Area, usize)> = Vec::new();
     let stand_for = variant_files.iter().map(|f| &f.key);
     for key in own.iter().map(|(_, k)| *k).chain(stand_for) {
@@ -843,9 +823,38 @@ fn rally_of(
     Ok(rally)
 }
 
-/// The car patches and the new cars among the mod's data files; the first reason one is not a
-/// file the game can use.
+/// What a car's file brings besides its figures, of a patch and of a new car.
+struct CarFileParts<'a> {
+    /// The file's key, for the reasons.
+    key: String,
+    icon: Option<&'a IconSpec>,
+    own: Option<&'a ModelSpec>,
+    media: &'a CarMedia,
+}
+
+/// The parts of the files of `patches` and of `added`.
+fn car_files<'a>(
+    patches: &'a [CarPatch],
+    added: &'a [NewCar],
+) -> impl Iterator<Item = CarFileParts<'a>> {
+    let patches = patches.iter().map(|p| CarFileParts {
+        key: p.key(),
+        icon: p.icon.as_ref(),
+        own: p.own.as_ref(),
+        media: &p.media,
+    });
+    patches.chain(added.iter().map(|c| CarFileParts {
+        key: c.key(),
+        icon: c.icon.as_ref(),
+        own: c.own.as_ref(),
+        media: &c.media,
+    }))
+}
+
+/// The car patches and the new cars among the data files of the mod `mod_id`; the first reason one
+/// is not a file the game can use.
 fn cars_of(
+    mod_id: &ModId,
     behaviour: &[(String, Vec<u8>)],
     resolve: &dyn Fn(&str) -> Result<String, String>,
 ) -> Result<(Vec<CarPatch>, Vec<NewCar>), String> {
@@ -859,18 +868,29 @@ fn cars_of(
         let text = std::str::from_utf8(bytes)
             .map_err(|_| format!("cars/{stem}.toml is not UTF-8 text"))?;
         match CarFile::parse_with(stem, text, resolve)? {
-            CarFile::Patch(patch) => patches.push(patch),
+            CarFile::Patch(patch) => {
+                if let Patched::Added(car) = &patch.car
+                    && car.mod_id == *mod_id
+                {
+                    return Err(format!(
+                        "{}: the car is the mod's own: change its file, cars/{}.toml",
+                        patch.key(),
+                        car.name()
+                    ));
+                }
+                patches.push(patch);
+            }
             CarFile::New(car) => added.push(car),
         }
     }
     Ok((patches, added))
 }
 
-/// The first reason a new car's sounds or menu pictures (`[sounds]`, `[pictures]`) cannot be used: a file the
+/// The first reason a car file's sounds or menu pictures (`[sounds]`, `[pictures]`) cannot be used: a file the
 /// mod does not hold, a sound that is not a mono 16 bit PCM WAVE of a size the game plays, a picture of the
 /// wrong size.
 fn car_media_problem(
-    cars: &[NewCar],
+    cars: &[CarFileParts<'_>],
     pairs: &[(&String, &String)],
     read: &mut Read<'_>,
 ) -> Result<(), String> {
@@ -879,7 +899,7 @@ fn car_media_problem(
     };
     for car in cars {
         for (slot, key) in car.media.files() {
-            let fail = |why: String| format!("cars/{}.toml: {}: {why}", car.id, slot.word());
+            let fail = |why: String| format!("{}: {}: {why}", car.key, slot.word());
             let path = pairs
                 .iter()
                 .find(|(_, k)| *k == key)
@@ -933,17 +953,17 @@ fn car_media_problem(
     Ok(())
 }
 
-/// The first reason a new car's `[model]` cannot be used: a model or picture of the mod's own that its
+/// The first reason a car file's `[model]` or icon cannot be used: a model or picture of the mod's own that its
 /// `assets.toml` does not list, or a model file that does not fit the car (`car_model::check_files`).
 fn car_models_problem(
-    cars: &[NewCar],
+    cars: &[CarFileParts<'_>],
     added: &super::added::Added,
     behaviour: &[(String, Vec<u8>)],
 ) -> Result<(), String> {
     for car in cars {
-        if let Some(icon) = &car.icon {
+        if let Some(icon) = car.icon {
             for (key, name) in [("icon", &icon.picture), ("icon_mask", &icon.mask)] {
-                let fail = |why: String| format!("cars/{}.toml: car.{key}: {why}", car.id);
+                let fail = |why: String| format!("{}: car.{key}: {why}", car.key);
                 let picture = added
                     .pictures
                     .iter()
@@ -963,8 +983,8 @@ fn car_models_problem(
                     .map_err(|why| fail(format!("{}: {why}", picture.file)))?;
             }
         }
-        let Some(spec) = &car.own else { continue };
-        let fail = |why: String| format!("cars/{}.toml: model: {why}", car.id);
+        let Some(spec) = car.own else { continue };
+        let fail = |why: String| format!("{}: model: {why}", car.key);
         let file = |name: &str, what: &str| -> Result<&[u8], String> {
             let model = added
                 .models
@@ -1841,14 +1861,46 @@ mod tests {
             ("cars/03.toml", "[flags]\ngets_mud = false\n"),
         ])
         .unwrap();
-        let cars: Vec<_> = m.cars.iter().map(|c| c.car).collect();
-        assert_eq!(cars, [3, 12]);
+        let cars: Vec<_> = m.cars.iter().map(|c| c.car.clone()).collect();
+        assert_eq!(cars, [Patched::Game(3), Patched::Game(12)]);
         let other = with_rallies(&[
             ("cars/12.toml", "[spec]\nengine_top = 9001\n"),
             ("cars/03.toml", "[flags]\ngets_mud = false\n"),
         ])
         .unwrap();
         assert_ne!(m.fingerprint, other.fingerprint);
+    }
+
+    #[test]
+    fn a_change_to_another_mods_car_is_read_and_one_to_its_own_is_refused() {
+        let text = "[spec]\nengine_top = 9000\n";
+        let m = with_rallies(&[("cars/other/kart.toml", text)]).unwrap();
+        let kart = "other:kart".parse().unwrap();
+        assert_eq!(m.cars[0].car, Patched::Added(kart));
+        assert_eq!(
+            m.pieces(),
+            [crate::mods::race_uses::Piece::OtherCar(
+                "other:kart".parse().unwrap()
+            )]
+        );
+        let own = format!("cars/{}/kart.toml", m.manifest.id);
+        let e = with_rallies(&[(own.as_str(), text)]).unwrap_err();
+        assert!(e.contains(&own) && e.contains("cars/kart.toml"), "{e}");
+    }
+
+    #[test]
+    fn a_change_to_a_car_may_name_only_the_models_and_files_its_mod_has() {
+        let model = "[model]\nbody = \"b\"\nhull = \"h\"\n\
+            pictures = [\"p\", \"p\", \"p\", \"p\", \"p\", \"p\", \"p\", \"p\"]\n\
+            [model.wheels]\ntrack = 0.8\nfront = 1.3\nrear = 1.3\nheight = 0.3\n";
+        let e = with_rallies(&[("cars/07.toml", model)]).unwrap_err();
+        assert!(e.starts_with("cars/07.toml: model: "), "{e}");
+        let sound = "[sounds]\nrevs = \"media/r.wav\"\n";
+        let e = with_rallies(&[("cars/other/kart.toml", sound)]).unwrap_err();
+        assert!(
+            e.contains("cars/other/kart.toml: sounds.revs") && e.contains("media/r.wav"),
+            "{e}"
+        );
     }
 
     #[test]

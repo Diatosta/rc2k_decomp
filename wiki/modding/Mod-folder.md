@@ -15,7 +15,8 @@ mods/
     srclvls/levelNN/...         raw course files, edit lists and sections of the game's stages
     stages/<id>/...             stages the mod adds
     rallies/<id>.toml           rallies the mod adds
-    cars/<NN>.toml              changes to one of the game's cars
+    cars/<NN>.toml              changes to one of the game's cars, another model for it
+    cars/<mod>/<car>.toml       the same for a car another mod adds
     cars/<id>.toml              cars the mod adds
     assets.toml                 the list of added models and pictures
     presets.toml                wall, road and stream looks for the stage editor

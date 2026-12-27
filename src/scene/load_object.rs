@@ -82,17 +82,17 @@ const NO_FACE_ROOM: FatalError = FatalError {
 /// `scene::find_object_kind`: the place of a kind, or of the kind before
 /// it, among the known ones; 0x22 if it is none of them.
 fn find_object_kind(race: &crate::race::owner::Race, kind: u32) -> u32 {
-    (0..KNOWN_KINDS)
-        .find(|&n| {
-            let known: u32 = race.kind_tables().known_object_kinds[n as usize];
-            kind == known || kind == known.wrapping_add(1)
-        })
-        // A car's own model: its body or its dented twin is read as its own record's.
+    // A car's own model: its body or its dented twin is read as its own record's. (Asked first: the
+    // known kinds have the model a mod gave a car of the game among them.)
+    let own = crate::race::active_cars::active()
+        .own_cars()
+        .find(|(_, own)| own.kinds[..2].contains(&kind));
+    own.map(|(_, own)| own.record)
         .or_else(|| {
-            crate::race::active_cars::active()
-                .own_cars()
-                .find(|(_, own)| own.kinds[..2].contains(&kind))
-                .map(|(_, own)| own.record)
+            (0..KNOWN_KINDS).find(|&n| {
+                let known: u32 = race.kind_tables().known_object_kinds[n as usize];
+                kind == known || kind == known.wrapping_add(1)
+            })
         })
         .unwrap_or(KNOWN_KINDS)
 }
