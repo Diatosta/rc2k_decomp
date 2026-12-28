@@ -155,9 +155,8 @@ Other names mean other things, each in its section: a [look](#numbers-lamps-glas
 cylinder along X. The exporter measures the axles from the four wheel meshes: the left ones must be at +X and the
 front ones at -Y.
 
-**The glass.** Model it as sheets (a windscreen, side panes) that the eye looks through, and keep the driver's eye and
-the interior eye outside the `windows` mesh. The glass is drawn with the game's glass picture, pale streaks: a glass
-box that surrounds the eye fills the in-car view with streaks.
+**The glass.** Model it as sheets (a windscreen, side panes) named `windows`. It is seen from outside only: the game
+does not draw it from the seats, so it cannot be in the driver's way.
 
 **The hull** is what the car hits walls and scenery with.
 
@@ -244,7 +243,7 @@ optional.
 - The last column is the part the faces come off with. The mesh's custom property `rc2k_part` names another (a plate
   on the bonnet: `rc2k_part` = `bonnet`).
 - A car that uses looks needs a game that knows them. An older game refuses the mod
-  (`the body has a face with a variant`).
+  (it says the body has a face with a variant).
 
 **Hide the looks you do not want to see.** Hide them with the eye in the Outliner, so that the car is not shown with
 ten numbers at once. The exporter takes a car's hidden looks along with the meshes selected, and its hidden wheels and
@@ -390,7 +389,7 @@ To see or change the maps, press **N** over the 3D view, open the tab **Rally** 
 | **Make again** | makes the automatic maps anew, over what was painted |
 | **No mud** | makes a car that stays clean (the collection's custom property `rc2k_no_mud`) |
 
-![Painting mud: the 3D view in Texture Paint with the brush's ring on the bonnet and a brown zigzag painted across it; the Rally tab at the right shows Camera views with its four buttons and Mud with the slider at 0.35, the buttons More mud, Less mud and Done painting, and the line "Alt+Q over another part paints that"](images/car-mud-paint.png)
+![Painting mud: the 3D view in Texture Paint with the brush's ring on the bonnet and brown mud painted across it; the Rally tab at the right shows Camera views with its four buttons and Mud with the slider at 0.35, the buttons More mud, Less mud and Done painting, and the line "Alt+Q over another part paints that"](images/car-mud-paint.png)
 
 - While painting, **Alt+Q** with the pointer over another part of the car goes on to that part.
 - Faces that share a place on a picture share its mud, as they share its paint. Give the sides, the roof and the ends

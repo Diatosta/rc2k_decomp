@@ -36,6 +36,7 @@ rc2k_test_car/
   media/box_page1..4.png            the car choice's four pages
   media/box_service.png             the service area's background
   media/box_small.pcx               the small picture on the results page
+  media/rc2k_test_car_mud.pcx       where the car gathers mud
 ```
 
 ## How it works
@@ -83,7 +84,9 @@ names the car choice's pages, the service background and the results picture.
    and a `README.md` that lists what a mod can hold.
 2. Install Blender and the add-ons (see [Making a car](../../wiki/modding/Making-a-car.md)). Open
    `tools/blender/samples/rc2k_test_car.blend`, save it under your own name, change the car (keep the parts' names),
-   and export it with File > Export > Rally Championship car into `mods/my_car/` as `cars/<id>.toml`. Exported
+   and export it with File > Export > Rally Championship car into `mods/my_car/` as `cars/<id>.toml`. The sample
+   names its icon, sounds and menu pictures: copy `media/`, `pictures/box_icon.pcx` and `pictures/box_icon_mask.pcx`
+   into your mod first, or delete those custom properties from the car's collection. Exported
    unchanged into this folder, the sample writes this mod's files as they are.
 3. `tools/test_assets/make_car.py` is how the sample was made, by script
    (`blender -b --factory-startup --python tools/test_assets/make_car.py -- mods/rc2k_test_car`): it saves the
