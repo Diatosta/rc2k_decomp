@@ -718,9 +718,11 @@ pub fn check_files(
             hull_points.len()
         ));
     }
-    if let Some([_, y, _]) = hull_points.iter().find(|p| p[1] < HULL_FLOOR_M) {
+    // The floor as a file holds it, which is a hair under 0.14 m.
+    let floor = (HULL_FLOOR_M * UNIT).round() / UNIT;
+    if let Some([_, y, _]) = hull_points.iter().find(|p| p[1] < floor) {
         return Err(format!(
-            "the hull has a point {y:.2} m above the ground; the game takes the lowest points for the wheels' contacts, so every point must be at least {HULL_FLOOR_M} m up"
+            "the hull has a point {y:.3} m above the ground; the game takes the lowest points for the wheels' contacts, so every point must be at least {HULL_FLOOR_M} m up"
         ));
     }
     Ok(())
@@ -988,6 +990,9 @@ mod tests {
         let low = file(&[(0, 0, [0.0, 0.5, 0.0]), (0, 0, [1.0, 0.05, 0.0])]);
         let why = check_files(&spec, &body(), None, &low).unwrap_err();
         assert!(why.contains("at least 0.14 m"), "{why}");
+        // A point on the floor itself is let through, though its file holds it a hair lower.
+        let on_floor = file(&[(0, 0, [0.0, 0.5, 0.0]), (0, 0, [1.0, 0.14, 0.0])]);
+        check_files(&spec, &body(), None, &on_floor).unwrap();
     }
 
     #[test]
