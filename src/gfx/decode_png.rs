@@ -10,7 +10,7 @@
 //! returns. Every PNG file of the game is of colour type 2 with 8 bits and one IDAT chunk;
 //! `gfx::read_png` is the one caller.
 //! Refused: a file whose length is not known (`read_png` keeps it in `length`); a chunk that runs
-//! past the end; more than one IDAT chunk, or one before IHDR; a bit depth other than 8; colour
+//! past the end; an IDAT chunk before IHDR; a bit depth other than 8; colour
 //! types 4 and 6; a width under 2 or a height of 0; a row filter above 4; data that does not
 //! inflate cleanly; a picture too big for the picture buffer.
 
@@ -48,7 +48,8 @@ pub(super) fn decode_png(
         colour_type: png.header.colour_type.get(),
         compression: 0,
     });
-    let area = match found.data {
+    let data = found.joined_data(file);
+    let area = match data {
         Some(_) => png::area_for(&header, PICTURE_DWORDS * 4)?,
         None => 0,
     };
@@ -58,11 +59,11 @@ pub(super) fn decode_png(
         png.header.compression.set(h.compression);
         png.header.colour_type.set(h.colour_type);
     }
-    if let Some((start, length)) = found.data {
+    if let Some(data) = data {
         let (row_bytes, step) = png::row_layout(&header);
         // The area as it is now, worked on as a copy and put back.
         let mut buffer = crate::gfx::picture::read_bytes(buffers, pixels, 0, area)?;
-        png::inflate(&file[start..start + length], &mut buffer)?;
+        png::inflate(&data, &mut buffer)?;
         // Fixed ("A PNG picture's first row read against stray memory", `wiki/playing/Fixed-bugs.md`):
         // the row above the first is zeros, as PNG has it (the game read the memory before the
         // picture buffer there, which a first row filtered Up, Average or Paeth adds in).

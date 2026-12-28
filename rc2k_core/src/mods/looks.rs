@@ -129,7 +129,7 @@ fn picture_png(file: &[u8]) -> Result<(), String> {
         .map_err(|e| e.0.to_owned())?
         .ok_or("it is not a PNG picture (no PNG signature)")?;
     let header = found.header.ok_or("a PNG picture with no header")?;
-    if found.data.is_none() {
+    if found.data.is_empty() {
         return Err("a PNG picture with no data".into());
     }
     if header.width > MOST_SCREEN.0 || header.height > MOST_SCREEN.1 {
@@ -140,6 +140,9 @@ fn picture_png(file: &[u8]) -> Result<(), String> {
     }
     if file.get(0x1C).is_some_and(|&interlace| interlace != 0) {
         return Err("an interlaced PNG picture".into());
+    }
+    if matches!(header.colour_type, 4 | 6) {
+        return Err("a PNG picture with an alpha channel; save it as plain 24 bit colour".into());
     }
     png::area_for(&header, PICTURE_ROOM).map_err(|e| e.0.to_owned())?;
     Ok(())
@@ -367,7 +370,7 @@ mod tests {
         assert!(check("files/g/x.png", &png_of(800, 600, 2)).is_ok());
         assert!(check("files/g/x.png", &png_of(64, 64, 3)).is_ok());
         let alpha = check("files/g/x.png", &png_of(64, 64, 6)).unwrap_err();
-        assert!(alpha.contains("colour type"), "{alpha}");
+        assert!(alpha.contains("alpha channel"), "{alpha}");
         let big = check("files/g/x.png", &png_of(1024, 768, 2)).unwrap_err();
         assert!(big.contains("at most 800 x 600"), "{big}");
         assert!(check("files/g/x.png", b"GIF89a and more bytes").is_err());

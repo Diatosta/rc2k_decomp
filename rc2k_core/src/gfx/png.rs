@@ -1,7 +1,7 @@
 //! PNG files as the game reads them.
 //!
-//! The chunks are walked to IEND. IHDR gives the size and the colour type; the IDAT chunk is
-//! inflated (`miniz_oxide`) straight into the pixel area, `(bytes a pixel * width + 1) * height`
+//! The chunks are walked to IEND. IHDR gives the size and the colour type; the IDAT chunks,
+//! one or several, are one stream inflated (`miniz_oxide`) straight into the pixel area, `(bytes a pixel * width + 1) * height`
 //! bytes at most, and its rows are unfiltered in place and closed up, as three bytes a pixel for
 //! colour type 2 and one byte a pixel for every other type; a PLTE chunk is remembered. Check sums
 //! are not looked at. For the first row the "row above" of filters 2, 3 and 4 comes from the
@@ -11,6 +11,8 @@
 use crate::Invalid;
 use miniz_oxide::inflate::TINFLStatus;
 use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
+use std::borrow::Cow;
+use std::ops::Range;
 
 pub const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -28,13 +30,31 @@ pub struct Header {
     pub compression: u8,
 }
 
-/// Where the chunks the game uses are: the header, the palette's start and the data's
-/// start and length.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+/// Where the chunks the game uses are: the header, the palette's start and the data chunks'
+/// places, in their order.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Chunks {
     pub header: Option<Header>,
     pub palette: Option<usize>,
-    pub data: Option<(usize, usize)>,
+    pub data: Vec<Range<usize>>,
+}
+
+impl Chunks {
+    /// The picture's data in `file`, the one these chunks were found in: the data chunks joined.
+    /// None for a file without any.
+    pub fn joined_data<'a>(&self, file: &'a [u8]) -> Option<Cow<'a, [u8]>> {
+        match self.data.as_slice() {
+            [] => None,
+            [whole] => Some(Cow::Borrowed(&file[whole.clone()])),
+            parts => Some(Cow::Owned(
+                parts
+                    .iter()
+                    .flat_map(|part| &file[part.clone()])
+                    .copied()
+                    .collect(),
+            )),
+        }
+    }
 }
 
 fn be(file: &[u8], at: usize) -> u32 {
@@ -58,7 +78,7 @@ pub fn head_taken(head: &[u8; HEAD_LEN]) -> bool {
 
 /// The chunks of a file, walked to IEND. `Ok(None)` if the file does not begin as a PNG. Refused:
 /// a file shorter than the signature, a chunk past the end, a header out of place, a bit depth
-/// other than 8, more than one data chunk or one before the header, a palette past the end.
+/// other than 8, a data chunk before the header, a palette past the end.
 pub fn chunks(file: &[u8]) -> Result<Option<Chunks>, Invalid> {
     if file.len() < 8 {
         return Err(Invalid("a PNG file shorter than its signature"));
@@ -80,7 +100,7 @@ pub fn chunks(file: &[u8]) -> Result<Option<Chunks>, Invalid> {
         }
         match kind {
             b"IHDR" => {
-                if length < 11 || found.data.is_some() {
+                if length < 11 || !found.data.is_empty() {
                     return Err(Invalid("a PNG header out of place"));
                 }
                 if file[start + 8] != 8 {
@@ -95,12 +115,10 @@ pub fn chunks(file: &[u8]) -> Result<Option<Chunks>, Invalid> {
             }
             b"PLTE" => found.palette = Some(start),
             b"IDAT" => {
-                if found.data.is_some() || found.header.is_none() {
-                    return Err(Invalid(
-                        "more than one PNG data chunk, or one before the header",
-                    ));
+                if found.header.is_none() {
+                    return Err(Invalid("a PNG data chunk before the header"));
                 }
-                found.data = Some((start, length));
+                found.data.push(start..start + length);
             }
             _ => {}
         }
@@ -282,6 +300,28 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_cut_into_several_data_chunks_is_one_picture() {
+        let raw = [0u8, 1, 2, 3, 4, 5, 6, 0, 7, 8, 9, 10, 11, 12];
+        let packed = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6);
+        let mut file = SIGNATURE.to_vec();
+        file.extend(chunk(b"IHDR", &[0, 0, 0, 2, 0, 0, 0, 2, 8, 2, 0, 0, 0]));
+        for part in [&packed[..3], &[], &packed[3..7], &packed[7..]] {
+            file.extend(chunk(b"IDAT", part));
+        }
+        file.extend(chunk(b"IEND", &[]));
+        let found = chunks(&file).unwrap().unwrap();
+        assert_eq!(found.data.len(), 4);
+        assert_eq!(*found.joined_data(&file).unwrap(), packed);
+        let mut out = [0; 14];
+        inflate(&found.joined_data(&file).unwrap(), &mut out).unwrap();
+        assert_eq!(out, raw);
+        let mut early = SIGNATURE.to_vec();
+        early.extend(chunk(b"IDAT", &packed));
+        assert!(chunks(&early).is_err());
+        assert_eq!(Chunks::default().joined_data(&file), None);
+    }
+
+    #[test]
     fn decodes() {
         // 2 x 2, colour type 2: row 1 filter 0, row 2 filter 2 (up) adding 1 to each byte.
         let raw = [0u8, 1, 2, 3, 4, 5, 6, 2, 1, 1, 1, 1, 1, 1];
@@ -303,8 +343,7 @@ mod tests {
         assert_eq!(area, 14);
         let (row_bytes, step) = row_layout(&header);
         let mut buffer = vec![0u8; area];
-        let (start, length) = found.data.unwrap();
-        inflate(&file[start..start + length], &mut buffer).unwrap();
+        inflate(&found.joined_data(&file).unwrap(), &mut buffer).unwrap();
         // Filter 0 first: the row above it is never asked for.
         unfilter(&mut buffer, row_bytes, 2, step, &|_| unreachable!()).unwrap();
         assert_eq!(&buffer[..12], &[1, 2, 3, 4, 5, 6, 2, 3, 4, 5, 6, 7]);

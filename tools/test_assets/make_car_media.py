@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes the Box Racer's own sounds and menu pictures for the test car mod `rc2k_test_car`:
+"""Makes the Box Racer's own sounds and menu pictures for its mod `rc2k_test_car`:
 
     python3 tools/test_assets/make_car_media.py <mod folder>
 
@@ -115,32 +115,18 @@ def box_car(c, x, y, scale, body=(242, 89, 13), window=(150, 210, 245)):
     def u(v):
         return round(v * scale)
 
-    c.rect(x + u(5), y - u(32), x + u(77), y - u(21), body)
-    c.rect(x + u(20), y - u(42), x + u(62), y - u(31), body)
-    c.rect(x + u(23), y - u(40), x + u(38), y - u(32), window)
-    c.rect(x + u(41), y - u(40), x + u(59), y - u(32), window)
-    c.rect(x + u(5), y - u(26), x + u(77), y - u(23), (255, 255, 255))
-    c.rect(x + u(2), y - u(30), x + u(8), y - u(21), (60, 60, 60))
-    c.rect(x + u(74), y - u(30), x + u(80), y - u(21), (60, 60, 60))
-    c.rect(x + u(74), y - u(38), x + u(77), y - u(31), (30, 30, 30))
-    c.rect(x + u(60), y - u(41), x + u(80), y - u(38), (30, 30, 30))
+    c.rect(x + u(5), y - u(21), x + u(77), y - u(10), body)
+    c.rect(x + u(20), y - u(31), x + u(62), y - u(20), body)
+    c.rect(x + u(23), y - u(29), x + u(38), y - u(21), window)
+    c.rect(x + u(41), y - u(29), x + u(59), y - u(21), window)
+    c.rect(x + u(5), y - u(15), x + u(77), y - u(12), (255, 255, 255))
+    c.rect(x + u(2), y - u(19), x + u(8), y - u(10), (60, 60, 60))
+    c.rect(x + u(74), y - u(19), x + u(80), y - u(10), (60, 60, 60))
+    c.rect(x + u(74), y - u(27), x + u(77), y - u(20), (30, 30, 30))
+    c.rect(x + u(60), y - u(30), x + u(80), y - u(27), (30, 30, 30))
     for cx in (20, 60):
         c.disc(x + u(cx), y - u(6.5), u(6.5), (25, 25, 25))
         c.disc(x + u(cx), y - u(6.5), u(3), (225, 225, 225))
-
-
-def page(number):
-    c = Canvas(W, H, (0, 0, 20))
-    c.gradient(0, H, (0, 0, 30), (10, 10, 90))
-    # The panel the page's texts lie over, rounded by discs at its ends.
-    c.rect(60, 120, 740, 480, (30, 40, 140))
-    c.disc(60, 300, 180, (30, 40, 140))
-    c.rect(40, 60, 760, 80, (200, 200, 255))
-    box_car(c, 80 + 40 * number, 460, 4, window=(150, 210, 245))
-    c.rect(80, 462, 740, 468, (20, 20, 70))
-    for k in range(4):
-        c.rect(80 + k * 170, 40, 80 + k * 170 + (150 if k == number else 40), 52, (255, 200, 0))
-    return c
 
 
 def service():
@@ -177,8 +163,6 @@ def main():
     write("box_revs.wav", wav(engine(False, 0.0)))
     write("box_throttle.wav", wav(engine(True, 0.6)))
     write("box_name.wav", wav(announcer()))
-    for n in range(4):
-        write("box_page%d.png" % (n + 1), page(n).png())
     write("box_service.png", service().png())
     s = small()
     write("box_small.pcx", assets.pcx_bytes(s.w, s.h, s.raw()))

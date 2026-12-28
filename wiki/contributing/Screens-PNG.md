@@ -33,19 +33,16 @@ accepts is also tried as a PCX, which fails for a real PNG: no picture is loaded
 | Bit depth | 8 only. |
 | Colour type | 2 (red, green, blue) or 3 (palette). Type 0 (grey) is decoded as palette numbers without a palette of its own, so the colours are not dependable. Types 4 and 6 (with alpha) are refused. |
 | Interlacing | None (the interlace byte must be 0). |
-| `IDAT` | Exactly **one** `IDAT` chunk, holding the whole picture. |
+| `IDAT` | One or more, together the whole picture. |
 | `PLTE` | For colour type 3: a full palette of 256 entries (`0x300` bytes). The game always reads 256 entries. |
 | Row filters | All five standard filters (0 .. 4). |
 | Other chunks | Skipped. Check sums are not looked at. |
 | End | An `IEND` chunk; the chunks are walked until it is found. |
 
-Two of these trip up ordinary programs:
+One of these trips up ordinary programs: **no alpha, no 16 bits**. Save as plain 24-bit colour.
 
-- **One `IDAT` chunk.** Many programs split the picture's data over several `IDAT` chunks of
-  a few kilobytes. The game refuses such a file. Save with a single chunk (some tools call
-  this "no chunking" or let you set the chunk size above the file's size), or rewrite the
-  file with a script that joins the chunks' data into one.
-- **No alpha, no 16 bits.** Save as plain 24-bit colour.
+The 1999 game took only a file with a single `IDAT` chunk, which many programs do not write; this one takes any
+number.
 
 A PNG has no see-through parts for the game; every pixel is drawn.
 

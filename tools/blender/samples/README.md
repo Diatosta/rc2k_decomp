@@ -23,8 +23,9 @@ Scripting workspace's text editor.
 3. Make your mod (`rc2k --new-mod my_car` in the game's folder) and export into its folder. With nothing selected
    the exporters take the active collection's meshes.
 
-The car's sounds and menu pictures are files of the mod's folder (`media/`), not of the `.blend`: in a mod
-without them the exporter names them and leaves them out, and the car has its base car's.
+The car's icon, sounds and menu pictures are files of their own, in `pictures/` and `media/` beside the `.blend`. The
+exporter copies those your mod lacks into it. Take the two folders along when you save the file somewhere else:
+without them the exporter says what is missing, and the car has its base car's.
 
 ## How they are made
 
@@ -36,7 +37,7 @@ blender -b --factory-startup --python tools/test_assets/make_car.py -- mods/rc2k
 blender -b --factory-startup --python tools/test_assets/make_pack.py -- mods/rc2k_test_pack
 ```
 
-The files are about 110 KB each (compressed, the pictures packed as PNG).
+The `.blend` files are about 110 to 200 KB each (compressed, the pictures packed as PNG).
 
 ## Importing
 

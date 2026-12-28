@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the Box Racer's HUD icon and adds it to the test car mod `rc2k_test_car`:
+"""Draws the Box Racer's HUD icon and adds it to its mod `rc2k_test_car`:
 
     python3 tools/test_assets/make_car_icon.py <mod folder>
 

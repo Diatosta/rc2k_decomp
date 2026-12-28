@@ -1,6 +1,7 @@
 [car]
 name = "Box Racer"
 model = 3
+description = ["Drawn from boxes in one afternoon,", "it cuts the air like a garden shed.", "It has never won a rally, nor been", "asked to enter one. Each wheel has", "twelve corners, so no ride is dull.", "The crews praise its flat glass and", "the boot, which is full of boxes."]
 icon = "box_icon"
 icon_mask = "box_icon_mask"
 
@@ -12,6 +13,7 @@ announcer = "media/box_name.wav"
 [pictures]
 service = "media/box_service.png"
 pages = ["media/box_page1.png", "media/box_page2.png", "media/box_page3.png", "media/box_page4.png"]
+slides = ["media/box_slide1.png", "media/box_slide2.png", "media/box_slide3.png", "media/box_slide4.png", "media/box_slide5.png", "media/box_slide6.png", "media/box_slide7.png"]
 results = "media/box_small.pcx"
 mud = "media/rc2k_test_car_mud.pcx"
 

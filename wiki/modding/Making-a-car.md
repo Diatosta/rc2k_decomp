@@ -47,9 +47,9 @@ wants it, and a Text block, `README`, that says what each part is.
 
 1. Open the file and save it under your own name.
 2. Make your mod: `rc2k --new-mod my_car` in the game's folder ([Making a mod](Making-a-mod)).
-3. The sample names an icon, sounds and menu pictures that are files of its own mod's folder. In your mod the exporter
-   does not find them, says so, and gives the car its base car's. To have them, copy the sample mod's `media/` folder,
-   `pictures/box_icon.pcx` and `pictures/box_icon_mask.pcx` into your mod before you export.
+3. The sample names an icon, sounds and menu pictures that are files of their own, in the folders `media` and
+   `pictures` beside the `.blend`. The exporter copies those your mod lacks into it, so save your file in the same
+   place, or take the two folders along. Without them the exporter says so, and the car has its base car's.
 4. Change the car and [export](#export) it.
 
 Exported unchanged into `mods/rc2k_test_car/`, the sample writes that mod's files exactly as they are. The file itself
@@ -442,14 +442,17 @@ Properties). Each is optional.
 | `rc2k_sound_revs`, `rc2k_sound_throttle`, `rc2k_sound_announcer` | WAV files of the mod's folder, as `media/box_revs.wav` | the base car's |
 | `rc2k_picture_service` | the service area's background, a file of the mod's folder | the base car's |
 | `rc2k_pictures_pages` | the car choice's four pages: four files, separated by commas | the base car's |
+| `rc2k_pictures_slides` | the car choice's slideshow: 1 to 100 files, separated by commas | the base car's |
 | `rc2k_picture_results` | the small picture in the results rows | the base car's |
 | `rc2k_driver_eye`, `rc2k_interior_eye`, `rc2k_bonnet_eye`, `rc2k_bumper_eye` | a view's place, for a view without [its camera](#the-cameras) | the base car's (the bumper's: the game's) |
 | `rc2k_no_mud` | the car stays clean ([Mud](#mud)) | it gathers mud |
-| `rc2k_description`, `rc2k_figures` | set by the importer: the description and the `[spec]` and `[flags]` of the file the car came from | none |
+| `rc2k_description`, `rc2k_figures` | set by the importer: the description and the `[spec]` and `[flags]` of the file the car came from. Used when the car's file is new, the description also when the file has none | none |
 
-- The exporter writes the `[sounds]` and `[pictures]` of the car's file from these. A file that is not in
-  the mod's folder is **left out with a warning** that names it. Making the files is up to you: their sizes and kinds are on
-  [Car files](Car-files#new-cars). (`tools/test_assets/make_car_media.py` makes the Box Racer's.)
+- The exporter writes the `[sounds]` and `[pictures]` of the car's file from these. A file that is not in the mod's
+  folder is **copied from beside the `.blend`** when it is at the same place there (`media/box_revs.wav` in a folder
+  `media` next to it; an icon as `pictures/<name>.pcx`), and otherwise **left out with a warning** that names it.
+  A file your mod has is never written over: to bring a changed one, copy it yourself or delete the mod's first. Making the files is up to you: their sizes and kinds are on
+  [Car files](Car-files#new-cars). (`tools/test_assets/make_car_media.py` makes the Box Racer's; `make_car_slides.py` beside it renders its slideshow in Blender.)
 - How the car drives is not Blender's. Write its `[spec]` and `[flags]` in the car's file after the first export: the
   exporter keeps them ([below](#export)).
 - **What the car keeps from its base car**: the sounds, the figures of `[spec]` and `[flags]`, what the rev display
@@ -467,7 +470,7 @@ Properties). Each is optional.
 
 The exporter checks the car first and [refuses with the reason](#what-the-exporter-refuses). When a car has no
 interior, windows, bonnet, bumpers or hull it says so, in case you left them out by mistake. It also names the sounds,
-menu pictures and icon that are not in the mod's folder: the car has its base car's until you put them there and export
+menu pictures and icon that are neither in the mod's folder nor beside the `.blend`: the car has its base car's until you put them there and export
 again. Then it writes:
 
 ```
@@ -622,6 +625,7 @@ already.
 | `two objects are the eye of the X view` | one camera or empty a view |
 | `rain_windscreen has N points (it needs its four corners)`, `rain_windscreen is no windscreen: ...` | four corners, the top at least 0.1 m above the bottom and not ahead of it |
 | `rc2k_pictures_pages names N pictures, the car choice has 4 pages` | four files, separated by commas |
+| `rc2k_pictures_slides names N pictures, a slideshow has at most 100` | fewer pictures |
 | `the car's id (the file's name) is lower case letters, digits, _ and - (at most 32, not only digits)` | another file name |
 | `cars/NN.toml: a file named by a number changes the game's car of that number, 00 to 33` | a name that is not a number, or one of the game's cars |
 | `write the other mod's car as its mod's id and its own: mod/car ...` | `mod/car` in the field |

@@ -49,17 +49,21 @@ its camera; optional), `rc2k_icon` with
 82 x 42, and its mask; both or none: without them the car shows its base car's icon), and the car's own sounds
 and menu pictures, files of the mod's folder (each optional; what is left out is the base car's): `rc2k_sound_revs`,
 `rc2k_sound_throttle`, `rc2k_sound_announcer` (WAV files), `rc2k_picture_service` (the service area's background),
-`rc2k_pictures_pages` (the four car pages' pictures, separated by commas) and `rc2k_picture_results` (the small
-picture of the results rows): see the wiki page "Car files". The add-on names them in the car's file and checks that
-each is in the folder; the files themselves are made elsewhere. The car's figures (`[spec]`, `[flags]`) and the lines
-of its description are not Blender's: the add-on keeps those of the file it writes over, or, for a new file, those of
-the file the car was imported from (`rc2k_figures`, `rc2k_description`).
+`rc2k_pictures_pages` (the four car pages' pictures, separated by commas), `rc2k_pictures_slides` (the slideshow's
+pictures, separated by commas) and `rc2k_picture_results` (the small picture of the results rows): see the wiki page
+"Car files". The add-on names them in the car's file. One the mod's folder lacks is copied into it when it lies at the
+same place beside the Blender file (`media/engine.wav` in a folder `media` there; an icon as `pictures/<name>.pcx`);
+the files themselves are made elsewhere. The car's figures (`[spec]`, `[flags]`) and the lines
+of its description are not Blender's: the add-on keeps those of the file it writes over, or, for a new file or one with
+no description, those of the file the car was imported from (`rc2k_figures`, `rc2k_description`).
 """
 
 import contextlib
 import json
 import math
 import os
+import re
+import shutil
 import struct
 import sys
 
@@ -215,7 +219,10 @@ def lifted_hull(points):
 
 
 SOUND_KEYS = ("revs", "throttle", "announcer")
-PICTURE_KEYS = ("service", "pages", "results", "mud")
+PICTURE_KEYS = ("service", "pages", "slides", "results", "mud")
+# The pictures that are a list, and the collection's property that names them, separated by commas.
+PICTURE_LISTS = {"pages": "rc2k_pictures_pages", "slides": "rc2k_pictures_slides"}
+PAGES, MOST_SLIDES = 4, 100
 # The views whose eye a car's model may give, as the file names them (`driver_eye`), each a camera `view_driver`.
 VIEWS = ("driver", "interior", "bonnet", "bumper")
 VIEW_NAME = "view_"
@@ -293,7 +300,7 @@ def figure_tables(text):
 def car_toml(name, base, body, dented, hull, pictures, wheels, eyes, icon=None, icon_mask=None, media=None,
              lights=None, description=(), figures="", exhaust=None, windscreen=None):
     """The car's file; `name` None for a change to a car that is there, which keeps its name; `eyes` the views' keys
-    to their places, `media` maps the names `revs`, `throttle`, `announcer`, `service`, `pages` (a list of 4),
+    to their places, `media` maps the names `revs`, `throttle`, `announcer`, `service`, `pages` (a list of 4), `slides` (a list),
     `results` and `mud` to the mod's files, `lights` the lights' names to their places, `exhaust` is the exhaust's place and
     `windscreen` the corners `top` and `bottom`; `description` the lines of the car's
     description, `figures` the text of its `[spec]` and `[flags]`."""
@@ -313,8 +320,8 @@ def car_toml(name, base, body, dented, hull, pictures, wheels, eyes, icon=None, 
     if shown:
         text += "\n[pictures]\n"
         for key, value in shown:
-            if key == "pages":
-                text += "pages = [%s]\n" % ", ".join('"%s"' % v for v in value)
+            if key in PICTURE_LISTS:
+                text += "%s = [%s]\n" % (key, ", ".join('"%s"' % v for v in value))
             else:
                 text += '%s = "%s"\n' % (key, value)
     text += '\n[model]\nbody = "%s"\n' % body
@@ -335,6 +342,38 @@ def car_toml(name, base, body, dented, hull, pictures, wheels, eyes, icon=None, 
         text += "\n[model.windscreen]\n" + "".join("%s = %s\n" % (k, numbers_text(windscreen[k])) for k in ("top", "bottom"))
     text += looks.lights_text(lights)
     return (text + ("\n" + figures if figures else "")).lstrip("\n")
+
+
+def picture_list(key, names):
+    """The files of the list property of `key` (`PICTURE_LISTS`), `names` separated by commas; None for none."""
+    files = [name.strip() for name in str(names or "").split(",") if name.strip()]
+    if key == "pages" and files and len(files) != PAGES:
+        raise ValueError("%s names %d pictures, the car choice has %d pages" % (PICTURE_LISTS[key], len(files), PAGES))
+    if key == "slides" and len(files) > MOST_SLIDES:
+        raise ValueError("%s names %d pictures, a slideshow has at most %d" % (PICTURE_LISTS[key], len(files), MOST_SLIDES))
+    return files or None
+
+
+def bring_beside(folder, beside, media, icons):
+    """Copies into the mod's folder what the car names (`media` and `icons`, as in `split_missing`) that it lacks and
+    that is at the same place in the folder `beside`, the Blender file's; the files copied. What the mod has stays as it is.
+    A list, and the icon with its mask, is copied only when nothing of it would still be missing."""
+    groups = [value if isinstance(value, list) else [value] for value in media.values() if value]
+    pictures = assets.ModFolder(folder)
+    groups.append(["pictures/%s.pcx" % name for name in icons
+                   if name and "/" not in name and not pictures.picture_file(name)])
+    copied = []
+    for group in groups:
+        lacking = [file for file in group if not os.path.exists(os.path.join(folder, file))]
+        # Only a place inside the folder: no drive, no root, no way up.
+        inside = all(re.fullmatch(r"[\w.-]+(/[\w.-]+)*", file) and ".." not in file.split("/") for file in lacking)
+        if not inside or not all(os.path.isfile(os.path.join(beside, file)) for file in lacking):
+            continue
+        for file in lacking:
+            os.makedirs(os.path.dirname(os.path.join(folder, file)) or folder, exist_ok=True)
+            shutil.copyfile(os.path.join(beside, file), os.path.join(folder, file))
+        copied += lacking
+    return copied
 
 
 def split_missing(folder, media, icons):
@@ -482,8 +521,9 @@ def car_properties(car, stem=None, text=""):
     for key in ("service", "results"):
         if key in shown:
             props["rc2k_picture_" + key] = shown[key]
-    if "pages" in shown:
-        props["rc2k_pictures_pages"] = ",".join(shown["pages"])
+    for key, prop in PICTURE_LISTS.items():
+        if key in shown:
+            props[prop] = ",".join(shown[key])
     return props
 
 
@@ -770,6 +810,23 @@ def _self_test():
             {"revs": "media/a.wav", "throttle": None, "announcer": None, "pages": None}, [None, None],
             ["media/b.wav", "media/q.png", "pictures/icon.pcx"])
         assert split_missing(folder, {}, ["other/icon", None]) == ({}, ["other/icon", None], [])
+        # What lies beside the Blender file is brought, but for a list or an icon that would still lack one.
+        with tempfile.TemporaryDirectory() as beside:
+            for name in ("media/b.wav", "media/p.png", "media/s.png", "pictures/icon.pcx", "pictures/mask.pcx"):
+                os.makedirs(os.path.dirname(os.path.join(beside, name)), exist_ok=True)
+                with open(os.path.join(beside, name), "w") as f:
+                    f.write("beside")
+            media["slides"] = ["media/s.png"]
+            assert bring_beside(folder, beside, media, ["icon", "gone"]) == ["media/b.wav", "media/s.png"]
+            assert bring_beside(folder, beside, {"revs": "../a.wav"}, ["icon", "mask"]) == ["pictures/icon.pcx", "pictures/mask.pcx"]
+            assert os.path.getsize(os.path.join(folder, "media", "p.png")) == 0 and not bring_beside(folder, beside, media, ["icon"])
+    assert picture_list("slides", " a.png, b.png,") == ["a.png", "b.png"] and picture_list("pages", None) is None
+    for key, count in (("pages", 3), ("slides", MOST_SLIDES + 1)):
+        try:
+            picture_list(key, ",".join(["a.png"] * count))
+            raise AssertionError("%d %s are let through" % (count, key))
+        except ValueError:
+            pass
     assert group_of(3 | 5 << 24) == 5 and group_of(0xF9 << 24) == 25 and place_of(1000 | 2 << 24) == 1000 and role_name(19) == "group_19"
     assert len(GAME_CAR_NAME_TEXTS) == len(GAME_CARS) == 34 and game_car_names("/nonexistent")[5] == "Car 5"
     assert len(GAME_CARS) == 34 and game_car_roles(GAME_CARS[0])[31] == "wheel_rr"
@@ -836,7 +893,8 @@ def _self_test_sample(folder):
     mod = assets.ModFolder(folder)
     props = car_properties(car)
     assert props["rc2k_name"] == "Box Racer" and props["rc2k_base"] == 3 and car_eyes(car)["driver"] == (0.35, 1.1, -0.35)
-    assert props["rc2k_pictures_pages"].count(",") == 3
+    assert props["rc2k_pictures_pages"].count(",") == 3 and props["rc2k_pictures_slides"].count(",") == 6
+    assert len(props["rc2k_description"].splitlines()) == 7
     model = car["model"]
     for key in ("body", "dented", "hull"):
         data = open(mod.model_file(model[key]), "rb").read()
@@ -1248,12 +1306,10 @@ if bpy:
                 raise ValueError("the car's faces use no picture: give the materials an Image Texture")
             media = {k: collection.get("rc2k_sound_" + k) for k in SOUND_KEYS}
             media.update({k: collection.get("rc2k_picture_" + k) for k in ("service", "results")})
-            pages = collection.get("rc2k_pictures_pages")
-            media["pages"] = [p.strip() for p in pages.split(",")] if pages else None
-            if media["pages"] is not None and len(media["pages"]) != 4:
-                raise ValueError("rc2k_pictures_pages names %d pictures, the car choice has 4 pages" % len(media["pages"]))
-            media, (icon, icon_mask), not_there = split_missing(
-                folder, media, [collection.get("rc2k_icon"), collection.get("rc2k_icon_mask")])
+            media.update({key: picture_list(key, collection.get(prop)) for key, prop in PICTURE_LISTS.items()})
+            icons = [collection.get("rc2k_icon"), collection.get("rc2k_icon_mask")]
+            copied = bring_beside(folder, os.path.dirname(bpy.data.filepath), media, icons) if bpy.data.filepath else []
+            media, (icon, icon_mask), not_there = split_missing(folder, media, icons)
             if maps:
                 media["mud"] = "media/%s_mud.pcx" % car_id
                 path = os.path.join(folder, media["mud"])
@@ -1265,7 +1321,7 @@ if bpy:
             description, figures = str(collection.get("rc2k_description", "")).splitlines(), collection.get("rc2k_figures", "")
             if os.path.exists(path):
                 # What is written by hand in the file stays: its figures and its description.
-                description = assets.read_toml(path).get("car", {}).get("description", [])
+                description = assets.read_toml(path).get("car", {}).get("description") or description
                 with open(path, encoding="utf-8") as f:
                     figures = figure_tables(f.read())
             with open(path, "w", encoding="utf-8") as f:
@@ -1287,8 +1343,10 @@ if bpy:
                        if part not in exported] + (["hull (a box stands for it)"] if hull_obj is None else [])
             if missing:
                 self.report({"WARNING"}, "the car has no " + ", ".join(missing))
+            if copied:
+                self.report({"INFO"}, "copied from beside the Blender file: " + ", ".join(copied))
             if not_there:
-                self.report({"WARNING"}, "not in the mod's folder, so the car has its base car's in their place: "
+                self.report({"WARNING"}, "not in the mod's folder nor beside the Blender file, so the car has its base car's in their place: "
                             + ", ".join(not_there))
             if left_out:
                 self.report({"WARNING"}, "%d of the car's pictures stay clean: the game puts mud on %d, and the muddiest "

@@ -10,7 +10,8 @@
 //! next is tried, until the number comes round to where it started, when the last path tried is
 //! taken anyway. Then `gfx::load_picture_with_overlay` with it and the title bar
 //! (`files\g\graphics\screens\titlebar.png`), or, if that could not read it, `gfx::load_picture` of
-//! the title bar alone; then `gfx::convert_picture`. Five call sites: the slideshow's buttons and
+//! the title bar alone; then `gfx::convert_picture`. A car a mod gave a slideshow of its own shows
+//! those pictures only, in the order its file names them. Five call sites: the slideshow's buttons and
 //! its set-up. Refuses a car with no pictures (only the first 0x18 have them), and what its parts
 //! refuse.
 
@@ -20,9 +21,11 @@ use crate::files::numbered_path::numbered_path_bytes;
 use crate::gfx::convert_picture::convert_picture_now_in;
 use crate::gfx::load_picture::load_picture_with;
 use crate::gfx::load_picture_with_overlay::load_picture_with_overlay_in;
+use crate::menu::car_description::{read, shown_description};
 use crate::menu::load_car_background::shown_car;
 use crate::menu::owner::Menus;
 use crate::owners::Owners;
+use rc2k_core::race::car_media::Slot;
 
 /// What it asks for.
 pub enum Step<'a> {
@@ -41,18 +44,33 @@ pub(super) fn load_slideshow_picture(
     data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     use rc2k_core::menu::slides;
+    let start: u32 = menus.screens.event.read().shown.picture;
+    let back = (way as i32) < 0;
+    let moved = |next| menus.screens.event.write().shown.picture = next;
+    // Set by the first try (`search` always makes one).
+    let mut path: Option<Vec<u8>> = None;
+    let shown = read(shown_description(menus, data)?, data)?.car;
+    if own_slide(shown, 0).is_some() {
+        slides::search(
+            start,
+            back,
+            |number| -> Result<bool, Refused> {
+                path = own_slide(shown, number);
+                Ok(path.is_some())
+            },
+            moved,
+        )?;
+        return show(path, menus, step);
+    }
     let car = slides::slideshow_car(shown_car(menus, data)?)?;
     let template = crate::menu::texts_store::text_at(
         &menus.texts,
         menus.lists.read().slideshow_templates[car as usize],
     )?
     .text("a path template")?;
-    let start: u32 = menus.screens.event.read().shown.picture;
-    // Set by the first try (`search` always makes one).
-    let mut path: Option<Vec<u8>> = None;
     slides::search(
         start,
-        (way as i32) < 0,
+        back,
         |number| -> Result<bool, Refused> {
             // The path is also written to `PATHS`.
             let numbered = numbered_path_bytes(&template, number)?;
@@ -68,8 +86,23 @@ pub(super) fn load_slideshow_picture(
             path = Some(text);
             Ok(exists)
         },
-        |next| menus.screens.event.write().shown.picture = next,
+        moved,
     )?;
+    show(path, menus, step)
+}
+
+/// Picture `number` of the slideshow of its own of car `car`, if it has that one.
+fn own_slide(car: u32, number: u32) -> Option<Vec<u8>> {
+    let slot = Slot::Slide(u8::try_from(number).ok()?);
+    crate::race::active_cars::media_path(car, slot)
+}
+
+/// The picture found, under the title bar.
+fn show(
+    path: Option<Vec<u8>>,
+    menus: &'static Menus,
+    step: &mut dyn FnMut(Step<'_>) -> Result<bool, Refused>,
+) -> Result<(), Refused> {
     let path = path.ok_or(crate::errors::BadInput("no slideshow picture tried"))?;
     let title_bar = &menus.texts.titlebar_png;
     if step(Step::Overlay(path, title_bar))? {
