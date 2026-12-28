@@ -3,8 +3,8 @@
 //!
 //! An object's number of 0x100 or more is fatal error 0x80600A01. `ObjectPlace::texture_set`
 //! (added to every face's texture number) = 0; then 0x108 for, outside a race, an object of kind
-//! 0x23A, and in a race for objects 0x50 .. 0xEF (the cars, 0x14 objects each) whose car's block
-//! has the value 0x21 in its car-kind field. Nothing more for an object without faces (the slots'
+//! 0x23A, and in a race for objects 0x50 .. 0xEF (the cars, 0x14 objects each) whose car has the
+//! Clio's model (not one a mod gives). Nothing more for an object without faces (the slots'
 //! face counts). Else by the lights' draw mode: 0 `scene::draw_shown_object`; 1 and 2
 //! `scene::draw_described_object` (it takes an object's description and comes back here); anything
 //! else nothing. Refuses a car without its block.
@@ -42,15 +42,16 @@ fn texture_set(
             |object| reads.object_tables.object_kind(object),
             |car| {
                 reads.work.has_car_block(car as usize).then(|| {
-                    // The Clio's texture set goes with the Clio's model.
-                    crate::race::active_cars::model_of(reads.car_blocks.read(|blocks| {
-                        crate::race::owner_shared::RaceShared::race_car_or_end_in(
-                            &reads.work.borrow(),
-                            blocks,
-                            car as usize,
-                        )
-                        .car_kind
-                    }))
+                    crate::race::active_cars::has_other_picture_set(reads.car_blocks.read(
+                        |blocks| {
+                            crate::race::owner_shared::RaceShared::race_car_or_end_in(
+                                &reads.work.borrow(),
+                                blocks,
+                                car as usize,
+                            )
+                            .car_kind
+                        },
+                    ))
                 })
             },
         )

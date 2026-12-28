@@ -1,6 +1,6 @@
-//! The sounds and menu pictures a new car's file gives it (`[sounds]`, `[pictures]`): files of the
+//! The sounds and menu pictures a car's file gives it (`[sounds]`, `[pictures]`): files of the
 //! mod, named by their place in its folder, that stand in for what the car would take from its base
-//! car. A name left out is the base car's.
+//! car (a patched car: for its own). A name left out is the base car's.
 //!
 //! ```toml
 //! [sounds]                          # each a PCM WAV of the mod
@@ -16,7 +16,6 @@
 //!
 //! The game reads each file by a name of its own (`game_key`), which the mods' files stand in for.
 
-use crate::mods::id::ContentId;
 use serde::Deserialize;
 
 /// What a file of a car is for.
@@ -172,30 +171,30 @@ impl CarMedia {
         &self.files
     }
 
+    /// The mod's files named.
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.files.iter().map(|(_, key)| key.as_str())
+    }
+
     /// Whether the car names nothing.
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
     }
 
     /// The name the game reads `slot`'s file by (the mods' files stand in for it), when the car
-    /// names one: the folder of the added files, then the car's ids and the slot, with the file's
-    /// ending.
-    pub fn game_key(&self, id: &ContentId, slot: Slot) -> Option<String> {
+    /// names one: the folder of the added files, then `home` (the mod's id and the car file's stem)
+    /// and the slot, with the file's ending.
+    pub fn game_key(&self, home: &str, slot: Slot) -> Option<String> {
         let file = self.file(slot)?;
         let ext = file.rsplit_once('.').map_or("", |(_, e)| e);
-        Some(format!(
-            "files/s/extr/car/{}/{}/{}.{ext}",
-            id.mod_id,
-            id.name(),
-            slot.name()
-        ))
+        Some(format!("files/s/extr/car/{home}/{}.{ext}", slot.name()))
     }
 
     /// The names the game asks for and the mod's files read for them.
-    pub fn aliases(&self, id: &ContentId) -> Vec<(String, String)> {
+    pub fn aliases(&self, home: &str) -> Vec<(String, String)> {
         self.files
             .iter()
-            .filter_map(|(slot, file)| Some((self.game_key(id, *slot)?, file.clone())))
+            .filter_map(|(slot, file)| Some((self.game_key(home, *slot)?, file.clone())))
             .collect()
     }
 }
@@ -322,12 +321,11 @@ mod tests {
         assert_eq!(m.file(Slot::Revs), Some("media/rev.wav"));
         assert_eq!(m.file(Slot::Page(2)), Some("c.pcx"));
         assert_eq!(m.file(Slot::Service), None);
-        let id: ContentId = "box:racer".parse().unwrap();
         assert_eq!(
-            m.game_key(&id, Slot::Page(2)).unwrap(),
+            m.game_key("box/racer", Slot::Page(2)).unwrap(),
             "files/s/extr/car/box/racer/page3.pcx"
         );
-        assert_eq!(m.aliases(&id).len(), 6);
+        assert_eq!(m.aliases("box/racer").len(), 6);
         assert!(media("", "").unwrap().is_empty());
     }
 

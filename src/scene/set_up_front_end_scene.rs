@@ -92,11 +92,11 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
     crate::menu::show_loading_picture::show_loading_picture_in(o)?;
     crate::logfile::load_times::phase("front end scene: textures made");
     reset_texture_tables(scene);
-    // The cars with a model of their own have eight textures each after the game's 34 cars'.
-    let own_cars: Vec<_> = crate::race::active_cars::active().own_cars().collect();
+    // The added cars with a model of their own have eight textures each after the game's 34 cars'.
+    let added_cars = crate::race::active_cars::active().added_own_cars().count();
     for (count, first, levels, tag) in NEEDS {
         let count = if first == 0x2BC && count == 0x110 {
-            count + 8 * own_cars.len()
+            count + 8 * added_cars
         } else {
             count
         };
@@ -147,9 +147,9 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
         scene.texture_levels_mut().slot_kinds[0x2D + place] =
             known_kind(race.kind_tables(), place as u32);
     }
-    // The bodies of the cars with a model of their own, whole, in slots of their own.
+    // The bodies of the added cars with a model of their own, whole, in slots of their own.
     for (slot, (number, _)) in crate::scene::load_object::FRONT_END_OWN_SLOTS
-        .zip(crate::race::active_cars::active().own_cars())
+        .zip(crate::race::active_cars::active().added_own_cars())
     {
         scene.texture_levels_mut().slot_kinds[slot as usize] =
             known_kind(race.kind_tables(), number);

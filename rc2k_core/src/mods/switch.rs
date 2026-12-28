@@ -95,14 +95,15 @@ pub fn room_for_rallies(have: usize, adds: usize) -> Result<(), String> {
     ))
 }
 
-/// Whether a mod adding `adds` cars with a model of their own fits after the `have` already in force.
+/// Whether a mod that gives `adds` more added cars a model of their own (its cars, or another mod's it
+/// changes) fits after the `have` already in force.
 pub fn room_for_own_models(have: usize, adds: usize) -> Result<(), String> {
     let most = crate::race::car_model::MOST_OWN_MODELS;
     if have + adds <= most {
         return Ok(());
     }
     Err(format!(
-        "its {adds} cars with a model of their own do not fit: the mods before it add {have} and the menus have room for {most} in all"
+        "its {adds} cars with a model of their own do not fit: the mods before it have {have} and the menus have room for {most} in all"
     ))
 }
 

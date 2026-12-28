@@ -4,7 +4,8 @@
 
 A mod can add a car that has a **model of its own**: its body, its wheels, the parts that fall off, its pictures,
 modelled in Blender and added to the game as a mod's new car. This page is the whole route, from Blender to the
-game. A car that only changes figures, or that borrows one of the game's models, needs no Blender: see
+game. The same model can also [take the place of a car that is there](#7-in-place-of-a-car-that-is-there), one of the
+game's or another mod's. A car that only changes figures, or that borrows one of the game's models, needs no Blender: see
 [Car files](Car-files).
 
 **Start from the sample.** The sample mod `rc2k_test_car` (in the repository's `mods/`) is a made-up boxy car, and its
@@ -39,7 +40,8 @@ part of the body):
 
 Keep the driver's eye (and the interior eye) outside the `windows` mesh: the glass is drawn with the game's glass
 picture, pale streaks, so a glass box that surrounds the eye fills the in-car view with streaks. Model the glass as
-sheets (a windscreen, side panes) that the eye looks through, and set `rc2k_driver_eye` where the driver sits.
+sheets (a windscreen, side panes) that the eye looks through, and put the [driver's camera](#the-cameras) where the
+driver sits.
 
 Things that change while the car is driven (the race number, lit lamps, cracked glass and more) are meshes with names of
 their own: [below](#numbers-lamps-glass-the-things-that-change).
@@ -68,15 +70,37 @@ A part that is missing is not on the car, and so cannot fall off.
   a file of at most 262144 bytes.
 
 On the collection that holds the car (or the scene's), custom properties: `rc2k_name` (the name in the menus, up to 21
-characters), `rc2k_base` (the game's car, 0 to 33, whose sounds, menu pages and, when it has none of its own, lights it takes; default 3), and,
-optionally, `rc2k_driver_eye` and `rc2k_interior_eye` (x, y, z in metres, the driver's and the interior views' eye).
-Also optional, the car's own icon, sounds and menu pictures ([Car files](Car-files#new-cars)): `rc2k_icon` and
+characters) and `rc2k_base` (the game's car, 0 to 33, whose sounds, menu pages and, when it has none of its own, lights
+and cameras it takes; default 3). Also optional, the car's own icon, sounds and menu pictures ([Car files](Car-files#new-cars)): `rc2k_icon` and
 `rc2k_icon_mask` (names of pictures; the exporter lists them in `assets.toml` if it lacks them), `rc2k_sound_revs`,
 `rc2k_sound_throttle`, `rc2k_sound_announcer` (WAV files of the mod's folder, as `media/box_revs.wav`),
 `rc2k_picture_service`, `rc2k_pictures_pages` (the four car pages' files, separated by commas) and
 `rc2k_picture_results`. The exporter writes the `[sounds]` and `[pictures]` of the car's file from them and refuses a
 file that is not in the folder; making the files is up to you (`tools/test_assets/make_car_media.py` makes the Box
 Racer's). The add-on writes a `title` in `assets.toml` only for a model that has an `rc2k_title` different from its name.
+
+### The cameras
+
+Four of the game's views are fixed to the car, and a model may say where each looks from: add a camera (or an empty)
+with the view's name to the car's collection.
+
+| Name | The view | Without it |
+| --- | --- | --- |
+| `view_bumper` | the lowest, at the front bumper | 0.75 m above the ground, 1.75 m ahead of the middle, for every car |
+| `view_bonnet` | over the bonnet; the body and the bonnet are drawn | the base car's |
+| `view_driver` | the driver's seat; the interior, body and mirrors are drawn | the base car's |
+| `view_interior` | between the seats | the base car's |
+
+Only the **place** counts: the game looks straight ahead from it (the interior view a little down), whatever the
+camera's turn and lens. An imported car's cameras are turned and set as the game's view is, so looking through one
+(select it, then View > Cameras > Set Active Object as Camera) shows about what the driver will see. Nothing nearer to the
+eye than about 0.4 m is drawn. The collection's properties `rc2k_driver_eye`, `rc2k_interior_eye`, `rc2k_bonnet_eye` and
+`rc2k_bumper_eye` (x to the right, y up, z ahead, metres) do the same for a view without its camera.
+
+The **chase views** (behind the car, near and far), the replay's cameras and those of the roadside are the game's and the
+same for every car: they stand at a distance from its middle that a model does not change. A car whose base car has no
+inside views (23, 25 to 32) shows the driver's and the interior view when its file says `has_views = true` in
+[`[flags]`](Car-files#flags-how-the-car-is-treated).
 
 ### Numbers, lamps, glass: the things that change
 
@@ -143,8 +167,8 @@ mods/<mod>/
 ```
 
 Exporting into a folder that has an `assets.toml` replaces the car's blocks in their place and keeps the others as
-they are. The rest of `cars/<id>.toml` is written anew: tables the exporter does not write (`[spec]`, `[flags]`) are
-not kept, so add them again after an export.
+they are. `cars/<id>.toml` is written anew, but for what is not Blender's: the `[spec]` and `[flags]` you wrote in it, with
+the notes above them, and the `description` stay. (Notes elsewhere in the file do not.)
 
 ## 3. The car's file
 
@@ -174,6 +198,8 @@ height = 0.3               # the wheels' centres above the ground
 [model.views]              # optional, metres: x sideways, y above the ground, z forward
 driver_eye = [-0.37, 1.08, -0.2]
 interior_eye = [0.0, 1.1, -0.1]
+bonnet_eye = [0.0, 1.35, 0.3]
+bumper_eye = [0.0, 0.7, 1.95]
 
 [model.lights]             # optional, metres as the eyes: where the lights glow, the right one of each pair
 head = [0.67, 0.72, 1.82]  # a light left out has no glow; without the table the car has its base car's lights
@@ -203,9 +229,9 @@ the size and counts of the model files, the names the car's file gives (each mus
 pictures, wheels within the ranges (track 0.3 to 1.5 m, axles 0.1 to 3 m, height 0.1 to 0.8 m), a body with the
 needed parts and no face of group 31, no face of a look the game does not have, every face's picture 0 to 7 or 1000 to 3999, the dented
 body with as many points and faces as the body, of the same looks, lights within 5 m, a hull of 2 to 55 points, none lower than 0.14 m, every wheel's group centred within 0.25 m of
-its axle, finite eyes within 5 m, no `gets_mud = true` (the game's mud masks fit the game's pictures). At most 6 cars
+its axle, finite eyes within 5 m, no `gets_mud = true` (the game's mud masks fit the game's pictures). At most 6 added cars
 with a model of their own can be in force together (the menus hold their pictures), and a mod that would go past that is
-left out with the reason.
+left out with the reason; the game's cars given another model do not count.
 
 ## 5. In the game
 
@@ -225,19 +251,21 @@ The add-ons read what they write, so a car can be opened again in Blender (insta
   meshes standing at their axles (their origins at the wheels' centres), the dented body as the `dent` shape key of
   the parts it moves, the hull (drawn as wire), the [things that change](#numbers-lamps-glass-the-things-that-change)
   as a mesh a look in collections of their own (numbers, rev display, lamps, cracks; all but one look of each hidden with
-  the eye), the lights as empties, the faces' pictures as materials with the images packed into the
-  `.blend`, and the collection's custom properties as the exporter wants them (`rc2k_name`, `rc2k_base`, the eyes, the
-  icon, the sounds and menu pictures). A car the exporter wrote, imported and exported again, gives the same files,
+  the eye), the lights as empties, the [cameras](#the-cameras) the file places, the faces' pictures as materials with the images packed into the
+  `.blend`, and the collection's custom properties as the exporter wants them (`rc2k_name`, `rc2k_base`, the
+  icon, the sounds and menu pictures, and `rc2k_description` and `rc2k_figures`: the description and the `[spec]` and
+  `[flags]` of the file, written again when the car is exported to a new file). It reads a file that changes a car that is
+  there (`cars/07.toml`, `cars/<mod>/<car>.toml`) in the same way when it has a `[model]`. A car the exporter wrote, imported and exported again, gives the same files,
   byte for byte. An
   imported face keeps the normal its file had while it still faces the same way (the face attribute `rc2k_normal`, and
   `rc2k_dent_normal` for the dented body), and a face with no picture of the mod keeps the game picture it names
-  (`rc2k_texture`). What is not kept: the tables of the car's file the exporter does not write, a picture of another
+  (`rc2k_texture`). What is not kept: a picture of another
   pack, pictures that are not 256 x 256 24-bit (they are written as such), and a picture used at two places of the
   list (one place is written).
 - **File > Import > Rally Championship game car** reads one of the game's cars from your own game's files (the dialog
   asks for the game's folder, the one that holds `files`, and lists the cars by the names the game's car choice
   shows, each with its number in brackets; the collection is named after the car). The game folder is kept in the extension's preferences (Edit > Preferences > Get Extensions > the extension > Game folder): the dialog starts with it, and the model and stage imports open their file picker in it; a folder you choose in a dialog is saved back (when Blender's "Auto-Save Preferences" is on): the body, the dented body and the hull of that car, its eight
-  pictures, and the eyes, laid out as above with `rc2k_base` set to that car, so it exports as a mod car at once. The
+  pictures, and its four cameras, laid out as above with `rc2k_base` set to that car, so it exports as a mod car at once. The
   game's groups become the roles (its wipers become body; the parts drawn only from inside, the interior), its
   race number, plate, lamps, cracks, rims and rev display become the looks' meshes and its lights the empties, and the hull's points on the ground (the wheels'
   contacts, which the game adds itself to a mod car) are left out. A face drawn with a picture of the game other
@@ -251,3 +279,26 @@ The add-ons read what they write, so a car can be opened again in Blender (insta
 The game's models are yours to look at and to start from on your own machine. A mod that ships them gives away the
 game's art: a mod you share must carry models of its own.
 
+## 7. In place of a car that is there
+
+A model need not be a new car: it can take the place of one of the game's cars, or of a car another mod adds. In the
+export dialog (the panel at the right of the file list; **N** shows it) set **The car is**:
+
+| Choice | Then | The file written |
+| --- | --- | --- |
+| A new car | name the file | `cars/<id>.toml` |
+| In place of a game car | choose the car | `cars/<NN>.toml`, the car's number |
+| In place of a mod's car | write the mod's id and its car's, `mod/car` | `cars/<mod>/<car>.toml` |
+
+Go to **your own mod's** folder in the dialog, whichever you choose: the other mod's files are never touched. The names
+in the list of the game's cars are read from the game folder kept in the extension's preferences (without one, numbers).
+
+The car keeps its name, its number, its place in the championship and how it drives; its model, pictures, wheels, hull,
+dent, lights and cameras are the new ones, for the player and the computer's drivers alike. `rc2k_name` and `rc2k_base`
+are not used. The easiest start is **File > Import > Rally Championship game car**: change what you like, then export it
+in place of the same car. What the file means, key by key, is on
+[Car files](Car-files#another-model-for-a-car-that-is-there); share only models and pictures of your own.
+
+A mod that changes a game's car changes the game's play (its wheels and hull are part of how it drives), so times set
+with it are kept apart from the game's own, and a replay or a saved game made with it asks for the same files:
+[Mods in play](Mods-in-play).

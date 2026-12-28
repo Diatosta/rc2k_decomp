@@ -4,8 +4,10 @@
 files, laid out to export as a mod car). Imported, a car is laid out as the exporter wants it (below), and a car the
 exporter wrote imported and exported again is the same files.
 
-Name the file `cars/<id>.toml` inside the mod's folder (the id is lower case letters, digits, `_` and `-`). The
-add-on writes `cars/<id>.toml`, `models/<id>_body.ro3`, `models/<id>_hull.ro3` (and `models/<id>_dent.ro3` when
+Name the file `cars/<id>.toml` inside the mod's folder (the id is lower case letters, digits, `_` and `-`). To give
+one of the game's cars, or a car another mod adds, this model instead of adding a car, choose it in the export
+dialog's "The car is": the file is then `cars/<NN>.toml` (the game's car's number, 00 to 33) or
+`cars/<mod>/<car>.toml`. The add-on writes `cars/<id>.toml`, `models/<id>_body.ro3`, `models/<id>_hull.ro3` (and `models/<id>_dent.ro3` when
 the car has a dent shape key), `pictures/<id>_<image>.pcx`, adds the car's models and pictures to `assets.toml`,
 and writes a `mod.toml` when the folder has none. Both files are in the Blender extension `tools/blender/build_extension.py` builds (install it with
 Preferences > Get Extensions > Install from Disk). Run without Blender (`python3 rc2k_car.py --self-test`) it
@@ -22,24 +24,30 @@ collection's meshes). Metres; ground at z = 0, the car's front towards -Y, +X to
   to a part of the car, another than its usual one if the mesh's custom property `rc2k_part` names it.
 An empty named light_head, light_brake, ... is where that light glows, on the car's right side (the game mirrors it);
 with none of them the car has its base car's lights.
+A camera (or an empty) named view_driver, view_interior, view_bonnet or view_bumper is where that view's eye is (the
+game's views all look straight ahead, whatever the camera's turn); a view with none is the base car's.
 The four wheels are needed. A wheel's mesh is centred on its axle; the axles' places are measured from the wheels.
 A shape key named `dent` on any mesh makes the dented twin: the car as it is crumpled (same points and faces).
 UV maps and the Image Texture of each face's material give the pictures (at most 8 images, scaled to 256 x 256);
 a material whose custom property `rc2k_game_picture` is set (an imported game car's glass) gives its faces that
 picture of the game instead, and a face of an imported car with no picture keeps its file's (`rc2k_texture`).
 Custom properties of the active collection: `rc2k_name` (the car's name, up to 21 characters), `rc2k_base` (the
-game's car 0 to 33 whose sounds, menu pages and, without its own, lights the car takes; default 3), `rc2k_driver_eye` and
-`rc2k_interior_eye` (x, y, z in metres, the driver's and the interior view's eye; optional), `rc2k_icon` with
+game's car 0 to 33 whose sounds, menu pages and, without its own, lights the car takes; default 3), `rc2k_driver_eye`,
+`rc2k_interior_eye`, `rc2k_bonnet_eye` and `rc2k_bumper_eye` (x, y, z in metres, the views' eyes, for a view without
+its camera; optional), `rc2k_icon` with
 `rc2k_icon_mask` (the names of 256 x 256 pictures of the mod's `assets.toml`, the car's HUD icon in the top left
 82 x 42, and its mask; both or none: without them the car shows its base car's icon), and the car's own sounds
 and menu pictures, files of the mod's folder (each optional; what is left out is the base car's): `rc2k_sound_revs`,
 `rc2k_sound_throttle`, `rc2k_sound_announcer` (WAV files), `rc2k_picture_service` (the service area's background),
 `rc2k_pictures_pages` (the four car pages' pictures, separated by commas) and `rc2k_picture_results` (the small
 picture of the results rows): see the wiki page "Car files". The add-on names them in the car's file and checks that
-each is in the folder; the files themselves are made elsewhere.
+each is in the folder; the files themselves are made elsewhere. The car's figures (`[spec]`, `[flags]`) and the lines
+of its description are not Blender's: the add-on keeps those of the file it writes over, or, for a new file, those of
+the file the car was imported from (`rc2k_figures`, `rc2k_description`).
 """
 
 import contextlib
+import json
 import math
 import os
 import struct
@@ -150,16 +158,95 @@ def box_hull(low, high):
 
 SOUND_KEYS = ("revs", "throttle", "announcer")
 PICTURE_KEYS = ("service", "pages", "results")
+# The views whose eye a car's model may give, as the file names them (`driver_eye`), each a camera `view_driver`.
+VIEWS = ("driver", "interior", "bonnet", "bumper")
+VIEW_NAME = "view_"
+# The tables of a car's file that hold its figures.
+FIGURE_TABLES = ("spec", "flags")
 
 
-def car_toml(car_id, name, base, body, dented, hull, pictures, wheels, eyes, icon=None, icon_mask=None, media=None,
-             lights=None):
-    """The car's file; `media` maps the names `revs`, `throttle`, `announcer`, `service`, `pages` (a list of 4)
-    and `results` to the mod's files, `lights` the lights' names to their places."""
+def eye_key(view):
+    """The key of a view's eye in `[model.views]`."""
+    return view + "_eye"
+
+
+def view_of(name):
+    """The view a camera's (or an empty's) name says it is the eye of, or None."""
+    stem = name.lower().split(".")[0]
+    return next((view for view in VIEWS if stem == VIEW_NAME + view), None)
+
+
+def car_target(path, stands_for="NEW", game_car=0, mod_car=""):
+    """Where the car exported as `path` goes: the mod's folder and the stem of the file in `cars/`. `stands_for` is
+    what the car is: "NEW" what the path names, "GAME" the model of the game's car `game_car`, "MOD" that of the car
+    `mod_car` ("mod/car") of another mod."""
+    folder, stem = os.path.dirname(os.path.abspath(path)), os.path.splitext(os.path.basename(path))[0]
+    if os.path.basename(folder) == "cars":
+        folder = os.path.dirname(folder)
+    elif os.path.basename(os.path.dirname(folder)) == "cars":
+        stem = os.path.basename(folder) + "/" + stem
+        folder = os.path.dirname(os.path.dirname(folder))
+    if stands_for == "GAME":
+        stem = "%02d" % game_car
+    elif stands_for == "MOD":
+        stem = mod_car.strip().replace(":", "/")
+        if stem.count("/") != 1:
+            raise ValueError("write the other mod's car as its mod's id and its own: mod/car (the folder of the mod "
+                             "and the name of its file in cars/)")
+    if is_new_car(stem):
+        check_name(stem)
+    elif "/" in stem:
+        for name in stem.split("/"):
+            check_name(name)
+    elif not (len(stem) == 2 and int(stem) < len(GAME_CARS)):
+        raise ValueError("cars/%s.toml: a file named by a number changes the game's car of that number, 00 to %d"
+                         % (stem, len(GAME_CARS) - 1))
+    return folder, stem
+
+
+def is_new_car(stem):
+    """Whether the file `cars/<stem>.toml` adds a car (else it changes one of the game's or another mod's)."""
+    return "/" not in stem and not stem.isdigit()
+
+
+def asset_id(stem):
+    """What the names of a car's models and pictures begin with, by its file's stem."""
+    if is_new_car(stem):
+        return stem
+    return stem.replace("/", "_") if "/" in stem else "car_" + stem
+
+
+def figure_tables(text):
+    """The `[spec]` and `[flags]` of a car's file as they are written, with the notes above each."""
+    out, notes, keep = [], [], False
+    for line in text.splitlines():
+        bare = line.strip()
+        if bare.startswith("#") or not bare:
+            notes.append(line)
+            continue
+        if bare.startswith("["):
+            keep = bare.split("]")[0].strip("[ ") in FIGURE_TABLES
+        if keep:
+            out += notes + [line]
+        notes = []
+    return "\n".join(out).strip("\n") + "\n" if out else ""
+
+
+def car_toml(name, base, body, dented, hull, pictures, wheels, eyes, icon=None, icon_mask=None, media=None,
+             lights=None, description=(), figures=""):
+    """The car's file; `name` None for a change to a car that is there, which keeps its name; `eyes` the views' keys
+    to their places, `media` maps the names `revs`, `throttle`, `announcer`, `service`, `pages` (a list of 4)
+    and `results` to the mod's files, `lights` the lights' names to their places; `description` the lines of the car's
+    description, `figures` the text of its `[spec]` and `[flags]`."""
     media = media or {}
-    text = '[car]\nname = "%s"\nmodel = %d\n' % (name.replace('"', "'"), base)
+    head = ""
+    if name is not None:
+        head += 'name = "%s"\nmodel = %d\n' % (name.replace('"', "'"), base)
+        if description:
+            head += "description = [%s]\n" % ", ".join(json.dumps(line) for line in description)
     if icon and icon_mask:
-        text += 'icon = "%s"\nicon_mask = "%s"\n' % (icon, icon_mask)
+        head += 'icon = "%s"\nicon_mask = "%s"\n' % (icon, icon_mask)
+    text = "[car]\n" + head if head else ""
     sounds = [(k, media[k]) for k in SOUND_KEYS if media.get(k)]
     if sounds:
         text += "\n[sounds]\n" + "".join('%s = "%s"\n' % kv for kv in sounds)
@@ -179,10 +266,11 @@ def car_toml(car_id, name, base, body, dented, hull, pictures, wheels, eyes, ico
         text += "%s = %s\n" % (key, wheels[key])
     if any(eyes.values()):
         text += "\n[model.views]\n"
-        for key in ("driver_eye", "interior_eye"):
+        for key in map(eye_key, VIEWS):
             if eyes.get(key):
-                text += "%s = [%s]\n" % (key, ", ".join(repr(round(v, 3)) for v in eyes[key]))
-    return text + looks.lights_text(lights)
+                text += "%s = [%s]\n" % (key, ", ".join(repr(round(v, 3) + 0.0) for v in eyes[key]))
+    text += looks.lights_text(lights)
+    return (text + ("\n" + figures if figures else "")).lstrip("\n")
 
 
 def assets_text(old, car_id, models, pictures, extra_pictures=()):
@@ -265,10 +353,16 @@ def car_parts(model):
     return [(part, points_of.get(part, []), faces_of.get(part, [])) for part in sorted(set(points_of) | set(faces_of))]
 
 
-def car_properties(car):
-    """The collection's custom properties of a car file read (a dict of its tables): what the exporter takes."""
+def car_properties(car, stem=None, text=""):
+    """The collection's custom properties of the file `cars/<stem>.toml` read (a dict of its tables; `text` the file
+    itself): what the exporter takes."""
     head, sounds, shown = car.get("car", {}), car.get("sounds", {}), car.get("pictures", {})
-    props = {"rc2k_name": head.get("name", ""), "rc2k_base": int(head.get("model", 3))}
+    base = int(stem) if stem and stem.isdigit() else int(head.get("model", 3))
+    props = {"rc2k_name": head.get("name") or stem or "", "rc2k_base": base}
+    if head.get("description"):
+        props["rc2k_description"] = "\n".join(head["description"])
+    if figure_tables(text):
+        props["rc2k_figures"] = figure_tables(text)
     for key in ("icon", "icon_mask"):
         if key in head:
             props["rc2k_" + key] = head[key]
@@ -280,9 +374,13 @@ def car_properties(car):
             props["rc2k_picture_" + key] = shown[key]
     if "pages" in shown:
         props["rc2k_pictures_pages"] = ",".join(shown["pages"])
-    for key, value in car.get("model", {}).get("views", {}).items():
-        props["rc2k_" + key] = tuple(float(v) for v in value)
     return props
+
+
+def car_eyes(car):
+    """The views' eyes a car file read gives: {view: (x to the right, y up, z ahead)}, metres."""
+    given = car.get("model", {}).get("views", {})
+    return {view: tuple(float(v) for v in given[eye_key(view)]) for view in VIEWS if eye_key(view) in given}
 
 
 # The game's cars 0 to 33, as the game's tables give them: the first of the car's eight pictures, the object kinds
@@ -397,11 +495,32 @@ def game_car_model(model, roles, first_picture):
     return {"points": [model["points"][i] for i in used], "faces": out}
 
 
-def game_car_properties(number, row):
+def game_car_properties(number):
     """The collection's custom properties of a game car: its base car is itself."""
-    eye = lambda raw: tuple(round(v / assets.UNIT, 3) for v in raw)
-    return {"rc2k_name": "Car %d" % number, "rc2k_base": number, "rc2k_driver_eye": eye(row[6]),
-            "rc2k_interior_eye": eye(row[7])}
+    return {"rc2k_name": "Car %d" % number, "rc2k_base": number}
+
+
+# The bonnet view's eye of the game's cars 0 to 33: ahead of the middle (16.16 metres) and above the ground less
+# VIEW_DROP (metres).
+GAME_BONNET_EYES = (
+    (23296, 0.71), (23296, 0.71), (9216, 0.71), (10496, 0.71), (27136, 0.71), (13056, 0.71), (12288, 0.71),
+    (30208, 0.71), (7936, 0.71), (18688, 0.71), (33024, 0.71), (12288, 0.71), (31232, 0.71), (11776, 0.71),
+    (22528, 0.71), (14592, 0.71), (29440, 0.71), (5632, 0.71), (24320, 0.71), (27136, 0.71), (17664, 0.71),
+    (11520, 0.71), (30208, 0.71), (30720, 0.43), (30720, 0.71), (30720, 0.71), (30720, 1.23), (30720, 1.16),
+    (30720, 1.16), (30720, 0.6), (30720, 0.54), (30720, 0.54), (30720, 1.85), (23296, 0.71),
+)
+# The bumper view's eye, the same for every car of the game: above the ground less VIEW_DROP, and ahead.
+GAME_BUMPER_EYE = (0.05, 1.75)
+VIEW_DROP = 0.7
+
+
+def game_car_eyes(number, row):
+    """The views' eyes of a game car, as `car_eyes` gives a mod car's."""
+    ahead, height = GAME_BONNET_EYES[number]
+    eyes = {"driver": tuple(v / assets.UNIT for v in row[6]), "interior": tuple(v / assets.UNIT for v in row[7]),
+            "bonnet": (0.0, height + VIEW_DROP, ahead / assets.UNIT),
+            "bumper": (0.0, GAME_BUMPER_EYE[0] + VIEW_DROP, GAME_BUMPER_EYE[1])}
+    return {view: tuple(round(v, 3) for v in eye) for view, eye in eyes.items()}
 
 
 def _self_test():
@@ -424,14 +543,19 @@ def _self_test():
     again = assets_text('[[model]]\nname = "x_body"\n\n[[picture]]\nname = "ic"\n', "x", ["x_body"], ["x_p0"], ["ic"])
     assert again == '[[model]]\nname = "x_body"\n\n[[picture]]\nname = "x_p0"\n\n[[picture]]\nname = "ic"\n', again
     check_name("sunrise")
-    text = car_toml("x", "X", 3, "x_body", None, "x_hull", ["p"] * 8, {"track": 1, "front": 1, "rear": 1, "height": 0.3}, {},
+    wheels = {"track": 1, "front": 1, "rear": 1, "height": 0.3}
+    text = car_toml("X", 3, "x_body", None, "x_hull", ["p"] * 8, wheels, {},
                     media={"revs": "m/r.wav", "pages": ["a", "b", "c", "d"], "results": "m/s.pcx"})
     assert '[sounds]\nrevs = "m/r.wav"' in text and 'pages = ["a", "b", "c", "d"]' in text and "throttle" not in text
+    _self_test_targets(wheels)
     assert assets_text("", "x", [], [], ["ic"]).count('name = "ic"') == 1
     assert group_of(3 | 5 << 24) == 5 and place_of(1000 | 2 << 24) == 1000 and role_name(14) == "group_14"
     assert len(GAME_CAR_NAME_TEXTS) == len(GAME_CARS) == 34 and game_car_names("/nonexistent")[5] == "Car 5"
     assert len(GAME_CARS) == 34 and game_car_roles(GAME_CARS[0])[31] == "wheel_rr"
-    assert game_car_roles(GAME_CARS[0]).get(6) == "windows" and game_car_properties(0, GAME_CARS[0])["rc2k_base"] == 0
+    assert game_car_roles(GAME_CARS[0]).get(6) == "windows" and game_car_properties(0)["rc2k_base"] == 0
+    assert len(GAME_BONNET_EYES) == 34 and game_car_eyes(3, GAME_CARS[3]) == {
+        "driver": (-0.34, 1.039, -0.094), "interior": (0.0, 1.012, -0.398), "bonnet": (0.0, 1.41, 0.16),
+        "bumper": (0.0, 0.75, 1.75)}
     # The car's front, back, right and top faces.
     assert [file_normal(n) for n in ((-1, 0, 0), (1, 0, 0), (0, 0, 1), (0, 1, 0))] == [
         (0, 0, 1), (0, 0, -1), (1, 0, 0), (0, 1, 0)]
@@ -452,12 +576,35 @@ def _self_test():
     print("self-test ok")
 
 
+def _self_test_targets(wheels):
+    """What a car's file stands for, and what of it that is not Blender's is kept."""
+    at = lambda *parts: os.path.join(os.sep, "mods", "m", *parts)
+    assert car_target(at("cars", "kart.toml")) == car_target(at("kart.toml")) == (at(), "kart")
+    assert car_target(at("cars", "07.toml")) == car_target(at("cars", "x.toml"), "GAME", 7) == (at(), "07")
+    assert car_target(at("cars", "o", "kart.toml")) == car_target(at("x.toml"), "MOD", 0, "o/kart") == (at(), "o/kart")
+    for bad in ((at("cars", "34.toml"),), (at("cars", "7.toml"),), (at("cars", "x.toml"), "MOD", 0, "kart")):
+        try:
+            car_target(*bad)
+            raise AssertionError("%s is refused" % (bad,))
+        except ValueError:
+            pass
+    assert [asset_id(s) for s in ("kart", "07", "o/kart")] == ["kart", "car_07", "o_kart"]
+    assert view_of("View_Driver.001") == "driver" and view_of("view_chase") is None
+    figures = "# more power\n[spec]\nengine_top = 9000 # [rpm]\n\n[flags]\ngets_mud = false\n"
+    old = '[car]\nname = "X"\n\n' + figures + "\n[model]\nbody = 1\n"
+    assert figure_tables(old) == figures and figure_tables("[model]\n") == ""
+    text = car_toml(None, 7, "b", None, "h", ["p"] * 8, wheels, {"bonnet_eye": (0, 1.2, 0.4)}, figures=figures)
+    assert text.startswith('[model]\nbody = "b"') and "bonnet_eye = [0.0, 1.2, 0.4]" in text and text.endswith(figures)
+    text = car_toml("X", 7, "b", None, "h", ["p"] * 8, wheels, {}, description=['say "x"'])
+    assert 'description = ["say \\"x\\""]' in text, text
+
+
 def _self_test_sample(folder):
     """The sample car: its files read, split into the parts the exporter wrote, and written again the same."""
     car = assets.read_toml(os.path.join(folder, "cars", "rc2k_test_car.toml"))
     mod = assets.ModFolder(folder)
     props = car_properties(car)
-    assert props["rc2k_name"] == "Box Racer" and props["rc2k_base"] == 3 and props["rc2k_driver_eye"] == (0.35, 1.1, -0.35)
+    assert props["rc2k_name"] == "Box Racer" and props["rc2k_base"] == 3 and car_eyes(car)["driver"] == (0.35, 1.1, -0.35)
     assert props["rc2k_pictures_pages"].count(",") == 3
     model = car["model"]
     for key in ("body", "dented", "hull"):
@@ -604,11 +751,56 @@ if bpy:
             lights[name] = (-x if name == looks.MIDDLE_LIGHT else abs(x), z, -y)
         return lights
 
+    def view_eyes(collection):
+        """The views' eyes of the car in `collection`, by their keys in the car's file: a view's camera (or empty), or
+        else the collection's property."""
+        eyes = {}
+        for obj in collection.all_objects:
+            view = view_of(obj.name) if obj.type in {"CAMERA", "EMPTY"} else None
+            if view is None:
+                continue
+            if eye_key(view) in eyes:
+                raise ValueError("two objects are the eye of the %s view" % view)
+            x, y, z = obj.matrix_world.translation
+            eyes[eye_key(view)] = [-x, z, -y]
+        for key in map(eye_key, VIEWS):
+            if key not in eyes and collection.get("rc2k_" + key):
+                eyes[key] = [float(v) for v in collection["rc2k_" + key]]
+        return eyes
+
     class ExportCar(bpy.types.Operator, ExportHelper):
         bl_idname = "export_scene.rc2k_car"
         bl_label = "Rally Championship car"
         filename_ext = ".toml"
         filter_glob: bpy.props.StringProperty(default="*.toml", options={"HIDDEN"})
+        stands_for: bpy.props.EnumProperty(
+            name="The car is", default="NEW",
+            items=[("NEW", "A new car", "The mod adds a car: its file is the one you name"),
+                   ("GAME", "In place of a game car", "One of the game's cars gets this model; it keeps its name, its "
+                                                      "place in the lists and how it drives"),
+                   ("MOD", "In place of a mod's car", "A car another mod adds gets this model")])
+        game_car: bpy.props.EnumProperty(name="Game car", items=lambda self, context: known_game_cars(context),
+                                         description="The game's car that gets this model")
+        mod_car: bpy.props.StringProperty(name="Mod's car", description="The other mod's id and its car's: mod/car, as in "
+                                                                        "mods/<mod>/cars/<car>.toml")
+
+        def check(self, context):
+            # The name shown is that of the file written.
+            shown = self.filepath
+            if self.stands_for == "GAME":
+                self.filepath = os.path.join(os.path.dirname(shown), "%02d.toml" % int(self.game_car or 0))
+            elif self.stands_for == "MOD" and "/" in self.mod_car:
+                self.filepath = os.path.join(os.path.dirname(shown), self.mod_car.split("/")[-1] + ".toml")
+            return super().check(context) or self.filepath != shown
+
+        def draw(self, context):
+            col = self.layout.column()
+            col.label(text="The car is:")
+            col.prop(self, "stands_for", text="")
+            if self.stands_for == "GAME":
+                col.prop(self, "game_car", text="")
+            elif self.stands_for == "MOD":
+                col.prop(self, "mod_car", text="", placeholder="mod/car")
 
         def execute(self, context):
             try:
@@ -619,11 +811,7 @@ if bpy:
             return {"FINISHED"}
 
         def write(self, context):
-            car_id = os.path.splitext(os.path.basename(self.filepath))[0]
-            check_name(car_id)
-            folder = os.path.dirname(self.filepath)
-            if os.path.basename(folder) == "cars":
-                folder = os.path.dirname(folder)
+            folder, stem = car_target(self.filepath, self.stands_for, int(self.game_car or 0), self.mod_car)
             objects = [o for o in context.selected_objects if o.type == "MESH"]
             if objects:
                 # What a car does not show at once is hidden, and cannot be selected: it goes with the rest.
@@ -636,9 +824,10 @@ if bpy:
             if not objects:
                 raise ValueError("no meshes: select the car's meshes")
             with in_sight(context, objects):
-                self.write_car(context, car_id, folder, objects)
+                self.write_car(context, stem, folder, objects)
 
-        def write_car(self, context, car_id, folder, objects):
+        def write_car(self, context, stem, folder, objects):
+            car_id = asset_id(stem)
             depsgraph = context.evaluated_depsgraph_get()
             images, body_parts, dent_parts, wheel_bounds, hull_obj = [], [], [], {}, None
             low, high = [math.inf] * 3, [-math.inf] * 3
@@ -697,16 +886,15 @@ if bpy:
             collection = car_collection(context, objects)
             lights = light_places(collection.all_objects)
             name = str(collection.get("rc2k_name", car_id))[:MOST_NAME]
-            eyes = {k: collection.get("rc2k_" + k) for k in ("driver_eye", "interior_eye")}
-            eyes = {k: ([float(x) for x in v] if v else None) for k, v in eyes.items()}
+            eyes = view_eyes(collection)
             names = ["%s_%s" % (car_id, assets.clean_name(os.path.splitext(i)[0])) for i in images]
             for sub in ("cars", "models", "pictures"):
                 os.makedirs(os.path.join(folder, sub), exist_ok=True)
             files = {"%s_body" % car_id: body, "%s_hull" % car_id: hull}
             if dent:
                 files["%s_dent" % car_id] = dent
-            for stem, data in files.items():
-                with open(os.path.join(folder, "models", stem + ".ro3"), "wb") as f:
+            for model, data in files.items():
+                with open(os.path.join(folder, "models", model + ".ro3"), "wb") as f:
                     f.write(data)
             for image_name, picture in zip(images, names):
                 with open(os.path.join(folder, "pictures", picture + ".pcx"), "wb") as f:
@@ -726,10 +914,18 @@ if bpy:
                     if file and not os.path.exists(os.path.join(folder, file)):
                         raise ValueError("the %s file %s is not in the mod's folder" % (key, file))
             icon, icon_mask = collection.get("rc2k_icon"), collection.get("rc2k_icon_mask")
-            with open(os.path.join(folder, "cars", car_id + ".toml"), "w") as f:
-                f.write(car_toml(car_id, name, int(collection.get("rc2k_base", 3)), "%s_body" % car_id,
-                                 "%s_dent" % car_id if dent else None, "%s_hull" % car_id, used, wheels, eyes,
-                                 icon, icon_mask, media, lights))
+            path = os.path.join(folder, "cars", *(stem + ".toml").split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            description, figures = str(collection.get("rc2k_description", "")).splitlines(), collection.get("rc2k_figures", "")
+            if os.path.exists(path):
+                # What is written by hand in the file stays: its figures and its description.
+                description = assets.read_toml(path).get("car", {}).get("description", [])
+                with open(path, encoding="utf-8") as f:
+                    figures = figure_tables(f.read())
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(car_toml(name if is_new_car(stem) else None, int(collection.get("rc2k_base", 3)),
+                                 "%s_body" % car_id, "%s_dent" % car_id if dent else None, "%s_hull" % car_id, used,
+                                 wheels, eyes, icon, icon_mask, media, lights, description, figures))
             path = os.path.join(folder, "assets.toml")
             old = open(path).read() if os.path.exists(path) else ""
             with open(path, "w") as f:
@@ -739,14 +935,15 @@ if bpy:
                 mod_id = assets.clean_name(os.path.basename(folder))
                 with open(manifest, "w") as f:
                     f.write('id = "%s"\nname = "%s"\nversion = "1.0.0"\nauthor = "unknown"\n' % (mod_id, name))
-            self.report({"INFO"}, "car %s written to %s" % (car_id, folder))
+            self.report({"INFO"}, "cars/%s.toml written in %s" % (stem, folder))
 
     # ---- import ----
 
-    def build_car(context, car_id, props, body, dent, hull, face_image, lights, drop_low_hull=False):
+    def build_car(context, car_id, props, body, dent, hull, face_image, lights, eyes, drop_low_hull=False):
         """A car in a new collection named `car_id`: a mesh a part, named by its role, the wheels standing at their
         axles, the dented twin as the `dent` shape key of the parts it moves, the hull, the things that change on the
-        car (`rc2k_looks`; hidden but for one look of each) and an empty for each of `lights`. `body`, `dent` and `hull`
+        car (`rc2k_looks`; hidden but for one look of each), an empty for each of `lights` and a camera for each of
+        `eyes`. `body`, `dent` and `hull`
         are read models (the car files' axes; `dent` None for none); `face_image(face)` gives a body face's image,
         or None. `drop_low_hull` leaves out the hull's points under the hull's floor (the game's own hulls have the
         wheels' contact points, which the game adds itself to a mod car's)."""
@@ -827,14 +1024,27 @@ if bpy:
             obj.empty_display_type, obj.empty_display_size = "SPHERE", 0.06
             obj.location = (-x, -z, y)
             collection.objects.link(obj)
+        for view, (x, y, z) in eyes.items():
+            camera = bpy.data.cameras.new(VIEW_NAME + view)
+            # As the game draws a view, 640 x 480 with the picture's middle 384 pixels away; what is nearer than the
+            # clip it leaves out.
+            camera.sensor_fit, camera.angle_y, camera.clip_start = "VERTICAL", 2 * math.atan(240 / 384), 0.4
+            camera.display_size = 0.15
+            obj = bpy.data.objects.new(VIEW_NAME + view, camera)
+            obj.location = (-x, -z, y)
+            # Straight ahead: towards -Y, upright.
+            obj.rotation_euler = (math.pi / 2, 0.0, math.pi)
+            collection.objects.link(obj)
         assets.make_active(context, collection)
         return collection
 
     def import_mod_car(context, path):
-        """A mod's car (`cars/<id>.toml`) with its models and pictures."""
-        car_id = os.path.splitext(os.path.basename(path))[0]
-        folder = os.path.dirname(os.path.dirname(os.path.abspath(path)))
+        """A mod's car (`cars/<id>.toml`), or the model it gives another car, with its models and pictures."""
+        folder, stem = car_target(path)
+        car_id = asset_id(stem)
         car = assets.read_toml(path)
+        with open(path, encoding="utf-8") as f:
+            props = car_properties(car, stem, f.read())
         model = car.get("model")
         if not model or "body" not in model or "hull" not in model:
             raise ValueError("%s has no [model] with a body and a hull: a car of the game's models has nothing to "
@@ -867,7 +1077,7 @@ if bpy:
             return images[name]
 
         lights = {k: tuple(v) for k, v in model.get("lights", {}).items() if k in looks.LIGHTS}
-        return build_car(context, car_id, car_properties(car), body, dent, hull, face_image, lights)
+        return build_car(context, car_id, props, body, dent, hull, face_image, lights, car_eyes(car))
 
     def import_game_car(context, game, number, car_id):
         """The game's car `number` from the game's files, laid out as a mod car to start from."""
@@ -906,8 +1116,8 @@ if bpy:
         if lights_file:
             with open(lights_file, "rb") as f:
                 lights = looks.game_lights(f.read(), number, assets.UNIT)
-        return build_car(context, car_id, game_car_properties(number, row), body, dent, read(kinds[2]), face_image,
-                         lights, drop_low_hull=True)
+        return build_car(context, car_id, game_car_properties(number), body, dent, read(kinds[2]), face_image,
+                         lights, game_car_eyes(number, row), drop_low_hull=True)
 
     class ImportCar(bpy.types.Operator, ImportHelper):
         """A mod's car (cars/<id>.toml): its parts, wheels, hull, dent and pictures, as the exporter wants them"""
@@ -927,8 +1137,15 @@ if bpy:
     GAME_CAR_ITEMS = {}
 
     def game_car_items(self, context):
-        """The dropdown's cars: names from the game folder typed in the dialog (read once per folder)."""
-        game = bpy.path.abspath(self.game)
+        """The dropdown's cars: names from the game folder typed in the dialog."""
+        return named_game_cars(bpy.path.abspath(self.game))
+
+    def known_game_cars(context):
+        """The game's cars, named from the game folder the extension's preferences keep (numbers when none)."""
+        return named_game_cars(bpy.path.abspath(assets.remembered_game_folder(context) or ""))
+
+    def named_game_cars(game):
+        """The game's cars as a dropdown's items, named from the game's folder `game` (read once per folder)."""
         if game not in GAME_CAR_ITEMS:
             files = assets.game_files(game) if game else None
             names = game_car_names(os.path.join(files or "", "locale"))
@@ -974,7 +1191,7 @@ if bpy:
             return {"FINISHED"}
 
     def menu(self, context):
-        self.layout.operator(ExportCar.bl_idname, text="Rally Championship car (cars/<id>.toml)")
+        self.layout.operator(ExportCar.bl_idname, text="Rally Championship car (new, or in place of another)")
 
     def menu_import(self, context):
         self.layout.operator(ImportCar.bl_idname, text="Rally Championship car (cars/<id>.toml)")

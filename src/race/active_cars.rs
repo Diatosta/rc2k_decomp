@@ -4,7 +4,9 @@
 //!
 //! A car's number is its place in the set: the game's cars keep theirs, a new car has 34 and
 //! its place among the new cars. The number is what the menus, a race and a replay name a car by;
-//! its model (`model_of`) is the original car whose pictures, sounds and lights it uses.
+//! its model (`model_of`) is the original car whose pictures, sounds and lights it uses. A car may
+//! have a model of its own instead (`CarDef::own`): a new car's, or the one a mod gave a car of the
+//! game or of another mod.
 //!
 //! The set changes only between races (`mods::put_in_force`). A set is made once per distinct
 //! list of patches and new cars and kept for the rest of the run, so a race holds plain
@@ -14,16 +16,22 @@
 use crate::race::car_specs_store::CarSpecs;
 use crate::race::kind_store::KindTables;
 use rc2k_core::mods::id::ContentId;
-use rc2k_core::race::car_def::{CarDef, CarPatch, ModCar, cars_with_new};
+use rc2k_core::physics::camera_view::OutsideView;
+use rc2k_core::race::car_def::{
+    CARS, CarDef, FIRST_REPLACED_RECORD, ModCar, ModPatch, cars_with_new, media_with_new,
+};
+use rc2k_core::race::car_media::Slot;
 use std::sync::{Mutex, MutexGuard, RwLock};
 
 /// The tables made from one list of patches.
 pub struct ActiveCars {
-    patches: Vec<CarPatch>,
+    patches: Vec<ModPatch>,
     /// The cars the mods add: the car numbered `34 + k` is `added[k]`.
     pub added: Vec<ModCar>,
     /// Every car in force, by number.
     pub cars: Vec<CarDef>,
+    /// The files the mods gave each car's sounds and menu pictures, by the names the game asks for.
+    media: Vec<Vec<(Slot, String)>>,
     pub specs: CarSpecs,
     pub kinds: KindTables,
 }
@@ -51,15 +59,39 @@ impl ActiveCars {
     }
 
     /// The place the menus' pictures and objects of car `number` have among the models: its base
-    /// car's, or 34 and the car's place among the cars with a model of their own.
+    /// car's (a car of the game with another model keeps its place), or 34 and the car's place among
+    /// the added cars with a model of their own.
     pub fn front_place_of(&self, number: u32) -> u32 {
         match self.cars.get(number as usize).and_then(|car| car.own) {
-            Some(own) => own.record - 1,
+            Some(own) => own
+                .record
+                .checked_sub(FIRST_REPLACED_RECORD)
+                .unwrap_or(own.record - 1),
             None => self.model_of(number),
         }
     }
 
-    /// The cars with a model of their own: their numbers and models.
+    /// The cars mods add that have a model of their own (not the one a mod gave their base car): their
+    /// numbers and models.
+    pub fn added_own_cars(
+        &self,
+    ) -> impl Iterator<Item = (u32, rc2k_core::race::car_model::OwnModel)> + '_ {
+        self.own_cars()
+            .filter(|(_, own)| own.record < FIRST_REPLACED_RECORD)
+    }
+
+    /// The object kind that stands for `kind` in the menus: another one when `kind` is the body of a
+    /// car of the game a mod gave another model.
+    pub fn shown_kind(&self, kind: u32) -> u32 {
+        let games = rc2k_core::race::car_data::KIND_ROWS.iter();
+        games
+            .zip(&self.cars)
+            .find(|(row, car)| row.object == kind && car.own.is_some())
+            .map_or(kind, |(_, car)| car.kinds.object)
+    }
+
+    /// The cars with a model of their own: their numbers and models. (The added cars made from a car
+    /// of the game with another model have that model too.)
     pub fn own_cars(
         &self,
     ) -> impl Iterator<Item = (u32, rc2k_core::race::car_model::OwnModel)> + '_ {
@@ -67,6 +99,14 @@ impl ActiveCars {
             .iter()
             .enumerate()
             .filter_map(|(n, car)| car.own.map(|own| (n as u32, own)))
+    }
+
+    /// Whether the pictures of car `number` are in the other texture set: those of the Clio's model,
+    /// not those of a model a mod gives, whose faces name their pictures themselves.
+    pub fn has_other_picture_set(&self, number: u32) -> bool {
+        self.cars.get(number as usize).is_some_and(|car| {
+            car.own.is_none() && car.model as u32 == rc2k_core::scene::shown::OTHER_SET_CAR
+        })
     }
 
     /// Whether `kind` is an object kind of a car's own model (its body, its dented twin or its hull).
@@ -77,13 +117,12 @@ impl ActiveCars {
     /// The number of the new car `id`, when it is in force.
     pub fn number_of(&self, id: &ContentId) -> Option<u32> {
         let place = self.added.iter().position(|a| a.id == *id)?;
-        Some((rc2k_core::race::car_def::CARS + place) as u32)
+        Some((CARS + place) as u32)
     }
 
     /// The new car numbered `number`, none for one of the game's.
     pub fn added_car(&self, number: u32) -> Option<&ModCar> {
-        self.added
-            .get((number as usize).checked_sub(rc2k_core::race::car_def::CARS)?)
+        self.added.get((number as usize).checked_sub(CARS)?)
     }
 }
 
@@ -98,7 +137,7 @@ fn made() -> MutexGuard<'static, Vec<&'static ActiveCars>> {
 }
 
 /// The set of `patches` and `added`, made when it was not yet.
-fn set_of(patches: &[CarPatch], added: &[ModCar]) -> &'static ActiveCars {
+fn set_of(patches: &[ModPatch], added: &[ModCar]) -> &'static ActiveCars {
     let mut made = made();
     if let Some(found) = made
         .iter()
@@ -114,6 +153,7 @@ fn set_of(patches: &[CarPatch], added: &[ModCar]) -> &'static ActiveCars {
         added: added.to_vec(),
         specs: CarSpecs::of(&cars),
         kinds: KindTables::of(&cars),
+        media: media_with_new(patches, added),
         cars,
     }));
     made.push(set);
@@ -143,6 +183,12 @@ pub fn model_of(number: u32) -> u32 {
     active().model_of(number)
 }
 
+/// Whether car `number`'s pictures are in the other texture set
+/// (`ActiveCars::has_other_picture_set`).
+pub fn has_other_picture_set(number: u32) -> bool {
+    active().has_other_picture_set(number)
+}
+
 /// The place of car `number`'s pictures and object in the menus (`ActiveCars::front_place_of`).
 pub fn front_place_of(number: u32) -> u32 {
     active().front_place_of(number)
@@ -160,9 +206,9 @@ pub fn icon_of(number: u32) -> Option<rc2k_core::race::car_def::IconPictures> {
 
 /// The game's path of the file a mod gave car `number` for `slot` (backslashes between the parts, as
 /// the game writes its paths), when it did.
-pub fn media_path(number: u32, slot: rc2k_core::race::car_media::Slot) -> Option<Vec<u8>> {
-    let car = active().added_car(number)?;
-    let key = car.car.media.game_key(&car.id, slot)?;
+pub fn media_path(number: u32, slot: Slot) -> Option<Vec<u8>> {
+    let files = active().media.get(number as usize)?;
+    let (_, key) = files.iter().find(|(s, _)| *s == slot)?;
     Some(key.replace('/', "\\").into_bytes())
 }
 
@@ -173,6 +219,16 @@ pub fn own_record_of(number: u32) -> Option<u32> {
         .get(number as usize)?
         .own
         .map(|own| own.record)
+}
+
+/// The eye of the bumper or the bonnet view (16.16, the height above the ground) of car `number`,
+/// where its own model gives it.
+pub fn own_outside_eye(number: u32, view: OutsideView) -> Option<[u32; 3]> {
+    let own = active().cars.get(number as usize)?.own?;
+    match view {
+        OutsideView::Bumper => own.bumper_eye,
+        OutsideView::Bonnet => own.bonnet_eye,
+    }
 }
 
 /// Whether car `number` gives its lights' places itself (else it has its model's).
@@ -188,7 +244,7 @@ pub fn count() -> usize {
 }
 
 /// Puts the cars made with `patches` and the cars `added` in force.
-pub fn put_in_force(patches: &[CarPatch], added: &[ModCar]) {
+pub fn put_in_force(patches: &[ModPatch], added: &[ModCar]) {
     let set = set_of(patches, added);
     *IN_FORCE
         .write()
@@ -219,6 +275,10 @@ mod tests {
         // The models: the game's cars their own, a new car its original's; a number that is no
         // car's is left as it is.
         assert_eq!([7, 34, 35, 99].map(|n| set.model_of(n)), [7, 5, 0x21, 99]);
+        assert_eq!(
+            [7, 33, 34, 35, 99].map(|n| set.has_other_picture_set(n)),
+            [false, true, false, true, false]
+        );
         assert_eq!(set.number_of(&two.id), Some(35));
         assert_eq!(set.added_car(34), Some(&one));
         assert_eq!(set.added_car(7), None);

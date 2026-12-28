@@ -332,12 +332,15 @@ See [Program course builders](Program-course-builders) for the course arguments.
 ## Cars
 
 Cars are `cars/<name>.toml` ([Car files](Car-files)). A file named by two digits (`00` to `33`) patches one of the game's
-34 cars. Any other name is a new car. All the messages begin `cars/<name>.toml:`.
+34 cars, and one in a folder (`cars/<mod>/<car>.toml`) a car another mod adds. Any other name is a new car. All the messages begin `cars/<name>.toml:`.
 
 | Message after the file name | Cause and fix |
 | --- | --- |
 | `the file is named by the car's number, 00 to 33, e.g. cars/07.toml` | A file with a two-character name that is not a car number (a patch). |
-| `` the file changes nothing: it has no `[spec]` or `[flags]` to set `` | A patch with nothing in it. |
+| `` the file changes nothing: it has no `[spec]`, `[flags]`, `[model]`, `[sounds]`, `[pictures]` or icon to set `` | A patch with nothing in it. |
+| `the car is the mod's own: change its file, cars/<car>.toml` | `cars/<mod>/<car>.toml` is for a car of another mod; this one names the mod it is in. |
+| `<reason> (a car another mod adds is changed by a file named by the mod's id and the car's, e.g. cars/other_mod/its_car.toml)` | The folder is not a mod's id, or the file's name not a car's. |
+| `flags.gets_mud: a car with a model of its own has no mud (the game's mud masks fit the game's pictures)` | Take `gets_mud = true` out of the file. |
 | `a new car's file is named by an id of lower-case letters, digits, _ and - (at most 32, not only digits: those name the game's cars), e.g. cars/my_rally_car.toml` | A new car's file name is not a valid id. |
 | `car.name: 1 to 21 printable ASCII characters, none of them a space at either end` | The name is empty, over 21 characters, not ASCII, or has a space at an end. |
 | `car.model: <n> is not an original car's number, 0 to 33` | The model of the new car is one of the game's. |
@@ -598,6 +601,7 @@ count first.
 | Message | Cause and fix |
 | --- | --- |
 | `its <n> rallies do not fit: the mods before it add <m> and the game has room for 256 in all` | The mods in force add at most 256 rallies together. |
+| `its <n> cars with a model of their own do not fit: the mods before it have <m> and the menus have room for 6 in all` | At most 6 added cars with a model of their own together, those a mod gives another mod's car among them. The game's own cars with another model do not count. |
 | `its <n> new cars do not fit: the mods before it add <m> and the game has room for 14 in all` | At most 14 new cars together. |
 | `its edit list of stage <n> and the mod <other>'s <overlap>: two mods cannot change the same thing, so the later one is refused` | Two edit lists change the same face or point. |
 | `` its HUD piece `<id>` replaces the game's `<piece>`, which the mod <other> replaces already: only one mod can replace a piece of the game's HUD, so the later mod is refused (switch one of the two off) `` | Two mods in force have a HUD piece that replaces the same piece of the game's HUD with `races = "all"`. The later mod is refused: switch one of the two off, or give the piece of one of them `races = "own"`. |

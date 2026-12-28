@@ -92,12 +92,12 @@ fn race_tests() {
 
 #[test]
 fn sets_and_ways() {
-    let set =
-        |object, in_race, word: Option<u32>| texture_set(object, in_race, |_| 0x23A, |_| word);
+    let set = |object, in_race, has: Option<bool>| texture_set(object, in_race, |_| 0x23A, |_| has);
     assert_eq!(set(0x100, false, None), Err(SetError::TooHigh));
     assert_eq!(set(3, false, None), Ok(OTHER_SET));
     assert_eq!(set(0x4F, true, None), Ok(0));
-    assert_eq!(set(0x65, true, Some(0x21)), Ok(OTHER_SET));
+    assert_eq!(set(0x65, true, Some(true)), Ok(OTHER_SET));
+    assert_eq!(set(0x65, true, Some(false)), Ok(0));
     assert_eq!(set(0x65, true, None), Err(SetError::NoBlock));
     assert_eq!(set(0xF0, true, None), Ok(0));
     assert_eq!(way(0, 0), None);

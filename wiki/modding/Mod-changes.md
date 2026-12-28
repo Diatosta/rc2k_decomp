@@ -8,6 +8,10 @@ the stage editor's own list is [Editor changes](Editor-changes).
 
 ## Changes
 
+- **A mod can give a car that is there another model**: a change to one of the game's cars (`cars/07.toml`) may now hold a model, an icon, sounds and menu pictures, and a file `cars/<mod>/<car>.toml` changes a car another mod adds in the same way; the car keeps its name and place, and the computer's drivers have the new model too. The Blender add-on exports to either ("The car is") ([Making a car](Making-a-car#7-in-place-of-a-car-that-is-there), [Car files](Car-files#another-model-for-a-car-that-is-there)).
+- **A mod's car can place its bonnet and bumper cameras too**, and in Blender the four cameras on the car are cameras you can move and look through ([The cameras](Making-a-car#the-cameras)).
+- **A mod's car made from the Renault Clio (car 33) with a model of its own shows its own pictures** in a race; it looked for them in the wrong place.
+- **Exporting a car again keeps its figures**: the `[spec]`, the `[flags]` and the description written by hand in the car's file stay when the Blender add-on writes over it.
 - **A mod's car can have a race number, a rally plate, lamps that light, blurred wheels, a rev display and glass that cracks**: name the meshes for them (`number_tens`, `rally_plate`, `lit_brake_left`, `crack_windscreen` ...), and place its lights' glows with empties; the Blender add-on exports them, and imports them from the game's cars and from mods' cars. Cars made before work as they did. The Box Racer sample shows them all: [Making a car](Making-a-car#numbers-lamps-glass-the-things-that-change).
 - **A car exported from Blender is lit from the right side**: the add-on wrote the directions its faces look in the wrong axes, so a car's sides were lit as its front and its turning wheels went dark. Export the car again to put it right.
 - **The Blender extension is on the release page**: `rc2k_blender-<version>.zip`, beside the mods' zips, holds the add-ons that export and import cars and asset packs; there is no need to build it from the source ([the Blender extension](Adding-models-and-pictures#installing-the-blender-extension)).

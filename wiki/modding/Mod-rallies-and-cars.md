@@ -731,10 +731,11 @@ course = 76
 
 | File | What it does |
 | --- | --- |
-| `cars/<NN>.toml`, `NN` two digits, 00 to 33 | changes figures and flags of one of the game's 34 cars |
+| `cars/<NN>.toml`, `NN` two digits, 00 to 33 | changes one of the game's 34 cars: its figures and flags, its model, sounds and menu pictures |
+| `cars/<mod>/<car>.toml` | the same for a car another mod adds |
 | `cars/<id>.toml`, an id that is not only digits | adds a car made from one of the game's |
 
-Both change play. At most 14 new cars exist over all mods in force (`its N new cars do not fit: the mods before it
+All change play. At most 14 new cars exist over all mods in force (`its N new cars do not fit: the mods before it
 add M and the game has room for 14 in all`). A new car's name and description lines have text ids of their own, apart
 from the rallies' 256. Every key, range and message is on [Car files](Car-files). One complete file of each:
 

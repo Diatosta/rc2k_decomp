@@ -38,12 +38,13 @@ use crate::physics::car_store::Car;
 use crate::physics::flow::{ZERO_BITS as ZERO, hold_high, hold_low, hold_low_bits};
 use crate::physics::step_families::CameraInputs;
 use crate::physics::tables_store::PhysicsTables;
+use crate::race::active_cars::own_outside_eye;
 use crate::race::groups_store::ViewAndRecords;
 use crate::race::light_records_store::Eyes;
 use crate::race::numbers_store::Numbers;
 use crate::race::view_vars_store::ViewVars;
 
-use rc2k_core::physics::camera_view;
+use rc2k_core::physics::camera_view::{self, OutsideView};
 
 /// The fixed camera: `second` picks the second tables.
 fn fixed_camera(
@@ -178,18 +179,28 @@ pub fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     }
     let (mode, before) = (car.camera_view, car.camera_blend_view);
     camera_view::check_modes(mode, before)?;
+    // The view's figures; the bumper's and the bonnet's eye may be the car's own.
+    let camera_drop = c.tables.borrow().camera_drop;
+    let view = |mode: u32| -> Result<_, crate::errors::BadInput> {
+        let mut record = *ViewVars::record_of(&c.view_records.borrow(), mode as usize)?;
+        let eye = OutsideView::of_mode(mode).and_then(|v| own_outside_eye(kind, v));
+        if let Some(eye) = eye {
+            record.focus = eye_as_focus(c.numbers, camera_drop, eye);
+        }
+        Ok(record)
+    };
     let shake = *c.shared.line_and_shake();
     crate::physics::take_first_view::take_first_view(
         &mut c.camera.borrow_mut(),
         car,
         c.view_records,
-        &ViewVars::record_of(&c.view_records.borrow(), mode as usize)?.clone(),
+        &view(mode)?,
         &shake,
     )?;
     crate::physics::take_second_view::take_second_view(
         &mut c.camera.borrow_mut(),
         car,
-        &ViewVars::record_of(&c.view_records.borrow(), before as usize)?.clone(),
+        &view(before)?,
         &shake,
     );
     {
@@ -304,6 +315,13 @@ fn set_view_focus_points(
     set_focus(view_records, 3, 2, over_65536(eyes.interior[2]));
     set_focus(view_records, 1, 1, ld(eyes.bonnet_height));
     set_focus(view_records, 1, 2, over_65536(eyes.bonnet_ahead));
+}
+
+/// The eye `eye` (16.16, its height above the ground) as a view's focus: in metres, the height less the
+/// camera drop.
+fn eye_as_focus(numbers: &Numbers, camera_drop: f32, eye: [u32; 3]) -> [u32; 3] {
+    let [across, height, ahead] = eye.map(|word| int(word as i32) * numbers.one_over_65536.ld());
+    [across, height - camera_drop.ld(), ahead].map(st)
 }
 
 /// The camera switch's share: the clock's step into it over the switch's length.

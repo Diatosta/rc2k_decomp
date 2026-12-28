@@ -148,6 +148,24 @@ pub fn mode_after_switch(before: u32) -> u32 {
 
 pub const SWITCH_HOLD: u32 = 8;
 
+/// A view on the outside of the car: a car with a model of its own may give its eye.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutsideView {
+    Bumper,
+    Bonnet,
+}
+
+impl OutsideView {
+    /// The outside view of the camera mode `mode`, when it is one's.
+    pub fn of_mode(mode: u32) -> Option<OutsideView> {
+        match mode {
+            0 => Some(OutsideView::Bumper),
+            1 => Some(OutsideView::Bonnet),
+            _ => None,
+        }
+    }
+}
+
 /// Whether the light record keeps its first figure rather than the second: a car of the tables
 /// that `marked` approves (asked only then).
 pub fn keeps_light_figure(car: u32, marked: impl FnOnce() -> u32) -> bool {
