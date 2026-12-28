@@ -166,7 +166,7 @@ does not draw it from the seats, so it cannot be in the driver's way.
 - Keep every point at least 0.14 m above the ground. The game adds the four wheels' contact points on the ground and a
   little clearance itself, and takes the lowest points of the hull for the wheels. So a hull needs no wheel points and
   must not go lower.
-- With no `hull` mesh the body's bounding box is used, lifted to 0.14 m.
+- With no `hull` mesh the car's bounding box is used, lifted to 0.14 m.
 
 **Limits.** At most 4096 points and 4096 faces in the body, faces of 3 to 64 corners (triangles and quads are the
 usual), and a model file of at most 262144 bytes.
@@ -465,7 +465,8 @@ Properties). Each is optional.
 4. Leave **The car is** (in the panel at the right of the file list; **N** shows it) at **A new car**. The other
    choices are [below](#in-place-of-a-car-that-is-there).
 
-The exporter checks the car first and [refuses with the reason](#what-the-exporter-refuses). Then it writes:
+The exporter checks the car first and [refuses with the reason](#what-the-exporter-refuses). When a car has no
+interior, windows, bonnet, bumpers or hull it says so, in case you left them out by mistake. Then it writes:
 
 ```
 mods/<mod>/
@@ -514,7 +515,7 @@ export dialog set **The car is**:
 | Choice | Then | The file written |
 | --- | --- | --- |
 | A new car | name the file | `cars/<id>.toml` |
-| In place of a game car | choose the car | `cars/<NN>.toml`, the car's number |
+| In place of a game car | choose the car (the list starts at the car you imported) | `cars/<NN>.toml`, the car's number |
 | In place of a mod's car | write the mod's id and its car's, `mod/car` | `cars/<mod>/<car>.toml` |
 
 - Go to **your own mod's** folder in the dialog, whichever you choose. The other mod's files are never touched.

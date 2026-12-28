@@ -8,6 +8,7 @@ the stage editor's own list is [Editor changes](Editor-changes).
 
 ## Changes
 
+- **A mod's car without a `hull` mesh loads**: the box the Blender add-on made for it was a hair too low, and the game refused the car ([The parts](Making-a-car#the-parts)). The add-on also names the main parts a car has not got, exports a hidden hull, and "In place of a game car" starts at the car you imported.
 - **A mod's car has its own glass in front of the driver**: from the seats, the dirt on the windscreen lies on the car's own glass and is cleaned where its own wipers sweep; it was the base car's before. Rain also shows on upright glass before the start ([Making a car](Making-a-car#wipers-and-the-windscreen-in-the-rain)).
 - **A mod's car can have pictures of more than 256 x 256**: the Blender add-on writes a bigger image at its full size too, as a PNG beside the PCX. A PNG of more than 800 x 600 used to be refused there ([Pictures](Making-a-car#pictures)). A mod with one needs this version of the game.
 - **Shine and shade are seen in Blender**: a panel Surface (N, the tab Rally) has sliders for both and buttons for round and flat, and Material Preview shows them ([Making a car](Making-a-car#shine-shade-and-round-surfaces)). An imported car's materials now all carry both values.

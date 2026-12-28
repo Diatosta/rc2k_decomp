@@ -92,6 +92,10 @@ WHEELS = ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]
 MOST_PICTURES = 8
 MOST_HULL = 55  # the game adds seven points (the wheels' contacts, clearance)
 HULL_FLOOR = 0.14  # no hull point lower than this (metres)
+# The lowest height a model file can hold that is not under the floor, and how far under it a point may be from rounding
+# alone (it is lifted then).
+HULL_LOWEST = math.ceil(HULL_FLOOR * assets.UNIT) / assets.UNIT
+HULL_ROUNDING = 1e-4
 MOST_NAME = 21
 # An empty of this name is where the exhaust ends.
 EXHAUST_NAME = "exhaust"
@@ -200,6 +204,14 @@ def box_hull(low, high):
     points = [(x, y, z) for x in xs for y in ys for z in zs]
     quads = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
     return points, quads
+
+
+def lifted_hull(points):
+    """The hull's points (the file's axes) with those a hair under the floor lifted to it; refused when one is lower."""
+    if any(y < HULL_FLOOR - HULL_ROUNDING for _, y, _ in points):
+        raise ValueError("a hull point is lower than %.2f m: the game takes the lowest points for the wheels' contacts "
+                         "and adds them itself, so keep the hull above that" % HULL_FLOOR)
+    return [(x, max(y, HULL_LOWEST), z) for x, y, z in points]
 
 
 SOUND_KEYS = ("revs", "throttle", "announcer")
@@ -723,6 +735,16 @@ def _self_test():
     assert len(model["normals"]) == 2 and (second["shine"], second["shade"]) == (0, 0)
     assert normal_of_file(file_normal((1.0, 2.0, 3.0))) == (1.0, 2.0, 3.0)
     assert usual_levels(1, 0) == (0, 112) and usual_levels(2, 0) == (5, 0) and usual_levels(1, 5) == (0, 0)
+    # The box made for a car without a hull stands on the floor, in the file's whole units too.
+    box, _ = box_hull((-1.0, -2.0, 0.0), (1.0, 2.0, 1.4))
+    lowest = min(y for _, y, _ in lifted_hull([assets.blender_to_car_file(p) for p in box]))
+    assert HULL_FLOOR <= int(round(lowest * assets.UNIT)) / assets.UNIT < HULL_FLOOR + 1e-4
+    assert lifted_hull([(0.0, 0.13995, 0.0), (0.0, 0.5, 0.0)]) == [(0.0, HULL_LOWEST, 0.0), (0.0, 0.5, 0.0)]
+    try:
+        lifted_hull([(0.0, 0.13, 0.0)])
+        raise AssertionError("a hull under the floor is let through")
+    except ValueError:
+        pass
     assert group_of(3 | 5 << 24) == 5 and group_of(0xF9 << 24) == 25 and place_of(1000 | 2 << 24) == 1000 and role_name(19) == "group_19"
     assert len(GAME_CAR_NAME_TEXTS) == len(GAME_CARS) == 34 and game_car_names("/nonexistent")[5] == "Car 5"
     assert len(GAME_CARS) == 34 and game_car_roles(GAME_CARS[0])[31] == "wheel_rr"
@@ -1079,6 +1101,14 @@ if bpy:
         mod_car: bpy.props.StringProperty(name="Mod's car", description="The other mod's id and its car's: mod/car, as in "
                                                                         "mods/<mod>/cars/<car>.toml")
 
+        def invoke(self, context, event):
+            # The car to replace is at first the one this one was started from.
+            chosen = [o for o in context.selected_objects if o.type == "MESH"]
+            base = car_collection(context, chosen).get("rc2k_base")
+            if base is not None and 0 <= int(base) < len(GAME_CARS):
+                self.game_car = str(int(base))
+            return super().invoke(context, event)
+
         def check(self, context):
             # The name shown is that of the file written.
             shown = self.filepath
@@ -1111,10 +1141,11 @@ if bpy:
             objects = [o for o in context.selected_objects if o.type == "MESH"]
             if objects:
                 # What a car does not show at once is hidden, and cannot be selected: it goes with the rest, as do
-                # the parts whose collection is hidden (`looks.COLLECTIONS`).
+                # the parts whose collection is hidden (`looks.COLLECTIONS`) and a hidden hull.
                 objects += [o for o in car_collection(context, objects).all_objects
                             if o.type == "MESH" and o not in objects and not o.visible_get()
-                            and (looks.looks_of(o.name) or looks.collection_of(o.name.lower()))]
+                            and (looks.looks_of(o.name) or looks.collection_of(o.name.lower())
+                                 or role_of(o.name) == "hull")]
             else:
                 objects = [o for o in context.view_layer.active_layer_collection.collection.all_objects
                            if o.type == "MESH"]
@@ -1168,10 +1199,7 @@ if bpy:
                        "normal": (0, 1, 0)} for q in quads]
             if not 2 <= len(hp) <= MOST_HULL or not hf:
                 raise ValueError("the hull has %d points (2 to %d) and needs a face" % (len(hp), MOST_HULL))
-            if any(p[1] < HULL_FLOOR - 1e-4 for p in hp):
-                raise ValueError("a hull point is lower than %.2f m: the game takes the lowest points for the wheels' "
-                                 "contacts and adds them itself, so keep the hull above that" % HULL_FLOOR)
-            hull = car_ro3(hp, hf)
+            hull = car_ro3(lifted_hull(hp), hf)
             lights = light_places(collection.all_objects)
             exhaust, windscreen = exhaust_place(collection.all_objects), windscreen_of(collection.all_objects)
             name = str(collection.get("rc2k_name", car_id))[:MOST_NAME]
@@ -1232,6 +1260,11 @@ if bpy:
                 with open(manifest, "w") as f:
                     f.write('id = "%s"\nname = "%s"\nversion = "1.0.0"\nauthor = "unknown"\n' % (mod_id, name))
             self.report({"INFO"}, "cars/%s.toml written in %s" % (stem, folder))
+            exported = {ROLES[group] for (group, variant, _, _), _, _ in pieces if not variant}
+            missing = [part for part in ("interior", "windows", "bonnet", "front_bumper", "rear_bumper")
+                       if part not in exported] + (["hull (a box stands for it)"] if hull_obj is None else [])
+            if missing:
+                self.report({"WARNING"}, "the car has no " + ", ".join(missing))
             if left_out:
                 self.report({"WARNING"}, "%d of the car's pictures stay clean: the game puts mud on %d, and the muddiest "
                                          "are taken" % (left_out, mud.MAPS))
@@ -1367,7 +1400,7 @@ if bpy:
                     key.data[k].co = (p[0] - origin[0], p[1] - origin[1], p[2] - origin[2])
         points, faces = hull["points"], [f for f in hull["faces"] if len(f["corners"]) >= 3]
         if drop_low_hull:
-            kept = [i for i, p in enumerate(points) if p[1] >= HULL_FLOOR - 1e-4]
+            kept = [i for i, p in enumerate(points) if p[1] >= HULL_FLOOR - HULL_ROUNDING]
             number = {old: new for new, old in enumerate(kept)}
             faces = [dict(f, corners=[(number[c[0]], c[1], c[2]) for c in f["corners"]]) for f in faces
                      if all(c[0] in number for c in f["corners"])]
