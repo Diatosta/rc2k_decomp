@@ -1,6 +1,7 @@
 """The car add-on's panel in the 3D view's sidebar (N, the tab "Rally"): the car seen through the game's four camera
 views, with only what the game draws in each, the shine and shade of its materials (`rc2k_surface`), and its mud
-(`rc2k_mud`): made, painted and shown."""
+(`rc2k_mud`): made, painted and shown. And the form "Car pages", there and in the Properties editor's Collection tab:
+what the car choice's pages say of the car (`rc2k_pages`)."""
 
 import json
 
@@ -11,12 +12,14 @@ if __package__:
     from . import rc2k_car as car
     from . import rc2k_looks as looks
     from . import rc2k_mud as mud
+    from . import rc2k_pages as pages
     from . import rc2k_surface as surface
 else:
     import rc2k_assets as assets
     import rc2k_car as car
     import rc2k_looks as looks
     import rc2k_mud as mud
+    import rc2k_pages as pages
     import rc2k_surface as surface
 
 INSIDE = {"body", "interior", "bonnet", "mirror_a", "mirror_b", "inside_wiper_a", "inside_wiper_b"}
@@ -385,7 +388,94 @@ class MudPanel(bpy.types.Panel):
         row.operator(ClearMud.bl_idname)
 
 
-CLASSES = (LookThrough, LookBack, ViewsPanel, ShowSurface, SurfacePanel, MakeMud, ClearMud, PaintMud, PaintingDone, MudPanel)
+# ---- the car's pages ----
+
+class PagesInLanguages(bpy.types.Operator):
+    """Make the car's words ones in several languages: those it has are the English ones, shown in every language you
+    write none for"""
+    bl_idname = "rc2k.pages_in_languages"
+    bl_label = "Write in other languages too"
+    bl_options = {"UNDO"}
+
+    def execute(self, context):
+        collection = page_car(context)
+        name = "".join(c if c.isascii() and c.isalnum() else "_" for c in str(collection.get("rc2k_name", "car")).lower())
+        pages.put_in_languages(collection, name)
+        return {"FINISHED"}
+
+
+def page_car(context):
+    """The car whose form is drawn: in the Properties editor the collection it shows, else the 3D view's car."""
+    if context.area and context.area.type == "PROPERTIES" and context.collection:
+        return context.collection
+    return car_of(context)
+
+
+def draw_pages(layout, context, collection):
+    """The form: a field for each line, word and figure the car's pages show."""
+    language, translated = getattr(context.window_manager, pages.LANGUAGE), pages.in_languages(collection) is not None
+    if translated:
+        layout.prop(context.window_manager, pages.LANGUAGE)
+        written = [name for code, name in pages.LANGUAGES if pages.texts_in(collection).get(code)]
+        layout.label(text="Written: " + ", ".join(written))
+        if not pages.texts_in(collection).get(language):
+            layout.label(text="Nothing in this one: the game shows English", icon="INFO")
+    else:
+        layout.operator(PagesInLanguages.bl_idname, icon="WORLD")
+
+    def field(into, name, text):
+        why = pages.problem(collection, name, language)
+        row = into.row(align=True)
+        row.alert = bool(why)
+        # What the player reads when this language has no words, else that the base car's are shown.
+        english = pages.shown(collection, name, pages.DEFAULT_LANGUAGE) if translated else ""
+        row.prop(collection, pages.property_of(name), text=text, placeholder=english)
+        if why:
+            into.label(text=why, icon="ERROR")
+
+    lines = layout.box().column(align=True)
+    lines.label(text="Description")
+    for n in range(1, pages.LINES + 1):
+        field(lines, "line.%d" % n, "")
+    if any(len(pages.shown(collection, "line.%d" % n, language)) > pages.SEEN_LINE for n in range(1, pages.LINES + 1)):
+        lines.label(text="Some %d characters of a line fit on the page" % pages.SEEN_LINE, icon="INFO")
+    for title, fields in pages.PAGES:
+        box = layout.box().column()
+        box.use_property_split, box.use_property_decorate = True, False
+        box.label(text=title)
+        for key, name, _ in fields:
+            field(box, "sheet." + key, name)
+    layout.label(text="Only shown: how the car drives is [spec]", icon="INFO")
+
+
+class PagesPanel(bpy.types.Panel):
+    bl_idname = "VIEW3D_PT_rc2k_pages"
+    bl_label = "Car pages"
+    bl_space_type, bl_region_type, bl_category = "VIEW_3D", "UI", "Rally"
+    bl_options = {"DEFAULT_CLOSED"}
+
+    def draw(self, context):
+        if is_car(car_of(context)):
+            draw_pages(self.layout, context, car_of(context))
+        else:
+            self.layout.label(text="Import a car, or click one", icon="INFO")
+
+
+class CollectionPagesPanel(bpy.types.Panel):
+    bl_idname = "COLLECTION_PT_rc2k_pages"
+    bl_label = "Rally Championship: car pages"
+    bl_space_type, bl_region_type, bl_context = "PROPERTIES", "WINDOW", "collection"
+
+    @classmethod
+    def poll(cls, context):
+        return context.collection is not None and is_car(context.collection)
+
+    def draw(self, context):
+        draw_pages(self.layout, context, context.collection)
+
+
+CLASSES = (LookThrough, LookBack, ViewsPanel, ShowSurface, SurfacePanel, MakeMud, ClearMud, PaintMud, PaintingDone, MudPanel,
+           PagesInLanguages, PagesPanel, CollectionPagesPanel)
 
 
 def register():
