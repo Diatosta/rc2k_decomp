@@ -1,0 +1,614 @@
+# The driving figures of the game's 34 cars, in their order, for the form "How it drives" (rc2k_drive.py).
+# A test of rc2k_core (car_def) writes this file when RC2K_WRITE_CARS is set, and else compares it.
+
+[[car]]
+name = "renault maxi megane"
+drive_kind = 0
+gear_count = 7
+grip_scale = 1
+side_grip_scale = 1
+surface = [1, 0.96, 1]
+weights = [1, 2.25]
+whole_figures = [1940, 2010, 852]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [39, 109, 54, 146]
+engine_top = 8500
+over_top = 206
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Vauxhall Astra"
+drive_kind = 0
+gear_count = 6
+grip_scale = 0.97
+side_grip_scale = 1.1
+surface = [1, 0.94, 0.95]
+weights = [1, 2.1]
+whole_figures = [1956, 1956, 885]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [38, 107, 52, 143]
+engine_top = 8600
+over_top = 194
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Seat Cordoba"
+drive_kind = 1
+gear_count = 6
+grip_scale = 0.9
+side_grip_scale = 1.05
+surface = [1, 0.97, 0.97]
+weights = [1, 1.95]
+whole_figures = [1988, 2043, 841]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [47, 110, 58, 143]
+engine_top = 6100
+over_top = 244
+torque_curve = [0.4, 0.5, 0.6, 0.8, 1, 1, 1, 0.9, 0.6]
+ride_height_handling_scale = 1
+shift_points = [0.87, 0.6, 0.7]
+
+[[car]]
+name = "Hyundai Coupe"
+drive_kind = 0
+gear_count = 6
+grip_scale = 1
+side_grip_scale = 1.05
+surface = [1, 0.95, 0.92]
+weights = [1, 2.25]
+whole_figures = [2131, 2076, 874]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [38, 105, 50, 141]
+engine_top = 8250
+over_top = 187
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Subaru Impreza"
+drive_kind = 1
+gear_count = 6
+grip_scale = 1
+side_grip_scale = 1.2
+surface = [1, 1, 1]
+weights = [1, 1.85]
+whole_figures = [2109, 2109, 863]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [49, 113, 59, 147]
+engine_top = 6250
+over_top = 255
+torque_curve = [0.4, 0.5, 0.6, 0.8, 1, 1, 1, 0.9, 0.6]
+ride_height_handling_scale = 1
+shift_points = [0.87, 0.6, 0.7]
+
+[[car]]
+name = "Peugeot 106"
+drive_kind = 0
+gear_count = 6
+grip_scale = 1
+side_grip_scale = 1.15
+surface = [1, 0.91, 0.97]
+weights = [1, 2.25]
+whole_figures = [1846, 1901, 874]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [37, 94, 47, 131]
+engine_top = 8400
+over_top = 155
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Citroen Maxo"
+drive_kind = 1
+gear_count = 6
+grip_scale = 1
+side_grip_scale = 1
+surface = [1, 1, 1]
+weights = [1, 2.25]
+whole_figures = [1871, 1881, 895]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [50, 110, 60, 150]
+engine_top = 6500
+over_top = 275
+torque_curve = [0.4, 0.5, 0.6, 0.8, 1, 1, 1, 0.9, 0.6]
+ride_height_handling_scale = 1
+shift_points = [0.87, 0.6, 0.7]
+
+[[car]]
+name = "Mitsubishi Lancer"
+drive_kind = 1
+gear_count = 6
+grip_scale = 0.92
+side_grip_scale = 1
+surface = [1, 0.99, 1.02]
+weights = [1, 1.95]
+whole_figures = [2076, 2262, 885]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [50, 115, 60, 152]
+engine_top = 6200
+over_top = 270
+torque_curve = [0.4, 0.5, 0.6, 0.8, 1, 1, 1, 0.9, 0.6]
+ride_height_handling_scale = 1
+shift_points = [0.87, 0.6, 0.7]
+
+[[car]]
+name = "VW Golf"
+drive_kind = 0
+gear_count = 6
+grip_scale = 0.97
+side_grip_scale = 1.02
+surface = [1, 0.95, 0.96]
+weights = [1, 2.2]
+whole_figures = [1934, 2098, 885]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [37, 106, 50, 140]
+engine_top = 9000
+over_top = 184
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Nissan Almera"
+drive_kind = 0
+gear_count = 6
+grip_scale = 0.92
+side_grip_scale = 1
+surface = [1, 0.91, 0.95]
+weights = [1, 2.3]
+whole_figures = [2010, 2065, 896]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [38, 104, 49, 140]
+engine_top = 9000
+over_top = 184
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Proton Wira"
+drive_kind = 1
+gear_count = 6
+grip_scale = 0.92
+side_grip_scale = 1
+surface = [1, 0.92, 0.92]
+weights = [1, 1.95]
+whole_figures = [2120, 2251, 907]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [47, 109, 57, 140]
+engine_top = 6000
+over_top = 238
+torque_curve = [0.4, 0.5, 0.6, 0.8, 1, 1, 1, 0.9, 0.6]
+ride_height_handling_scale = 1
+shift_points = [0.87, 0.6, 0.7]
+
+[[car]]
+name = "Citroen Saxo"
+drive_kind = 0
+gear_count = 6
+grip_scale = 1
+side_grip_scale = 1.1
+surface = [1, 0.92, 0.99]
+weights = [1, 2.15]
+whole_figures = [1871, 1881, 895]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [37, 99, 48, 134]
+engine_top = 8400
+over_top = 164
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Honda Civic"
+drive_kind = 0
+gear_count = 6
+grip_scale = 0.96
+side_grip_scale = 1.02
+surface = [1, 0.9, 0.96]
+weights = [1, 2]
+whole_figures = [2113, 1991, 896]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [38, 100, 50, 135]
+engine_top = 9400
+over_top = 168
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Nissan Micra"
+drive_kind = 0
+gear_count = 6
+grip_scale = 0.98
+side_grip_scale = 1.05
+surface = [1, 0.89, 0.99]
+weights = [1, 2.3]
+whole_figures = [1870, 1737, 774]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [35, 93, 45, 127]
+engine_top = 9100
+over_top = 148
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Peugeot 206"
+drive_kind = 1
+gear_count = 6
+grip_scale = 1
+side_grip_scale = 1.1
+surface = [1, 0.98, 1]
+weights = [1, 1.85]
+whole_figures = [2124, 1947, 874]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [50, 114, 59, 150]
+engine_top = 6150
+over_top = 261
+torque_curve = [0.4, 0.5, 0.6, 0.8, 1, 1, 1, 0.9, 0.6]
+ride_height_handling_scale = 1
+shift_points = [0.87, 0.6, 0.7]
+
+[[car]]
+name = "Ford Escort RS2000"
+drive_kind = 0
+gear_count = 6
+grip_scale = 0.99
+side_grip_scale = 1.15
+surface = [1, 0.92, 0.91]
+weights = [1, 2.1]
+whole_figures = [1980, 2124, 863]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [36, 102, 47, 136]
+engine_top = 8100
+over_top = 174
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Skoda Octavia"
+drive_kind = 0
+gear_count = 6
+grip_scale = 0.9
+side_grip_scale = 1.02
+surface = [1, 0.93, 0.9]
+weights = [1, 2.3]
+whole_figures = [2120, 2297, 871]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [38, 103, 48, 139]
+engine_top = 8300
+over_top = 177
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Seat Ibiza"
+drive_kind = 0
+gear_count = 6
+grip_scale = 0.98
+side_grip_scale = 1.1
+surface = [1, 0.94, 0.95]
+weights = [1, 2.35]
+whole_figures = [1946, 1784, 861]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [37, 104, 49, 139]
+engine_top = 9500
+over_top = 181
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Skoda Felicia"
+drive_kind = 0
+gear_count = 6
+grip_scale = 0.97
+side_grip_scale = 1
+surface = [1, 0.88, 0.96]
+weights = [1, 2.25]
+whole_figures = [1977, 1845, 841]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [35, 93, 45, 127]
+engine_top = 8000
+over_top = 152
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Proton Compact"
+drive_kind = 0
+gear_count = 6
+grip_scale = 0.95
+side_grip_scale = 1.05
+surface = [1, 0.9, 0.95]
+weights = [1, 2.25]
+whole_figures = [2048, 1895, 861]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [36, 91, 44, 127]
+engine_top = 8500
+over_top = 146
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Ford Maxi"
+drive_kind = 0
+gear_count = 6
+grip_scale = 0.97
+side_grip_scale = 1.02
+surface = [1, 0.93, 0.94]
+weights = [1, 2.15]
+whole_figures = [1972, 2152, 914]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [37, 103, 49, 138]
+engine_top = 8600
+over_top = 178
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Ford Puma"
+drive_kind = 0
+gear_count = 6
+grip_scale = 0.98
+side_grip_scale = 1.1
+surface = [1, 0.92, 0.97]
+weights = [1, 2.4]
+whole_figures = [1984, 1939, 880]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [40, 90, 50, 126]
+engine_top = 8500
+over_top = 150
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Mitsubishi EVO 4"
+drive_kind = 1
+gear_count = 6
+grip_scale = 0.92
+side_grip_scale = 1
+surface = [1, 0.94, 0.95]
+weights = [1, 1.9]
+whole_figures = [2095, 2240, 824]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [48, 111, 58, 144]
+engine_top = 6200
+over_top = 249
+torque_curve = [0.4, 0.5, 0.6, 0.8, 1, 1, 1, 0.9, 0.6]
+ride_height_handling_scale = 1
+shift_points = [0.87, 0.6, 0.7]
+
+[[car]]
+name = "MF Supercar"
+drive_kind = 1
+gear_count = 7
+grip_scale = 1
+side_grip_scale = 1
+surface = [1, 1, 1]
+weights = [1, 2.2]
+whole_figures = [2032, 2076, 885]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [55, 130, 65, 170]
+engine_top = 7000
+over_top = 320
+torque_curve = [0.4, 0.5, 0.6, 0.8, 1, 1, 1, 0.9, 0.6]
+ride_height_handling_scale = 1
+shift_points = [0.87, 0.6, 0.7]
+
+[[car]]
+name = "MF Boyota"
+drive_kind = 1
+gear_count = 6
+grip_scale = 1
+side_grip_scale = 1
+surface = [1, 1, 1]
+weights = [1, 2.2]
+whole_figures = [2000, 2000, 1000]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [50, 125, 60, 160]
+engine_top = 6800
+over_top = 300
+torque_curve = [0.4, 0.5, 0.6, 0.8, 1, 1, 1, 0.9, 0.6]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Pug 309"
+drive_kind = 0
+gear_count = 5
+grip_scale = 1
+side_grip_scale = 1
+surface = [1, 1, 1]
+weights = [1, 2.2]
+whole_figures = [2000, 2000, 1000]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [35, 90, 45, 125]
+engine_top = 7500
+over_top = 150
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Skip"
+drive_kind = 0
+gear_count = 5
+grip_scale = 1
+side_grip_scale = 1
+surface = [1, 1, 1]
+weights = [1, 2.2]
+whole_figures = [2000, 1800, 1000]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [30, 70, 40, 90]
+engine_top = 6500
+over_top = 80
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 0.5
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Potato"
+drive_kind = 1
+gear_count = 6
+grip_scale = 1
+side_grip_scale = 1
+surface = [1, 1, 1]
+weights = [1, 2.2]
+whole_figures = [1000, 1000, 1000]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [40, 110, 48, 140]
+engine_top = 5500
+over_top = 240
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1.2
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Cow"
+drive_kind = 0
+gear_count = 6
+grip_scale = 1
+side_grip_scale = 1
+surface = [1, 1, 1]
+weights = [1, 2.2]
+whole_figures = [1000, 1350, 650]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [35, 90, 45, 120]
+engine_top = 8000
+over_top = 140
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 0
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Sheep"
+drive_kind = 0
+gear_count = 5
+grip_scale = 1
+side_grip_scale = 1
+surface = [1, 1, 1]
+weights = [1, 2.2]
+whole_figures = [800, 800, 700]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [35, 85, 40, 110]
+engine_top = 7500
+over_top = 125
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "RC Ibiza"
+drive_kind = 0
+gear_count = 5
+grip_scale = 1
+side_grip_scale = 1
+surface = [1, 1, 1]
+weights = [1, 2.2]
+whole_figures = [2700, 2700, 1000]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [40, 100, 45, 130]
+engine_top = 8500
+over_top = 160
+torque_curve = [0.4, 0.5, 0.6, 0.8, 1, 1, 1, 0.9, 0.6]
+ride_height_handling_scale = 0.5
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Volvo Estate"
+drive_kind = 0
+gear_count = 5
+grip_scale = 1
+side_grip_scale = 1
+surface = [1, 1, 1]
+weights = [1, 2.2]
+whole_figures = [2700, 2700, 1000]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [40, 100, 45, 130]
+engine_top = 8500
+over_top = 160
+torque_curve = [0.4, 0.5, 0.6, 0.8, 1, 1, 1, 0.9, 0.6]
+ride_height_handling_scale = 0.5
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Local Shop"
+drive_kind = 0
+gear_count = 5
+grip_scale = 1
+side_grip_scale = 1
+surface = [1, 1, 1]
+weights = [1, 2.2]
+whole_figures = [1600, 1800, 900]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [30, 75, 40, 100]
+engine_top = 6500
+over_top = 120
+torque_curve = [0.4, 0.44, 0.52, 0.64, 0.8, 0.92, 0.98, 1, 0.98]
+ride_height_handling_scale = 1.5
+shift_points = [0.95, 0.6, 0.7]
+
+[[car]]
+name = "Renault Sport Clio"
+drive_kind = 1
+gear_count = 6
+grip_scale = 1
+side_grip_scale = 1.1
+surface = [1, 1, 1]
+weights = [1, 2.2]
+whole_figures = [1900, 1900, 875]
+scratch_value = 0.5
+downforce = 0.1
+gearbox_figures = [50, 125, 60, 160]
+engine_top = 8500
+over_top = 300
+torque_curve = [0.4, 0.5, 0.6, 0.8, 1, 1, 1, 0.9, 0.6]
+ride_height_handling_scale = 1
+shift_points = [0.95, 0.6, 0.7]

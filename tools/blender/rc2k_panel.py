@@ -1,7 +1,7 @@
 """The car add-on's panel in the 3D view's sidebar (N, the tab "Rally"): the car seen through the game's four camera
 views, with only what the game draws in each, the shine and shade of its materials (`rc2k_surface`), and its mud
 (`rc2k_mud`): made, painted and shown. And the form "Car pages", there and in the Properties editor's Collection tab:
-what the car choice's pages say of the car (`rc2k_pages`)."""
+what the car choice's pages say of the car (`rc2k_pages`); and "How it drives", beside it (`rc2k_drive`)."""
 
 import json
 
@@ -10,6 +10,7 @@ import bpy
 if __package__:
     from . import rc2k_assets as assets
     from . import rc2k_car as car
+    from . import rc2k_drive as drive
     from . import rc2k_looks as looks
     from . import rc2k_mud as mud
     from . import rc2k_pages as pages
@@ -17,6 +18,7 @@ if __package__:
 else:
     import rc2k_assets as assets
     import rc2k_car as car
+    import rc2k_drive as drive
     import rc2k_looks as looks
     import rc2k_mud as mud
     import rc2k_pages as pages
@@ -445,7 +447,7 @@ def draw_pages(layout, context, collection):
         box.label(text=title)
         for key, name, _ in fields:
             field(box, "sheet." + key, name)
-    layout.label(text="Only shown: how the car drives is [spec]", icon="INFO")
+    layout.label(text="Only shown: the car drives by the form below", icon="INFO")
 
 
 class PagesPanel(bpy.types.Panel):
@@ -474,8 +476,71 @@ class CollectionPagesPanel(bpy.types.Panel):
         draw_pages(self.layout, context, context.collection)
 
 
+# ---- how it drives ----
+
+class DriveAsBase(bpy.types.Operator):
+    """Take the base car's figure again"""
+    bl_idname = "rc2k.drive_as_base"
+    bl_label = "As the base car"
+    bl_options = {"UNDO", "INTERNAL"}
+
+    name: bpy.props.StringProperty()
+    place: bpy.props.IntProperty(default=-1)
+
+    def execute(self, context):
+        drive.put_base(page_car(context), self.name, None if self.place < 0 else self.place)
+        return {"FINISHED"}
+
+
+def draw_drive(layout, collection):
+    """The form: a field for each figure, with a button beside one that is not the base car's."""
+    base = drive.base_of(collection)
+    layout.label(text="The base car: %02d %s" % (base, drive.cars()[base]["name"]))
+    layout.label(text="A figure with an arrow is this car's own", icon="LOOP_BACK")
+    for title, fields in drive.FORM:
+        if title == "Hit box" and base < drive.OWN_BOX_FROM:
+            continue
+        box = layout.box().column()
+        box.use_property_split, box.use_property_decorate = True, False
+        box.label(text=title)
+        shown = [(name, place) for name, place, *_ in fields]
+        for name, place in ([(drive.DRIVE, None)] if title == "Gears" else []) + shown:
+            row = box.row(align=True)
+            row.prop(collection, drive.property_of(name, place))
+            if drive.is_own(collection, name, place):
+                back = row.operator(DriveAsBase.bl_idname, text="", icon="LOOP_BACK")
+                back.name, back.place = name, -1 if place is None else place
+
+
+class DrivePanel(bpy.types.Panel):
+    bl_idname = "VIEW3D_PT_rc2k_drive"
+    bl_label = "How it drives"
+    bl_space_type, bl_region_type, bl_category = "VIEW_3D", "UI", "Rally"
+    bl_options = {"DEFAULT_CLOSED"}
+
+    def draw(self, context):
+        if is_car(car_of(context)):
+            draw_drive(self.layout, car_of(context))
+        else:
+            self.layout.label(text="Import a car, or click one", icon="INFO")
+
+
+class CollectionDrivePanel(bpy.types.Panel):
+    bl_idname = "COLLECTION_PT_rc2k_drive"
+    bl_label = "Rally Championship: how it drives"
+    bl_space_type, bl_region_type, bl_context = "PROPERTIES", "WINDOW", "collection"
+
+    @classmethod
+    def poll(cls, context):
+        return context.collection is not None and is_car(context.collection)
+
+    def draw(self, context):
+        draw_drive(self.layout, context.collection)
+
+
 CLASSES = (LookThrough, LookBack, ViewsPanel, ShowSurface, SurfacePanel, MakeMud, ClearMud, PaintMud, PaintingDone, MudPanel,
-           PagesInLanguages, PagesPanel, CollectionPagesPanel)
+           PagesInLanguages, PagesPanel, CollectionPagesPanel,
+           DriveAsBase, DrivePanel, CollectionDrivePanel)
 
 
 def register():

@@ -78,8 +78,9 @@ head = [0.667, 0.72, 1.82]
 # ... and the spot, brake, tail, reversing and fog lights
 ```
 
-`[sheet]`, at the file's end, is what the car's engine, transmission and vehicle pages say: made-up figures, only shown
-(it drives as car 3); its words are keys of `lang/` too. `[model] pictures` lists exactly 8 pictures (the file has four, the last repeated). `[pictures]`
+`[sheet]`, at the file's end, is what the car's engine, transmission and vehicle pages say: made-up figures, only shown;
+its words are keys of `lang/` too. `[spec]` is how it drives: 150 horsepower and five short gears, with less grip than
+car 3, whose figures it has for the rest. `[model] pictures` lists exactly 8 pictures (the file has four, the last repeated). `[pictures]`
 names the car choice's pages, its slideshow, the service background and the results picture.
 
 ## Make your own
