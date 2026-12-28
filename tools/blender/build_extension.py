@@ -23,6 +23,7 @@ FILES = [
     ("rc2k_car.py", "rc2k_car.py"),
     ("rc2k_looks.py", "rc2k_looks.py"),
     ("rc2k_mud.py", "rc2k_mud.py"),
+    ("rc2k_pages.py", "rc2k_pages.py"),
     ("rc2k_surface.py", "rc2k_surface.py"),
     ("rc2k_panel.py", "rc2k_panel.py"),
 ]

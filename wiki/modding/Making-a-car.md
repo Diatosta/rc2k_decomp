@@ -47,9 +47,9 @@ wants it, and a Text block, `README`, that says what each part is.
 
 1. Open the file and save it under your own name.
 2. Make your mod: `rc2k --new-mod my_car` in the game's folder ([Making a mod](Making-a-mod)).
-3. The sample names an icon, sounds, menu pictures and texts that are files of their own, in the folders `media`,
-   `pictures` and `lang` beside the `.blend`. The exporter copies what your mod lacks of them into it, so save your file
-   in the same place, or take the three folders along. Without them the exporter says so, and the car has its base car's.
+3. The sample names an icon, sounds and menu pictures that are files of their own, in the folders `media` and
+   `pictures` beside the `.blend`. The exporter copies those your mod lacks into it, so save your file in the same
+   place, or take the two folders along. Without them the exporter says so, and the car has its base car's.
 4. Change the car and [export](#export) it.
 
 Exported unchanged into `mods/rc2k_test_car/`, the sample writes that mod's files exactly as they are. The file itself
@@ -93,9 +93,9 @@ the mod's `assets.toml`. It also reads a file that changes a car that is there (
 `cars/<mod>/<car>.toml`) when the file has a `[model]`.
 
 - The collection is named by the id. The pictures are packed into the `.blend`.
-- The collection gets the [custom properties](#the-cars-name-and-the-rest) the exporter reads, and two more:
-  `rc2k_description` and `rc2k_figures`, the description and the `[spec]`, `[flags]` and `[sheet]` of the file. They are written
-  again when the car is exported to a new file.
+- The collection gets the [custom properties](#the-cars-name-and-the-rest) the exporter reads, and three more:
+  `rc2k_description`, `rc2k_figures` and `rc2k_texts`, the description, the `[spec]`, `[flags]` and `[sheet]` of the file, and
+  their words in the mod's languages. They are written again when the car is exported to a new file.
 - A car the exporter wrote, imported and exported again, gives the same files, byte for byte. An imported face keeps
   the normal its file had while it still faces the same way (the face attributes `rc2k_normal`, and `rc2k_dent_normal`
   for the dented body). A face with no picture of the mod keeps the game picture it names (`rc2k_texture`).
@@ -446,24 +446,40 @@ Properties). Each is optional.
 | `rc2k_picture_results` | the small picture in the results rows | the base car's |
 | `rc2k_driver_eye`, `rc2k_interior_eye`, `rc2k_bonnet_eye`, `rc2k_bumper_eye` | a view's place, for a view without [its camera](#the-cameras) | the base car's (the bumper's: the game's) |
 | `rc2k_no_mud` | the car stays clean ([Mud](#mud)) | it gathers mud |
-| `rc2k_description`, `rc2k_figures` | set by the importer: the description and the `[spec]`, `[flags]` and `[sheet]` of the file the car came from. Used when the car's file is new, the description also when the file has none | none |
+| `rc2k_description`, `rc2k_figures`, `rc2k_texts` | the description, the `[spec]`, `[flags]` and `[sheet]`, and their words in each language: set by the importer and by [the form](#what-its-pages-say), so do not write in them here | none |
 
 - The exporter writes the `[sounds]` and `[pictures]` of the car's file from these. A file that is not in the mod's
   folder is **copied from beside the `.blend`** when it is at the same place there (`media/box_revs.wav` in a folder
   `media` next to it; an icon as `pictures/<name>.pcx`), and otherwise **left out with a warning** that names it.
   A file your mod has is never written over: to bring a changed one, copy it yourself or delete the mod's first. Making the files is up to you: their sizes and kinds are on
   [Car files](Car-files#new-cars). (`tools/test_assets/make_car_media.py` makes the Box Racer's; `make_car_slides.py` beside it renders its slideshow in Blender.)
-- A line of the description or a word of the `[sheet]` that is a key (`text:box.engine`,
-  [in the player's language](Car-files#in-the-players-language)) is looked for in the mod's `lang/` files. When no
-  language of the mod has it, it is copied from the files of a folder `lang` beside the `.blend`; when they have it
-  not either, the line is left out with a warning.
-- What the pages of the car choice say of its engine and measures is the [`[sheet]`](Car-files#what-its-pages-say-sheet) of the car's
-  file, written by hand too.
+- What the pages of the car choice say has [a form of its own](#what-its-pages-say).
 - How the car drives is not Blender's. Write its `[spec]` and `[flags]` in the car's file after the first export: the
   exporter keeps them ([below](#export)).
 - **What the car keeps from its base car**: the sounds, the figures of `[spec]` and `[flags]`, what the rev display
   shows, and the menu pages' pictures. Also, unless the model gives its own: the lights' places, the exhaust's place,
   the windscreen, the cameras and the icon.
+
+## What its pages say
+
+The car choice has four pages for a car: its description, its engine, its technical side and its dimensions. In
+Blender, click the car's collection in the outliner and open the **Collection** tab of the Properties editor. The form
+**Rally Championship: car pages** has a field for each line, word and figure. (It is in the 3D view's tab **Rally** too, as
+**Car pages**.)
+
+![The Collection tab with the form "Rally Championship: car pages": the language Portuguese, the seven lines of the Box Racer's description in their own fields, and under them the fields of the pages Engine and Technical](images/car-pages-form.png)
+
+- An empty field shows what the base car's page shows. An empty line of the description is an empty line, once another
+  line is written.
+- **Other languages**: the button **Write in other languages too** makes the words you have the English ones. Then choose
+  a language and write its words; a field with none shows the English in grey, which is what the game shows then. The languages are English, Portuguese,
+  French, German, Italian, Spanish, Dutch, Swedish, Danish, Norwegian and Finnish.
+- A field turns red when the game would refuse what it holds, and the exporter refuses it too, with the reason.
+- All of it is **only shown**. How the car drives is the [`[spec]`](Car-files#spec-the-cars-figures) of its file.
+
+The export writes the words and figures in the car's file, and those in several languages in the mod's `lang/` files
+([Car files](Car-files#in-the-players-language)). When the files are there already, it puts in them only what you
+changed in the form since the last export, so what you wrote in them by hand stays.
 
 ## Export
 

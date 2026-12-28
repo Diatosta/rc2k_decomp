@@ -89,8 +89,8 @@ names the car choice's pages, its slideshow, the service background and the resu
 2. Install Blender and the add-ons (see [Making a car](../../wiki/modding/Making-a-car.md)). Open
    `tools/blender/samples/rc2k_test_car.blend`, save it under your own name, change the car (keep the parts' names),
    and export it with File > Export > Rally Championship car into `mods/my_car/` as `cars/<id>.toml`. Its icon,
-   sounds, menu pictures and texts lie beside the `.blend`, in `media/`, `pictures/` and `lang/`: the exporter copies
-   those your mod lacks, so take the three folders along if you save the file somewhere else. Exported
+   sounds and menu pictures lie beside the `.blend`, in `media/` and `pictures/`: the exporter copies
+   those your mod lacks, so take the two folders along if you save the file somewhere else. Exported
    unchanged into this folder, the sample writes this mod's files as they are.
 3. `tools/test_assets/make_car.py` is how the sample was made, by script
    (`blender -b --factory-startup --python tools/test_assets/make_car.py -- mods/rc2k_test_car`): it saves the
