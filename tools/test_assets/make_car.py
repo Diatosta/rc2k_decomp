@@ -142,8 +142,8 @@ THE COLLECTION'S CUSTOM PROPERTIES (Properties editor > Collection > Custom Prop
   rc2k_icon, rc2k_icon_mask              the HUD icon's pictures (in assets.toml)
   rc2k_sound_revs, rc2k_sound_throttle, rc2k_sound_announcer   WAV files of the mod
   rc2k_picture_service, rc2k_pictures_pages, rc2k_picture_results  menu pictures of the mod
-The sounds and menu pictures are files of the mod's folder (media/), not of this file: the
-exporter checks they are there, so export into the mod's folder or a copy of it.
+The sounds and menu pictures are files of the mod's folder (media/), not of this file: in a mod
+without them the exporter names them and leaves them out, and the car has its base car's.
 
 Wiki: Making a car, Car files. This file was made by tools/test_assets/make_car.py.
 """

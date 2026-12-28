@@ -5,7 +5,7 @@
 # Windows with cargo-xwin (clang-cl and the Windows SDK it fetches), SDL's ready-made DLL
 # (`tools/fetch_sdl3.sh`); Linux with SDL built from source and linked in, so the program
 # needs only the C library. The films are decoded in Rust: no media library is built.
-# The mods are the same for every platform: the `mods` job builds them once and zips each
+# The mods are the same for every platform: the `mods` job builds them once and zips them
 # (`tools/mod_zips.sh`); the platforms' builds are made without them (`--no-mods`). The same job
 # makes the Blender extension for cars and asset packs (`tools/blender/build_extension.py`).
 # `third_party/` is cached by the SDL script's contents. Ubuntu 24.04, not
@@ -34,8 +34,8 @@ concurrency:
 
 jobs:
   mods:
-    # The repository's mods with their programs (WebAssembly), each in a zip of its own, and the
-    # Blender extension's zip.
+    # The repository's mods with their programs (WebAssembly), the connected rally and the Box Racer in
+    # a zip each and the samples in one, and the Blender extension's zip.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -51,7 +51,7 @@ jobs:
       - name: Build the programs
         run: tools/programs/build_mods.sh
 
-      - name: Zip each mod
+      - name: Zip the mods
         run: tools/mod_zips.sh dist/mods
 
       - name: Zip the Blender extension
@@ -467,7 +467,7 @@ jobs:
           pattern: rc2k-*
           path: builds
 
-      # Zips already: one for each mod, and the Blender extension's.
+      # Zips already: the mods' and the Blender extension's.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: mods-${{ github.sha }}

@@ -337,6 +337,21 @@ def car_toml(name, base, body, dented, hull, pictures, wheels, eyes, icon=None, 
     return (text + ("\n" + figures if figures else "")).lstrip("\n")
 
 
+def split_missing(folder, media, icons):
+    """What of the car's sounds and menu pictures (`media`, a file or a list of files by key) and of its icon and the
+    icon's mask (`icons`, names of pictures) is there in the mod's folder: (media, icons, the missing files). A list
+    with a file missing goes whole, and so do the icon and its mask; a picture of another mod is not looked for."""
+    kept, missing = {}, []
+    for key, value in media.items():
+        gone = [file for file in (value if isinstance(value, list) else [value])
+                if file and not os.path.exists(os.path.join(folder, file))]
+        missing += gone
+        kept[key] = None if gone else value
+    pictures = assets.ModFolder(folder)
+    gone = ["pictures/%s.pcx" % name for name in icons if name and "/" not in name and not pictures.picture_file(name)]
+    return kept, [None] * len(icons) if gone else list(icons), missing + gone
+
+
 def assets_text(old, car_id, models, pictures, extra_pictures=()):
     """`assets.toml` with the blocks of this car's assets (names beginning `<car_id>_`) replaced by the new ones, in
     the place of the first of them (at the end when there was none), the other blocks kept as they were."""
@@ -745,6 +760,16 @@ def _self_test():
         raise AssertionError("a hull under the floor is let through")
     except ValueError:
         pass
+    import tempfile
+    with tempfile.TemporaryDirectory() as folder:
+        os.makedirs(os.path.join(folder, "media"))
+        for name in ("a.wav", "p.png"):
+            open(os.path.join(folder, "media", name), "w").close()
+        media = {"revs": "media/a.wav", "throttle": "media/b.wav", "announcer": None, "pages": ["media/p.png", "media/q.png"]}
+        assert split_missing(folder, media, ["icon", "other/mask"]) == (
+            {"revs": "media/a.wav", "throttle": None, "announcer": None, "pages": None}, [None, None],
+            ["media/b.wav", "media/q.png", "pictures/icon.pcx"])
+        assert split_missing(folder, {}, ["other/icon", None]) == ({}, ["other/icon", None], [])
     assert group_of(3 | 5 << 24) == 5 and group_of(0xF9 << 24) == 25 and place_of(1000 | 2 << 24) == 1000 and role_name(19) == "group_19"
     assert len(GAME_CAR_NAME_TEXTS) == len(GAME_CARS) == 34 and game_car_names("/nonexistent")[5] == "Car 5"
     assert len(GAME_CARS) == 34 and game_car_roles(GAME_CARS[0])[31] == "wheel_rr"
@@ -1227,17 +1252,14 @@ if bpy:
             media["pages"] = [p.strip() for p in pages.split(",")] if pages else None
             if media["pages"] is not None and len(media["pages"]) != 4:
                 raise ValueError("rc2k_pictures_pages names %d pictures, the car choice has 4 pages" % len(media["pages"]))
-            for key, value in media.items():
-                for file in (value if isinstance(value, list) else [value]):
-                    if file and not os.path.exists(os.path.join(folder, file)):
-                        raise ValueError("the %s file %s is not in the mod's folder" % (key, file))
+            media, (icon, icon_mask), not_there = split_missing(
+                folder, media, [collection.get("rc2k_icon"), collection.get("rc2k_icon_mask")])
             if maps:
                 media["mud"] = "media/%s_mud.pcx" % car_id
                 path = os.path.join(folder, media["mud"])
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, "wb") as f:
                     f.write(assets.pcx_bytes(mud.FILE_SIDE, mud.FILE_SIDE, mud.file_rgb([maps.get(i) for i in images])))
-            icon, icon_mask = collection.get("rc2k_icon"), collection.get("rc2k_icon_mask")
             path = os.path.join(folder, "cars", *(stem + ".toml").split("/"))
             os.makedirs(os.path.dirname(path), exist_ok=True)
             description, figures = str(collection.get("rc2k_description", "")).splitlines(), collection.get("rc2k_figures", "")
@@ -1265,6 +1287,9 @@ if bpy:
                        if part not in exported] + (["hull (a box stands for it)"] if hull_obj is None else [])
             if missing:
                 self.report({"WARNING"}, "the car has no " + ", ".join(missing))
+            if not_there:
+                self.report({"WARNING"}, "not in the mod's folder, so the car has its base car's in their place: "
+                            + ", ".join(not_there))
             if left_out:
                 self.report({"WARNING"}, "%d of the car's pictures stay clean: the game puts mud on %d, and the muddiest "
                                          "are taken" % (left_out, mud.MAPS))

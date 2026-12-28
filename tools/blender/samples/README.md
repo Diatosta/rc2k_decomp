@@ -23,8 +23,8 @@ Scripting workspace's text editor.
 3. Make your mod (`rc2k --new-mod my_car` in the game's folder) and export into its folder. With nothing selected
    the exporters take the active collection's meshes.
 
-The car's sounds and menu pictures are files of the mod's folder (`media/`), not of the `.blend`: the exporter checks
-they are there, so export the sample car into `mods/rc2k_test_car/` or a copy of it.
+The car's sounds and menu pictures are files of the mod's folder (`media/`), not of the `.blend`: in a mod
+without them the exporter names them and leaves them out, and the car has its base car's.
 
 ## How they are made
 
