@@ -93,24 +93,31 @@ a time. A mod's own car is changed in its own file: naming your own mod here is 
 A number with a fraction may be written as a whole number (`grip_scale = 1`). A whole figure written with a fraction is
 refused. A list is a TOML array with exactly the number of figures named.
 
-| Field | Values | What it is |
+| Field | Values | What it does |
 | --- | --- | --- |
-| `drive_kind` | whole, 0 to 3 | the kind of drive: the game's cars have 0 or 1; no car of its own has 2 or 3, which the game reads |
-| `gear_count` | whole, 3 to 7 | the gears |
-| `grip_scale`, `side_grip_scale` | 0.1 to 4 | the factors on the driving and the sideways grip force |
-| `surface` | three, 0.1 to 4 | the figures that change the grip by surface kind |
-| `weights` | two, 0.01 to 100 | the two weight figures (times gravity) |
-| `whole_figures` | three, whole, 0 to 100000 | the three whole figures (the cars from number 23 on use them) |
-| `scratch_value`, `downforce` | 0 to 10 | the scratch figure and the downforce |
-| `gearbox_figures` | four, whole, 0 to 100000 | the four figures of the gearbox (the game holds each to at least 8) |
-| `engine_top` | whole, 1000 to 20000 | the engine's top speed in revolutions |
-| `over_top` | whole, 0 to 100000 | the figure divided by the top into the drive torque |
-| `torque_curve` | nine, 0 to 4 | the torque from idling up to the top |
-| `ride_height_handling_scale` | 0.1 to 4 | the factor on the handling the ride height gives |
-| `shift_points` | three, 0 to 4 | the shift-up point, and the two shift-down points (the game adds a tenth to each) |
+| `drive_kind` | 0 or 1 | the driven wheels: 0 the front ones, 1 all four |
+| `gear_count` | whole, 3 to 7 | the forward gears. Those between the first and the top one are evenly spaced |
+| `gearbox_figures` | four, whole, 0 to 100000 | the gears' top speeds, in **miles per hour**, by the gearing set in the service area: the first gear's and the top gear's with the shortest gearing, then the first's and the top's with the longest. A lower speed pulls harder. The game takes each as 8 at least |
+| `over_top` | whole, 0 to 100000 | the car's power: how hard it pulls. The game's rally cars have some 150 to 275, about their horsepower |
+| `engine_top` | whole, 1000 to 20000 | the highest revs, where a gear's top speed is reached. It changes the sound, the rev display and when the gears change, not how hard the car pulls |
+| `torque_curve` | nine, 0 to 4 | the engine's pull at 0, 1/8, 2/8 ... 8/8 of the highest revs, as a share of the power figure |
+| `shift_points` | three, 0 to 4 | the automatic gearbox's points, as shares of the highest revs: where it changes up; where it changes down; and where it changes down while the car brakes (the game adds a tenth to the last two) |
+| `grip_scale` | 0.1 to 4 | the grip in corners: how fast the car takes one before it runs wide |
+| `side_grip_scale` | 0.1 to 4 | how strongly the car is held against sliding sideways |
+| `surface` | three, 0.1 to 4 | the tyres' grip under power, under braking and in a slide |
+| `weights` | two, 0.01 to 100 | the strength of the handbrake, then of the brakes |
+| `ride_height_handling_scale` | 0.1 to 4 | how high the car stands on its springs |
+| `downforce` | 0 to 10 | what presses the car to the road besides its weight, the same at any speed |
+| `whole_figures` | three, whole, 0 to 100000 | the box the car is hit in, in millimetres from its middle: ahead, behind and to each side. Only for the cars from number 23 on and new cars made from them; the others share one box |
+| `scratch_value` | 0 to 10 | nothing: the game does not use it |
 
-[Car physics](Car-physics) says where each is used. The record's other words, which the game never reads, and the car's
-title cannot be changed. A spec key that is not in the table is refused.
+What a file does not give is the car's (a new car's: its `model`'s). The figures of the game's 34 cars are in
+`tools/blender/rc2k_cars.toml` of the game's source, to start from. The Blender
+plugin has [a form](Making-a-car#how-it-drives) with a field for each figure, the base car's shown where the car has none
+of its own. The car's title and the figures of its record the game never reads cannot be changed, and a key that is not
+in the table is refused.
+
+[Car physics](Car-physics) says how the game uses them.
 
 ## `[flags]`: how the car is treated
 

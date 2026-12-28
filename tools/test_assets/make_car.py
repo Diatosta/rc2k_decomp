@@ -52,7 +52,7 @@ WIPER_LENGTH, WIPER_RISE = 0.47, 0.02
 
 MOD_TOML = """id = "rc2k_test_car"
 name = "Box Racer"
-version = "1.5.1"
+version = "1.6.0"
 author = "rc2k"
 description = "text:description"
 game = ">= 0.1"
@@ -61,6 +61,20 @@ game = ">= 0.1"
 # Its lines on the car choice's description page (at most 7; some 36 characters fit beside the turning car): keys of the
 # mod's texts, which are written by hand in its folder `lang/`, a file for each language, and kept in the Blender file.
 DESCRIPTION = ["text:box.line_%d" % n for n in range(1, 8)]
+# How it drives: 150 horsepower and five short gears, so it keeps up at first and falls behind on fast roads; it
+# holds the road less than its base car, slides more easily and stands high. What it does not give is car 3's.
+SPEC = """[spec]
+gear_count = 5
+engine_top = 7000
+over_top = 150
+torque_curve = [0.45, 0.55, 0.7, 0.85, 0.95, 1.0, 1.0, 0.95, 0.85]
+gearbox_figures = [30, 88, 40, 116]
+grip_scale = 0.95
+side_grip_scale = 0.9
+weights = [1.3, 2.0]
+ride_height_handling_scale = 1.2
+
+"""
 # What its other three pages say. The lengths are the model's own; none of it is how the car drives.
 SHEET = """[sheet]
 capacity = 1078
@@ -179,9 +193,9 @@ THE COLLECTION'S CUSTOM PROPERTIES (Properties editor > Collection > Custom Prop
   rc2k_sound_revs, rc2k_sound_throttle, rc2k_sound_announcer   WAV files of the mod
   rc2k_picture_service, rc2k_pictures_pages, rc2k_picture_results  menu pictures of the mod
   rc2k_pictures_slides    the car choice's slideshow, as many pictures as you like (up to 100)
-  rc2k_description, rc2k_figures, rc2k_texts   what its pages in the car choice say, in six languages. Do not
-                          write in these: the form "Rally Championship: car pages", in the same Collection
-                          tab, has a field for each line, word and figure
+  rc2k_description, rc2k_figures, rc2k_texts   what its pages in the car choice say, in six languages, and how
+                          it drives. Do not write in these: the forms "Rally Championship: car pages" and
+                          "how it drives", in the same Collection tab, have a field for each line and figure
 The icon, the sounds and the menu pictures are files, not part of this one: they lie beside it, in
 media/ and pictures/. Exporting copies the ones your mod lacks into it. If you save this file somewhere
 else, take the two folders along, or the car has its base car's sounds and pictures.
@@ -680,7 +694,7 @@ def main():
     # named by the collection's properties for the exporter.
     run_script("make_car_media.py", folder)
     collection["rc2k_description"] = "\n".join(DESCRIPTION)
-    collection["rc2k_figures"] = SHEET
+    collection["rc2k_figures"] = SPEC + SHEET
     exporter.pages.keep_texts(collection, os.path.join(HERE, "..", "..", "mods", CAR_ID))
     # The driver's eye in the right seat, and the interior view's behind the seats' middle. Neither inside the glass:
     # glass drawn around the eye covers the whole view. The dashboard is far enough from both to be drawn (what is

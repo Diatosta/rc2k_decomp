@@ -454,8 +454,8 @@ Properties). Each is optional.
   A file your mod has is never written over: to bring a changed one, copy it yourself or delete the mod's first. Making the files is up to you: their sizes and kinds are on
   [Car files](Car-files#new-cars). (`tools/test_assets/make_car_media.py` makes the Box Racer's; `make_car_slides.py` beside it renders its slideshow in Blender.)
 - What the pages of the car choice say has [a form of its own](#what-its-pages-say).
-- How the car drives is not Blender's. Write its `[spec]` and `[flags]` in the car's file after the first export: the
-  exporter keeps them ([below](#export)).
+- How the car drives has [a form](#how-it-drives). Its `[flags]` are written by hand in the car's file after the first
+  export: the exporter keeps them ([below](#export)).
 - **What the car keeps from its base car**: the sounds, the figures of `[spec]` and `[flags]`, what the rev display
   shows, and the menu pages' pictures. Also, unless the model gives its own: the lights' places, the exhaust's place,
   the windscreen, the cameras and the icon.
@@ -475,11 +475,32 @@ Blender, click the car's collection in the outliner and open the **Collection** 
   a language and write its words; a field with none shows the English in grey, which is what the game shows then. The languages are English, Portuguese,
   French, German, Italian, Spanish, Dutch, Swedish, Danish, Norwegian and Finnish.
 - A field turns red when the game would refuse what it holds, and the exporter refuses it too, with the reason.
-- All of it is **only shown**. How the car drives is the [`[spec]`](Car-files#spec-the-cars-figures) of its file.
+- All of it is **only shown**. How the car drives has [a form of its own](#how-it-drives).
 
 The export writes the words and figures in the car's file, and those in several languages in the mod's `lang/` files
 ([Car files](Car-files#in-the-players-language)). When the files are there already, it puts in them only what you
 changed in the form since the last export, so what you wrote in them by hand stays.
+
+## How it drives
+
+Under that form, in the same tab, is **Rally Championship: how it drives** (in the 3D view's tab **Rally** it is **How it
+drives**): the car's power, revs and torque, its gears, its grip and brakes, its ride height and downforce.
+
+![The form "Rally Championship: how it drives" of the Box Racer: the parts Engine, Gears, Grip and brakes and Body, each field with its figure, and an arrow beside those that are the car's own](images/car-drive-form.png)
+
+- Each field shows what the car has. One the car does not give is its **base car's**, named at the top.
+- An **arrow** beside a field says that the figure is the car's own. Click it to take the base car's again.
+- Hold the mouse over a field to read what it does. The whole list is on [Car files](Car-files#spec-the-cars-figures).
+- Start from the base car nearest to yours, change a few figures and drive: the power (`Power`), the gears' top speeds
+  and the grip are felt the most.
+- The speeds are in miles per hour: 100 is 161 km/h.
+
+The export writes them in the `[spec]` of the car's file, as it does the pages' words: only what you changed since the last
+export, in a file that is there. They go along too when you export the model
+[in place of a car that is there](#in-place-of-a-car-that-is-there).
+
+**A change to how a car drives makes it another car** for its replays, saved games and records: the game asks before it
+plays an old replay with it. So settle the figures before you give the car away.
 
 ## Export
 

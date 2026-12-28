@@ -194,7 +194,7 @@ const SPEC_FIELDS: [Field; 15] = [
         name: "drive_kind",
         first: 0,
         count: 1,
-        range: Range::Whole(0, 3),
+        range: Range::Whole(0, 1),
     },
     Field {
         name: "gear_count",
@@ -1312,8 +1312,8 @@ mod tests {
         assert!(reason("07", "[spec]\nspeed = 5\n").contains("spec.speed is not a field"));
         assert!(reason("07", "[stats]\nx = 1\n").contains("07.toml"));
         assert!(
-            reason("07", "[spec]\ndrive_kind = 4\n")
-                .contains("spec.drive_kind: 4 is not between 0 and 3")
+            reason("07", "[spec]\ndrive_kind = 2\n")
+                .contains("spec.drive_kind: 2 is not between 0 and 1")
         );
         assert!(reason("07", "[spec]\ngear_count = 2\n").contains("between 3 and 7"));
         assert!(reason("07", "[spec]\nengine_top = 20001\n").contains("between 1000 and 20000"));
@@ -1377,6 +1377,46 @@ mod tests {
             cars_with_new(&[], &many)
                 .unwrap_err()
                 .contains("room for 14")
+        );
+    }
+
+    /// The Blender add-on's form shows a base car's figures from a list of its own.
+    #[test]
+    fn the_blender_add_ons_list_of_the_cars_figures_is_the_games() {
+        let mut list = "# The driving figures of the game's 34 cars, in their order, for the form \"How it drives\" (rc2k_drive.py).\n\
+                        # A test of rc2k_core (car_def) writes this file when RC2K_WRITE_CARS is set, and else compares it.\n"
+            .to_owned();
+        for car in original_cars() {
+            let title = String::from_utf8_lossy(&car.name[3..])
+                .trim_end()
+                .to_owned();
+            list += &format!("\n[[car]]\nname = \"{title}\"\n");
+            for field in &SPEC_FIELDS {
+                let figures: Vec<String> = car.spec[field.first..field.first + field.count]
+                    .iter()
+                    .map(|&word| match field.range {
+                        Range::Whole(..) => word.to_string(),
+                        Range::Float(..) => f32::from_bits(word).to_string(),
+                    })
+                    .collect();
+                list += &match figures.as_slice() {
+                    [one] => format!("{} = {one}\n", field.name),
+                    all => format!("{} = [{}]\n", field.name, all.join(", ")),
+                };
+            }
+        }
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tools/blender/rc2k_cars.toml"
+        );
+        if std::env::var_os("RC2K_WRITE_CARS").is_some() {
+            std::fs::write(path, &list).unwrap();
+        }
+        // A checkout on Windows may have the lines ended its way.
+        let kept = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+        assert!(
+            kept == list,
+            "{path} differs: run this test with RC2K_WRITE_CARS=1"
         );
     }
 

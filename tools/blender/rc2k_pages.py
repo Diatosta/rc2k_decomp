@@ -4,7 +4,7 @@ its `[sheet]`, each a field of a form (`rc2k_panel`), in each of the mod's langu
 They are kept in custom properties of the car's collection: `rc2k_description` (the description's lines),
 `rc2k_figures` (the text of the file's `[spec]`, `[flags]` and `[sheet]`), and `rc2k_texts` (the texts of the keys
 `text:<key>` among them, by language). A field is named `line.<n>` or `sheet.<key>`. What the form changed is noted in
-`rc2k_changed` until the next export, which puts just that into a file that is there already: what was changed by hand in
+`rc2k_changed` (with those of `rc2k_drive`, as `spec.<name>`) until the next export, which puts just that into a file that is there already: what was changed by hand in
 the file and not in the form stays."""
 
 import json
@@ -51,10 +51,23 @@ def toml_value(value):
     return json.dumps(value, ensure_ascii=False) if isinstance(value, str) else str(value)
 
 
+def last_line(lines, n):
+    """The line the entry that begins on line `n` ends on: a list may go over several."""
+    depth = 0
+    for end in range(n, len(lines)):
+        bare = re.sub(r"""\"(?:[^\"\\]|\\.)*\"|'[^']*'|#.*""", "", lines[end])
+        depth += bare.count("[") - bare.count("]")
+        if depth <= 0:
+            return end
+    return n
+
+
 def with_entry(text, name, value):
     """The TOML `text` with the entry `name` (`table.key`) set to `value` (None: taken out), all else as it is written."""
-    lines, table, ends = text.splitlines(), "", {}
+    lines, table, ends, end = text.splitlines(), "", {}, -1
     for n, line in enumerate(lines):
+        if n <= end:
+            continue
         bare = line.strip()
         if bare.startswith("["):
             table = bare.split("]")[0].strip("[ ")
@@ -63,19 +76,19 @@ def with_entry(text, name, value):
         entry = ENTRY.match(line) if bare and not bare.startswith("#") else None
         if entry is None:
             continue
-        ends[table] = n
+        ends[table] = end = last_line(lines, n)
         if (table + "." if table else "") + entry.group(2).strip('"') == name:
             if value is None:
-                del lines[n]
+                del lines[n:end + 1]
             else:
-                lines[n] = entry.group(1) + toml_value(value) + (entry.group(4) or "")
+                lines[n:end + 1] = [entry.group(1) + toml_value(value) + (entry.group(4) or "" if end == n else "")]
             return "".join(line + "\n" for line in lines)
     if value is None:
         return text
     table, _, key = name.rpartition(".")
     if table in ends:
         lines.insert(ends[table] + 1, "%s = %s" % (key, toml_value(value)))
-    elif table == "sheet" or not text.strip():
+    elif table in ("sheet", "spec") or not text.strip():
         lines += ([""] if text.strip() else []) + (["[%s]" % table] if table else []) + ["%s = %s" % (key, toml_value(value))]
     else:
         # A whole key before every table: right whatever way the file writes its other keys.
@@ -293,7 +306,18 @@ def merged(props, description, figures):
     for field in props.get(CHANGED, "").splitlines():
         if field in FIELDS:
             description, figures = with_field(description, figures, field, raw(props, field))
+        elif field.startswith("spec."):
+            own = read(str(props.get(FIGURES, ""))).get("spec", {}).get(field[len("spec."):])
+            figures = with_entry(figures, field, own)
     return description, figures
+
+
+def exported(props, new_car):
+    """Forgets the changes the export wrote: of a car that changes one that is there, only how it drives."""
+    left = [] if new_car else [line for line in props.get(CHANGED, "").splitlines() if not line.startswith("spec.")]
+    props.pop(CHANGED, None)
+    if left:
+        props[CHANGED] = "\n".join(left)
 
 
 def write_texts(props, folder, words):

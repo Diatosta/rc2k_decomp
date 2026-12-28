@@ -5,7 +5,7 @@ keep the game folder the imports of the game's cars, models and stages start fro
 
 import bpy
 
-from . import rc2k_assets, rc2k_car, rc2k_mud, rc2k_pages, rc2k_panel, rc2k_surface
+from . import rc2k_assets, rc2k_car, rc2k_drive, rc2k_mud, rc2k_pages, rc2k_panel, rc2k_surface
 
 
 class RallyChampionshipPreferences(bpy.types.AddonPreferences):
@@ -27,11 +27,13 @@ def register():
     rc2k_mud.register()
     rc2k_surface.register()
     rc2k_pages.register()
+    rc2k_drive.register()
     rc2k_panel.register()
 
 
 def unregister():
     rc2k_panel.unregister()
+    rc2k_drive.unregister()
     rc2k_pages.unregister()
     rc2k_surface.unregister()
     rc2k_mud.unregister()

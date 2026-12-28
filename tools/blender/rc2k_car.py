@@ -54,8 +54,8 @@ pictures, separated by commas) and `rc2k_picture_results` (the small picture of 
 "Car files". The add-on names them in the car's file. One the mod's folder lacks is copied into it when it lies at the
 same place beside the Blender file (`media/engine.wav` in a folder `media` there; an icon as `pictures/<name>.pcx`);
 the files themselves are made elsewhere. The car's figures and the lines of its description lie in the
-collection too (`rc2k_figures`, `rc2k_description`, `rc2k_texts`), where the importer puts them and the form "Car pages"
-changes what the pages say (`rc2k_pages`). A file that is there keeps its own, but for what the form changed since the last
+collection too (`rc2k_figures`, `rc2k_description`, `rc2k_texts`), where the importer puts them. The form "Car pages"
+changes what the pages say (`rc2k_pages`), and "How it drives" the `[spec]` (`rc2k_drive`). A file that is there keeps its own, but for what the form changed since the last
 export.
 """
 
@@ -74,6 +74,7 @@ if __package__:
     from . import rc2k_looks as looks  # noqa: E402
     from . import rc2k_mud as mud  # noqa: E402
     from . import rc2k_pages as pages  # noqa: E402
+    from . import rc2k_drive as drive  # noqa: E402
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, HERE)
@@ -82,8 +83,9 @@ else:
         import rc2k_looks as looks  # noqa: E402
         import rc2k_mud as mud  # noqa: E402
         import rc2k_pages as pages  # noqa: E402
+        import rc2k_drive as drive  # noqa: E402
     except ImportError as why:
-        raise ImportError("rc2k_car.py needs rc2k_assets.py, rc2k_looks.py, rc2k_mud.py and rc2k_pages.py beside it") from why
+        raise ImportError("rc2k_car.py needs rc2k_assets.py, rc2k_looks.py, rc2k_mud.py, rc2k_pages.py and rc2k_drive.py beside it") from why
 
 ROLES = [
     "body", "interior", "windows", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "front_bumper", "bonnet",
@@ -861,6 +863,7 @@ def _self_test():
     looks.self_test()
     mud.self_test()
     pages.self_test()
+    drive.self_test()
     assets_test = getattr(assets, "tomllib", None)
     here = os.path.join(HERE, "..", "..", "mods", "rc2k_test_car")
     if assets_test is not None and os.path.isdir(here):
@@ -1339,8 +1342,7 @@ if bpy:
                 f.write(car_toml(name if is_new_car(stem) else None, int(collection.get("rc2k_base", 3)),
                                  "%s_body" % car_id, "%s_dent" % car_id if dent else None, "%s_hull" % car_id, used,
                                  wheels, eyes, icon, icon_mask, media, lights, description, figures, exhaust, windscreen))
-            if is_new_car(stem):
-                collection.pop(pages.CHANGED, None)
+            pages.exported(collection, is_new_car(stem))
             path = os.path.join(folder, "assets.toml")
             old = open(path).read() if os.path.exists(path) else ""
             with open(path, "w") as f:
