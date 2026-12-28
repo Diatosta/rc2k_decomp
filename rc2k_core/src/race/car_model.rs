@@ -29,6 +29,9 @@
 //! head = [0.55, 0.62, 1.9]       # also spot_1, spot_2, spot_3, brake, brake_middle, tail, reverse, fog
 //! ```
 //!
+//! Also optional: `exhaust = [x, y, z]` in `[model]`, where the exhaust's smoke and flames come out
+//! (metres as above), and `[model.windscreen]` (`car_windscreen`).
+//!
 //! The parts of the car are told by the group of the faces (the low five bits of a face's byte +7),
 //! in one numbering for every model (`Role`). A face names its picture by place 0 to 7 in the car's
 //! `pictures` (or a picture of the game by its number, 1000 and up); the game puts the numbers in when
@@ -37,6 +40,7 @@
 //! A face may be one look of a thing that changes on the car (its race number, a lamp, a cracked
 //! window): its variant says which thing, its look when it is drawn (`looks_of`).
 
+use super::car_windscreen::{RawWindscreen, Windscreen};
 use serde::Deserialize;
 
 /// The pictures a car has.
@@ -93,10 +97,19 @@ pub enum Role {
     Lamps,
     MirrorA,
     MirrorB,
+    /// The wipers as the outside views show them.
+    WiperRight,
+    WiperLeft,
+    /// The wipers as the driver's and the interior view show them, in place of the other two: in the rain
+    /// and the snow they sweep the windscreen.
+    InsideWiperA,
+    InsideWiperB,
+    /// What only the views from outside and from the bonnet show: from the seats it would be in the way.
+    Outside,
 }
 
 impl Role {
-    pub const ALL: [Role; 14] = [
+    pub const ALL: [Role; 19] = [
         Role::Body,
         Role::Interior,
         Role::Windows,
@@ -111,6 +124,11 @@ impl Role {
         Role::Lamps,
         Role::MirrorA,
         Role::MirrorB,
+        Role::WiperRight,
+        Role::WiperLeft,
+        Role::InsideWiperA,
+        Role::InsideWiperB,
+        Role::Outside,
     ];
 
     /// The group number of the role's faces: the role's place in `ALL`.
@@ -135,6 +153,11 @@ impl Role {
             Role::Lamps => "lamps",
             Role::MirrorA => "mirror_a",
             Role::MirrorB => "mirror_b",
+            Role::WiperRight => "wiper_right",
+            Role::WiperLeft => "wiper_left",
+            Role::InsideWiperA => "inside_wiper_a",
+            Role::InsideWiperB => "inside_wiper_b",
+            Role::Outside => "outside",
         }
     }
 
@@ -176,6 +199,8 @@ pub(crate) struct RawModel {
     #[serde(default)]
     views: Views,
     lights: Option<RawLights>,
+    exhaust: Option<[f64; 3]>,
+    windscreen: Option<RawWindscreen>,
 }
 
 #[derive(Default, Deserialize)]
@@ -241,13 +266,17 @@ pub struct ModelSpec {
     pub bumper_eye_mm: Option<[i32; 3]>,
     /// The lights' places, all 0 for a light the car does not have; `None`: the base car's lights.
     pub lights_mm: Option<[[i32; 3]; LIGHTS]>,
+    /// Where the exhaust ends; `None`: at the base car's.
+    pub exhaust_mm: Option<[i32; 3]>,
+    /// The windscreen; `None`: the base car's.
+    pub windscreen: Option<Windscreen>,
 }
 
-fn millimetres(metres: f64) -> i32 {
+pub(super) fn millimetres(metres: f64) -> i32 {
     (metres * 1000.0).round() as i32
 }
 
-fn finite_in(name: &str, value: f64, low: f64, high: f64) -> Result<(), String> {
+pub(super) fn finite_in(name: &str, value: f64, low: f64, high: f64) -> Result<(), String> {
     if value.is_finite() && (low..=high).contains(&value) {
         Ok(())
     } else {
@@ -283,6 +312,10 @@ impl ModelSpec {
         for v in lights.iter().flatten().flatten().flatten() {
             finite_in("model.lights", *v, -5.0, 5.0)?;
         }
+        for v in raw.exhaust.iter().flatten() {
+            finite_in("model.exhaust", *v, -5.0, 5.0)?;
+        }
+        let windscreen = raw.windscreen.map(Windscreen::from_raw).transpose()?;
         for name in [Some(&raw.body), raw.dented.as_ref(), Some(&raw.hull)]
             .into_iter()
             .flatten()
@@ -306,6 +339,8 @@ impl ModelSpec {
             bonnet_eye_mm: eye(raw.views.bonnet_eye),
             bumper_eye_mm: eye(raw.views.bumper_eye),
             lights_mm: lights.map(|l| l.map(|place| eye(place).unwrap_or_default())),
+            exhaust_mm: eye(raw.exhaust),
+            windscreen,
         })
     }
 
@@ -347,6 +382,10 @@ pub struct OwnModel {
     pub bumper_eye: Option<[u32; 3]>,
     /// The lights' places as a light record has them (16.16), where the car gives them.
     pub lights: Option<[[u32; 3]; LIGHTS]>,
+    /// Where the exhaust ends (millimetres: to the right, above the ground, ahead), where the car gives it.
+    pub exhaust_mm: Option<[i32; 3]>,
+    /// The windscreen, where the car gives it.
+    pub windscreen: Option<Windscreen>,
     /// The place of the car's record among the models' records (`car_def::cars_with_new` sets it).
     pub record: u32,
 }
@@ -369,6 +408,8 @@ impl OwnModel {
             bonnet_eye: eye(spec.bonnet_eye_mm),
             bumper_eye: eye(spec.bumper_eye_mm),
             lights,
+            exhaust_mm: spec.exhaust_mm,
+            windscreen: spec.windscreen,
             record: 0,
         }
     }
@@ -415,8 +456,8 @@ pub enum GroupWord {
 /// How many words a light record's groups are.
 pub const GROUP_WORDS: usize = GroupWord::BonnetGroups as usize + 1;
 
-/// The group words of a light record for the standard numbering (`Role::group`): no wipers, the far
-/// groups all but the interior.
+/// The group words of a light record for the standard numbering (`Role::group`): the far groups all but
+/// the interior.
 pub fn group_words() -> [u32; GROUP_WORDS] {
     let bit = |roles: &[Role]| roles.iter().fold(0u32, |m, r| m | 1 << r.group());
     let mut words = [NO_GROUP; GROUP_WORDS];
@@ -433,14 +474,26 @@ pub fn group_words() -> [u32; GROUP_WORDS] {
         (GroupWord::FrontBumper, Role::FrontBumper),
         (GroupWord::RearBumper, Role::RearBumper),
         (GroupWord::Spoiler, Role::Spoiler),
+        (GroupWord::WiperRight, Role::WiperRight),
+        (GroupWord::WiperLeft, Role::WiperLeft),
+        (GroupWord::InsideWiperA, Role::InsideWiperA),
+        (GroupWord::InsideWiperB, Role::InsideWiperB),
     ] {
         words[word as usize] = role.group();
     }
     let every_group = (0..=LAST_GROUP).fold(0u32, |m, n| m | 1 << n);
-    words[GroupWord::FarGroups as usize] = every_group & !bit(&[Role::Interior]);
-    words[GroupWord::InsideGroups as usize] =
-        bit(&[Role::Body, Role::Interior, Role::MirrorA, Role::MirrorB]);
-    words[GroupWord::BonnetGroups as usize] = bit(&[Role::Body, Role::Bonnet]);
+    words[GroupWord::FarGroups as usize] =
+        every_group & !bit(&[Role::Interior, Role::InsideWiperA, Role::InsideWiperB]);
+    words[GroupWord::InsideGroups as usize] = bit(&[
+        Role::Body,
+        Role::Interior,
+        Role::Bonnet,
+        Role::MirrorA,
+        Role::MirrorB,
+        Role::InsideWiperA,
+        Role::InsideWiperB,
+    ]);
+    words[GroupWord::BonnetGroups as usize] = bit(&[Role::Body, Role::Bonnet, Role::Outside]);
     words
 }
 
@@ -794,11 +847,16 @@ mod tests {
             words[GroupWord::FrontBumper as usize],
             Role::FrontBumper.group()
         );
-        // No wiper groups; the bonnet view shows the body and the bonnet.
-        assert_eq!(words[6..10], [NO_GROUP; 4]);
-        assert_eq!(words[18], 1 | 1 << 8);
-        // Far away the interior is left out, the rest of the 31 groups stays.
-        assert_eq!(words[16], 0x7FFF_FFFF & !2);
+        // The wipers; the bonnet view shows the body and the bonnet.
+        assert_eq!(words[6..10], [14, 15, 16, 17]);
+        assert_eq!(words[18], 1 | 1 << 8 | 1 << Role::Outside.group());
+        // Far away what is inside is left out, the rest of the 31 groups stays.
+        assert_eq!(words[16], 0x7FFF_FFFF & !(2 | 3 << 16));
+        // From inside, the inside wipers and not the outside ones.
+        assert_eq!(words[17] >> 14 & 0xF, 0b1100);
+        // The seats look over the bonnet; what is outside only is not in their view.
+        assert_eq!(words[17] >> Role::Bonnet.group() & 1, 1);
+        assert_eq!(words[17] >> Role::Outside.group() & 1, 0);
     }
 
     /// `body` with its first face made look `look` of variant `variant`.
@@ -871,6 +929,24 @@ mod tests {
         assert_eq!((model.driver_eye, model.interior_eye), (None, None));
         let why = own("bumper_eye = [0.0, 0.75, 6.0]\n").unwrap_err();
         assert!(why.contains("model.views.bumper_eye"), "{why}");
+    }
+
+    #[test]
+    fn a_model_places_its_exhaust_and_its_windscreen_or_has_its_base_cars() {
+        let own = |more: &str| {
+            let text = SPEC.replace("[wheels]", &format!("{more}\n[wheels]"));
+            ModelSpec::from_raw(toml::from_str(&text).unwrap())
+                .map(|spec| OwnModel::new(&spec, [0; 3], [0; PICTURES]))
+        };
+        let plain = own("").unwrap();
+        assert_eq!((plain.exhaust_mm, plain.windscreen), (None, None));
+        let model = own("exhaust = [-0.5, 0.25, -2.0]").unwrap();
+        assert_eq!(model.exhaust_mm, Some([-500, 250, -2000]));
+        let why = own("exhaust = [-0.5, 0.25, -7.0]").unwrap_err();
+        assert!(why.contains("model.exhaust"), "{why}");
+        let glass = "windscreen = { top = [0.5, 1.2, 0.2], bottom = [0.6, 0.9, 0.8] }";
+        let windscreen = own(glass).unwrap().windscreen.unwrap();
+        assert_eq!(windscreen.top, [500, 1200, 200]);
     }
 
     #[test]

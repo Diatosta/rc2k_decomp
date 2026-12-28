@@ -212,19 +212,20 @@ pub fn media_path(number: u32, slot: Slot) -> Option<Vec<u8>> {
     Some(key.replace('/', "\\").into_bytes())
 }
 
+/// The model of its own of car `number`, if it has one.
+pub fn own_model_of(number: u32) -> Option<rc2k_core::race::car_model::OwnModel> {
+    active().cars.get(number as usize)?.own
+}
+
 /// The place of the own light record of car `number`, for a car with a model of its own.
 pub fn own_record_of(number: u32) -> Option<u32> {
-    active()
-        .cars
-        .get(number as usize)?
-        .own
-        .map(|own| own.record)
+    own_model_of(number).map(|own| own.record)
 }
 
 /// The eye of the bumper or the bonnet view (16.16, the height above the ground) of car `number`,
 /// where its own model gives it.
 pub fn own_outside_eye(number: u32, view: OutsideView) -> Option<[u32; 3]> {
-    let own = active().cars.get(number as usize)?.own?;
+    let own = own_model_of(number)?;
     match view {
         OutsideView::Bumper => own.bumper_eye,
         OutsideView::Bonnet => own.bonnet_eye,
@@ -233,9 +234,14 @@ pub fn own_outside_eye(number: u32, view: OutsideView) -> Option<[u32; 3]> {
 
 /// Whether car `number` gives its lights' places itself (else it has its model's).
 pub fn has_own_lights(number: u32) -> bool {
+    own_model_of(number).is_some_and(|own| own.lights.is_some())
+}
+
+/// Whether hits take parts off car `number` (`rc2k_core::physics::parts::parts_come_off`).
+pub fn loses_parts(number: u32) -> bool {
     let car = active().cars.get(number as usize);
-    car.and_then(|car| car.own)
-        .is_some_and(|own| own.lights.is_some())
+    let own_parts_shown = car.is_some_and(|car| car.own.is_some() && car.kinds.shows_parts != 0);
+    rc2k_core::physics::parts::parts_come_off(model_of(number), own_parts_shown)
 }
 
 /// How many cars are in force.

@@ -174,7 +174,7 @@ pub fn cars_particles(effects: &Effects) -> Result<(), Refused> {
         } else {
             emit_car_particles(effects, car)?;
         }
-        emit_exhaust_smoke::emit_exhaust_smoke(paths, particles, ring, car, effects)?;
+        emit_exhaust_smoke::emit_exhaust_smoke(particles, ring, car, effects)?;
         emit_twin_particle_first::emit_twin_particle_first(effects, car)?;
         emit_twin_particle_second::emit_twin_particle_second(effects, car)?;
     }

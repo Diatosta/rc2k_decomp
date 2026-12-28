@@ -1,4 +1,4 @@
-//! For cars of kind (`car_kind`) below 0x17, four parts in turn (`physics::car_word_bits` bits
+//! For the cars whose parts come off (`parts_come_off`), four parts in turn (`physics::car_word_bits` bits
 //! 5, 9, 0xE, 0x19 of the car flags; their timers from `wheel_hit_damage`): the first whose bit
 //! is set and timer not below 100 loses its part when its bit of `parts_present` (5, 6, 7, 8)
 //! is still set (`physics::fill_slot_on_bit`, the timer 256) and it ends there; a bit of
@@ -45,8 +45,7 @@ pub(super) fn drop_hit_parts(
     car: &mut Car,
     reads: &crate::scene::physics_reads::PhysicsReads<'_>,
 ) -> Result<(), Refused> {
-    // By the car's model: a new car loses its parts as the car it is made from does.
-    if crate::race::active_cars::model_of(car.car_kind) >= 0x17 {
+    if !crate::race::active_cars::loses_parts(car.car_kind) {
         return Ok(());
     }
     #[cfg(feature = "remote")]

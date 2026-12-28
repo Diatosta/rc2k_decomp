@@ -123,7 +123,7 @@ pub fn run_frame(
         set_render_state(part, 2, 0x14);
         flare_frame::flare_frame(view.engine_tables, buffer, paths, scene, effects)?;
         set_render_state(part, 1, 3);
-        draw_mark_slots::draw_mark_slots(buffer, race, paths, scene, effects, view)?;
+        draw_mark_slots::draw_mark_slots(buffer, race, scene, effects, view)?;
         run_particles::run_particles(
             buffer,
             &race.frame,

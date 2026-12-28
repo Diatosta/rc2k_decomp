@@ -1,12 +1,8 @@
 //! The splines' tables and variables.
 
-/// The car models' tables and the splines' head: the points and looks by car model
-/// (`effects::emit_exhaust_smoke`, `effects::draw_mark_slots`, `effects::cars_particles`), then the
+/// The car models' table and the splines' head: the looks by car model (`effects::cars_particles`), then the
 /// spline variables the looks table runs into (two dwords past it are read) and the spline file.
 pub struct SplineHead {
-    /// Three floats by car model (34 models), a mark slot's point is an index into it (12 bytes
-    /// each).
-    pub points: [f32; 102],
     /// The looks by the car's model (two dwords 8 bytes apart, 33 pairs; models 32 and 33 read past
     /// the end: `found`, `wave`).
     pub looks: [u32; 66],
@@ -30,18 +26,6 @@ impl SplineHead {
     /// The values the game starts with.
     pub const fn new() -> Self {
         SplineHead {
-            points: [
-                2070.1, 265.6, -572.5, 2055.2, 271.4, -453.4, 2167.5, 229.9, -463.5, 2232.2, 265.9,
-                472.5, 2204.0, 275.5, 427.5, 2012.3, 182.2, -486.1, 2132.9, 296.0, 476.5, 2384.4,
-                236.3, -547.2, 2184.4, 173.5, -411.8, 2200.1, 252.0, 396.1, 2444.9, 259.8, -458.9,
-                2019.6, 240.2, -513.8, 2128.0, 232.8, 476.5, 1874.5, 244.1, 392.2, 2037.8, 203.6,
-                -538.7, 2243.2, 263.7, -538.6, 2343.1, 319.1, -501.5, 2135.3, 220.0, -414.0,
-                1947.3, 340.3, -548.3, 2029.5, 220.0, -454.1, 2238.6, 299.3, -264.7, 2024.5, 224.5,
-                405.7, 2365.3, 236.1, -542.2, 1850.0, 350.0, -400.0, 2060.0, 280.0, 480.0, 2120.0,
-                260.0, -520.0, 1120.0, 180.0, 0.0, 1120.0, 1120.0, 0.0, 950.0, 1600.0, -300.0,
-                800.0, 1000.0, -300.0, 2500.0, 250.0, 0.0, 1450.0, 2800.0, -0.0, 1450.0, 2800.0,
-                -0.0, 1929.0, 307.0, -174.0,
-            ],
             looks: [
                 0xD800, 0x14000, 0xD800, 0x14000, 0xD800, 0x14000, 0xD800, 0x14000, 0xD800,
                 0x14000, 0xD800, 0x14000, 0xD800, 0x14000, 0xD800, 0x14000, 0xD800, 0x14000,

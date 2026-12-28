@@ -6,7 +6,7 @@ each writes its mod's files exactly as they are in `mods/`.
 
 | File | What it is | Export it with | Into |
 | --- | --- | --- | --- |
-| `rc2k_test_car.blend` | Box Racer, a made-up boxy car: every part as a mesh named by its role, the wheels on their axles, the hull (drawn as wire), the `dent` shape key, the race number, plate, lamps, blurred rims, rev display and window cracks, the lights as empties, packed pictures, and the car's custom properties on its collection | File > Export > Rally Championship car, as `cars/rc2k_test_car.toml` | `mods/rc2k_test_car/` |
+| `rc2k_test_car.blend` | Box Racer, a made-up boxy car: every part as a mesh named by its role, the wheels on their axles, the hull (drawn as wire), the `dent` shape key, the race number, plate, lamps, blurred rims, rev display and window cracks, the wipers, the rain area of the windscreen, the lights and the exhaust as empties, packed pictures, and the car's custom properties on its collection | File > Export > Rally Championship car, as `cars/rc2k_test_car.toml` | `mods/rc2k_test_car/` |
 | `rc2k_test_pack.blend` | A crate, a traffic cone and a sign board on a post, each a mesh with the custom properties of what a car's touch does, and three packed pictures (one says its surface is gravel) | File > Export > Rally Championship asset pack, as `assets.toml` | `mods/rc2k_test_pack/` |
 
 Each file has a Text block, `README`, that says what every part is, its name rule and the custom properties. It is

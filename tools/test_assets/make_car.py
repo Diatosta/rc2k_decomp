@@ -1,7 +1,7 @@
 """Makes the test car mod `rc2k_test_car` and its Blender file: a clearly made-up boxy car (body, cabin, windows, four
 wheels, bumpers, bonnet, spoiler, lamps, mirrors, a hull and a dented shape; the race number and the rally's plate on
-the doors, lamps that light, wheels that blur, glass that cracks, a rev display and the lights' places), from nothing
-but this script:
+the doors, lamps that light, wheels that blur, glass that cracks, a rev display, wipers and the places of the lights, the exhaust
+and the rain on the windscreen), from nothing but this script:
 
     blender -b --factory-startup --python tools/test_assets/make_car.py -- <folder>/rc2k_test_car [<file>.blend]
 
@@ -34,10 +34,16 @@ WHEEL_CORNERS, WHEEL_RADIUS, WHEEL_WIDTH = 12, 0.3, 0.22
 OFF, OFF_TWICE = 0.006, 0.012
 # The game's picture of a cracked window.
 GAME_CRACKS = 1826
+# A dark stripe of the picture "tyre", as a cell of it.
+BLACK = (20, 20, 28, 28)
+# How much of the sky the paint reflects: as the game's own cars' does.
+PAINT_SHINE = 3
+# The wipers' length, and how much higher the free end lies than the one they turn on.
+WIPER_LENGTH, WIPER_RISE = 0.32, 0.02
 
 MOD_TOML = """id = "rc2k_test_car"
 name = "Test car"
-version = "1.1.0"
+version = "1.2.0"
 author = "rc2k"
 description = "A made-up boxy car with a model of its own (Blender script tools/test_assets/make_car.py): try it in the car choice."
 game = ">= 0.1"
@@ -71,11 +77,20 @@ is fine (wheel_fl.001), and a mesh named none of these is part of the body.
                   measures the track, the axles and the wheels' height from them. All four needed.
   front_bumper, bonnet, rear_bumper, spoiler, lamps, mirror_a, mirror_b
                   the parts that come off in a crash (each optional)
+  wiper_right, wiper_left
+                  the wipers as the outside views show them, lying along the bottom of the glass
+  inside_wiper_a, inside_wiper_b
+                  the same as the driver sees them: they sweep in the rain and the snow. Each turns
+                  about its lowest point. Hidden here with the eye: they lie where the others do
+  outside         the air scoop on the roof: seen from outside and from the bonnet, never from the seats
+  rain_windscreen four corners on the glass (drawn here as wire; the game does not draw it): where the
+                  drops gather, and the plane the wipers turn in
   hull            what the car hits walls with: 2 to 55 points, none lower than 0.14 m (drawn
                   here as wire; the game does not draw it)
 
-THE THINGS THAT CHANGE: a mesh named by a look is drawn only while the car shows that look. They are in the
-collections numbers, lamps and cracks inside the car's own, or beside its parts; all but one look
+The wheels, wipers, lights and the things below are in collections of their own inside the car's.
+
+THE THINGS THAT CHANGE: a mesh named by a look is drawn only while the car shows that look; all but one look
 of each are hidden with the eye in the Outliner, and are exported all the same.
   number_tens, number_units, number_below_10
                   the race number on the doors: the tens and the units of a number from 10, and the
@@ -97,10 +112,14 @@ of each are hidden with the eye in the Outliner, and are exported all the same.
                   window by a tenth of the way to its place in the shape key "dent": a window the
                   dent does not move never cracks. The same bend puts a lamp out.
 Empties named light_head, light_brake ... are where the lights glow, on the car's right side (-X): the
-game mirrors them. Without any the car has its base car's.
+game mirrors them. Without any the car has its base car's. The one named exhaust is where the smoke comes out.
 
 PICTURES: each face's material has an Image Texture node feeding Base Color (the images
 "paint", "tyre", "marks" and "rims", 256 x 256, packed in this file). At most 8 images; UVs give the place.
+Faces are lit as Blender shades them: the tyres are Shade Smooth with sharp edges, the rest is flat.
+The material "paint" has the custom property rc2k_shine, 3: how much of the sky it reflects (0 when it is not
+set, 5 for the windows). Another, rc2k_shade, darkens faces (1 the darkest, 255 hardly; the interior has 112 when it
+is not set).
 The cracks' material has the custom property rc2k_game_picture: in the game they are the game's own
 picture of broken glass (its lower half: keep the UVs there), and the image here only shows them
 in Blender.
@@ -192,6 +211,11 @@ def wheel(bm, centre):
                                    radius2=WHEEL_RADIUS, depth=WHEEL_WIDTH)
     verts = result["verts"]
     bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=Matrix.Rotation(math.radians(90), 3, "Y"), verts=verts)
+    # The tyre's tread is round: smooth faces, with sharp edges where it meets the sides.
+    for face in bm.faces:
+        face.smooth = abs(face.normal.x) < 0.5
+    for edge in bm.edges:
+        edge.smooth = all(face.smooth for face in edge.link_faces)
     outer = [f for f in bm.faces if f.calc_center_median().x * centre[0] > 0 and abs(f.normal.x) > 0.9]
     bmesh.ops.delete(bm, geom=outer, context="FACES_ONLY")
     bmesh.ops.translate(bm, vec=centre, verts=verts)
@@ -300,6 +324,58 @@ def cockpit(bm):
     box(bm, (0, 1.08, 0.95), (1.2, 0.12, 0.3))
 
 
+def bar(name, pivot, mat, collection):
+    """A wiper: a black bar lying to the car's left of the end it turns on, `pivot`."""
+    middle = Vector(pivot) + Vector((WIPER_LENGTH / 2, 0, 0.01))
+    half = Vector((WIPER_LENGTH / 2, 0.008, 0.01))
+    faces = []
+    for right, up in (((1, 0, 0), (0, 0, 1)), ((-1, 0, 0), (0, 0, 1)), ((1, 0, 0), (0, 1, 0)), ((-1, 0, 0), (0, 1, 0)),
+                      ((0, 1, 0), (0, 0, 1)), ((0, -1, 0), (0, 0, 1))):
+        out = Vector(right).cross(Vector(up))
+        reach = [Vector(a * b for a, b in zip(axis, half)) for axis in (out, right, up)]
+        faces.append(sheet(middle + reach[0], reach[1], reach[2], BLACK))
+    obj = flat_faces(name, faces, mat, collection)
+    for v in obj.data.vertices:
+        if v.co.x > middle.x:
+            v.co.z += WIPER_RISE
+    return obj
+
+
+def rain_and_exhaust(collection, rubber):
+    """The wipers, twice (for the views from outside and from inside), the windscreen's rain area, and the exhaust: a
+    pipe of the body and the empty at its end."""
+    # The driver sits on the right, so the wipers lie to the left, as in the game's cars of that kind.
+    for names, pivot in ((("wiper_right", "inside_wiper_a"), (-0.5, -0.54, 0.935)),
+                         (("wiper_left", "inside_wiper_b"), (0.02, -0.54, 0.935))):
+        for name in names:
+            bar(name, pivot, rubber, collection)
+    middle, right, up = next(pane[1:] for pane in PANES if pane[0] == "windscreen")
+    area = flat_faces("rain_windscreen", [sheet(Vector(middle), right, up, BLACK)], rubber, collection)
+    area.display_type = "WIRE"
+    x, z, radius = -0.5, 0.27, 0.035
+    pipe = [sheet((x, 2.05, z + side * radius), (side * radius, 0, 0), (0, 0.1, 0), BLACK) for side in (1, -1)]
+    pipe += [sheet((x + side * radius, 2.05, z), (0, 0.1, 0), (0, 0, side * radius), BLACK) for side in (1, -1)]
+    pipe.append(sheet((x, 2.15, z), (-radius, 0, 0), (0, 0, radius), BLACK))
+    flat_faces("exhaust_pipe", pipe, rubber, collection)
+    end = bpy.data.objects.new("exhaust", None)
+    end.empty_display_type, end.empty_display_size, end.location = "CONE", 0.05, (x, 2.16, z)
+    collection.objects.link(end)
+
+
+def sort_out(collection, collection_of):
+    """The car's objects in the collections the add-on's importer makes (`collection_of` a mesh's name)."""
+    inner = {child.name: child for child in collection.children}
+    for obj in list(collection.objects):
+        title = collection_of(obj.name)
+        if title is None:
+            continue
+        if title not in inner:
+            inner[title] = bpy.data.collections.new(title)
+            collection.children.link(inner[title])
+        inner[title].objects.link(obj)
+        collection.objects.unlink(obj)
+
+
 def changing_parts(collection, body, marks, rims, cracks):
     """The car's things that change: their meshes, in collections of their own, and the empties of the lights."""
     inner = {}
@@ -397,7 +473,7 @@ PUSHES = [
     ("roof's rear", (0.0, 1.2, 1.3), 0.8, (0.0, -0.08, -0.06)),
 ]
 # The parts the pushes bend: the body with what lies on it, the glass and its cracks.
-BENT = ("body", "door_boards", "lamp_lenses", "windows", "crack_", "lit_head", "lit_tail", "lit_brake", "lit_reverse",
+BENT = ("body", "outside", "door_boards", "lamp_lenses", "windows", "crack_", "lit_head", "lit_tail", "lit_brake", "lit_reverse",
         "lit_fog")
 
 
@@ -428,7 +504,7 @@ def main():
     os.makedirs(os.path.join(folder, "cars"), exist_ok=True)
     with open(os.path.join(folder, "mod.toml"), "w") as f:
         f.write(MOD_TOML)
-    load_exporter()
+    exporter = load_exporter()
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj)
     for old in list(bpy.data.collections):
@@ -439,6 +515,7 @@ def main():
     bpy.context.view_layer.active_layer_collection = bpy.context.view_layer.layer_collection.children[CAR_ID]
     skin = material("paint", picture("paint", paint))
     rubber = material("tyre", picture("tyre", tyre))
+    skin["rc2k_shine"] = PAINT_SHINE
     marks = material("marks", picture("marks", car_pictures.marks))
     rims = material("rims", picture("rims", car_pictures.rims))
     cracks = material("cracks", picture("cracks", car_pictures.cracks))
@@ -455,6 +532,7 @@ def main():
         ("bonnet", skin, lambda bm: box(bm, (0, -1.1, 0.85), (1.5, 1.2, 0.15))),
         ("rear_bumper", skin, lambda bm: box(bm, (0, 1.95, 0.45), (1.7, 0.3, 0.3))),
         ("spoiler", rubber, lambda bm: box(bm, (0, 1.75, 0.88), (1.5, 0.3, 0.08))),
+        ("outside", skin, lambda bm: box(bm, (0, 0.2, 1.35), (0.5, 0.45, 0.08))),
         ("lamps", skin, lambda bm: box(bm, (0, -1.85, 0.7), (1.05, 0.1, 0.12))),
         ("mirror_a", skin, lambda bm: box(bm, (-0.85, -0.35, 0.95), (0.12, 0.1, 0.1))),
         ("mirror_b", skin, lambda bm: box(bm, (0.85, -0.35, 0.95), (0.12, 0.1, 0.1))),
@@ -466,7 +544,9 @@ def main():
         unwrap(obj)
         objects[name] = obj
     changing_parts(collection, objects["body"], marks, rims, cracks)
+    rain_and_exhaust(collection, rubber)
     crumple(collection.all_objects)
+    sort_out(collection, exporter.looks.collection_of)
     # The hull is only points the car hits with: drawn as wire, so the car shows through it.
     objects["hull"].display_type = "WIRE"
     collection["rc2k_name"] = "Box Racer"
@@ -489,7 +569,7 @@ def main():
     collection["rc2k_picture_results"] = "media/box_small.pcx"
     # One look of each thing in sight, as the add-on's importer leaves them.
     for obj in collection.all_objects:
-        obj.hide_set(obj.name.startswith(("lit_", "crack_", "number_below_10")) or obj.name.endswith("_fast"))
+        obj.hide_set(obj.name.startswith(("lit_", "crack_", "number_below_10", "inside_wiper")) or obj.name.endswith("_fast"))
     text = sample_blend.readme("README", README)
     sample_blend.show(text, (0.0, 0.0, 0.6), 7.5, objects["body"], "COLLECTION")
     os.makedirs(os.path.dirname(blend), exist_ok=True)

@@ -86,6 +86,9 @@ impl FrameState {
 pub struct Kinds {
     /// The kind of the marks (the surface / weather: 0 .. 0x21), set at `effects::init_marks`.
     pub marks_kind: core::cell::Cell<u32>,
+    /// The model of its own of the car the windscreen's effects are made for, if it has one
+    /// (`effects::init_mark_step`): its wipers and its windscreen in place of the kind's.
+    pub own_model: core::cell::Cell<Option<rc2k_core::race::car_model::OwnModel>>,
     pub overlay_quad: core::cell::RefCell<QuadWork>,
     pub shadow_quad: core::cell::RefCell<QuadWork>,
     pub plane_quad: core::cell::RefCell<QuadWork>,
@@ -100,6 +103,7 @@ impl Kinds {
     pub const fn new() -> Self {
         Kinds {
             marks_kind: core::cell::Cell::new(0),
+            own_model: core::cell::Cell::new(None),
             overlay_quad: core::cell::RefCell::new(QuadWork::new_1()),
             shadow_quad: core::cell::RefCell::new(QuadWork::new_2()),
             plane_quad: core::cell::RefCell::new(QuadWork::new_3()),

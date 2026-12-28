@@ -12,6 +12,8 @@ use crate::math::matrix3::{
 use crate::math::x87;
 use crate::math::x87_float as bh;
 use crate::race::owner_course::Course;
+use rc2k_core::race::car_model::Role;
+use rc2k_core::race::car_windscreen::{WiperAtRest, wiper_sweeps};
 
 /// The working block's farthest pair of list `n`.
 pub(super) fn farthest_pair(drops: &WindscreenDrops, n: usize) -> [u32; 2] {
@@ -239,7 +241,8 @@ fn shape_set_checks(
 /// the object points, the points copied to the turned lists A and B, each list's lowest
 /// point (y, the first found lowest) taken from all of it (kept in the work block), all
 /// 0x40 turned about X by minus the tilts (`turn_matrix3`, `transform_int_points`);
-/// `find_farthest_pairs`; the block copied to set n, n counted.
+/// `find_farthest_pairs`; the block copied to set n, n counted. With `own_sweeps` the two ends are not the
+/// inputs' but made from how the points lie (`wiper_sweeps`): the inputs' are the kind's.
 /// Refuses a set count past 0x22, an object past 0xFF or faces past the course's faces, a
 /// tilt with no sine and cosine, before writing.
 fn make_shape_set(
@@ -247,6 +250,7 @@ fn make_shape_set(
     faces_table: crate::scene::faces_store::FacesRef,
     drops: &WindscreenDrops,
     object: u32,
+    own_sweeps: bool,
     scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
     use crate::effects::masks::collect_points;
@@ -326,6 +330,21 @@ fn make_shape_set(
                 }
             }
         }
+        if own_sweeps {
+            let at_rest = |n: usize| {
+                let count = i64::from(counts[n]);
+                let sideways =
+                    (0..counts[n]).map(|k| i64::from(part(&sw.work.turned[n], k, 0) as i32));
+                (count > 0).then(|| WiperAtRest {
+                    pivot: sw.work.low[n][0] as i32,
+                    middle: (sideways.sum::<i64>() / count) as i32,
+                })
+            };
+            let sweeps = wiper_sweeps([at_rest(0), at_rest(1)]);
+            for (n, sweep) in sweeps.into_iter().enumerate() {
+                sw.work.steps[n] = x87::mul(sweep, scales[n]).to_bits();
+            }
+        }
         for (n, &count) in counts.iter().enumerate() {
             for k in (0..count).rev() {
                 for c in 0..3 {
@@ -381,12 +400,18 @@ pub(super) fn make_shape_sets(
         let k = kind as usize; // under 0x22, checked above
         // The kind's two face kinds and its two ends (`ShapeSetTuning`'s `first_face_kind`,
         // `second_face_kind`, `end_a`, `end_b`), and the sets' second ends.
+        let own = effects.kinds.own_model.get().is_some();
         let (by_kind, set_ends) = {
             let t = drops.tuning.borrow();
+            let groups = if own {
+                [Role::InsideWiperA, Role::InsideWiperB].map(Role::group)
+            } else {
+                [t.first_face_kind[k], t.second_face_kind[k]]
+            };
             (
                 [
-                    t.first_face_kind[k],
-                    t.second_face_kind[k],
+                    groups[0],
+                    groups[1],
                     t.end_a[k].to_bits(),
                     t.end_b[k].to_bits(),
                 ],
@@ -423,7 +448,7 @@ pub(super) fn make_shape_sets(
                 inputs.tilts = tilts;
                 inputs.ends = ends;
             }
-            make_shape_set(course, faces_table, drops, o, scene)?;
+            make_shape_set(course, faces_table, drops, o, own, scene)?;
         }
     }
     Ok(())

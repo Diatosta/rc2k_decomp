@@ -177,6 +177,9 @@ fn share_car_state_at(
     o.set_block(crate::race::blocks_store::block_handle_of(block));
     o.engine_speed = x87::loaded(car.engine_speed);
     o.model = n;
+    let own = crate::race::active_cars::own_model_of(car.car_kind);
+    o.exhaust = rc2k_core::race::exhausts::exhaust_place(own.and_then(|own| own.exhaust_mm), n)
+        .ok_or(crate::errors::BadInput("a car's exhaust"))?;
     for m in MOVES_A {
         m.apply(o, car);
     }

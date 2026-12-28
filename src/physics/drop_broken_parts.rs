@@ -19,6 +19,11 @@ pub fn drop_broken_parts(
     car: &mut Car,
     reads: &crate::scene::physics_reads::PhysicsReads<'_>,
 ) -> Result<(), Refused> {
+    // A model of its own on a car that keeps its parts keeps them all. (The game's special cars have none.)
+    use crate::race::active_cars::{loses_parts, own_model_of};
+    if own_model_of(car.car_kind).is_some() && !loses_parts(car.car_kind) {
+        return Ok(());
+    }
     for (k, &bit) in BROKEN_BITS.iter().enumerate() {
         if !broken_checked(k, || reads.light_work.borrow().marks_mask != 0) {
             continue;

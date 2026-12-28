@@ -19,49 +19,15 @@ fn clamped(kind: u32) -> u32 {
     (kind as i32).clamp(0, MOST_KIND) as u32
 }
 
-/// `effects::load_edges`: once (then the done flag is set) each kind's record (`x87::scale_record`
-/// by 65536 / 1000) and its float less from 90; the settings' `light_point_a_negated[0]`
-/// 0xFFFF7B2E; the kind (held to 0 .. 0x16) written as two digits into the edge picture's path;
-/// that read (`gfx::read_picture_file`, at 256 x 128, the picture's sizes kept round it); its
-/// pixels packed (the four bytes or'd, inverted) into the edge mask; the shape tilt the kind's
-/// float times 0.0175; then `make_masks`, `set_up_windscreen_drops`, `set_up_windscreen_flakes`. A
-/// picture that is not read is a trouble the game goes back from (`Recover`), after the path is
-/// written.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the edges' inputs and the owners they are read from"
-)]
-pub(super) fn load_edges(
-    race: &crate::race::owner::Race,
+/// The edge picture of the kind (its number two digits in the path) packed into the edge mask: a byte a
+/// pixel, the four bytes or'd, inverted. A picture that is not read is a trouble the game goes back from
+/// (`Recover`), after the path is written.
+fn read_edge_mask(
     masks: &Masks,
-    drops: &WindscreenDrops,
-    scene: &crate::scene::owner::Scene,
+    kind: u32,
     gfx: &crate::gfx::owner::Gfx,
-    effects: &crate::effects::owner::Effects,
     system: &crate::system::owner::System,
 ) -> Result<(), Refused> {
-    if !masks.edge_settings.scalars.borrow().done {
-        let mut kind_boxes = masks.kind_boxes.borrow_mut();
-        let scale: [u32; 3] = masks.edge_settings.scalars.borrow().scale.map(f32::to_bits);
-        for k in 0..KINDS {
-            let at = (0x30 * k) as usize;
-            let record = core::array::from_fn(|i| {
-                let word: [u8; 4] = kind_boxes.boxes[at + 4 * i..at + 4 * i + 4]
-                    .try_into()
-                    .expect("four bytes");
-                u32::from_le_bytes(word)
-            });
-            let scaled = x87::scale_record_bits(record, scale[0], scale[1]);
-            for (i, v) in scaled.into_iter().enumerate() {
-                kind_boxes.boxes[at + 4 * i..at + 4 * i + 4].copy_from_slice(&v.to_le_bytes());
-            }
-            let f = &mut kind_boxes.kind_floats[k as usize];
-            *f = x87::sub(scale[2], *f);
-        }
-        masks.edge_settings.scalars.borrow_mut().done = true;
-    }
-    effects.settings_mut()?.light_point_a_negated[0] = SETTING_VALUE;
-    let kind = clamped(effects.kinds.marks_kind.get());
     masks
         .edge_settings
         .path
@@ -100,9 +66,68 @@ pub(super) fn load_edges(
         edge_mask.mask[k] = !(p[0] | p[1] | p[2] | p[3]);
     }
     drop(edge_mask);
-    let float = masks.kind_boxes.borrow().kind_floats[kind as usize];
+    Ok(())
+}
+
+/// `effects::load_edges`: once (then the done flag is set) each kind's record (`x87::scale_record`
+/// by 65536 / 1000) and its float less from 90; the settings' `light_point_a_negated[0]`
+/// 0xFFFF7B2E; the edge mask of the kind (held to 0 .. 0x16; `read_edge_mask`) or of the car's own
+/// windscreen; the shape tilt the kind's float, or how far the own windscreen leans, times 0.0175; then
+/// `make_masks`, `set_up_windscreen_drops`, `set_up_windscreen_flakes`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the edges' inputs and the owners they are read from"
+)]
+pub(super) fn load_edges(
+    race: &crate::race::owner::Race,
+    masks: &Masks,
+    drops: &WindscreenDrops,
+    scene: &crate::scene::owner::Scene,
+    gfx: &crate::gfx::owner::Gfx,
+    effects: &crate::effects::owner::Effects,
+    system: &crate::system::owner::System,
+) -> Result<(), Refused> {
+    if !masks.edge_settings.scalars.borrow().done {
+        let mut kind_boxes = masks.kind_boxes.borrow_mut();
+        let scale: [u32; 3] = masks.edge_settings.scalars.borrow().scale.map(f32::to_bits);
+        for k in 0..KINDS {
+            let at = (0x30 * k) as usize;
+            let record = core::array::from_fn(|i| {
+                let word: [u8; 4] = kind_boxes.boxes[at + 4 * i..at + 4 * i + 4]
+                    .try_into()
+                    .expect("four bytes");
+                u32::from_le_bytes(word)
+            });
+            let scaled = x87::scale_record_bits(record, scale[0], scale[1]);
+            for (i, v) in scaled.into_iter().enumerate() {
+                kind_boxes.boxes[at + 4 * i..at + 4 * i + 4].copy_from_slice(&v.to_le_bytes());
+            }
+            let f = &mut kind_boxes.kind_floats[k as usize];
+            *f = x87::sub(scale[2], *f);
+        }
+        masks.edge_settings.scalars.borrow_mut().done = true;
+    }
+    effects.settings_mut()?.light_point_a_negated[0] = SETTING_VALUE;
+    let kind = clamped(effects.kinds.marks_kind.get());
+    let own = effects
+        .kinds
+        .own_model
+        .get()
+        .and_then(|model| model.windscreen);
+    // A windscreen a car's own model gives is drawn; the game's cars' are pictures.
+    let lean = if let Some(windscreen) = own {
+        masks
+            .edge_mask
+            .borrow_mut()
+            .mask
+            .copy_from_slice(&*windscreen.mask());
+        windscreen.lean_degrees()
+    } else {
+        read_edge_mask(masks, kind, gfx, system)?;
+        masks.kind_boxes.borrow().kind_floats[kind as usize]
+    };
     drops.tilt.borrow_mut().tilt = x87::mul(
-        float,
+        lean,
         masks.edge_settings.scalars.borrow().tilt_scale.to_bits(),
     );
     crate::logfile::load_times::mark("edges: make_masks");

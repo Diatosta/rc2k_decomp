@@ -8,6 +8,7 @@ use crate::effects::paths_store::Paths;
 use crate::errors::{BadInput, Refused};
 use crate::math::x87;
 use crate::race::owner_course::Course;
+use rc2k_core::race::car_model::NO_GROUP;
 
 pub(super) const SPLINE_LEN: u32 = 0xE90;
 /// The most points a record holds.
@@ -652,8 +653,14 @@ pub(super) fn load_splines(
     }
     {
         let mut kinds = paths.spline_kinds.borrow_mut();
+        // The groups are those of the kind's own model: a model a mod gives has none of these parts.
+        let own = effects.kinds.own_model.get().is_some();
         for n in 0..5 {
-            kinds.chosen[n as usize] = kinds.by_kind[(n * KINDS + kind) as usize];
+            kinds.chosen[n as usize] = if own && n > 0 {
+                NO_GROUP
+            } else {
+                kinds.by_kind[(n * KINDS + kind) as usize]
+            };
         }
     }
     paths.spline_work.borrow_mut().place = 0;
