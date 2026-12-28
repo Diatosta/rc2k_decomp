@@ -597,12 +597,16 @@ fn the_player_cancels_a_program_that_asks_for_it_by_the_progress_call() {
     assert!(!running.is_finished());
     assert_eq!(running.progress(), 0.25);
     running.cancel();
-    assert_eq!(
-        running.finish().unwrap_err(),
-        ProgramError::Failed {
-            status: -9,
-            reason: None
-        }
+    // The engine looks at the cancel too, every few milliseconds: when that look comes before the
+    // program's next report, the program is ended there and has no say.
+    let polite = ProgramError::Failed {
+        status: -9,
+        reason: None,
+    };
+    let ended = running.finish().unwrap_err();
+    assert!(
+        ended == polite || ended == ProgramError::Cancelled,
+        "{ended}"
     );
 }
 
