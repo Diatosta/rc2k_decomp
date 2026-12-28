@@ -38,7 +38,7 @@ Faces are lit as Blender shades them: Shade Smooth, sharp edges and custom norma
 custom properties `rc2k_shine` (0 to 255: how much of the sky its faces reflect; the game's cars have 3 for paint
 and 5 for glass, and 5 is what `windows` have when it is not set) and `rc2k_shade` (1 to 255: how dark they are
 drawn, 1 the darkest, 0 not darkened; 112 is what the `interior` has when it is not set) are the faces' own.
-UV maps and the Image Texture of each face's material give the pictures (at most 8 images, scaled to 256 x 256);
+UV maps and the Image Texture of each face's material give the pictures (at most 8 images; one bigger than 256 x 256 is written at its own size too);
 a material whose custom property `rc2k_game_picture` is set (an imported game car's glass) gives its faces that
 picture of the game instead, and a face of an imported car with no picture keeps its file's (`rc2k_texture`).
 Custom properties of the active collection: `rc2k_name` (the car's name, up to 21 characters), `rc2k_base` (the
@@ -1107,6 +1107,7 @@ if bpy:
 
         def write(self, context):
             folder, stem = car_target(self.filepath, self.stands_for, int(self.game_car or 0), self.mod_car)
+            assets.check_mod_folder(folder)
             objects = [o for o in context.selected_objects if o.type == "MESH"]
             if objects:
                 # What a car does not show at once is hidden, and cannot be selected: it goes with the rest, as do
@@ -1185,8 +1186,9 @@ if bpy:
                 with open(os.path.join(folder, "models", model + ".ro3"), "wb") as f:
                     f.write(data)
             for image_name, picture in zip(images, names):
-                with open(os.path.join(folder, "pictures", picture + ".pcx"), "wb") as f:
-                    f.write(assets.pcx_bytes(assets.PICTURE_SIDE, assets.PICTURE_SIDE, assets.image_rgb(bpy.data.images[image_name])))
+                note = assets.write_picture(folder, picture, bpy.data.images[image_name])
+                if note:
+                    self.report({"WARNING"}, note)
             # Eight pictures: the images, then the last repeated.
             used = names + [names[-1] if names else None] * (MOST_PICTURES - len(names))
             if None in used:
@@ -1329,9 +1331,7 @@ if bpy:
                 f = body["faces"][n]
                 faces.append({"corners": [(number[p], u, v) for p, u, v in f["corners"]],
                               "word": place_of(f["word"]), "normal": f["normal"]})
-            dress = [tuple(None if level == own else level for level, own in
-                           zip((body["faces"][n]["shine"], body["faces"][n]["shade"]), usual_levels(group, variant)))
-                     for n in numbers]
+            dress = [(body["faces"][n]["shine"], body["faces"][n]["shade"]) for n in numbers]
             images = [face_image(body["faces"][n]) for n in numbers]
             part_points = [body["points"][i] for i in points]
             role = part_name(part)
@@ -1410,6 +1410,15 @@ if bpy:
             collection[mud.NO_MUD] = True
         mud.give_maps(collection.all_objects, named)
 
+    def show_surface(collection):
+        """Makes an imported car's materials look their shine and shade."""
+        # Here, not at the top: that file reads this one.
+        if __package__:
+            from . import rc2k_surface as surface
+        else:
+            import rc2k_surface as surface
+        surface.show_on(collection.all_objects)
+
     def import_mod_car(context, path):
         """A mod's car (`cars/<id>.toml`), or the model it gives another car, with its models and pictures."""
         folder, stem = car_target(path)
@@ -1442,7 +1451,7 @@ if bpy:
                 return None
             name = pictures[place]
             if name not in images:
-                file = mod.picture_file(name)
+                file = mod.shown_picture_file(name)
                 # The exporter names a car's pictures `<id>_<image>`: the image is named without the id.
                 own = name[len(car_id) + 1:] if name.startswith(car_id + "_") else name
                 images[name] = assets.picture_image(own.replace("/", "_"), file) if file else None
@@ -1458,6 +1467,7 @@ if bpy:
                 raise ValueError("the mud picture %s is not in %s" % (car["pictures"]["mud"], folder))
             maps = mud.file_maps(*assets.picture_rgb(file))
         wear_mud(collection, maps, [images.get(name) for name in pictures[:mud.MAPS]])
+        show_surface(collection)
         return collection
 
     def import_game_car(context, game, number, car_id):
@@ -1508,6 +1518,7 @@ if bpy:
             with open(file, "rb") as f:
                 maps = mud.game_maps(f.read())
         wear_mud(collection, maps, [cache.get(first + k) for k in range(mud.MAPS)])
+        show_surface(collection)
         return collection
 
     class ImportCar(bpy.types.Operator, ImportHelper):

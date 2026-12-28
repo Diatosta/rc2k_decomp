@@ -1,5 +1,6 @@
 """The car add-on's panel in the 3D view's sidebar (N, the tab "Rally"): the car seen through the game's four camera
-views, with only what the game draws in each, and its mud (`rc2k_mud`): made, painted and shown."""
+views, with only what the game draws in each, the shine and shade of its materials (`rc2k_surface`), and its mud
+(`rc2k_mud`): made, painted and shown."""
 
 import json
 
@@ -10,11 +11,13 @@ if __package__:
     from . import rc2k_car as car
     from . import rc2k_looks as looks
     from . import rc2k_mud as mud
+    from . import rc2k_surface as surface
 else:
     import rc2k_assets as assets
     import rc2k_car as car
     import rc2k_looks as looks
     import rc2k_mud as mud
+    import rc2k_surface as surface
 
 INSIDE = {"body", "interior", "bonnet", "mirror_a", "mirror_b", "inside_wiper_a", "inside_wiper_b"}
 # What the game draws of the player's car in each view. The lamps are seen from the car at night only.
@@ -183,10 +186,51 @@ class ViewsPanel(bpy.types.Panel):
             layout.operator(LookBack.bl_idname, icon="LOOP_BACK")
 
 
+# ---- the surface ----
+
+class ShowSurface(bpy.types.Operator):
+    """Show the shine and the shade of all the car's materials, about as the game draws them, in the Material Preview
+    view. Nothing that is exported changes"""
+    bl_idname = "rc2k.show_surface"
+    bl_label = "Show on the whole car"
+    bl_options = {"UNDO"}
+
+    def execute(self, context):
+        surface.show_on(meshes_of(car_of(context)))
+        show_colours(context)
+        return {"FINISHED"}
+
+
+class SurfacePanel(bpy.types.Panel):
+    bl_idname = "VIEW3D_PT_rc2k_surface"
+    bl_label = "Surface"
+    bl_space_type, bl_region_type, bl_category = "VIEW_3D", "UI", "Rally"
+
+    def draw(self, context):
+        layout, obj = self.layout, context.view_layer.objects.active
+        if not is_car(car_of(context)):
+            layout.label(text="Import a car, or click one", icon="INFO")
+            return
+        if obj is None or obj.type != "MESH" or obj.active_material is None:
+            layout.label(text="Click a part of the car", icon="INFO")
+        else:
+            layout.label(text="Materials of %s:" % obj.name)
+            layout.template_list("MATERIAL_UL_matslots", "rc2k", obj, "material_slots", obj, "active_material_index",
+                                 rows=3)
+            column = layout.column(align=True)
+            column.prop(obj, surface.SHINE_SLIDER, slider=True)
+            column.prop(obj, surface.SHADE_SLIDER, slider=True)
+            if context.mode == "OBJECT":
+                row = layout.row(align=True)
+                row.operator("object.shade_auto_smooth", text="Round")
+                row.operator("object.shade_flat", text="Flat")
+        layout.operator(ShowSurface.bl_idname, icon="SHADING_TEXTURE")
+
+
 # ---- the mud ----
 
 def show_colours(context):
-    """The solid view does not show the mud: Material Preview does."""
+    """The solid view shows neither the mud nor the surface: Material Preview does."""
     space = context.space_data
     if space and space.type == "VIEW_3D" and space.shading.type in {"SOLID", "WIREFRAME"}:
         space.shading.type = "MATERIAL"
@@ -341,7 +385,7 @@ class MudPanel(bpy.types.Panel):
         row.operator(ClearMud.bl_idname)
 
 
-CLASSES = (LookThrough, LookBack, ViewsPanel, MakeMud, ClearMud, PaintMud, PaintingDone, MudPanel)
+CLASSES = (LookThrough, LookBack, ViewsPanel, ShowSurface, SurfacePanel, MakeMud, ClearMud, PaintMud, PaintingDone, MudPanel)
 
 
 def register():

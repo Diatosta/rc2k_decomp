@@ -314,7 +314,7 @@ Every place is three numbers in metres: x to the car's right, y above the ground
 | `height` | 0.1 to 0.8 | the wheels' centres above the ground | needed |
 | `[model.views]` `driver_eye`, `interior_eye`, `bonnet_eye`, `bumper_eye` | places within 5 m | where a view looks from ([The cameras](Making-a-car#the-cameras)) | the base car's (the bumper's: the game's) |
 | `[model.lights]` `head`, `spot_1`, `spot_2`, `spot_3`, `brake`, `brake_middle`, `tail`, `reverse`, `fog` | places within 5 m | where each light glows: the right one of a pair, which the game mirrors; `brake_middle` is alone ([Lights and the exhaust](Making-a-car#lights-and-the-exhaust)) | with the table: that light has no glow. Without the table: the base car's lights |
-| `[model.windscreen]` `top`, `bottom` | the glass's right corners, each at least 0.1 m from the middle, the top at least 0.1 m above the bottom and not ahead of it | where the rain and the snow gather, and the plane the inside wipers turn in | the base car's windscreen |
+| `[model.windscreen]` `top`, `bottom` | the glass's right corners, each at least 0.1 m from the middle, the top at least 0.1 m above the bottom and not ahead of it | where the rain, the snow and the dirt gather, and the plane the inside wipers turn in | the base car's windscreen |
 
 - The model files are `assets.toml` models ([Asset packs](Adding-models-and-pictures)), numbered by the game, so they
   are in the stage editor's list of new objects too.

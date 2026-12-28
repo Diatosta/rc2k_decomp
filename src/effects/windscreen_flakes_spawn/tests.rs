@@ -50,6 +50,7 @@ fn rate_x87_matches() {
                                 &mut sti.borrow_mut(),
                                 &ss.borrow(),
                                 &crate::test_support::own::effects().setup.work,
+                                f32::NEG_INFINITY,
                             );
                         },
                     );

@@ -99,7 +99,7 @@ the mod's `assets.toml`. It also reads a file that changes a car that is there (
 - A car the exporter wrote, imported and exported again, gives the same files, byte for byte. An imported face keeps
   the normal its file had while it still faces the same way (the face attributes `rc2k_normal`, and `rc2k_dent_normal`
   for the dented body). A face with no picture of the mod keeps the game picture it names (`rc2k_texture`).
-- Not kept: a picture of another pack, pictures that are not 256 x 256 24-bit (they are written as such), and a
+- Not kept: a picture of another pack, pictures that are not 24-bit (they are written as such), and a
   picture used at two places of the list (one place is written).
 
 Either import lays the car out the same way:
@@ -174,7 +174,10 @@ usual), and a model file of at most 262144 bytes.
 ## Pictures
 
 - UV-unwrap each mesh and give each face a material whose **Image Texture node feeds Base Color**.
-- The car may use up to **8 different images**. They are written as 256 x 256 PCX files, scaled if they are not.
+- The car may use up to **8 different images**, of any size up to 16384 x 16384. Square ones of 512, 1024 or 2048 are
+  sharp enough; keep the whole mod under 32 MB if you want others to get it from you in a network game.
+- Each is written as a 256 x 256 PCX file, which every player's game can show. A bigger image is **also written at its
+  full size**, as a PNG beside it, and the game shows that one. An image of 256 x 256 or less needs no PNG.
 - Turn on **Backface Culling** in your materials (Material properties > Settings). The game draws a face from one side
   only, the side its corners go counter-clockwise from, and a car has inner and outer faces at the same place (the
   inside of the wheels, the interior under the roof). Without culling the inside faces show through in Blender. The
@@ -184,13 +187,36 @@ usual), and a model file of at most 262144 bytes.
 
 ### Shine, shade and round surfaces
 
-Without these, paint is dull and every edge is hard.
+Without these, paint is dull and every edge is hard. All three are in the panel **Surface**: press **N** in the 3D view
+and open the tab **Rally**, then click a part of the car.
+
+![Blender's 3D view with the Box Racer's body selected and the tab Rally open at the right; its panel Surface holds the list of the part's materials, the sliders Shine at 3 and Shade at 0, the buttons Round and Flat, and Show on the whole car](images/car-surface-panel.png)
+
+- The list holds the part's materials. **Shine** and **Shade** are those of the material chosen in it, on every part that
+  wears it.
+- **Round** and **Flat** are for the whole part.
+- The 3D view shows shine and shade in **Material Preview** (**Show on the whole car** switches to it), not in the solid
+  view. It is a likeness: Blender reflects its own studio light, the game the stage's sky.
+- The sliders set the material's custom properties `rc2k_shine` and `rc2k_shade`. You can also set those by hand:
+  Properties editor > Material > Custom Properties.
+
+**Shine**: how much of the sky the faces reflect. None, the game's paint, and a mirror:
+
+![The Box Racer three times: with shine 0 its paint is dull, with 3 it has a soft gloss, with 16 it is a mirror](images/car-shine.png)
+
+**Shade**: the faces drawn darker. The cockpit as bright as the outside, and as the game's cars have it:
+
+![The Box Racer's cockpit twice: with shade 0 the seats and dashboard are bright, with shade 112 they are dark](images/car-shade.png)
+
+**Round and flat**: the same faces, lit as one curve or each by itself. The outline does not change:
+
+![Two arches of ten faces each: on the flat one every face is seen, on the round one the light runs over it smoothly](images/car-round.png)
 
 | What | How | Values |
 | --- | --- | --- |
-| Round surfaces | Object > Shade Smooth, or Shade Auto Smooth, which keeps hard edges hard. Sharp edges and custom normals count too. Shade Flat, which a new mesh has, shows every face. | the points and faces stay as they are |
-| Shine: how much of the sky the faces reflect | the material's custom property `rc2k_shine` (Properties editor > Material > Custom Properties, + New, an integer) | 0 to 255. The game's cars have **3 for paint** and **5 for glass**; more than 10 looks like a mirror. Not set: 0, but 5 on the `windows` |
-| Shade: the faces drawn darker | the material's custom property `rc2k_shade` | 1 is black, 255 hardly any darker, 0 not at all. The game's cars have **112 in the cockpit**, where the sun does not reach. Not set: 0, but 112 on the `interior` |
+| Round surfaces | the panel's buttons, or Object > Shade Smooth, or Shade Auto Smooth, which keeps hard edges hard. Sharp edges and custom normals count too. Shade Flat, which a new mesh has, shows every face. | the points and faces stay as they are |
+| Shine: how much of the sky the faces reflect | the slider, or the material's custom property `rc2k_shine` | 0 to 255. The game's cars have **3 for paint** and **5 for glass**; more than 10 looks like a mirror. Not set: 0, but 5 on the `windows` |
+| Shade: the faces drawn darker | the slider, or the material's custom property `rc2k_shade` | 1 is black, 255 hardly any darker, 0 not at all. The game's cars have **112 in the cockpit**, where the sun does not reach. Not set: 0, but 112 on the `interior` |
 
 - Set `rc2k_shade` to 0 on a part of the interior that should be bright. Faces of the `body` that are seen from
   inside, door panels or the roof's lining, want a shade as well.
@@ -199,7 +225,8 @@ Without these, paint is dull and every edge is hard.
 - The [looks](#numbers-lamps-glass-the-things-that-change), a lit lamp for one, have no shine or shade unless their
   material says.
 - Players who turn reflections off in the graphics options see no shine.
-- An imported car has all of this. Its materials are named by it (`rc2k tx1016.pcx shine 3`).
+- An imported car has all of this: every material carries both properties, 0 too, and is named by those that are not 0
+  (`rc2k tx1016.pcx shine 3`).
 
 ## Damage: the dent shape key
 
@@ -209,7 +236,8 @@ moved. The game blends from the whole shape to the dent by the damage, front, ba
 ![The Box Racer twice: with the dent key at 0 it is whole, at 1 its nose, bonnet edge and side are pushed in](images/car-dent.png)
 
 1. Select the mesh. Open Properties > Object Data > Shape Keys.
-2. Press **+** once: that adds `Basis`, the whole shape.
+2. Press **+** once: that adds `Basis`, the whole shape. Blender needs it: a shape key only holds how far each point is
+   moved from the first key, so `dent` cannot be alone. Leave it as it is, first in the list.
 3. Press **+** again and rename the new key to exactly `dent`.
 4. With `dent` selected, go into Edit Mode and move the points to the crumpled shape. Only move points: do not add,
    delete or merge any.
@@ -327,6 +355,9 @@ any of this a car has the drops where its base car's windscreen is, and no wiper
 - **It looks empty in Blender, and it is**: four corners that say where the rain lands. It is not drawn and is no part
   of the car. (The sample shows it as wire.)
 - It says where the drops are and how far the glass leans, and so the plane the wipers turn in.
+- From the seats the game also draws a thin film of dirt over this area, but for the part the inside wipers sweep. A car
+  without inside wipers has clean glass. When the windscreen breaks, its cracks are seen there too.
+- Rain runs on to upright glass while the car stands as if the glass leaned 45 degrees, so a boxy car gets wet too.
 - Make its top at least 0.1 m above its bottom and not ahead of it, and each side at least 0.1 m from the car's
   middle.
 
@@ -389,7 +420,7 @@ To see or change the maps, press **N** over the 3D view, open the tab **Rally** 
 | **Make again** | makes the automatic maps anew, over what was painted |
 | **No mud** | makes a car that stays clean (the collection's custom property `rc2k_no_mud`) |
 
-![Painting mud: the 3D view in Texture Paint with the brush's ring on the bonnet and brown mud painted across it; the Rally tab at the right shows Camera views with its four buttons and Mud with the slider at 0.35, the buttons More mud, Less mud and Done painting, and the line "Alt+Q over another part paints that"](images/car-mud-paint.png)
+![Painting mud: the 3D view in Texture Paint with the brush's ring on the bonnet and brown mud painted across it; the Rally tab at the right shows Camera views with its four buttons, Surface, and Mud with the slider at 0.35, the buttons More mud, Less mud and Done painting, and the line "Alt+Q over another part paints that"](images/car-mud-paint.png)
 
 - While painting, **Alt+Q** with the pointer over another part of the car goes on to that part.
 - Faces that share a place on a picture share its mud, as they share its paint. Give the sides, the roof and the ends
@@ -429,7 +460,7 @@ Properties). Each is optional.
 
 1. Select the car's meshes. With none selected, the active collection's meshes are taken.
 2. Choose **File > Export > Rally Championship car**.
-3. Go to your mod's folder and name the file `cars/<id>.toml`. The id is lower-case letters, digits, `_` and `-`, at
+3. Go to your mod's own folder, `mods/<mod>/` (not `mods/` itself), and name the file `cars/<id>.toml`. The id is lower-case letters, digits, `_` and `-`, at
    most 32 characters and not only digits.
 4. Leave **The car is** (in the panel at the right of the file list; **N** shows it) at **A new car**. The other
    choices are [below](#in-place-of-a-car-that-is-there).
@@ -444,7 +475,8 @@ mods/<mod>/
   models/<id>_body.ro3        the body
   models/<id>_dent.ro3        the crumpled body (with a dent key)
   models/<id>_hull.ro3        the hull
-  pictures/<id>_<image>.pcx   the images
+  pictures/<id>_<image>.pcx   the images, 256 x 256
+  pictures/<id>_<image>.png   those that are bigger, at their full size
   media/<id>_mud.pcx          where it gathers mud
 ```
 
@@ -552,7 +584,7 @@ The game reads the parts from the groups, so the model needs no table of its own
 | points, faces of the body | 4096 each |
 | corners of a face | 3 to 64 |
 | a model file | 262144 bytes |
-| images | 8, each written as 256 x 256 |
+| images | 8, each up to 16384 x 16384 |
 | hull | 2 to 55 points, at least one face, none lower than 0.14 m |
 | an inside wiper | 64 points |
 | the car's name | 21 characters |
@@ -570,6 +602,7 @@ already.
 | It says | What to do |
 | --- | --- |
 | `no meshes: select the car's meshes` | select the car, or make its collection the active one |
+| `... is the folder all the mods are in: ...` | make a folder for your mod inside `mods/` and export into that |
 | `the car has no wheel_fl mesh` (or another wheel) | all four wheels are needed |
 | `the left wheels (wheel_fl, wheel_rl) must be at +X ...`, `the front wheels must be at -Y ...` | turn the car: front towards -Y |
 | `the car uses 9 images (at most 8)` | share pictures between materials |
