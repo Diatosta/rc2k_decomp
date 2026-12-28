@@ -119,7 +119,7 @@ title cannot be changed. A spec key that is not in the table is refused.
 | `has_views` | true or false | the car has the camera views of a car (the game's cars 23 and 25 to 32 have none) |
 | `gets_mud` | true or false | mud gathers on it |
 | `hit_sounds` | true or false | its hits sound |
-| `shows_parts` | true or false | its parts show (and so can fall off) |
+| `shows_parts` | true or false | its parts show (and so can fall off); a car with a model of its own made from one of the special cars (23 to 32) loses its parts in a crash only with `true` |
 | `lights` | a car's number, whole, 0 to 33 | the light record the car's lights are drawn with (a car with a model of its own can give its lights' places: [`[model.lights]`](Making-a-car#3-the-cars-file)) |
 
 ## The cars' numbers

@@ -43,6 +43,8 @@ NUMBERED = {
 # How many looks a panel gives: the rev displays of the game's cars have 14 or 15.
 PANEL_LOOKS = {"rev_display": 14}
 
+# The variant of a window's cracks.
+CRACKS = 28
 THINGS = list(NUMBERED.values()) + [
     Thing(variant, {0: wheel + "_slow", 1: wheel + "_fast"}, wheel, over=False)
     for variant, wheel in ((1, "wheel_fl"), (2, "wheel_rl"), (3, "wheel_rr"), (4, "wheel_fr"))
@@ -59,7 +61,7 @@ THINGS = list(NUMBERED.values()) + [
         (19, "spot_5", "front_bumper"), (20, "spot_6", "front_bumper"),
     )
 ] + [
-    Thing(28, {1: "crack_windscreen", 2: "crack_front_left", 3: "crack_rear_left", 4: "crack_back",
+    Thing(CRACKS, {1: "crack_windscreen", 2: "crack_front_left", 3: "crack_rear_left", 4: "crack_back",
                5: "crack_rear_right", 6: "crack_front_right"}, "windows", over=False),
 ]
 BY_VARIANT = {thing.variant: thing for thing in THINGS}
@@ -67,9 +69,10 @@ BY_NAME = {name: (thing, look) for thing in THINGS for look, name in thing.looks
 
 # The looks an imported car shows in Blender, the others hidden: car 42 with its lamps dark and its glass whole.
 SHOWN = {"number_tens_4", "number_units_2", "rally_plate_1", "rev_display_0"}
-# The Blender collections an imported car's changing parts are put in, by the beginning of their names.
+# The Blender collections an imported car's objects are put in, by the beginning of their names.
 COLLECTIONS = (("number_", "numbers"), ("rally_plate", "numbers"), ("rev_display", "rev display"), ("lit_", "lamps"),
-               ("dark_", "lamps"), ("crack_", "cracks"))
+               ("dark_", "lamps"), ("crack_", "cracks"), ("wheel_", "wheels"), ("light_", "lights"), ("view_", "cameras"),
+               ("wiper_", "wipers"), ("inside_wiper_", "wipers"))
 
 # The lights, in the order of the game's records. All but the middle one are pairs.
 LIGHTS = ("head", "spot_1", "spot_2", "spot_3", "brake", "brake_middle", "tail", "reverse", "fog")
@@ -132,7 +135,7 @@ def is_look(variant, look):
 
 
 def collection_of(name):
-    """The name of the collection a look's mesh is imported into; None for the car's own."""
+    """The name of the collection an object is imported into; None for the car's own."""
     return next((collection for start, collection in COLLECTIONS if name.startswith(start)), None)
 
 

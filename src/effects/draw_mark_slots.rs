@@ -11,7 +11,6 @@
 //!
 //! Refuses (before anything) null settings and a live slot with a null matrix.
 
-use crate::effects::paths_store::Paths;
 use crate::errors::{BadInput, Refused};
 use crate::math::matrix3::{extended, rounded_value};
 use crate::math::x87;
@@ -39,7 +38,6 @@ fn refusal(effects: &crate::effects::owner::Effects) -> Option<&'static str> {
 pub fn draw_mark_slots(
     buffer: &crate::draw_calls::fans::vertices_store::PolygonVertices,
     race: &Race,
-    paths: &Paths,
     scene: &crate::scene::owner::Scene,
     effects: &crate::effects::owner::Effects,
     view: crate::effects::run_frame::EffectsView<'_>,
@@ -47,14 +45,13 @@ pub fn draw_mark_slots(
     if let Some(why) = refusal(effects) {
         return Err(BadInput(why).into());
     }
-    // The first car record's `gear_notice` and `model`.
-    let (gear_notice, model) = {
+    let (gear_notice, exhaust) = {
         let first = &effects.settings()?.cars[0];
-        (first.gear_notice, first.model)
+        (first.gear_notice, first.exhaust)
     };
     if gear_notice != 0 {
         crate::effects::add_mark_slot::add_mark_slot(
-            model,
+            exhaust,
             crate::effects::mark_slots::SlotMatrix::ViewPlace,
             effects,
         );
@@ -66,10 +63,10 @@ pub fn draw_mark_slots(
     );
     let count = effects.blocks.slots.borrow().slots.len();
     for index in (0..count).rev() {
-        let (life, point, matrix) = {
+        let (life, place, matrix) = {
             let slots = effects.blocks.slots.borrow();
             let slot = &slots.slots[index];
-            (slot.life, slot.point, slot.matrix)
+            (slot.life, slot.place, slot.matrix)
         };
         if (life as i32) <= 0 {
             continue;
@@ -79,19 +76,8 @@ pub fn draw_mark_slots(
         };
         effects.blocks.slots.borrow_mut().slots[index].life =
             life.wrapping_sub(effects.setup.clock.borrow().frame_ticks);
-        let p = point as usize * 3;
-        // A slot's point is the first car's model, which `share_car_state` took from the 34 light
-        // records: the three floats are inside the 34 models' points.
-        let at = |n: usize| {
-            paths
-                .spline_head
-                .borrow()
-                .points
-                .get(p + n)
-                .copied()
-                .ok_or(BadInput("a mark slot's point past the car models'"))
-        };
-        let [a, b, c] = [-at(0)?, at(1)?, at(2)?];
+        let [behind, b, c] = place;
+        let a = -behind;
         let k4 = effects.blocks.slot_tuning.borrow().place_k;
         let z = x87::mul(c, k4[0]);
         let y = x87::sub_mul(b, k4[1], k4[2]);

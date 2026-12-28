@@ -10,6 +10,16 @@ pub const SLOTS: usize = 8;
 /// The highest part number (the parts' tables hold 0x100).
 pub const LAST_PART: u32 = 0xFF;
 
+/// The game's cars from this one on have no parts that come off.
+const FIRST_WITHOUT_PARTS: u32 = 23;
+
+/// Whether hits take parts off a car made from the game's car `model`: a new car loses its parts as the car
+/// it is made from does, and one with a model of its own also where its file says it has them
+/// (`own_parts_shown`).
+pub fn parts_come_off(model: u32, own_parts_shown: bool) -> bool {
+    model < FIRST_WITHOUT_PARTS || own_parts_shown
+}
+
 /// A damage figure that never breaks its part.
 pub(crate) const UNBROKEN: u32 = 0x8000_0000;
 
@@ -182,6 +192,13 @@ pub fn has_hit_sounds(kind: u32, entry: impl FnOnce(u32) -> u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_special_car_keeps_its_parts_unless_a_model_of_its_own_has_them() {
+        assert!(parts_come_off(22, false));
+        assert!(!parts_come_off(23, false));
+        assert!(parts_come_off(23, true));
+    }
 
     #[test]
     fn slots() {

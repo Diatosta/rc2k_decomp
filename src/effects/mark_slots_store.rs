@@ -6,8 +6,8 @@ use crate::effects::mark_slots::SlotMatrix;
 pub struct MarkSlot {
     /// The ticks left (0 or less: free; `effects::add_mark_slot` sets 0x3C).
     pub life: u32,
-    /// Which point of the marks' points (12 bytes each) the slot sits at.
-    pub point: u32,
+    /// Where the exhaust the slot sits at ends (`rc2k_core::race::exhausts`).
+    pub place: [f32; 3],
     /// The matrix it is turned by; none while the slot is free.
     pub matrix: Option<SlotMatrix>,
     /// A float of the slot's own random (`SlotTuning.base` plus the random's low word).
@@ -28,7 +28,7 @@ impl MarkSlots {
             slots: [const {
                 MarkSlot {
                     life: 0,
-                    point: 0,
+                    place: [0.0; 3],
                     matrix: None,
                     size: 16384.0,
                 }

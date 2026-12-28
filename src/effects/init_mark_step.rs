@@ -15,22 +15,21 @@ use crate::errors::Refused;
 use crate::race::light_records_store::LightRecordsRef;
 use crate::race::owner::Race;
 use rc2k_core::race::car_model::GroupWord;
-/// Group word `group` of the kind's row: the rows start at a record's night lamps, and the kind is
-/// held to the 23 records the rows are laid in, so the words asked (up to the spoiler's) fall inside
-/// that record's groups.
-fn kind_row_word(records: LightRecordsRef<'_>, kind: i32, group: usize) -> Result<u32, BadInput> {
-    use rc2k_core::effects::race;
+/// Group word `group` of the row of record `place`: a row starts at the record's night lamps, so the
+/// words asked (up to the spoiler's) fall inside the record's groups.
+fn row_word(records: LightRecordsRef<'_>, place: u32, group: usize) -> Result<u32, BadInput> {
     const FIRST: usize = GroupWord::NightLamps as usize;
-    records.read(|records| {
-        let record = records
-            .record((race::kind_row(kind) / race::ROW_LEN) as u32)
-            .ok_or(BadInput("a kind's row past the light records"))?;
-        record
-            .groups
-            .get(FIRST + group)
-            .copied()
-            .ok_or(BadInput("a kind's row field past the groups"))
-    })
+    records
+        .of_model(place, |record| record.groups.get(FIRST + group).copied())
+        .ok_or(BadInput("a kind's row past the light records"))?
+        .ok_or(BadInput("a kind's row field past the groups"))
+}
+
+/// The record a car's row is read from: that of its own model, or its kind's, held to the 23 records of
+/// the cars with parts.
+fn row_place(own_record: Option<u32>, kind: i32) -> u32 {
+    use rc2k_core::effects::race;
+    own_record.unwrap_or((race::kind_row(kind) / race::ROW_LEN) as u32)
 }
 
 // The logic is in `rc2k_core::effects::race::{check_cars, kind_row, car_fields}`
@@ -59,10 +58,15 @@ pub fn init_mark_step(
         // The one object the effects' shapes are made from: the player's car (the first car,
         // not a joined machine's).
         let own = race.shared.own_car_number(net.race_slot.get()) as u32;
+        let own_kind = race.shared.own_car(net.race_slot.get()).car_kind;
         let file = rc2k_core::race::cars::windscreen_number(crate::race::mud::car_file_number(
             race.kind_tables(),
-            race.shared.own_car(net.race_slot.get()).car_kind,
+            own_kind,
         ));
+        effects
+            .kinds
+            .own_model
+            .set(crate::race::active_cars::own_model_of(own_kind));
         {
             let mut settings = race.effects_settings_mut();
             settings.cars_copy = race.shared.view().race_cars;
@@ -71,13 +75,14 @@ pub fn init_mark_step(
             settings.mark_car_file_number = file;
         }
         for n in 0..count {
-            // A car with a model of its own is made from its own record.
-            let kind = crate::race::active_cars::shape_of(
-                race.shared.race_car_or_end(n as usize).car_kind,
-            ) as i32;
+            let kind = race.shared.race_car_or_end(n as usize).car_kind;
+            let place = row_place(
+                crate::race::active_cars::own_record_of(kind),
+                crate::race::active_cars::model_of(kind) as i32,
+            );
             let bad = crate::effects::Sticky::default();
             let fields = race::car_fields(n, |group| {
-                bad.take(kind_row_word(race.light_records(), kind, group))
+                bad.take(row_word(race.light_records(), place, group))
             });
             bad.done()?;
             let mut settings = race.effects_settings_mut();
@@ -103,6 +108,20 @@ mod tests {
     use super::*;
     use crate::race::light_records_store::LightRecords;
     use rc2k_core::effects::race::{self, SLOT_KIND_GROUPS};
+
+    /// A model of its own has its own record's parts, not those of the last car with parts.
+    #[test]
+    fn an_own_models_parts_are_its_own() {
+        let mut records = Box::new(LightRecords::new());
+        let record = rc2k_core::race::car_def::FIRST_OWN_RECORD;
+        records.own[0].groups = rc2k_core::race::car_model::group_words();
+        let bonnet = GroupWord::Bonnet as usize - GroupWord::NightLamps as usize;
+        let place = row_place(Some(record), 3);
+        assert_eq!(
+            row_word(LightRecordsRef::Copy(&records), place, bonnet),
+            Ok(rc2k_core::race::car_model::Role::Bonnet.group())
+        );
+    }
 
     /// Each field of each kind's row is the dword the row's byte offset names.
     #[test]
@@ -131,7 +150,11 @@ mod tests {
                     .map(|bytes| u32::from_le_bytes(*bytes))
                     .ok_or(crate::errors::BadInput("past the end of a record"));
                 assert_eq!(
-                    kind_row_word(LightRecordsRef::Copy(&records), kind, group),
+                    row_word(
+                        LightRecordsRef::Copy(&records),
+                        row_place(None, kind),
+                        group
+                    ),
                     old,
                     "{kind} {offset}"
                 );

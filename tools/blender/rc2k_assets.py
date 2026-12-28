@@ -71,13 +71,22 @@ HEADER_BYTES = 0x2C
 # The face attributes an imported mesh carries for its export: the file's normal and the face's texture word.
 NORMAL_ATTRIBUTE = "rc2k_normal"
 DENT_NORMAL_ATTRIBUTE = "rc2k_dent_normal"
+# The same for each corner of a car's faces: the way its light and its reflection are taken.
+CORNER_NORMAL_ATTRIBUTE = "rc2k_corner_normal"
+DENT_CORNER_NORMAL_ATTRIBUTE = "rc2k_dent_corner_normal"
 TEXTURE_ATTRIBUTE = "rc2k_texture"
 # Whether a car's face lies on others and is drawn after them (0 or 1).
 OVER_ATTRIBUTE = "rc2k_over"
 # The material property of a picture of the game shown on imported faces: the word (or car picture) to write.
 GAME_PICTURE = "rc2k_game_picture"
+# The material of a car's faces whose picture is not in the car's folder, for its properties.
+NO_PICTURE = "rc2k no picture"
+# The material properties of a car's faces: how much they reflect the sky, and how dark they are drawn.
+SHINE, SHADE = "rc2k_shine", "rc2k_shade"
 # How close a face's normal must stay to its file's to keep the file's (the cosine of about 0.08 degrees).
 SAME_NORMAL = 1.0 - 1e-6
+# The same for a corner's, which Blender keeps less exactly (about a degree).
+SAME_CORNER_NORMAL = 0.99985
 
 
 def fixed(value):
@@ -110,9 +119,9 @@ def build_ro3(points, faces):
 
 def read_ro3(data):
     """A model file's contents: `points` (x, y, z in metres, the file's axes), `faces` (dicts of `corners`, a list of
-    (point number, u, v) with u and v in pixels, `word`, the texture word, `extra`, the high byte of the face's third word, `flags`, its low byte, and
-    `normal`, the face's normal) and
-    `normals`. The faces' normal numbers pick from the file's normals. A file that does not hold together is refused
+    (point number, u, v) with u and v in pixels, `word`, the texture word, the four bytes of the face's third word
+    from the lowest, `flags`, `shine`, `shade` and `extra`, `normal`, the face's normal, and `corner_normals`, one for
+    each corner) and `normals`. The faces' normal numbers pick from the file's normals. A file that does not hold together is refused
     with the reason (ValueError)."""
     if len(data) < HEADER_BYTES:
         raise ValueError("the file is %d bytes, shorter than a model's header" % len(data))
@@ -132,34 +141,38 @@ def read_ro3(data):
         at += 16
         if count > MOST_CORNERS or at + 16 * count > len(data):
             raise ValueError("a face of %d corners runs past the file" % count)
-        corners = []
+        corners, corner_numbers = [], []
         for c in range(count):
-            point, u, v, _ = struct.unpack_from("<4i", data, at + 16 * c)
+            point, u, v, corner_normal = struct.unpack_from("<4i", data, at + 16 * c)
             if not 0 <= point < n_points:
                 raise ValueError("a face names point %d of %d" % (point, n_points))
             corners.append((point, u / UNIT, v / UNIT))
+            corner_numbers.append(corner_normal)
         at += 16 * count
-        faces.append({"corners": corners, "word": word, "extra": third >> 24 & 0xFF, "flags": third & 0xFF,
-                      "normal_number": normal})
+        faces.append({"corners": corners, "word": word, "flags": third & 0xFF, "shine": third >> 8 & 0xFF,
+                      "shade": third >> 16 & 0xFF, "extra": third >> 24 & 0xFF, "normal_number": normal,
+                      "corner_numbers": corner_numbers})
     if at + n_normals * 12 > len(data):
         raise ValueError("the file ends inside its normals")
     normals = [struct.unpack_from("<3f", data, at + 12 * i) for i in range(n_normals)]
     for face in faces:
         n = face.pop("normal_number")
         face["normal"] = normals[n] if n < n_normals else None
+        face["corner_normals"] = [normals[n] if 0 <= n < n_normals else face["normal"]
+                                  for n in face.pop("corner_numbers")]
     return {"points": points, "faces": faces, "normals": normals}
 
 
-def kept_normal(stored, computed):
+def kept_normal(stored, computed, same=SAME_NORMAL):
     """The normal to write for a face: its file's (`stored`, None when it has none) while it points the way the
-    face's geometry does (`computed`), else the computed one."""
+    face's geometry does (`computed`), else the computed one. `same`: the least cosine between the two."""
     if stored is None:
         return computed
     a = math.sqrt(sum(v * v for v in stored))
     b = math.sqrt(sum(v * v for v in computed))
     if a == 0 or b == 0:
         return computed
-    return stored if sum(s * c for s, c in zip(stored, computed)) / (a * b) >= SAME_NORMAL else computed
+    return stored if sum(s * c for s, c in zip(stored, computed)) / (a * b) >= same else computed
 
 
 # ---- the axes: one rule for every model, stage and car ----
@@ -1147,8 +1160,12 @@ if bpy:
 
     def face_attribute(mesh, name, index):
         """A face attribute's value on a face (a tuple for a vector), or None when the mesh has none."""
+        return element_attribute(mesh, name, "FACE", index)
+
+    def element_attribute(mesh, name, domain, index):
+        """The same for a face or a corner (`domain`: FACE or CORNER)."""
         attribute = mesh.attributes.get(name)
-        if attribute is None or attribute.domain != "FACE":
+        if attribute is None or attribute.domain != domain:
             return None
         if attribute.data_type == "FLOAT_VECTOR":
             return tuple(attribute.data[index].vector)
@@ -1317,6 +1334,24 @@ if bpy:
             mat[GAME_PICTURE] = value
         return mat
 
+    def dressed_material(mat, shine, shade):
+        """`mat` with a car's `shine` and `shade` as its properties (None: not set, what its part has by itself), a
+        copy named after them, reused when it is there. A face with no picture (`mat` None) has one of its own."""
+        wanted = {key: value for key, value in ((SHINE, shine), (SHADE, shade)) if value is not None}
+        if not wanted:
+            return mat
+        if mat is None:
+            mat = bpy.data.materials.get(NO_PICTURE) or bpy.data.materials.new(NO_PICTURE)
+        name = " ".join([mat.name] + ["%s %d" % (key[len("rc2k_"):], value) for key, value in wanted.items()])
+        dressed = bpy.data.materials.get(name)
+        if (dressed is None or material_image(dressed) != material_image(mat)
+                or any(dressed.get(key) != wanted.get(key, mat.get(key)) for key in (SHINE, SHADE, GAME_PICTURE))):
+            dressed = mat.copy()
+            dressed.name = name
+            for key, value in wanted.items():
+                dressed[key] = value
+        return dressed
+
     def see_through_magenta(mat):
         """Makes the material show the game's see-through colour (magenta, which the game draws as clear in every
         picture) as clear in Blender: the picture's alpha (clear where the game keys, see `picture_image`) feeds the
@@ -1333,12 +1368,14 @@ if bpy:
         if hasattr(mat, "use_transparent_shadow"):
             mat.use_transparent_shadow = True  # clear texels cast no shadow
 
-    def model_mesh(name, points, faces, images, to_blender, origin=(0.0, 0.0, 0.0), extra_normals=None, edges=()):
+    def model_mesh(name, points, faces, images, to_blender, origin=(0.0, 0.0, 0.0), extra_normals=None, edges=(),
+                   dress=None):
         """A mesh of a read model's faces: `points` in the file's axes, `to_blender` turning a point into Blender's;
         `images[i]` the image of face i, or (image, value) for a picture of the game whose value the exporter writes
         (`game_picture_material`), or None (no picture: its texture word kept in `rc2k_texture`); `origin` taken
         off every point (the object stands there). `extra_normals` (name, list) adds a second normal attribute;
-        `edges` are lines (a game file's faces of two corners). `to_blender` is one of the axis rule's mappings (all
+        `edges` are lines (a game file's faces of two corners); `dress` a (shine, shade) of each face
+        (`dressed_material`). `to_blender` is one of the axis rule's mappings (all
         mirrors), so each face's corners are taken the other way round (`mirrored_corners`)."""
         mesh = bpy.data.meshes.new(name)
         verts = []
@@ -1357,11 +1394,13 @@ if bpy:
             image = images[i]
             # An image, a (picture of the game, the value kept for the exporter) pair, or None.
             key = (image[0].name, image[1]) if isinstance(image, tuple) else image.name if image else None
+            look = dress[i] if dress else (None, None)
+            key = (key, look)
             if key not in slots:
                 slots[key] = len(mesh.materials)
                 material = (game_picture_material(*image) if isinstance(image, tuple)
                             else picture_material(image) if image else None)
-                mesh.materials.append(material)
+                mesh.materials.append(dressed_material(material, *look))
             mesh.polygons[i].material_index = slots[key]
         normal = mesh.attributes.new(NORMAL_ATTRIBUTE, "FLOAT_VECTOR", "FACE")
         for i, f in enumerate(faces):

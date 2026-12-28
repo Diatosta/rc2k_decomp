@@ -21,15 +21,17 @@ use rc2k_core::net::net_race::NetRace;
 fn figures(race: &Race, net_race: Option<NetRace>, viewed: u32) -> Result<[i32; 6], Refused> {
     let shared = &race.shared;
     listener::check_viewed(viewed, || shared.work().has_car_block(viewed as usize))?;
-    let n = car_file_number(race.kind_tables(), shared.own_car(net_race).car_kind);
+    let kind = shared.own_car(net_race).car_kind;
+    let n = car_file_number(race.kind_tables(), kind);
     rc2k_core::drive::sharing::check_light_record(n)?;
+    let shape = crate::race::active_cars::own_record_of(kind).unwrap_or(n);
+    let windscreen = race
+        .light_records()
+        .of_model(shape, |record| record.windscreen)
+        .ok_or(crate::errors::BadInput("a car's light record"))?;
     let mut out = [0i32; 6];
-    for (k, o) in out.iter_mut().enumerate() {
-        // The windscreen's two corners.
-        *o = listener::light_figure(
-            race.light_records()
-                .read(|l| l.records[n as usize].windscreen.as_flattened()[k]),
-        )?;
+    for (o, &word) in out.iter_mut().zip(windscreen.as_flattened()) {
+        *o = listener::light_figure(word)?;
     }
     Ok(out)
 }

@@ -1169,6 +1169,9 @@ impl LightRecords {
         if let Some(eye) = own.interior_eye {
             record.eyes.interior = eye;
         }
+        if let Some(windscreen) = &own.windscreen {
+            record.windscreen = windscreen.record_words();
+        }
         if let Some(lights) = &own.lights {
             record.lights.fill(0);
             for (place, light) in record.lights.as_chunks_mut::<3>().0.iter_mut().zip(lights) {

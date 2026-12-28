@@ -1,7 +1,7 @@
 //! Emits: the thin smoke trail behind the car's exhaust.
 //!
-//! `effects::emit_exhaust_smoke`: one ring entry of kind 0xD for a car each frame, at its model's
-//! point (the looks table, three floats by the car's model).
+//! `effects::emit_exhaust_smoke`: one ring entry of kind 0xD for a car each frame, where its exhaust
+//! ends (`CarEffects::exhaust`).
 //!
 //! The entry's place is that point (x negated, y less a constant) turned by the emitting car's
 //! matrix (`x87::turned_place_less_f32`), the entry's `ground_y` that y less the set's lift, then
@@ -9,20 +9,17 @@
 //! random's low word times a constant times the frame's ticks. The strength is a float, 1 - 1 /
 //! (the car's `engine_speed` by the set's factor plus 1); the life is 250 (`alpha_fade` the
 //! strength by a constant over it) and `alpha` the strength by the fade constant. Refuses (before
-//! anything) a null object, a null car or matrix, and a model past the table's 34 entries, when an
-//! entry is made.
+//! anything) a null object, a null car or matrix, when an entry is made.
 
 use crate::effects::emitters::*;
 use crate::effects::entry_kind;
 use crate::effects::owner::Effects;
 use crate::effects::particles_store::Particles;
-use crate::effects::paths_store::Paths;
 use crate::errors::{BadInput, Refused};
 use crate::math::x87;
 use crate::math::x87_float as bh;
 use crate::race::effects_settings_store::CarEffects;
 
-const MODELS: u32 = 34;
 const LOOK: u32 = 0x3F;
 const LIFE: u32 = 0xFA;
 
@@ -38,15 +35,11 @@ fn refusal(
         if !effects.has_whole(object) {
             return Ok(Some("a null g_marksCar or matrix"));
         }
-        if object.model >= MODELS {
-            return Ok(Some("a car model past flt_769312's 34 entries"));
-        }
         None
     })
 }
 
 pub fn emit_exhaust_smoke(
-    paths: &Paths,
     particles: &Particles,
     ring: &Ring,
     object: &CarEffects,
@@ -58,7 +51,6 @@ pub fn emit_exhaust_smoke(
     if next_entry(ring)?.is_none() {
         return Ok(());
     }
-    let model = object.model as usize;
     let e = take_entry(
         ring,
         effects,
@@ -69,14 +61,8 @@ pub fn emit_exhaust_smoke(
     let car = object;
     let cells = &car.whole(&*effects.car_parts()?)?;
     let mut set = particles.exhaust_set.borrow_mut();
-    let t: [f32; 3] = {
-        let head = paths.spline_head.borrow();
-        let first = &head.points[3 * model..];
-        assert!(3 <= first.len());
-        [first[0], first[1], first[2]]
-    };
     let [x, y, y_less, z] = x87::turned_place_less_f32(
-        t,
+        object.exhaust,
         effects.setup.floats.particle_13_place_k,
         effects.setup.floats.seven_hundred,
         set.lift,

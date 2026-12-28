@@ -40,8 +40,8 @@ pub struct CarEffects {
     pub gear_notice: u32,
     /// The countdown after a reset (the emitters wait it out; 8 at the start).
     pub reset_wait: u32,
-    /// Not read.
-    pub unread_34: [u32; 3],
+    /// Where the exhaust ends (`rc2k_core::race::exhausts`; `drive::share_car_state`).
+    pub exhaust: [f32; 3],
     /// The car's place (the whole matrix's translation, as of the last frame).
     pub last_place: [f32; 3],
     /// The car's motion (the mean of the four steps).

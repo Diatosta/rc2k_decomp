@@ -3,13 +3,14 @@
 //! into the kind's box, flipped and held (`clamp_pair`); `span_ring` makes the rings of
 //! them.
 
-use crate::effects::mask_store::Masks;
+use crate::effects::mask_store::{KindBoxes, Masks};
 use crate::effects::shape_points::{farthest_pair, turn_shape_checks, turn_shape_points};
 use crate::effects::turns::{clamp_pair, smooth_pair, smooth_steps};
 use crate::effects::windscreen_drop_vars_store::WindscreenDrops;
 use crate::errors::{BadInput, Refused};
 use crate::math::matrix3::{extended, rounded};
 use crate::math::x87;
+use rc2k_core::race::car_windscreen::WindscreenBox;
 
 pub const ENTRIES: u32 = 0x81;
 const ENTRY: u32 = 0x18;
@@ -76,6 +77,20 @@ fn turns(
         )
         .1,
     )
+}
+
+/// The bounds of the windscreen of the marks' kind `kind` (below 0x22), from its record in `boxes`.
+fn kind_bounds(boxes: &KindBoxes, kind: u32) -> WindscreenBox {
+    const RECORD_BYTES: usize = 0x30;
+    let record = &boxes.boxes[kind as usize * RECORD_BYTES..][..RECORD_BYTES];
+    let words = record.as_chunks::<4>().0;
+    let word = |k: usize| i32::from_le_bytes(words[k]);
+    WindscreenBox {
+        left: word(6),
+        right: word(9),
+        low: word(7),
+        high: word(1),
+    }
 }
 
 /// `effects::make_corners`: for each table and each of 0x81 steps k, shape set 0 turned
@@ -165,13 +180,15 @@ pub(super) fn make_corners(
                 }
             }
         }
-        let bx_at = (kind * 0x30) as usize;
-        let kind_boxes = masks.kind_boxes.borrow();
-        let bx = |o: usize| -> Result<_, Refused> {
-            let at = bx_at + o;
-            let word: [u8; 4] = kind_boxes.boxes[at..at + 4].try_into().expect("four bytes");
-            Ok(u32::from_le_bytes(word) as i32)
-        };
+        let own = effects
+            .kinds
+            .own_model
+            .get()
+            .and_then(|model| model.windscreen);
+        let glass = own.map_or_else(
+            || kind_bounds(&masks.kind_boxes.borrow(), kind),
+            |windscreen| windscreen.bounds(),
+        );
         let divisors: [i32; 2] = effects
             .setup
             .mask_constants
@@ -179,8 +196,8 @@ pub(super) fn make_corners(
             .divisors
             .map(|c| c as i32);
         let scales = [
-            x87::int_ratio(bx(0x24)?.wrapping_sub(bx(0x18)?), divisors[0]),
-            x87::int_ratio(bx(4)?.wrapping_sub(bx(0x1C)?), divisors[1]),
+            x87::int_ratio(glass.right.wrapping_sub(glass.left), divisors[0]),
+            x87::int_ratio(glass.high.wrapping_sub(glass.low), divisors[1]),
         ];
         masks.vars.borrow_mut().corner_scale = scales;
         let corners = 2 * ENTRIES;
@@ -192,10 +209,10 @@ pub(super) fn make_corners(
                 let offset: [u32; 2] = offsets(drops, n);
                 let x = get(table, e)?
                     .wrapping_add(offset[0])
-                    .wrapping_sub(bx(0x18)? as u32);
+                    .wrapping_sub(glass.left as u32);
                 let y = get(table, e + 4)?
                     .wrapping_add(offset[1])
-                    .wrapping_sub(bx(0x1C)? as u32);
+                    .wrapping_sub(glass.low as u32);
                 put(table, e + 4, x87::int_over(y as i32, scales[1]).to_bits())?;
                 put(table, e, x87::int_over(x as i32, scales[0]).to_bits())?;
             }
