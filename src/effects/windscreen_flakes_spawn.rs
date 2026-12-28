@@ -22,6 +22,7 @@ fn rate(drops: &WindscreenDrops, fl: &WindscreenFlakes, effects: &crate::effects
         &mut fl.timing.borrow_mut(),
         &fl.state.borrow(),
         &effects.setup.work,
+        least_lean(effects),
     );
 }
 
@@ -68,20 +69,22 @@ pub(super) fn windscreen_flakes_spawn(
 }
 
 use crate::effects::view_vectors_store::KeptView;
-use crate::effects::windscreen_drops_spawn::spawn_rate_of;
+use crate::effects::windscreen_drops_spawn::{least_lean, spawn_rate_of};
 use crate::effects::windscreen_flakes_store::{WindscreenFlakeState, WindscreenFlakeTiming};
 use crate::math::x87_float as bh;
 
-/// `rate`'s arithmetic as plain Rust on the x87 model, in the same order.
+/// `rate`'s arithmetic as plain Rust on the x87 model, in the same order; the glass leans at least
+/// `least_lean`.
 fn rate_x87(
     drops: &WindscreenDrops,
     kv: &KeptView,
     sti: &mut WindscreenFlakeTiming,
     ss: &WindscreenFlakeState,
     work: &std::cell::RefCell<crate::effects::work_store::MarksWork>,
+    least_lean: f32,
 ) {
     let tilt = drops.tilt.borrow();
-    let tilted = bh::ld(kv.first_angle) + bh::ld(tilt.tilt);
+    let tilted = bh::ld(kv.first_angle) + bh::ld(tilt.tilt.max(least_lean));
     sti.spawn_rate = spawn_rate_of(
         tilted,
         bh::ld(sti.rate),

@@ -4,7 +4,7 @@ File > Export > Rally Championship asset pack, File > Import > Rally Championshi
 File > Import > Rally Championship asset pack (assets.toml).
 
 Export: for the pack's folder it writes `models/<name>.ro3` for each selected mesh object (with none selected, the
-active collection's meshes), `pictures/<name>.pcx` (256 x 256, 24 bit) for each image the meshes' materials use and
+active collection's meshes), `pictures/<name>.pcx` (256 x 256, 24 bit; a bigger image also as a PNG of its own size) for each image the materials use and
 the image of each material whose custom property `rc2k_picture` is set, `assets.toml` and, when the folder has none, `mod.toml`. Run
 without Blender (`python3 rc2k_assets.py --self-test`) it checks the file writers and readers. It is part of the
 Blender extension `build_extension.py` builds, with `rc2k_car.py`.
@@ -55,6 +55,7 @@ import math
 import os
 import struct
 import sys
+import zlib
 
 try:
     import tomllib
@@ -83,6 +84,8 @@ GAME_PICTURE = "rc2k_game_picture"
 NO_PICTURE = "rc2k no picture"
 # The node of a material that shows mud over its picture (`rc2k_mud`), the picture going in at its first socket.
 MUD_NODE = "rc2k mud"
+# The node that shows a material's shade (`rc2k_surface`).
+SHADE_NODE = "rc2k shade"
 # The material properties of a car's faces: how much they reflect the sky, and how dark they are drawn.
 SHINE, SHADE = "rc2k_shine", "rc2k_shade"
 # How close a face's normal must stay to its file's to keep the file's (the cosine of about 0.08 degrees).
@@ -237,6 +240,27 @@ def pcx_bytes(width, height, rgb):
     return bytes(out)
 
 
+def png_bytes(width, height, pixels, alpha=False):
+    """A PNG of 8 bits a channel. `pixels`: width * height * 3 bytes (4 with `alpha`), top row first."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    stride = width * (4 if alpha else 3)
+    rows = b"".join(b"\0" + pixels[y * stride:(y + 1) * stride] for y in range(height))
+    head = struct.pack(">IIBBBBB", width, height, 8, 6 if alpha else 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
+
+
+def scaled_rgb(width, height, rgb, side):
+    """A picture's pixels at `side` x `side`: the nearest pixel of the picture for each."""
+    out = bytearray()
+    for y in range(side):
+        row = y * height // side
+        for x in range(side):
+            at = (row * width + x * width // side) * 3
+            out += rgb[at:at + 3]
+    return bytes(out)
+
+
 def read_pcx(data):
     """A PCX picture as (width, height, rgb bytes, top row first): 8-bit with its palette of 256 colours at the
     end (the game's pictures), or 24-bit in three planes (what `pcx_bytes` writes)."""
@@ -355,6 +379,16 @@ def read_toml(path):
             raise ValueError("%s: %s" % (path, why)) from why
 
 
+def check_mod_folder(folder):
+    """Refuses the folder all the mods are in (`mods` itself, or one with other mods inside): the game sees a mod only in
+    a folder of its own there."""
+    inside = os.listdir(folder) if os.path.isdir(folder) else []
+    if os.path.basename(os.path.normpath(folder)).lower() == "mods" or any(
+            os.path.exists(os.path.join(folder, name, "mod.toml")) for name in inside):
+        raise ValueError("%s is the folder all the mods are in: make a folder for your mod inside it, and export into that"
+                         % folder)
+
+
 class ModFolder:
     """A mod's folder and its `assets.toml`: the files of its models and pictures by name (a name with `pack/` is
     looked for in the folder of that mod beside this one)."""
@@ -384,6 +418,12 @@ class ModFolder:
 
     def picture_file(self, name):
         return self._file("picture", name)
+
+    def shown_picture_file(self, name):
+        """The file the game shows for a picture: the big PNG beside its PCX where there is one."""
+        path = self.picture_file(name)
+        big = path and os.path.splitext(path)[0] + ".png"
+        return big if big and os.path.exists(big) else path
 
     def model_entry_of(self, path):
         """The `[[model]]` whose file `path` is, or None."""
@@ -957,9 +997,26 @@ def _self_test_axes():
     assert mirrored_corners(mirrored_corners([1, 2, 3])) == [1, 2, 3]
 
 
+def _self_test_mod_folder():
+    import tempfile
+    with tempfile.TemporaryDirectory() as top:
+        def refused(*names):
+            try:
+                check_mod_folder(os.path.join(top, *names))
+            except ValueError:
+                return True
+            return False
+        os.makedirs(os.path.join(top, "game", "mine"))
+        assert not refused("game", "mine") and not refused("not", "there") and not refused("game")
+        assert refused("mods") and refused("Mods", "")
+        open(os.path.join(top, "game", "mine", "mod.toml"), "w").close()
+        assert refused("game") and not refused("game", "mine")
+
+
 def _self_test():
     assert game_folder_of("/nonexistent/x.ro3") is None
     _self_test_axes()
+    _self_test_mod_folder()
     data = build_ro3(
         [(0, 0, 0), (1, 0, 0), (0, 1, 0)],
         [{"corners": [(0, 0, 0), (1, 256, 0), (2, 0, 256)], "place": 0, "normal": (0, 0, 1)}],
@@ -987,6 +1044,9 @@ def _self_test():
     pcx = pcx_bytes(4, 3, rgb)
     assert pcx[0] == 10 and pcx[3] == 8 and pcx[65] == 3
     assert read_pcx(pcx) == (4, 3, rgb)
+    png = png_bytes(4, 3, rgb)
+    assert png[16:26] == struct.pack(">IIBB", 4, 3, 8, 2) and zlib.decompress(png[41:-16])[1:13] == rgb[:12]
+    assert scaled_rgb(4, 3, rgb, 2) == rgb[:3] + rgb[6:9] + rgb[:3] + rgb[6:9]
     eight = bytearray(128)
     struct.pack_into("<4B4H", eight, 0, 10, 5, 1, 8, 0, 0, 1, 0)
     struct.pack_into("<BH", eight, 65, 1, 2)
@@ -1131,37 +1191,67 @@ def _self_test_pack(pack):
 
 try:
     import bpy  # noqa: F401
+    import numpy
 except ImportError:
     bpy = None
 
 if bpy:
     from bpy_extras.io_utils import ExportHelper, ImportHelper
 
-    def material_image(material):
-        """The picture a material's faces are drawn with: the image that feeds its Base Color (through the mud shown over
-        it, if any), else its first image."""
+    def picture_node(material):
+        """The node of the picture a material's faces are drawn with: the image that feeds its Base Color (through the
+        shade and the mud shown on it, if any), else its first image."""
         if not material or not material.node_tree or (bpy.app.version < (5, 0, 0) and not material.use_nodes):
             return None
         nodes = [n for n in material.node_tree.nodes
                  if n.type == "TEX_IMAGE" and n.image and not n.name.startswith(MUD_NODE)]
         for node in nodes:
-            if any(l.to_socket.name == "Base Color" or l.to_node.name == MUD_NODE for l in node.outputs[0].links):
-                return node.image
-        return nodes[0].image if nodes else None
+            if any(l.to_socket.name == "Base Color" or l.to_node.name in (MUD_NODE, SHADE_NODE) for l in node.outputs[0].links):
+                return node
+        return nodes[0] if nodes else None
 
-    def image_rgb(image):
-        """The image as 256 x 256 bytes of RGB, top row first (nearest pixel of the image for each)."""
+    def material_image(material):
+        """The picture a material's faces are drawn with, or None."""
+        node = picture_node(material)
+        return node.image if node else None
+
+    def image_pixels(image):
+        """The image's pixels as an array of bytes: rows (the top one first), columns, RGBA."""
         width, height = image.size
         if not width or not height:
             raise ValueError("the image %s has no pixels" % image.name)
-        px = image.pixels[:]
-        rgb = bytearray()
-        for y in range(PICTURE_SIDE):
-            row = height - 1 - y * height // PICTURE_SIDE
-            for x in range(PICTURE_SIDE):
-                at = (row * width + x * width // PICTURE_SIDE) * 4
-                rgb += bytes(max(0, min(255, int(c * 255 + 0.5))) for c in px[at:at + 3])
-        return bytes(rgb)
+        pixels = numpy.empty(width * height * 4, dtype=numpy.float32)
+        image.pixels.foreach_get(pixels)
+        return numpy.clip(pixels.reshape(height, width, 4)[::-1] * 255.0 + 0.5, 0, 255).astype(numpy.uint8)
+
+    def image_rgb(image):
+        """The image's width, height and pixels (RGB bytes, the top row first)."""
+        width, height = image.size
+        return width, height, image_pixels(image)[:, :, :3].tobytes()
+
+    def has_own_alpha(pixels):
+        """Whether an image is see-through anywhere but where the game's see-through colour makes it so."""
+        keyed = (pixels[:, :, :3] & 0xF8 == (0xF8, 0, 0xF8)).all(axis=2)
+        return bool((pixels[:, :, 3][~keyed] < 255).any())
+
+    def write_picture(folder, name, image):
+        """Writes an image as the mod's picture `name`: the PCX of 256 x 256 the game needs and, of a bigger image, a
+        PNG of its own size beside it, which the game shows in its place (with the image's alpha where it has one of its
+        own). Returns what the user should know, or None."""
+        pixels = image_pixels(image)
+        height, width = pixels.shape[:2]
+        rgb = pixels[:, :, :3].tobytes()
+        path = os.path.join(folder, "pictures", name)
+        with open(path + ".pcx", "wb") as f:
+            f.write(pcx_bytes(PICTURE_SIDE, PICTURE_SIDE, scaled_rgb(width, height, rgb, PICTURE_SIDE)))
+        if max(width, height) > PICTURE_SIDE:
+            with open(path + ".png", "wb") as f:
+                alpha = has_own_alpha(pixels)
+                f.write(png_bytes(width, height, pixels.tobytes() if alpha else rgb, alpha))
+        elif os.path.exists(path + ".png"):
+            return ("the image %s is no bigger than %d x %d, but the game shows pictures/%s.png, which is still in the "
+                    "mod: delete it to see this image" % (image.name, PICTURE_SIDE, PICTURE_SIDE, name))
+        return None
 
     def face_attribute(mesh, name, index):
         """A face attribute's value on a face (a tuple for a vector), or None when the mesh has none."""
@@ -1214,6 +1304,11 @@ if bpy:
 
         def execute(self, context):
             folder = os.path.dirname(self.filepath)
+            try:
+                check_mod_folder(folder)
+            except ValueError as why:
+                self.report({"ERROR"}, str(why))
+                return {"CANCELLED"}
             objects = [o for o in context.selected_objects if o.type == "MESH"] or [
                 o for o in context.view_layer.active_layer_collection.collection.all_objects if o.type == "MESH"]
             if not objects:
@@ -1259,8 +1354,9 @@ if bpy:
                 if material.get("rc2k_picture") and image is not None:
                     written.setdefault(stem(image.name), (image, material))
             for name, (image, _) in written.items():
-                with open(os.path.join(folder, "pictures", name + ".pcx"), "wb") as f:
-                    f.write(pcx_bytes(PICTURE_SIDE, PICTURE_SIDE, image_rgb(image)))
+                note = write_picture(folder, name, image)
+                if note:
+                    self.report({"WARNING"}, note)
             with open(os.path.join(folder, "assets.toml"), "w") as f:
                 f.write(assets_toml(models, [(n, picture_props(written[n][1])) for n in sorted(written)]))
             manifest = os.path.join(folder, "mod.toml")
@@ -1296,13 +1392,12 @@ if bpy:
             image.name = name
             if image.depth < 32:
                 # No alpha in the file: the game keys such a picture by colour.
-                pixels = list(image.pixels)
-                rgb = bytes(max(0, min(255, int(c * 255 + 0.5))) for k in range(0, len(pixels), 4)
-                            for c in pixels[k:k + 3])
-                alpha = keyed_alpha(rgb)
-                for k, a in enumerate(alpha):
-                    pixels[k * 4 + 3] = a / 255.0
-                image.pixels = pixels
+                width, height, rgb = image_rgb(image)
+                pixels = numpy.empty(width * height * 4, dtype=numpy.float32)
+                image.pixels.foreach_get(pixels)
+                alpha = numpy.frombuffer(bytes(keyed_alpha(rgb)), dtype=numpy.uint8).reshape(height, width)[::-1]
+                pixels[3::4] = alpha.ravel() / 255.0
+                image.pixels.foreach_set(pixels)
         # The colour of a clear texel is kept: the alpha is a channel of its own, straight, not premultiplied into the colour.
         image.alpha_mode = "STRAIGHT"
         image.pack()
@@ -1315,9 +1410,7 @@ if bpy:
                 return read_pcx(f.read())
         image = bpy.data.images.load(path)
         try:
-            (width, height), pixels = image.size, image.pixels[:]
-            rows = [pixels[y * width * 4:(y + 1) * width * 4] for y in reversed(range(height))]
-            return width, height, bytes(int(c * 255 + 0.5) for row in rows for k in range(0, len(row), 4) for c in row[k:k + 3])
+            return image_rgb(image)
         finally:
             bpy.data.images.remove(image)
 
@@ -1353,21 +1446,20 @@ if bpy:
         return mat
 
     def dressed_material(mat, shine, shade):
-        """`mat` with a car's `shine` and `shade` as its properties (None: not set, what its part has by itself), a
-        copy named after them, reused when it is there. A face with no picture (`mat` None) has one of its own."""
-        wanted = {key: value for key, value in ((SHINE, shine), (SHADE, shade)) if value is not None}
-        if not wanted:
-            return mat
+        """`mat` with a car's `shine` and `shade` as its properties: a copy named after those that are not 0, reused when
+        it is there. A face with no picture (`mat` None) has a material of its own."""
+        wanted = {SHINE: shine, SHADE: shade}
         if mat is None:
             mat = bpy.data.materials.get(NO_PICTURE) or bpy.data.materials.new(NO_PICTURE)
-        name = " ".join([mat.name] + ["%s %d" % (key[len("rc2k_"):], value) for key, value in wanted.items()])
+        name = " ".join([mat.name] + ["%s %d" % (key[len("rc2k_"):], value) for key, value in wanted.items() if value])
         dressed = bpy.data.materials.get(name)
         if (dressed is None or material_image(dressed) != material_image(mat)
-                or any(dressed.get(key) != wanted.get(key, mat.get(key)) for key in (SHINE, SHADE, GAME_PICTURE))):
+                or dressed.get(GAME_PICTURE) != mat.get(GAME_PICTURE)
+                or any(dressed.get(key, value) != value for key, value in wanted.items())):
             dressed = mat.copy()
             dressed.name = name
-            for key, value in wanted.items():
-                dressed[key] = value
+        for key, value in wanted.items():
+            dressed[key] = value
         return dressed
 
     def see_through_magenta(mat):
@@ -1412,13 +1504,13 @@ if bpy:
             image = images[i]
             # An image, a (picture of the game, the value kept for the exporter) pair, or None.
             key = (image[0].name, image[1]) if isinstance(image, tuple) else image.name if image else None
-            look = dress[i] if dress else (None, None)
+            look = dress[i] if dress else None
             key = (key, look)
             if key not in slots:
                 slots[key] = len(mesh.materials)
                 material = (game_picture_material(*image) if isinstance(image, tuple)
                             else picture_material(image) if image else None)
-                mesh.materials.append(dressed_material(material, *look))
+                mesh.materials.append(dressed_material(material, *look) if look else material)
             mesh.polygons[i].material_index = slots[key]
         normal = mesh.attributes.new(NORMAL_ATTRIBUTE, "FLOAT_VECTOR", "FACE")
         for i, f in enumerate(faces):
@@ -1440,7 +1532,7 @@ if bpy:
         out = []
         for name in names:
             if name not in images:
-                path = mod.picture_file(name) if mod else None
+                path = mod.shown_picture_file(name) if mod else None
                 images[name] = picture_image(name.replace("/", "_"), path) if path else None
             out.append(images[name])
         return out

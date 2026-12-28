@@ -39,9 +39,7 @@ pub fn wanted(key: &str) -> Option<Wanted> {
         "pcx" => Some(Wanted::Head(pcx::HEADER_LEN)),
         // A texture's picture is big (a PNG of 2048 x 2048 takes 65 ms to inflate): its header
         // is looked at, and the data when the picture is loaded.
-        "png" if is_texture(key) || is_menu_picture(key) || is_program_picture(key) => {
-            Some(Wanted::Head(crate::gfx::big_picture::PNG_HEADER_BYTES))
-        }
+        "png" if !is_screen(key) => Some(Wanted::Head(crate::gfx::big_picture::PNG_HEADER_BYTES)),
         "png" | "ro3" => Some(Wanted::Whole),
         "wav" => Some(Wanted::Head(SOUND_HEAD)),
         _ => None,
@@ -53,15 +51,18 @@ pub fn wanted(key: &str) -> Option<Wanted> {
 pub fn check(key: &str, bytes: &[u8]) -> Result<(), String> {
     match extension(key).as_str() {
         "pcx" => picture_pcx(bytes),
-        "png" if is_texture(key) || is_menu_picture(key) || is_program_picture(key) => {
-            texture_png(bytes)
-        }
+        "png" if !is_screen(key) => texture_png(bytes),
         "png" => picture_png(bytes),
         "wav" => sound(bytes),
         "ro3" => model(bytes),
         _ => Ok(()),
     }
     .map_err(|why| format!("the file {key} cannot be used: {why}"))
+}
+
+/// Whether the PNG is one of the game's screens, which its own reader takes whole.
+fn is_screen(key: &str) -> bool {
+    !(is_texture(key) || is_added_picture(key) || is_menu_picture(key) || is_program_picture(key))
 }
 
 /// Whether the file is a texture's picture (`tx0900.png`): those are read by the replacement
@@ -73,6 +74,11 @@ fn is_texture(path: &str) -> bool {
         && name[2..].split_once('.').is_some_and(|(digits, _)| {
             !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
         })
+}
+
+/// Whether the file is a picture `assets.toml` lists: its big PNG is a texture's too, whatever its name.
+fn is_added_picture(key: &str) -> bool {
+    key.starts_with(super::added::PICTURES_FOLDER)
 }
 
 /// Whether the file is a stage's own menu picture (`stages/<id>/menu.png`): a PNG with alpha that the
@@ -259,6 +265,8 @@ mod tests {
         assert!(check("files/g/graphics/screens/a.png", &big).is_err());
         assert!(check("files/a/tx0900.png", b"not a png").is_err());
         assert!(!is_texture("files/g/tx.png"));
+        // So is one a mod's list of pictures names, whatever its name.
+        assert!(check("pictures/car_paint.png", &big).is_ok());
         // Only the header of a texture's PNG is looked at.
         let head = Wanted::Head(crate::gfx::big_picture::PNG_HEADER_BYTES);
         assert_eq!(wanted("files/a/tx0900.png"), Some(head));

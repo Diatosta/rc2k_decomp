@@ -125,9 +125,42 @@ fn mask(
     Ok(())
 }
 
+/// The two pictures made those of a car with a model of its own: its glass, dirty where its own wipers do not
+/// come (`rc2k_core::race::car_windscreen::glass_pictures`). `effects::swap_mask` draws the one wanted into
+/// the texture before it is first shown.
+fn own_glass(masks: &Masks) -> Result<(), Refused> {
+    use rc2k_core::effects::masks::EMPTY;
+    use rc2k_core::race::car_windscreen::{GlassPictures, glass_pictures};
+    /// How much is seen of a white cell.
+    const SHOWN_AT: u32 = 24;
+    const WHITE: u32 = 0xFF_FFFF;
+    let shown = |mask: Mask| {
+        mask.pixels(masks)
+            .with(|p| p.iter().map(|pixel| (pixel >> SHOWN_AT) as u8).collect())
+    };
+    let game = GlassPictures {
+        whole: shown(Mask::Plain)?,
+        cracked: shown(Mask::Bordered)?,
+    };
+    let own = {
+        let (edge, vars) = (masks.edge_mask.borrow(), masks.vars.borrow());
+        let wiped = |at: usize| vars.masks.iter().any(|mask| mask[at] != EMPTY);
+        glass_pictures(&edge.mask, wiped, &game)
+    };
+    for (mask, picture) in [(Mask::Plain, &own.whole), (Mask::Bordered, &own.cracked)] {
+        mask.pixels(masks).with(|p| {
+            for (pixel, shown) in p.iter_mut().zip(picture) {
+                *pixel = u32::from(*shown) << SHOWN_AT | WHITE;
+            }
+        })?;
+    }
+    Ok(())
+}
+
 /// The ground's name skipped to; the three blocks taken; the surface locked (`draw_calls::texture_store::lock_texture`);
 /// the kind (held to 0 .. 0x21) its picture number's two digits in the three paths; each mask
-/// (`gfx::read_picture_file`) into its block and drawn (`gfx::put_surface_pixel`); unlocked, the
+/// (`gfx::read_picture_file`) into its block and drawn (`gfx::put_surface_pixel`); unlocked, a car with a
+/// model of its own given its own glass (`own_glass`), the
 /// texture slot forgotten (`scene::forget_slot_texture`), the 0x80000 block's list freed,
 /// `MaskBlocks.seen` none.
 pub(super) fn load_mask_pictures(
@@ -199,6 +232,9 @@ pub(super) fn load_mask_pictures(
         system,
     )?;
     lock(gfx, scene.textures.first_textures()[202], false)?;
+    if effects.kinds.own_model.get().is_some() {
+        own_glass(masks)?;
+    }
     crate::scene::forget_slot_texture::forget_slot_texture(
         scene.textures.kinds.borrow().kind_first_slots[202],
         scene,

@@ -1,5 +1,6 @@
 //! The windscreen of a car with a model of its own (`[model.windscreen]`): where the rain and the snow
-//! gather in the driver's and the interior view, and the plane the inside wipers turn in.
+//! gather in the driver's and the interior view, the plane the inside wipers turn in, and the picture of
+//! dirty or cracked glass the game lays over those views (`glass_pictures`).
 //!
 //! ```toml
 //! [model.windscreen]             # metres: x sideways, y above the ground, z forward
@@ -164,9 +165,101 @@ pub fn wiper_sweeps(wipers: [Option<WiperAtRest>; 2]) -> [f32; 2] {
     })
 }
 
+/// The least an own windscreen leans back, in radians, for the rain and the snow that gather on it. How
+/// much falls on the glass goes by its lean, so upright glass of a car that stands still would stay dry. It
+/// is the lean of the most upright windscreen of the game's cars, by the game's own measure of a degree.
+pub const LEAST_LEAN_IN_RAIN: f32 = 45.0 * 0.0175;
+
+/// How much of the dirt on the glass is seen, of 255, as in the game's pictures, and how far it varies from
+/// cell to cell.
+const DIRT: u8 = 0x58;
+const DIRT_VARIES: u32 = 12;
+
+/// The windscreen's two pictures, whole and cracked: how much white lies on each cell, of 255.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GlassPictures {
+    pub whole: Vec<u8>,
+    pub cracked: Vec<u8>,
+}
+
+/// The pictures of a windscreen with wipers of its own, from those of one of the game's cars, all of
+/// `MASK_WIDTH` x `MASK_HEIGHT` cells: the glass (`no_glass` is 0 there) is dirty where neither wiper comes
+/// (`wiped`), and clean all over on a car with no wipers. The cracks are the game's, spread over the width of
+/// this glass row by row.
+pub fn glass_pictures(
+    no_glass: &[u8],
+    wiped: impl Fn(usize) -> bool,
+    game: &GlassPictures,
+) -> GlassPictures {
+    let cells = MASK_WIDTH * MASK_HEIGHT;
+    let has_wipers = (0..cells).any(&wiped);
+    let mut made = GlassPictures {
+        whole: vec![0; cells],
+        cracked: vec![0; cells],
+    };
+    for row in 0..MASK_HEIGHT {
+        let cell = |column: usize| row * MASK_WIDTH + column;
+        let ends = |on_glass: &dyn Fn(usize) -> bool| {
+            let mut columns = (0..MASK_WIDTH).filter(|c| on_glass(cell(*c)));
+            let first = columns.next()?;
+            Some((first, columns.next_back().unwrap_or(first)))
+        };
+        let Some((left, right)) = ends(&|at| no_glass[at] == 0) else {
+            continue;
+        };
+        let games = ends(&|at| game.cracked[at] != 0);
+        for column in left..=right {
+            let at = cell(column);
+            if no_glass[at] != 0 {
+                continue;
+            }
+            if has_wipers && !wiped(at) {
+                // Any fixed scatter of the cells will do.
+                let scatter = (at as u32).wrapping_mul(0x9E37_79B1) >> 16;
+                made.whole[at] = DIRT + (scatter % DIRT_VARIES) as u8;
+            }
+            let crack = games.map_or(0, |(from, to)| {
+                let across = (column - left) * (to - from) / (right - left).max(1);
+                let there = cell(from + across);
+                game.cracked[there].saturating_sub(game.whole[there])
+            });
+            made.cracked[at] = made.whole[at].saturating_add(crack);
+        }
+    }
+    made
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_glass_is_dirty_where_no_wiper_comes_and_cracks_over_its_own_width() {
+        let cells = MASK_WIDTH * MASK_HEIGHT;
+        // The game's glass is the middle half of a row, with a crack at its left end; dirty all over.
+        let mut game = GlassPictures {
+            whole: vec![0; cells],
+            cracked: vec![0; cells],
+        };
+        for column in 64..192 {
+            game.whole[column] = 80;
+            game.cracked[column] = 80;
+        }
+        game.cracked[64] = 200;
+        // This one is as wide as the picture, and one row high.
+        let mut no_glass = vec![NO_GLASS; cells];
+        no_glass[..MASK_WIDTH].fill(0);
+        let made = glass_pictures(&no_glass, |at| (100..150).contains(&at), &game);
+        assert!(made.whole[0] >= DIRT && made.whole[99] >= DIRT);
+        assert_eq!((made.whole[100], made.whole[149]), (0, 0));
+        assert_eq!(made.cracked[0], made.whole[0] + 120);
+        assert_eq!(made.cracked[120], 0);
+        assert!(made.whole[MASK_WIDTH..].iter().all(|v| *v == 0));
+        // Without wipers there is no dirt, but there are cracks.
+        let made = glass_pictures(&no_glass, |_| false, &game);
+        assert!(made.whole.iter().all(|v| *v == 0));
+        assert_eq!((made.cracked[0], made.cracked[200]), (120, 0));
+    }
 
     #[test]
     fn wipers_sweep_up_as_the_games_do() {

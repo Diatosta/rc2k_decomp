@@ -14,12 +14,23 @@ use crate::math::x87;
 
 const MOST: i32 = 0x80;
 
+/// The least the glass leans back in the rain and the snow: an own model's may be upright
+/// (`LEAST_LEAN_IN_RAIN`), the game's cars' stand as they are.
+pub(super) fn least_lean(effects: &crate::effects::owner::Effects) -> f32 {
+    if effects.kinds.own_model.get().is_some() {
+        rc2k_core::race::car_windscreen::LEAST_LEAN_IN_RAIN
+    } else {
+        f32::NEG_INFINITY
+    }
+}
+
 /// The rate, compared (its status word goes to the shared FPU status cell).
 fn rate(drops: &WindscreenDrops, effects: &crate::effects::owner::Effects) {
     rate_x87(
         drops,
         &effects.frame.kept_view.borrow(),
         &effects.setup.work,
+        least_lean(effects),
     );
 }
 
@@ -72,14 +83,16 @@ pub(super) fn spawn_rate_of(
     bh::stf(-(rate * point_depth) * tilted.cos() * constant + bh::ld(by_sine))
 }
 
-/// `rate`'s arithmetic as plain Rust on the x87 model, in the same order.
+/// `rate`'s arithmetic as plain Rust on the x87 model, in the same order; the glass leans at least
+/// `least_lean`.
 fn rate_x87(
     drops: &WindscreenDrops,
     kv: &KeptView,
     work: &std::cell::RefCell<crate::effects::work_store::MarksWork>,
+    least_lean: f32,
 ) {
     let tilt = drops.tilt.borrow();
-    let tilted = bh::ld(kv.first_angle) + bh::ld(tilt.tilt);
+    let tilted = bh::ld(kv.first_angle) + bh::ld(tilt.tilt.max(least_lean));
     let spawn_k = drops.hex.borrow().spawn_k;
     let mut state = drops.state.borrow_mut();
     state.spawn_rate = spawn_rate_of(
@@ -143,6 +156,7 @@ mod reference_vectors {
                             &crate::test_support::own::effects().windscreen_drops,
                             &kv.borrow(),
                             &crate::test_support::own::effects().setup.work,
+                            f32::NEG_INFINITY,
                         );
                     },
                 );

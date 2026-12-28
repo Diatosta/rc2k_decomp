@@ -268,7 +268,7 @@ From the source, `python3 tools/blender/build_extension.py` makes the same zip i
 
 The asset pack add-on comes with [the Blender extension](#installing-the-blender-extension) (`tools/blender/rc2k_assets.py` in the source). With meshes selected (with none, the active collection's meshes), File > Export >
 "Rally Championship asset pack" writes, into the folder of the file you name (`assets.toml`), `models/<object name>.ro3`
-for each mesh, `pictures/<image name>.pcx` (256 x 256, 24 bit) for each image its materials use, `assets.toml`, and a
+for each mesh, `pictures/<image name>.pcx` (256 x 256, 24 bit) for each image its materials use (and a PNG of its full size beside it when it is bigger, which the game shows), `assets.toml`, and a
 `mod.toml` when the folder has none (edit its id, name and author). The folder name is the mod's id, so name it as you
 want the mod called. **Start from the sample**: `tools/blender/samples/rc2k_test_pack.blend` is the test pack below laid
 out as the exporter wants it, with a Text block, `README`, that says what every property does.
@@ -288,7 +288,7 @@ Step by step:
    of at most 64 corners (triangles and quads are the usual). A model is its mesh's own points: where the object
    stands in the scene is not exported (the sample's models stand side by side).
 2. UV-unwrap it (the active UV map is used; v runs up as in Blender) and give each face a material whose Image Texture
-   node feeds Base Color. Images are scaled to 256 x 256.
+   node feeds Base Color. A bigger image than 256 x 256 is kept at its size.
 3. Give the object custom properties: `rc2k_hit` ("none", "solid", "shakes", "falls", "rises", "touches" or
    "flashes"), `rc2k_reach` ("centre" or "outline"), `rc2k_sound` (0 to 11), `rc2k_fades_at` (the distance it is drawn
    to) and, if you like, `rc2k_behaves_like` (a number below 800: the game's object kind whose record the model starts
@@ -328,7 +328,7 @@ The add-on reads what it writes, and the game's own models (the game's folder is
   same files, byte for byte: an imported face keeps the normal its file had while it still faces the same way (the face
   attribute `rc2k_normal`), and a face that names a picture of the game keeps its word (`rc2k_texture`). What is not
   kept: a `file` other than `models/<name>.ro3` or `pictures/<name>.pcx`, a picture of another pack (`pack/name`,
-  imported without its picture), and pictures that are not 256 x 256 24-bit (written as such).
+  imported without its picture), and pictures that are not 24-bit (written as such).
 - **File > Import > Rally Championship model** reads one `.ro3` (or several): a mod's, with its pictures when the mod's
   `assets.toml` names it, or one of the game's own (`files/a`, `files/b`, `files/g/frnt`, `files/s/extr` of your game,
   `OBJnnnn.RO3`), with the game's pictures as the game draws it outside a stage (a texture kind a stage gives its own

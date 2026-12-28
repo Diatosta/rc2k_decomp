@@ -44,11 +44,11 @@ SKIN_LEFT, REAR_LEFT = 8, 130
 # How much of the sky the paint reflects: as the game's own cars' does.
 PAINT_SHINE = 3
 # The wipers' length, and how much higher the free end lies than the one they turn on.
-WIPER_LENGTH, WIPER_RISE = 0.32, 0.02
+WIPER_LENGTH, WIPER_RISE = 0.47, 0.02
 
 MOD_TOML = """id = "rc2k_test_car"
 name = "Test car"
-version = "1.3.0"
+version = "1.4.0"
 author = "rc2k"
 description = "A made-up boxy car with a model of its own (Blender script tools/test_assets/make_car.py): try it in the car choice."
 game = ">= 0.1"
@@ -120,11 +120,12 @@ Empties named light_head, light_brake ... are where the lights glow, on the car'
 game mirrors them. Without any the car has its base car's. The one named exhaust is where the smoke comes out.
 
 PICTURES: each face's material has an Image Texture node feeding Base Color (the images
-"paint", "tyre", "marks" and "rims", 256 x 256, packed in this file). At most 8 images; UVs give the place.
+"paint", "tyre", "marks" and "rims", 256 x 256, packed in this file; bigger ones are kept at their size). At most 8
+images; UVs give the place.
 Faces are lit as Blender shades them: the tyres are Shade Smooth with sharp edges, the rest is flat.
 The material "paint" has the custom property rc2k_shine, 3: how much of the sky it reflects (0 when it is not
 set, 5 for the windows). Another, rc2k_shade, darkens faces (1 the darkest, 255 hardly; the interior has 112 when it
-is not set).
+is not set). The panel Surface (the 3D view's sidebar, N, the tab Rally) has sliders for both and shows them on the car.
 MUD: the pictures "paint", "tyre" and "marks" have a mud map each ("mud paint", ...; white gathers the most, black
 none), made with the panel Mud of the add-on (the 3D view's sidebar, N, the tab Rally). Its slider shows the
 car clean to filthy, "Paint mud" paints the maps on the car, "Make again" makes them by the car's shape.
@@ -343,23 +344,45 @@ def rim(side, axle, cell):
     return corners, uvs
 
 
-# The panes of the windows: name of the cracks, middle, half to the viewer's right, half up (seen from outside).
-PANES = [
-    ("windscreen", (0, -0.5, 1.05), (0.64, 0, 0), (0, 0, 0.2)),
-    ("back", (0, 1.2, 1.05), (-0.64, 0, 0), (0, 0, 0.2)),
-    ("front_left", (0.7, -0.075, 1.05), (0, 0.365, 0), (0, 0, 0.2)),
-    ("rear_left", (0.7, 0.775, 1.05), (0, 0.365, 0), (0, 0, 0.2)),
-    ("front_right", (-0.7, -0.075, 1.05), (0, -0.365, 0), (0, 0, 0.2)),
-    ("rear_right", (-0.7, 0.775, 1.05), (0, -0.365, 0), (0, 0, 0.2)),
-]
+# The cabin's posts (their middles, and their width), the roof over them, and the body and the bonnet they stand on.
+POSTS_X, POSTS_Y, POST_WIDTH = (-0.68, 0.68), (-0.48, 0.35, 1.18), 0.08
+ROOF_FOOT, BODY_TOP, BONNET_TOP = 1.25, 0.8, 0.925
+# How far a pane reaches into what is around it, so that no gap shows at its edges.
+PANE_OVERLAP = 0.005
+
+
+def pane(name, foot, start, end):
+    """A window from `foot` up to the roof, between two points (x, y) of its line, left to right as seen from outside:
+    its name, middle, half to the viewer's right and half up."""
+    foot, top = foot - PANE_OVERLAP, ROOF_FOOT + PANE_OVERLAP
+    start, end = Vector((*start, 0)), Vector((*end, 0))
+    middle, right = (start + end) / 2, (end - start) / 2
+    right *= 1 + PANE_OVERLAP / right.length
+    return name, middle + Vector((0, 0, (foot + top) / 2)), right, Vector((0, 0, (top - foot) / 2))
+
+
+def panes():
+    """The six windows, each filling the hole between two posts, the roof and the body (the bonnet, at the front)."""
+    half = POST_WIDTH / 2
+    inner = POSTS_X[1] - half
+    front, middle, rear = POSTS_Y
+    found = [pane("windscreen", BONNET_TOP, (-inner, -0.5), (inner, -0.5)),
+             pane("back", BODY_TOP, (inner, 1.2), (-inner, 1.2))]
+    for name, ahead, behind in (("front", front + half, middle - half), ("rear", middle + half, rear - half)):
+        found.append(pane(name + "_left", BODY_TOP, (0.7, ahead), (0.7, behind)))
+        found.append(pane(name + "_right", BODY_TOP, (-0.7, behind), (-0.7, ahead)))
+    return found
+
+
+PANES = panes()
 
 
 def cabin(bm):
     """The roof, its posts between the panes."""
     box(bm, (0, 0.35, 1.28), (1.5, 1.8, 0.06))
-    for x in (-0.68, 0.68):
-        for y in (-0.48, 0.35, 1.18):
-            box(bm, (x, y, 1.03), (0.08, 0.08, 0.46))
+    for x in POSTS_X:
+        for y in POSTS_Y:
+            box(bm, (x, y, 1.03), (POST_WIDTH, POST_WIDTH, 0.46))
 
 
 def cockpit(bm):
