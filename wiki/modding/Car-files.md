@@ -173,7 +173,7 @@ gets_mud = false
 | `[car]` | needed | the section that makes the file a car |
 | `name` | 1 to 21 printable ASCII characters | the car's name; the title is its number and the name |
 | `model` | whole, 0 to 33 | the game's car it is made from |
-| `description` | at most 7 lines, 48 printable ASCII characters each | its spec page's lines (one not given is blank); none given: the model's |
+| `description` | at most 7 lines, 48 printable ASCII characters each; some 36 fit on the page beside the turning car | its spec page's lines (one not given is blank); none given: the model's |
 | `icon`, `icon_mask` | names of pictures of the mod's `assets.toml`, both or neither | the car's icon in the race's corner and its mask (see below); none given: the model's icon |
 | `[spec]`, `[flags]` | as above | optional; a new car may have neither |
 | `[model]` | see [below](#a-model-of-its-own-model) | optional: the car's own model, pictures and wheels; without it the car shows the model of the game's car `model` |
@@ -216,6 +216,7 @@ announcer = "media/boxy_name.wav"     # said in the car choice when the car is s
 [pictures]
 service = "media/boxy_service.png"    # the service area's background, 800 x 600 (PNG or PCX)
 pages = ["media/p1.png", "media/p2.png", "media/p3.png", "media/p4.png"]  # the car choice's four pages, 800 x 600
+slides = ["media/s1.png", "media/s2.png", "media/s3.png"]  # the car choice's slideshow, 640 x 480
 results = "media/boxy_small.pcx"      # the small car in the results, standings and times rows
 mud = "media/boxy_mud.pcx"            # where mud gathers on the car
 ```
@@ -226,8 +227,12 @@ mud = "media/boxy_mud.pcx"            # where mud gathers on the car
 | `sounds.announcer` | the line the car choice plays when the car is shown | the same, any length up to 8 MB |
 | `pictures.service` | the service area's background | a PNG or PCX of exactly 800 x 600 |
 | `pictures.pages` | the car choice's pages (description, engine, transmission, vehicle) behind the game's texts: exactly 4 | each 800 x 600 |
+| `pictures.slides` | the car choice's slideshow, shown in this order: 1 to 100, in place of all the model's | each a PNG or PCX of exactly 640 x 480; the game's title bar covers the top 50 or so rows |
 | `pictures.results` | the small car beside a driver in the results, the standings and the best times | a PCX of full colour (3 planes of 8 bits), at most 64 x 32 pixels; magenta (255, 0, 255) around the car is see-through; a picture of more or fewer than one shape is left out with a line in the log |
 | `pictures.mud` | where the player's car gathers mud | a PNG or PCX of exactly 256 x 256 |
+
+A PNG here is plain colour of 24 bits or a full palette of 256: no alpha channel, no 16 bits a channel, not interlaced
+([Screens (PNG)](Screens-PNG)).
 
 The **mud** picture is four grey maps of 128 x 128 in one picture, one for each of the car's first four pictures: the
 first picture's in the upper left quarter, then the upper right, the lower left and the lower right. Each place of a map stands for 2 x 2
@@ -237,8 +242,8 @@ makes, paints and writes it ([Mud](Making-a-car#mud)).
 
 A file the mod does not hold, one of the wrong kind or size, refuses the mod with the reason, for example
 `cars/boxy.toml: sounds.revs: media/boxy_revs.wav: it has 2 channel(s) of 16 bits; a car's sound is mono, 16 bits`.
-Only these sounds are a car's own: the gear change, turbo, back-fire, tyre and hit sounds are one set for all cars and
-the slideshow of the car page stays the model's. A computer's cars drive with the shared engine sound. Sound is not
+Only these sounds are a car's own: the gear change, turbo, back-fire, tyre and hit sounds are one set for all cars.
+A computer's cars drive with the shared engine sound. Sound is not
 part of the race, so replays are not changed by it.
 
 A new car's name and description lines are texts of their own, apart from the rallies' 256.

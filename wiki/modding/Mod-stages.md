@@ -183,7 +183,7 @@ splits the course had then. When the mod is read and one of them is for another 
 has now (the splits were changed after the stage was timed), that one is left out: the stage is raced with its fitted
 times there, as a stage that sets none, the mod stays on, and the player is told by a notice naming the mod; the mod's
 page in the mods menu and the log give the file and the reason:
-`` track_mod left out: stages/mod-track/stage.toml: the rivals' times (`fastest`, `gap`, `[[times.rival]]`), the measured runs (`[measured]`) left out: they are for 14 timed places and the stage has 6 (the splits changed); the stage has its fitted times instead: time the stage again (Stage details) ``.
+`` my_mod left out: stages/my-stage/stage.toml: the rivals' times (`fastest`, `gap`, `[[times.rival]]`), the measured runs (`[measured]`) left out: they are for 14 timed places and the stage has 6 (the splits changed); the stage has its fitted times instead: time the stage again (Stage details) ``.
 The class times stay (they are for the whole stage). The stage editor does not write such a stage: its save leaves
 them out itself ([Stage details](Stage-editor-stages#stage-details)). A table that is wrong whatever the splits (times
 that do not rise, a rival's finish before the one above it) still refuses the mod.

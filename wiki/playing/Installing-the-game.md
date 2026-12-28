@@ -115,16 +115,25 @@ The menu entries start it in the right folder.
 
 ## The mods
 
-The mods are not in the platforms' zips and the installer does not bring any. A release has each mod as
-a zip of its own, the same for every platform: `connected.zip` is the connected rally, `track_mod.zip` the
-stage Mod Track, the others are the [sample mods](Sample-mods).
+The mods are not in the platforms' zips and the installer does not bring any. A release has them in
+zips of their own, the same for every platform:
 
-1. Download the mod's zip and leave it zipped, with its name.
+| Zip | Holds |
+| --- | --- |
+| `connected.zip` | the connected rally |
+| `rc2k_test_car.zip` | the Box Racer, a made-up car |
+| `sample_mods.zip` | all the [sample mods](Sample-mods) for mod makers, a folder each |
+
+To add the connected rally or the Box Racer:
+
+1. Download the zip and leave it zipped, with its name.
 2. In the game: options, mods, "add or remove", "add a mod", and pick the zip. On the handheld, iPhone and iPad, which
    have no such row, put the zip in the `mods` folder beside `files` and `var` and choose "look in the mods folder again".
 3. Switch the mod on: a new mod is always off.
 
-`sample_rally` and `championship_sample` need `sample_track`: add that one first. More on [Mods](Mods).
+To add the samples, **unzip** `sample_mods.zip` into the game's `mods` folder (beside `files` and `var`; make it if it
+is not there), so that `mods/sample_track/` and the others are folders in it, and start the game. You may keep only
+the ones you want, but `sample_rally` and `championship_sample` need `sample_track`. More on [Mods](Mods).
 
 `rc2k_blender-<version>.zip`, beside them, is not a mod: it is the add-on for making cars and models in Blender
 ([Installing the Blender extension](Adding-models-and-pictures#installing-the-blender-extension)).

@@ -1,6 +1,6 @@
-# rc2k_test_car
+# Box Racer (`rc2k_test_car`)
 
-A test fixture and a worked example: a made-up boxy car, "Box Racer", with a model, pictures and sounds of its own.
+A test fixture and a worked example: a made-up boxy car with a model, pictures and sounds of its own.
 Nothing in it is from the original game. Its source is a Blender file,
 [`tools/blender/samples/rc2k_test_car.blend`](../../tools/blender/samples/rc2k_test_car.blend): open it to see how a car is
 laid out for the exporter (every part named by its role, the wheels, the hull, the dent, the collection's properties,
@@ -34,6 +34,7 @@ rc2k_test_car/
   media/box_throttle.wav            the engine's throttle sound
   media/box_name.wav                the announcer's line in the car choice
   media/box_page1..4.png            the car choice's four pages
+  media/box_slide1..7.png           its slideshow
   media/box_service.png             the service area's background
   media/box_small.pcx               the small picture on the results page
   media/rc2k_test_car_mud.pcx       where the car gathers mud
@@ -50,6 +51,7 @@ gives its own parts:
 ```toml
 [car]
 name = "Box Racer"
+description = ["Drawn from boxes in an afternoon, the Box Racer", "..."]   # its spec page's lines, 7 of them
 model = 3
 icon = "box_icon"
 icon_mask = "box_icon_mask"
@@ -76,7 +78,7 @@ head = [0.667, 0.72, 1.82]
 ```
 
 `[model] pictures` lists exactly 8 pictures (the file has four, the last repeated). `[pictures]`
-names the car choice's pages, the service background and the results picture.
+names the car choice's pages, its slideshow, the service background and the results picture.
 
 ## Make your own
 
@@ -84,13 +86,13 @@ names the car choice's pages, the service background and the results picture.
    and a `README.md` that lists what a mod can hold.
 2. Install Blender and the add-ons (see [Making a car](../../wiki/modding/Making-a-car.md)). Open
    `tools/blender/samples/rc2k_test_car.blend`, save it under your own name, change the car (keep the parts' names),
-   and export it with File > Export > Rally Championship car into `mods/my_car/` as `cars/<id>.toml`. The sample
-   names its icon, sounds and menu pictures: copy `media/`, `pictures/box_icon.pcx` and `pictures/box_icon_mask.pcx`
-   into your mod first, or delete those custom properties from the car's collection. Exported
+   and export it with File > Export > Rally Championship car into `mods/my_car/` as `cars/<id>.toml`. Its icon,
+   sounds and menu pictures lie beside the `.blend`, in `media/` and `pictures/`: the exporter copies those your mod
+   lacks, so take the two folders along if you save the file somewhere else. Exported
    unchanged into this folder, the sample writes this mod's files as they are.
 3. `tools/test_assets/make_car.py` is how the sample was made, by script
    (`blender -b --factory-startup --python tools/test_assets/make_car.py -- mods/rc2k_test_car`): it saves the
-   `.blend`, exports it here, and runs `make_car_icon.py` and `make_car_media.py` for the icon, sounds and pictures.
+   `.blend`, exports it here, and runs `make_car_icon.py`, `make_car_media.py` and `make_car_slides.py` for the icon, sounds and pictures.
 4. Check `cars/<id>.toml` against [Car files](../../wiki/modding/Car-files.md), switch the mod on and find the car in the car choice.
 
 ## Wiki

@@ -1,6 +1,7 @@
 # Sample mods
 
-Each mod has a `README.md`: what the mod does and how to try it. The game does not look at it. A mod with a program has a second one beside the program's source (`tools/programs/<name>/README.md`), which walks through the code function by function. They come with a build of your own (`dist/<target>/mods/`); a release has each as a zip, `<id>.zip`. To use one,
+Each mod has a `README.md`: what the mod does and how to try it. The game does not look at it. A mod with a program has a second one beside the program's source (`tools/programs/<name>/README.md`), which walks through the code function by function. They come with a build of your own (`dist/<target>/mods/`); a release has `connected.zip`, `rc2k_test_car.zip`
+(the Box Racer) and all the others in `sample_mods.zip`. To use one,
 copy its folder into the game's `mods` folder (next to `files` and `var`; a built game's `mods` folder is already
 filled), start the game and switch it on at options, mods. None of them holds anything of the original game. The
 wiki's pages [Making a mod](../wiki/modding/Making-a-mod.md), [Mods](../wiki/modding/Mods.md) and
@@ -9,7 +10,6 @@ wiki's pages [Making a mod](../wiki/modding/Making-a-mod.md), [Mods](../wiki/mod
 | Folder | What it is | Program source |
 | --- | --- | --- |
 | [`sample_track`](sample_track/README.md) | One flat stage made with the stage editor, with a texture of its own and a switch for a second one. | none |
-| [`track_mod`](track_mod/README.md) | A whole stage made with the stage editor: "Mod Track", its roads, side roads, junctions, fences and barriers, with its lines kept so that the editor can go on with it, and a rally that drives it. | none |
 | [`sample_rally`](sample_rally/README.md) | A rally of the sample track's stage (twice, once reversed) and four of the game's, three of them in rain, at night and in snow. Needs `sample_track`. | none |
 | [`sample_car`](sample_car/README.md) | A new car (a quicker clone of car 3) and a stronger engine for car 7. | none |
 | [`damage_hud`](damage_hud/README.md) | A small top-down car above the rev dial, its parts green, yellow and red as they are damaged. | [`tools/programs/damage_hud`](../tools/programs/damage_hud/README.md), with the walk through the code |
@@ -18,7 +18,7 @@ wiki's pages [Making a mod](../wiki/modding/Making-a-mod.md), [Mods](../wiki/mod
 | [`hires_sample`](hires_sample/README.md) | One 2048 x 2048 test card replacing a texture seen at a stage's start, to see what a high-resolution texture is. | `tools/hires_sample/make_picture.py` (the picture is kept in the mod) |
 | [`rc2k_test_pack`](rc2k_test_pack/README.md) | An asset pack: three models (a crate, a traffic cone, a sign board on a post) a car hits, and three pictures (a checker, stripes, an arrow), for the stage editor's New object list and texture browser. | `tools/blender/samples/rc2k_test_pack.blend` exported (made by `tools/test_assets/make_pack.py`; the exported files are kept in the mod) |
 | [`widgets_gallery`](widgets_gallery/README.md) | One page with every widget a program's page can draw. | [`tools/programs/widgets_gallery`](../tools/programs/widgets_gallery/README.md), with the walk through the code |
-| [`rc2k_test_car`](rc2k_test_car/README.md) | A made-up car with a model, pictures and sounds of its own. | `tools/blender/samples/rc2k_test_car.blend` exported (made by `tools/test_assets/make_car.py`; the exported files are kept in the mod) |
+| [`rc2k_test_car`](rc2k_test_car/README.md) | The Box Racer: a made-up car with a model, pictures, sounds, a description and a slideshow of its own. | `tools/blender/samples/rc2k_test_car.blend` exported (made by `tools/test_assets/make_car.py`; the exported files are kept in the mod) |
 | [`markers`](markers/README.md) | A mode of the stage editor: named markers on a course, with a tool, commands, a panel section and an overlay. Its rally "Markers sample" is the course the mode opens on, and its course builder stands a pole at each marker, in the editor and in a race. | [`tools/programs/markers`](../tools/programs/markers/README.md), with the walk through the code |
 | [`rebuild_test`](rebuild_test/README.md) | A course builder in two phases and the editor mode whose entries it applies: two programs that share a crate. Its rally "Rebuild test" is raced on the builder's course with the mode's edits. | [`tools/programs/rebuild_test`](../tools/programs/rebuild_test/README.md), with the walk through the code |
 | [`race_probe`](race_probe/README.md) | Six entries on the mods page that start races set up by the program (car, tyres, set-up, gearbox, rivals, a fragile car, a rally of a list of stages, a look and rain, another mod's built course), and the race's events told back. | [`tools/programs/race_probe`](../tools/programs/race_probe/README.md), with the walk through the code |

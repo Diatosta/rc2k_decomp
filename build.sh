@@ -170,7 +170,7 @@ need_deploy_line() {
 # dist/<target>/mods/: put in the game's folder, the game finds them at options, mods. Their
 # programs are WebAssembly (tools/programs/build_mods.sh), which stops here when the toolchain's
 # WebAssembly target is missing. The browser build holds no game folder, so none there; none with
-# --no-mods either (a release has the mods as zips of their own: tools/mod_zips.sh).
+# --no-mods either (a release has the mods in zips of their own: tools/mod_zips.sh).
 add_mods() {
     if [ "$TARGET" = web ] || ! $MODS; then return 0; fi
     tools/programs/build_mods.sh

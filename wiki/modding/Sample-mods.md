@@ -18,7 +18,6 @@ fingerprint ([What goes in a mod folder](Mod-folder#the-tree)). Keep one in your
 | --- | --- | --- |
 | `sample_track` | A stage with a texture and co-driver calls of its own, and a switch for a second picture. | `mods/sample_track/README.md` |
 | `sample_rally` | A rally of that stage and four of the game's, three of them in rain, at night and in snow; `depends` on another mod. | `mods/sample_rally/README.md` |
-| `track_mod` | A whole stage made with the stage editor ("Mod Track": roads, side roads, junctions, fences, barriers, pace notes, its own map), with the editor's lines kept, and a rally that drives it. |
 | `sample_car` | A new car that borrows a game car's model, and more power for one of the game's. | `mods/sample_car/README.md` |
 | `hires_sample` | One 2048 x 2048 picture in place of a texture. | `mods/hires_sample/README.md` |
 | `damage_hud` | A piece of HUD drawn by an interface program (WebAssembly). | `mods/damage_hud/README.md` |
@@ -30,7 +29,7 @@ fingerprint ([What goes in a mod folder](Mod-folder#the-tree)). Keep one in your
 | `markers` | A small mode of the stage editor (a tool, commands, a panel section, an overlay), a rally whose course it opens on, and a course builder that stands a pole at each marker, raced too. | `mods/markers/README.md` |
 | `rebuild_test` | A small course builder in two phases, its rally, and the editor mode whose entries it applies; a race drives the edited course. | `mods/rebuild_test/README.md` |
 | `connected` | A course builder that joins stages into one course, a join editor mode, a HUD piece. | `mods/connected/README.md` |
-| `rc2k_test_car` | A test fixture: a made-up car with a model, pictures and sounds of its own. Its source is a Blender file to start from, `tools/blender/samples/rc2k_test_car.blend`. | `mods/rc2k_test_car/README.md` |
+| `rc2k_test_car` | The Box Racer: a made-up car with a model, pictures, sounds, a description and a slideshow of its own. Its source is a Blender file to start from, `tools/blender/samples/rc2k_test_car.blend`. | `mods/rc2k_test_car/README.md` |
 | `rc2k_test_pack` | A test fixture: an asset pack of three models and three pictures. Its source is a Blender file to start from, `tools/blender/samples/rc2k_test_pack.blend`. | `mods/rc2k_test_pack/README.md` |
 
 The folder `mods/` has a `README.md` of its own, `mods/README.md`, with the list and the build commands.

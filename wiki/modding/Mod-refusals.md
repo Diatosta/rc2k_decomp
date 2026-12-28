@@ -176,7 +176,7 @@ name and not as a missing picture, a silence or a stop later. All of these messa
 | `a PNG picture with no header` or `a PNG picture with no data` | A damaged PNG. |
 | `a PNG picture of <w> x <h> pixels, and the game takes at most 800 x 600` | A PNG screen (any `.png` whose name is not `tx<digits>.png`) over 800 x 600. |
 | `an interlaced PNG picture` | Save it without interlacing. |
-| `a PNG colour type the original takes for one byte a pixel` | A PNG screen with an alpha channel (colour types 4 and 6). Save it as a palette, grey or RGB PNG without alpha. |
+| `a PNG picture with an alpha channel; save it as plain 24 bit colour` | A PNG screen with an alpha channel (colour types 4 and 6). A full palette of 256 colours is taken too. |
 | `a PNG picture without width or height` | A screen narrower than 2 pixels or with no height. |
 | `a PNG picture too big for the picture buffer` | More pixels than the game's picture buffer holds. |
 | `a file that is not a PNG`, `a PNG that does not begin with its header` | A texture's PNG (`tx<digits>.png`) with a bad head. |

@@ -11,6 +11,7 @@
 //! [pictures]
 //! service = "media/box_service.png"   # the service area's background (800 x 600)
 //! pages = ["media/a.png", "media/b.png", "media/c.png", "media/d.png"]  # the car choice's four pages (800 x 600)
+//! slides = ["media/e.png", "media/f.png"]  # the car choice's slideshow, 1 to 100 pictures (640 x 480)
 //! results = "media/box_small.pcx"     # the small picture in the results and standings rows (a 24 bit PCX)
 //! mud = "media/box_mud.pcx"           # where the car gathers mud (`mud::strength_maps`)
 //! ```
@@ -32,6 +33,8 @@ pub enum Slot {
     Service,
     /// One of the car choice's four pages (0 to 3).
     Page(u8),
+    /// One of the car choice's slideshow pictures (0 to 99).
+    Slide(u8),
     /// The small picture in the results rows.
     Results,
     /// Where the car gathers mud: how strongly each place of its first four pictures does.
@@ -42,6 +45,10 @@ pub enum Slot {
 pub const PAGES: usize = 4;
 /// The size of a background picture.
 pub const BACKGROUND_SIZE: [u32; 2] = [800, 600];
+/// The most slideshow pictures of a car: the slideshow numbers them 0 to 99.
+pub const MOST_SLIDES: usize = crate::menu::slides::PICTURES as usize;
+/// The size of a slideshow picture.
+pub const SLIDE_SIZE: [u32; 2] = [640, 480];
 /// The most pixels a results picture has on a side (the game's are about 52 x 23).
 pub const RESULTS_SIDE: [u32; 2] = [64, 32];
 /// The most bytes of an engine sound (the game reads a sound into a buffer of 1 MB).
@@ -57,6 +64,7 @@ impl Slot {
         [Slot::Revs, Slot::Throttle, Slot::Announcer, Slot::Service]
             .into_iter()
             .chain((0..PAGES as u8).map(Slot::Page))
+            .chain((0..MOST_SLIDES as u8).map(Slot::Slide))
             .chain([Slot::Results, Slot::Mud])
     }
 
@@ -68,6 +76,7 @@ impl Slot {
             Slot::Announcer => "sounds.announcer".into(),
             Slot::Service => "pictures.service".into(),
             Slot::Page(n) => format!("pictures.pages[{n}]"),
+            Slot::Slide(n) => format!("pictures.slides[{n}]"),
             Slot::Results => "pictures.results".into(),
             Slot::Mud => "pictures.mud".into(),
         }
@@ -85,6 +94,7 @@ impl Slot {
             Slot::Announcer => "announcer".into(),
             Slot::Service => "service".into(),
             Slot::Page(n) => format!("page{}", n + 1),
+            Slot::Slide(n) => format!("slide{}", n + 1),
             Slot::Results => "results".into(),
             Slot::Mud => "mud".into(),
         }
@@ -104,6 +114,7 @@ pub(super) struct RawSounds {
 pub(super) struct RawPictures {
     service: Option<String>,
     pages: Option<Vec<String>>,
+    slides: Option<Vec<String>>,
     results: Option<String>,
     mud: Option<String>,
 }
@@ -158,6 +169,17 @@ impl CarMedia {
             }
             for (n, page) in pages.into_iter().enumerate() {
                 put(Slot::Page(n as u8), Some(page))?;
+            }
+        }
+        if let Some(slides) = pictures.slides {
+            if !(1..=MOST_SLIDES).contains(&slides.len()) {
+                return Err(format!(
+                    "pictures.slides: {} pictures, and a slideshow has 1 to {MOST_SLIDES}",
+                    slides.len()
+                ));
+            }
+            for (n, slide) in slides.into_iter().enumerate() {
+                put(Slot::Slide(n as u8), Some(slide))?;
             }
         }
         put(Slot::Results, pictures.results)?;
@@ -286,10 +308,16 @@ pub fn check_picture_size(slot: Slot, size: [u32; 2]) -> Result<(), String> {
                 size[0], size[1], RESULTS_SIDE[0], RESULTS_SIDE[1]
             ));
         }
-    } else if size != BACKGROUND_SIZE {
+        return Ok(());
+    }
+    let (what, wanted) = match slot {
+        Slot::Slide(_) => ("slideshow picture", SLIDE_SIZE),
+        _ => ("background", BACKGROUND_SIZE),
+    };
+    if size != wanted {
         return Err(format!(
-            "it is {} x {} pixels; a background is {} x {}",
-            size[0], size[1], BACKGROUND_SIZE[0], BACKGROUND_SIZE[1]
+            "it is {} x {} pixels; a {what} is {} x {}",
+            size[0], size[1], wanted[0], wanted[1]
         ));
     }
     Ok(())
@@ -345,6 +373,11 @@ mod tests {
         let why = media("", "pages = [\"a.png\"]").unwrap_err();
         assert!(why.contains("4 pages"), "{why}");
         assert!(media("revs = \"../a.wav\"", "").is_err());
+        for count in [0, 101] {
+            let slides = vec!["\"a.png\""; count].join(", ");
+            let why = media("", &format!("slides = [{slides}]")).unwrap_err();
+            assert!(why.contains("1 to 100"), "{why}");
+        }
     }
 
     #[test]
@@ -361,6 +394,19 @@ mod tests {
             Ok(())
         );
         assert!(check_sound(Slot::Revs, b"ID3 an mp3 file", 15).is_err());
+    }
+
+    #[test]
+    fn a_slideshow_is_of_the_cars_own_pictures_in_their_order() {
+        let m = media("", "slides = [\"a.png\", \"b.pcx\"]").unwrap();
+        assert_eq!(m.file(Slot::Slide(1)), Some("b.pcx"));
+        assert_eq!(m.file(Slot::Slide(2)), None);
+        assert_eq!(
+            m.game_key("box/racer", Slot::Slide(0)).unwrap(),
+            "files/s/extr/car/box/racer/slide1.png"
+        );
+        assert_eq!(check_picture_size(Slot::Slide(0), [640, 480]), Ok(()));
+        assert!(check_picture_size(Slot::Slide(0), [800, 600]).is_err());
     }
 
     #[test]

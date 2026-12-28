@@ -1,4 +1,4 @@
-"""Makes the test car mod `rc2k_test_car` and its Blender file: a clearly made-up boxy car (body, cabin, windows, four
+"""Makes the Box Racer's mod `rc2k_test_car` and its Blender file: a clearly made-up boxy car (body, cabin, windows, four
 wheels, bumpers, bonnet, spoiler, lamps, mirrors, a hull and a dented shape; the race number and the rally's plate on
 the doors, lamps that light, wheels that blur, glass that cracks, a rev display, wipers and the places of the lights, the exhaust
 and the rain on the windscreen), from nothing but this script:
@@ -7,9 +7,11 @@ and the rain on the windscreen), from nothing but this script:
 
 It saves the car as the sample Blender file (by default `tools/blender/samples/rc2k_test_car.blend`), which is what a
 modder opens: the car laid out as the exporter wants it, with a Text block that says what each part is. Then it
-exports that car with the add-on into the folder. It also runs make_car_icon.py (the HUD icon) and make_car_media.py
-(the car's sounds and menu pictures) on the folder and gives the exporter their names as the collection's properties,
-so the folder it writes is the repository's `mods/rc2k_test_car`. The folder's name is the mod's id. The made
+exports that car with the add-on into the folder. It also runs make_car_icon.py (the HUD icon), make_car_media.py
+(the car's sounds, service area and small picture) and make_car_slides.py (the slideshow and the car pages, about a
+minute) on the folder and gives the exporter their names as the collection's properties, so the folder it writes is the repository's
+`mods/rc2k_test_car`. The icon, sounds and pictures are copied beside the Blender file too, in `media/` and
+`pictures/`, where the exporter finds them for a mod that has none. The folder's name is the mod's id. The made
 `.ro3`, `.pcx`, `.png` and `.wav` files are built output.
 """
 
@@ -19,6 +21,8 @@ import importlib.util
 import math
 import os
 import runpy
+import shutil
+import subprocess
 import sys
 from mathutils import Matrix, Vector
 
@@ -47,12 +51,23 @@ PAINT_SHINE = 3
 WIPER_LENGTH, WIPER_RISE = 0.47, 0.02
 
 MOD_TOML = """id = "rc2k_test_car"
-name = "Test car"
-version = "1.4.0"
+name = "Box Racer"
+version = "1.5.0"
 author = "rc2k"
-description = "A made-up boxy car with a model of its own (Blender script tools/test_assets/make_car.py): try it in the car choice."
+description = "A made-up boxy car with a model, sounds, menu pictures and a slideshow of its own: try it in the car choice."
 game = ">= 0.1"
 """
+
+# Its lines on the car choice's description page: at most 7; some 36 characters fit beside the turning car.
+DESCRIPTION = [
+    "Drawn from boxes in one afternoon,",
+    "it cuts the air like a garden shed.",
+    "It has never won a rally, nor been",
+    "asked to enter one. Each wheel has",
+    "twelve corners, so no ride is dull.",
+    "The crews praise its flat glass and",
+    "the boot, which is full of boxes.",
+]
 
 
 README = """Box Racer: the sample car of the mod rc2k_test_car
@@ -142,8 +157,11 @@ THE COLLECTION'S CUSTOM PROPERTIES (Properties editor > Collection > Custom Prop
   rc2k_icon, rc2k_icon_mask              the HUD icon's pictures (in assets.toml)
   rc2k_sound_revs, rc2k_sound_throttle, rc2k_sound_announcer   WAV files of the mod
   rc2k_picture_service, rc2k_pictures_pages, rc2k_picture_results  menu pictures of the mod
-The sounds and menu pictures are files of the mod's folder (media/), not of this file: the
-exporter checks they are there, so export into the mod's folder or a copy of it.
+  rc2k_pictures_slides    the car choice's slideshow, as many pictures as you like (up to 100)
+  rc2k_description        its description's lines (easier to change in the car's file, once written)
+The icon, the sounds and the menu pictures are files, not part of this one: they lie beside it, in
+media/ and pictures/. Exporting copies the ones your mod lacks into it. If you save this file somewhere
+else, take the two folders along, or the car has its base car's sounds and pictures.
 
 Wiki: Making a car, Car files. This file was made by tools/test_assets/make_car.py.
 """
@@ -175,6 +193,18 @@ def run_script(name, folder):
         runpy.run_path(os.path.join(HERE, name), run_name="__main__")
     finally:
         sys.argv = saved
+
+
+def lay_beside(collection, folder, beside):
+    """Copies the sounds and pictures the car names, and its icon, from the mod's folder to the Blender file's."""
+    run_script("make_car_icon.py", folder)
+    names = ["pictures/%s.pcx" % collection[key] for key in ("rc2k_icon", "rc2k_icon_mask")]
+    for key, value in collection.items():
+        if key.startswith(("rc2k_sound_", "rc2k_picture")):
+            names += value.split(",")
+    for name in names:
+        os.makedirs(os.path.dirname(os.path.join(beside, name)), exist_ok=True)
+        shutil.copyfile(os.path.join(folder, name), os.path.join(beside, name))
 
 
 def picture(name, colour_at):
@@ -626,6 +656,7 @@ def main():
     # The HUD icon and the car's own sounds and menu pictures: files made by make_car_icon.py and make_car_media.py,
     # named by the collection's properties for the exporter.
     run_script("make_car_media.py", folder)
+    collection["rc2k_description"] = "\n".join(DESCRIPTION)
     # The driver's eye in the right seat, and the interior view's behind the seats' middle. Neither inside the glass:
     # glass drawn around the eye covers the whole view. The dashboard is far enough from both to be drawn (what is
     # within some 0.4 m of the eye is not).
@@ -638,6 +669,7 @@ def main():
     collection["rc2k_sound_announcer"] = "media/box_name.wav"
     collection["rc2k_picture_service"] = "media/box_service.png"
     collection["rc2k_pictures_pages"] = ",".join("media/box_page%d.png" % n for n in range(1, 5))
+    collection["rc2k_pictures_slides"] = ",".join("media/box_slide%d.png" % n for n in range(1, 8))
     collection["rc2k_picture_results"] = "media/box_small.pcx"
     # One look of each thing in sight, as the add-on's importer leaves them.
     for obj in collection.all_objects:
@@ -647,10 +679,16 @@ def main():
     sample_blend.show(text, (0.0, 0.0, 0.6), 7.5, objects["body"], "COLLECTION")
     os.makedirs(os.path.dirname(blend), exist_ok=True)
     sample_blend.save(blend)
+    # Another Blender draws the saved car, so its yard and lights stay out of this scene.
+    subprocess.run([bpy.app.binary_path, "-b", "--factory-startup", blend, "--python-exit-code", "1", "--python",
+                    os.path.join(HERE, "make_car_slides.py"), "--", folder], check=True)
+    lay_beside(collection, folder, os.path.dirname(blend))
+    # The car's file is written from the collection alone: what an older one says does not stay.
+    car_file = os.path.join(folder, "cars", CAR_ID + ".toml")
+    if os.path.exists(car_file):
+        os.remove(car_file)
     # The export as a modder does it: nothing selected, so the active collection's meshes.
-    bpy.ops.export_scene.rc2k_car(filepath=os.path.join(folder, "cars", CAR_ID + ".toml"))
-    # The icon's pictures (the exporter listed them in assets.toml).
-    run_script("make_car_icon.py", folder)
+    bpy.ops.export_scene.rc2k_car(filepath=car_file)
 
 
 main()
