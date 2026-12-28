@@ -52,22 +52,43 @@ WIPER_LENGTH, WIPER_RISE = 0.47, 0.02
 
 MOD_TOML = """id = "rc2k_test_car"
 name = "Box Racer"
-version = "1.5.0"
+version = "1.5.1"
 author = "rc2k"
-description = "A made-up boxy car with a model, sounds, menu pictures and a slideshow of its own: try it in the car choice."
+description = "text:description"
 game = ">= 0.1"
 """
 
-# Its lines on the car choice's description page: at most 7; some 36 characters fit beside the turning car.
-DESCRIPTION = [
-    "Drawn from boxes in one afternoon,",
-    "it cuts the air like a garden shed.",
-    "It has never won a rally, nor been",
-    "asked to enter one. Each wheel has",
-    "twelve corners, so no ride is dull.",
-    "The crews praise its flat glass and",
-    "the boot, which is full of boxes.",
-]
+# Its lines on the car choice's description page (at most 7; some 36 characters fit beside the turning car): keys of the
+# mod's texts, which are written in the samples' folder `lang/`, a file for each language.
+DESCRIPTION = ["text:box.line_%d" % n for n in range(1, 8)]
+# What its other three pages say. The lengths are the model's own; none of it is how the car drives.
+SHEET = """[sheet]
+capacity = 1078
+engine = "text:box.engine"
+power = 150
+power_rpm = 6500
+torque = 160
+torque_rpm = 4500
+bore = 70
+stroke = 70
+compression = "text:box.compression"
+transmission = "text:box.transmission"
+drive = "text:box.drive"
+steering = "text:box.steering"
+front_brake_size = 280
+front_brakes = "text:box.front_brakes"
+rear_brake_size = 240
+rear_brakes = "text:box.rear_brakes"
+front_suspension = "text:box.front_suspension"
+rear_suspension = "text:box.rear_suspension"
+length = 4200
+width = 1820
+height = 1390
+wheelbase = 2600
+front_track = 1600
+rear_track = 1600
+weight = 980
+"""
 
 
 README = """Box Racer: the sample car of the mod rc2k_test_car
@@ -158,10 +179,13 @@ THE COLLECTION'S CUSTOM PROPERTIES (Properties editor > Collection > Custom Prop
   rc2k_sound_revs, rc2k_sound_throttle, rc2k_sound_announcer   WAV files of the mod
   rc2k_picture_service, rc2k_pictures_pages, rc2k_picture_results  menu pictures of the mod
   rc2k_pictures_slides    the car choice's slideshow, as many pictures as you like (up to 100)
-  rc2k_description        its description's lines (easier to change in the car's file, once written)
-The icon, the sounds and the menu pictures are files, not part of this one: they lie beside it, in
-media/ and pictures/. Exporting copies the ones your mod lacks into it. If you save this file somewhere
-else, take the two folders along, or the car has its base car's sounds and pictures.
+  rc2k_description, rc2k_figures   its description's lines, and the [sheet] with the words and figures of
+                          its other pages (easier to change in the car's file, once written). A word
+                          text:box.engine is the key box.engine of the files in lang/, one for each language;
+                          words written plainly are the same in every language
+The icon, the sounds, the menu pictures and the texts are files, not part of this one: they lie beside
+it, in media/, pictures/ and lang/. Exporting copies what your mod lacks of them into it. If you save this
+file somewhere else, take the three folders along, or the car has its base car's sounds, pictures and words.
 
 Wiki: Making a car, Car files. This file was made by tools/test_assets/make_car.py.
 """
@@ -603,6 +627,9 @@ def main():
     os.makedirs(os.path.join(folder, "cars"), exist_ok=True)
     with open(os.path.join(folder, "mod.toml"), "w") as f:
         f.write(MOD_TOML)
+    # The words of the samples' folder are the mod's.
+    shutil.rmtree(os.path.join(folder, "lang"), ignore_errors=True)
+    shutil.copytree(os.path.join(os.path.dirname(blend), "lang"), os.path.join(folder, "lang"))
     exporter = load_exporter()
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj)
@@ -657,6 +684,7 @@ def main():
     # named by the collection's properties for the exporter.
     run_script("make_car_media.py", folder)
     collection["rc2k_description"] = "\n".join(DESCRIPTION)
+    collection["rc2k_figures"] = SHEET
     # The driver's eye in the right seat, and the interior view's behind the seats' middle. Neither inside the glass:
     # glass drawn around the eye covers the whole view. The dashboard is far enough from both to be drawn (what is
     # within some 0.4 m of the eye is not).

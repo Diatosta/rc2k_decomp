@@ -21,6 +21,7 @@ rc2k_test_car/
   mod.toml                          the manifest
   assets.toml                       the list of added models and pictures
   cars/rc2k_test_car.toml           the car: name, sounds, menu pictures, model, wheels
+  lang/<code>.toml                  its words in six languages: the mod's line, the car's description and pages
   models/rc2k_test_car_body.ro3     the body
   models/rc2k_test_car_dent.ro3     the dented body (same points and faces as the body)
   models/rc2k_test_car_hull.ro3     the hull the car collides with (a few points)
@@ -51,7 +52,7 @@ gives its own parts:
 ```toml
 [car]
 name = "Box Racer"
-description = ["Drawn from boxes in an afternoon, the Box Racer", "..."]   # its spec page's lines, 7 of them
+description = ["text:box.line_1", "..."]   # its spec page's lines, 7 of them: keys of the files in `lang/`
 model = 3
 icon = "box_icon"
 icon_mask = "box_icon_mask"
@@ -77,7 +78,8 @@ head = [0.667, 0.72, 1.82]
 # ... and the spot, brake, tail, reversing and fog lights
 ```
 
-`[model] pictures` lists exactly 8 pictures (the file has four, the last repeated). `[pictures]`
+`[sheet]`, at the file's end, is what the car's engine, transmission and vehicle pages say: made-up figures, only shown
+(it drives as car 3); its words are keys of `lang/` too. `[model] pictures` lists exactly 8 pictures (the file has four, the last repeated). `[pictures]`
 names the car choice's pages, its slideshow, the service background and the results picture.
 
 ## Make your own
@@ -87,8 +89,8 @@ names the car choice's pages, its slideshow, the service background and the resu
 2. Install Blender and the add-ons (see [Making a car](../../wiki/modding/Making-a-car.md)). Open
    `tools/blender/samples/rc2k_test_car.blend`, save it under your own name, change the car (keep the parts' names),
    and export it with File > Export > Rally Championship car into `mods/my_car/` as `cars/<id>.toml`. Its icon,
-   sounds and menu pictures lie beside the `.blend`, in `media/` and `pictures/`: the exporter copies those your mod
-   lacks, so take the two folders along if you save the file somewhere else. Exported
+   sounds, menu pictures and texts lie beside the `.blend`, in `media/`, `pictures/` and `lang/`: the exporter copies
+   those your mod lacks, so take the three folders along if you save the file somewhere else. Exported
    unchanged into this folder, the sample writes this mod's files as they are.
 3. `tools/test_assets/make_car.py` is how the sample was made, by script
    (`blender -b --factory-startup --python tools/test_assets/make_car.py -- mods/rc2k_test_car`): it saves the

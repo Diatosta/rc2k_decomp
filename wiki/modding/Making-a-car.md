@@ -47,9 +47,9 @@ wants it, and a Text block, `README`, that says what each part is.
 
 1. Open the file and save it under your own name.
 2. Make your mod: `rc2k --new-mod my_car` in the game's folder ([Making a mod](Making-a-mod)).
-3. The sample names an icon, sounds and menu pictures that are files of their own, in the folders `media` and
-   `pictures` beside the `.blend`. The exporter copies those your mod lacks into it, so save your file in the same
-   place, or take the two folders along. Without them the exporter says so, and the car has its base car's.
+3. The sample names an icon, sounds, menu pictures and texts that are files of their own, in the folders `media`,
+   `pictures` and `lang` beside the `.blend`. The exporter copies what your mod lacks of them into it, so save your file
+   in the same place, or take the three folders along. Without them the exporter says so, and the car has its base car's.
 4. Change the car and [export](#export) it.
 
 Exported unchanged into `mods/rc2k_test_car/`, the sample writes that mod's files exactly as they are. The file itself
@@ -94,7 +94,7 @@ the mod's `assets.toml`. It also reads a file that changes a car that is there (
 
 - The collection is named by the id. The pictures are packed into the `.blend`.
 - The collection gets the [custom properties](#the-cars-name-and-the-rest) the exporter reads, and two more:
-  `rc2k_description` and `rc2k_figures`, the description and the `[spec]` and `[flags]` of the file. They are written
+  `rc2k_description` and `rc2k_figures`, the description and the `[spec]`, `[flags]` and `[sheet]` of the file. They are written
   again when the car is exported to a new file.
 - A car the exporter wrote, imported and exported again, gives the same files, byte for byte. An imported face keeps
   the normal its file had while it still faces the same way (the face attributes `rc2k_normal`, and `rc2k_dent_normal`
@@ -446,13 +446,19 @@ Properties). Each is optional.
 | `rc2k_picture_results` | the small picture in the results rows | the base car's |
 | `rc2k_driver_eye`, `rc2k_interior_eye`, `rc2k_bonnet_eye`, `rc2k_bumper_eye` | a view's place, for a view without [its camera](#the-cameras) | the base car's (the bumper's: the game's) |
 | `rc2k_no_mud` | the car stays clean ([Mud](#mud)) | it gathers mud |
-| `rc2k_description`, `rc2k_figures` | set by the importer: the description and the `[spec]` and `[flags]` of the file the car came from. Used when the car's file is new, the description also when the file has none | none |
+| `rc2k_description`, `rc2k_figures` | set by the importer: the description and the `[spec]`, `[flags]` and `[sheet]` of the file the car came from. Used when the car's file is new, the description also when the file has none | none |
 
 - The exporter writes the `[sounds]` and `[pictures]` of the car's file from these. A file that is not in the mod's
   folder is **copied from beside the `.blend`** when it is at the same place there (`media/box_revs.wav` in a folder
   `media` next to it; an icon as `pictures/<name>.pcx`), and otherwise **left out with a warning** that names it.
   A file your mod has is never written over: to bring a changed one, copy it yourself or delete the mod's first. Making the files is up to you: their sizes and kinds are on
   [Car files](Car-files#new-cars). (`tools/test_assets/make_car_media.py` makes the Box Racer's; `make_car_slides.py` beside it renders its slideshow in Blender.)
+- A line of the description or a word of the `[sheet]` that is a key (`text:box.engine`,
+  [in the player's language](Car-files#in-the-players-language)) is looked for in the mod's `lang/` files. When no
+  language of the mod has it, it is copied from the files of a folder `lang` beside the `.blend`; when they have it
+  not either, the line is left out with a warning.
+- What the pages of the car choice say of its engine and measures is the [`[sheet]`](Car-files#what-its-pages-say-sheet) of the car's
+  file, written by hand too.
 - How the car drives is not Blender's. Write its `[spec]` and `[flags]` in the car's file after the first export: the
   exporter keeps them ([below](#export)).
 - **What the car keeps from its base car**: the sounds, the figures of `[spec]` and `[flags]`, what the rev display
@@ -490,7 +496,7 @@ mods/<mod>/
   it ([Mod manifest](Mod-manifest)).
 - Exporting into a folder that has an `assets.toml` replaces the car's blocks in their place and keeps the others as
   they are.
-- `cars/<id>.toml` is written anew, but for what is not Blender's: the `[spec]` and `[flags]` you wrote in it, with
+- `cars/<id>.toml` is written anew, but for what is not Blender's: the `[spec]`, `[flags]` and `[sheet]` you wrote in it, with
   the notes above them, and the `description` stay. Notes elsewhere in the file do not.
 - The car's file lists eight pictures: the car's images, then the last one repeated.
 - The model files are models of `assets.toml`, so they are in the stage editor's list of new objects too.

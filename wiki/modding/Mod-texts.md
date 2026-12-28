@@ -49,9 +49,10 @@ Keys are lower-case letters, digits, `_`, `-` and `.`, at most 64 characters. An
 - the `label` of a setting and of each of its choices ([Mod settings](Mod-settings)), and the `name` of a HUD piece
   ([The manifest](Mod-manifest)): the sample `connected` has its option "Damage" and its "Route bar" in English and
   Portuguese;
-- `name` and `description` of a rally and of its `[[drive]]`s ([Rallies and cars](Mod-rallies-and-cars)), and `car.name` and
-  `car.description` of a new car ([Car files](Car-files)); what comes out must still follow those files' rules (a rally's or
-  a car's name is plain ASCII, so a key's text for them must be too);
+- `name` and `description` of a rally and of its `[[drive]]`s ([Rallies and cars](Mod-rallies-and-cars)), and `car.name`, the
+  lines of `car.description` and the words of the `[sheet]` of a new car
+  ([Car files](Car-files#in-the-players-language)); what comes out must still follow those files' rules (a rally's or
+  a car's name is plain ASCII, so a key's text for them must be too; a description and a sheet may have accents);
 - from an interface program ([Interface programs](Program-pages#texts-of-a-program)): a page's title and the labels,
   values and paragraphs of its widgets, a menu entry's label and the reason of a locked entry, the text of a message.
 - from an interface program's HUD piece: the text of a draw list, and the texts it asks the width of (`TextWidth`), so a

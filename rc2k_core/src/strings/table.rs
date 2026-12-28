@@ -116,6 +116,7 @@ pub enum Source {
     /// `own::MOD_FIRST ..= own::MOD_LAST`, `own::MOD_CAR_FIRST ..= own::MOD_CAR_LAST` and
     /// `own::MOD_STAGE_NAME_FIRST ..= own::MOD_STAGE_NAME_LAST`: the
     /// names the mods in force give (a rally's, a new car's, a stage's), made when the program starts;
+    /// `own::MOD_CAR_SHEET_FIRST ..= own::MOD_CAR_SHEET_LAST`: the words of a new car's pages;
     /// `own::PROGRAM_SCREEN_FIRST ..= own::PROGRAM_SCREEN_LAST`: the words of a game screen a mod's
     /// program shows, while it is open.
     Mod,
@@ -198,7 +199,10 @@ mod tests {
         assert_eq!(Source::of(0x29FF, || false), Source::Mod);
         assert_eq!(Source::of(0x2A00, || false), Source::Mod);
         assert_eq!(Source::of(0x2A0F, || false), Source::Mod);
-        assert_eq!(Source::of(0x2A10, || false), Source::Table);
+        assert_eq!(Source::of(0x2A10, || false), Source::Mod);
+        let last = crate::strings::own::MOD_CAR_SHEET_LAST;
+        assert_eq!(Source::of(last, || false), Source::Mod);
+        assert_eq!(Source::of(last + 1, || false), Source::Table);
         assert_eq!(Source::of(0x5A5, || true), Source::Pointer);
         assert_eq!(Source::of(0x5A5, || false), Source::Table);
         assert_eq!(Source::of(0x10, || true), Source::Table);
