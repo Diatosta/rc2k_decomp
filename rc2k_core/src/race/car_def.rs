@@ -365,11 +365,15 @@ fn number_of_stem(stem: &str) -> Option<usize> {
 
 /// The model of a car's file (`[model]`) with the edits of the file; or the reason they do not go
 /// together.
-fn own_model(raw: Option<RawModel>, edits: &[(Place, u32)]) -> Result<Option<ModelSpec>, String> {
+fn own_model(
+    raw: Option<RawModel>,
+    edits: &[(Place, u32)],
+    media: &CarMedia,
+) -> Result<Option<ModelSpec>, String> {
     let own = raw.map(ModelSpec::from_raw).transpose()?;
-    if own.is_some() && edits.contains(&(Place::GetsMud, 1)) {
+    if own.is_some() && edits.contains(&(Place::GetsMud, 1)) && media.file(Slot::Mud).is_none() {
         return Err(
-            "flags.gets_mud: a car with a model of its own has no mud (the game's mud masks fit the game's pictures)"
+            "flags.gets_mud: a car with a model of its own gathers mud where its `[pictures] mud` says, and it names none (the game's mud maps fit the game's pictures)"
                 .into(),
         );
     }
@@ -400,9 +404,9 @@ impl CarPatch {
         let raw: Raw =
             toml::from_str(text).map_err(|e| fail(crate::mods::toml_error::first_line(&e)))?;
         let edits = edits_of(&raw.spec, &raw.flags).map_err(fail)?;
-        let own = own_model(raw.model, &edits).map_err(fail)?;
         let icon = icon_spec(raw.car.icon, raw.car.icon_mask).map_err(fail)?;
         let media = CarMedia::from_raw(raw.sounds, raw.pictures).map_err(fail)?;
+        let own = own_model(raw.model, &edits, &media).map_err(fail)?;
         if edits.is_empty() && own.is_none() && icon.is_none() && media.is_empty() {
             return Err(fail(
                 "the file changes nothing: it has no `[spec]`, `[flags]`, `[model]`, `[sounds]`, `[pictures]` or icon to set".into(),
@@ -459,7 +463,7 @@ impl ModPatch {
             lay_model(def, OwnModel { record, ..own });
         }
         def.icon = self.icon.or(def.icon);
-        write_edits(def, &self.patch.edits);
+        write_figures(def, &self.patch.media, &self.patch.edits);
     }
 }
 
@@ -473,7 +477,11 @@ fn lay_model(def: &mut CarDef, own: OwnModel) {
     def.kinds.light_record = own.record;
 }
 
-fn write_edits(def: &mut CarDef, edits: &[(Place, u32)]) {
+/// The figures a car's file writes: a car it gives a mud picture gathers mud, unless its flags say no.
+fn write_figures(def: &mut CarDef, media: &CarMedia, edits: &[(Place, u32)]) {
+    if media.file(Slot::Mud).is_some() {
+        def.kinds.gets_mud = 1;
+    }
     for &(place, value) in edits {
         match place {
             Place::Spec(n) => def.spec[n] = value,
@@ -713,7 +721,7 @@ impl NewCar {
         let icon = icon_spec(raw.car.icon, raw.car.icon_mask).map_err(&fail)?;
         let media = CarMedia::from_raw(raw.sounds, raw.pictures).map_err(&fail)?;
         let edits = edits_of(&raw.spec, &raw.flags).map_err(fail)?;
-        let own = own_model(raw.model, &edits).map_err(fail)?;
+        let own = own_model(raw.model, &edits, &media).map_err(fail)?;
         Ok(NewCar {
             id: stem.to_owned(),
             name,
@@ -744,7 +752,7 @@ impl NewCar {
         let title = format!("{slot:02} {}", self.name);
         def.name = [b' '; 24];
         def.name[..title.len()].copy_from_slice(title.as_bytes());
-        write_edits(&mut def, &self.edits);
+        write_figures(&mut def, &self.media, &self.edits);
         def
     }
 }
@@ -785,6 +793,7 @@ pub fn cars_with_new(patches: &[ModPatch], added: &[ModCar]) -> Result<Vec<CarDe
     {
         return Err(format!("two new cars have the id {}", twin.id));
     }
+    let files = media_with_new(patches, added);
     let mut cars = cars_with(patches);
     // A new car starts from the original as the patches left it.
     let games = cars.clone();
@@ -799,7 +808,7 @@ pub fn cars_with_new(patches: &[ModPatch], added: &[ModCar]) -> Result<Vec<CarDe
         let own = car.own.map(|own| OwnModel { record, ..own });
         let mut def = car.car.def(CARS + k, &games, own, car.icon);
         changes.for_each(|p| p.lay_on(&mut def, record));
-        cars.push(without_mud(def));
+        cars.push(with_mud_it_can_show(def, &files[CARS + k]));
     }
     if own_models as usize > MOST_OWN_MODELS {
         return Err(format!(
@@ -819,27 +828,32 @@ fn patches_of<'a>(
         .filter(move |p| matches!(&p.patch.car, Patched::Added(car) if car == id))
 }
 
-/// `def`, which gathers no mud when it has a model of its own: the game's mud masks fit the game's
-/// pictures. (Another mod's patch of the car may ask for mud.)
-fn without_mud(mut def: CarDef) -> CarDef {
-    if def.own.is_some() {
+/// `def`, whose files are `files`, which gathers no mud when it has a model of its own and no mud picture:
+/// the game's mud maps fit the game's pictures. (Another mod's patch of the car may ask for mud.)
+fn with_mud_it_can_show(mut def: CarDef, files: &[(Slot, String)]) -> CarDef {
+    if def.own.is_some() && !files.iter().any(|(slot, _)| *slot == Slot::Mud) {
         def.kinds.gets_mud = 0;
     }
     def
 }
 
 /// The files the mods in force gave each car's sounds and menu pictures (the names the game reads them
-/// by), by the car's number: a car's own over its model's, a later patch's over both.
+/// by), by the car's number: a car's own over its model's, a later patch's over both. A file that gives
+/// another model takes the mud picture of the one before away: it fits that one's pictures.
 pub fn media_with_new(patches: &[ModPatch], added: &[ModCar]) -> Vec<Vec<(Slot, String)>> {
     type Files = Vec<(Slot, String)>;
-    let lay = |files: &mut Files, media: &CarMedia, home: &str| {
+    let lay = |files: &mut Files, media: &CarMedia, home: &str, new_model: bool| {
+        if new_model {
+            files.retain(|(s, _)| *s != Slot::Mud);
+        }
         for (slot, _) in media.files() {
             files.retain(|(s, _)| s != slot);
             files.extend(media.game_key(home, *slot).map(|key| (*slot, key)));
         }
     };
     let lay_patch = |files: &mut Files, p: &ModPatch| {
-        lay(files, &p.patch.media, &p.patch.media_home(&p.mod_id));
+        let home = p.patch.media_home(&p.mod_id);
+        lay(files, &p.patch.media, &home, p.patch.own.is_some());
     };
     let mut cars: Vec<Files> = vec![Files::new(); CARS];
     for p in patches {
@@ -853,6 +867,7 @@ pub fn media_with_new(patches: &[ModPatch], added: &[ModCar]) -> Vec<Vec<(Slot, 
             &mut files,
             &car.car.media,
             &car.car.media_home(&car.id.mod_id),
+            car.car.own.is_some(),
         );
         patches_of(patches, &car.id).for_each(|p| lay_patch(&mut files, p));
         cars.push(files);
@@ -899,7 +914,11 @@ pub fn cars_with(patches: &[ModPatch]) -> Vec<CarDef> {
             patch.lay_on(&mut cars[number], FIRST_REPLACED_RECORD + number as u32);
         }
     }
-    cars.into_iter().map(without_mud).collect()
+    let files = media_with_new(patches, &[]);
+    cars.into_iter()
+        .zip(&files)
+        .map(|(def, files)| with_mud_it_can_show(def, files))
+        .collect()
 }
 
 /// The dwords a field's value stands for.
@@ -1026,6 +1045,32 @@ mod tests {
         // A later model wins.
         let later = mod_patch("c", "07", MODEL, 800);
         assert_eq!(cars_with(&[model, later])[7].kinds.object, 800);
+    }
+
+    #[test]
+    fn a_model_gathers_mud_where_its_own_mud_picture_says() {
+        let mud = "[pictures]\nmud = \"m.pcx\"\n";
+        let muddy = mod_patch("a", "24", &format!("{MODEL}{mud}"), 700);
+        let gets = |patches: &[ModPatch]| {
+            let files = media_with_new(patches, &[]);
+            let named = files[24].iter().any(|(slot, _)| *slot == Slot::Mud);
+            (cars_with(patches)[24].kinds.gets_mud, named)
+        };
+        // Car 24 gathers none by itself.
+        assert_eq!(gets(&[]), (0, false));
+        assert_eq!(gets(std::slice::from_ref(&muddy)), (1, true));
+        // A later model has other pictures: the mud of the one before does not fit them.
+        let clean = mod_patch("b", "24", MODEL, 800);
+        assert_eq!(gets(&[muddy.clone(), clean]), (0, false));
+        let off = mod_patch("b", "24", "[flags]\ngets_mud = false\n", 0);
+        assert_eq!(gets(&[muddy.clone(), off]), (0, true));
+        // A new car made from it, with its model and with one of its own.
+        let new = NEW.replace("model = 7", "model = 24");
+        let plain = mod_car("m", NewCar::parse("one", &new).unwrap());
+        let mut own = mod_car("m", NewCar::parse("two", &format!("{new}{MODEL}")).unwrap());
+        own.own = muddy.own;
+        let cars = cars_with_new(&[muddy], &[plain, own]).unwrap();
+        assert_eq!([CARS, CARS + 1].map(|n| cars[n].kinds.gets_mud), [1, 0]);
     }
 
     #[test]
@@ -1247,7 +1292,9 @@ mod tests {
         assert!(reason("07", "").contains("changes nothing"));
         assert!(reason("07", "[car]\nname = \"X\"\n").contains("name"));
         assert!(reason("07", "[car]\nicon = \"i\"\n").contains("icon_mask"));
-        assert!(reason("07", &format!("{MODEL}[flags]\ngets_mud = true\n")).contains("no mud"));
+        assert!(reason("07", &format!("{MODEL}[flags]\ngets_mud = true\n")).contains("names none"));
+        let mud = "[pictures]\nmud = \"m.pcx\"\n";
+        assert!(CarPatch::parse("07", &format!("{MODEL}[flags]\ngets_mud = true\n{mud}")).is_ok());
         assert!(
             reason("Mod A/x", "[spec]\ngear_count = 5\n").contains("cars/other_mod/its_car.toml")
         );

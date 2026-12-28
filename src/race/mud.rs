@@ -1,5 +1,6 @@
 //! `race::loadlevel_init`'s "render3d initmud": 64 KB on `CourseLists.mud_list[0]` for the mud
-//! (`mud`), the car's mud file (`files\b\mudfile.0xx`, xx the car's file number) read into it, the
+//! (`mud`), the car's mud file (`files\b\mudfile.0xx`, xx the car's file number; a mod's car: its own
+//! mud picture) read into it, the
 //! mud's state cleared, and 256 colours sampled from a picture surface
 //! (`Textures::first_textures[193]`, locked and unlocked by `draw_calls::texture_store::lock_texture` /
 //! `draw_calls::texture_store::unlock_texture`).
@@ -72,18 +73,25 @@ pub(super) fn mud_pixel(
     read_pixel(x, y, gfx, system)
 }
 
-/// Writes the car's file number's two digits (tens and units, each + '0') into the path and
+/// The player's car's mud: a mod's mud picture for the car where there is one, else the game's file.
+///
+/// The game's: writes the car's file number's two digits (tens and units, each + '0') into the path and
 /// reads the file into the mud's `MUD_LEN` bytes (what the file does not reach stays 0).
 fn load_mud(
     kinds: &KindTables,
     shared: &RaceShared,
     net_race: Option<NetRace>,
 ) -> Result<Vec<u8>, Refused> {
+    let car = shared.own_car(net_race).car_kind;
+    if let Some(path) = super::active_cars::media_path(car, rc2k_core::race::car_media::Slot::Mud) {
+        let resolved = crate::files::resolve_path::resolve_for_read(&path)?;
+        let file = crate::files::read_game_file(&resolved)
+            .map_err(|_| BadInput("a car's mud picture that cannot be read"))?;
+        let picture = rc2k_core::gfx::big_picture::decode(&file)?;
+        return Ok(rc2k_core::race::mud::strength_maps(&picture)?);
+    }
     // Logic in `rc2k_core::race::mud::file_digits`.
-    let (tens, units) = rc2k_core::race::mud::file_digits(car_file_number(
-        kinds,
-        shared.own_car(net_race).car_kind,
-    ));
+    let (tens, units) = rc2k_core::race::mud::file_digits(car_file_number(kinds, car));
     let path = {
         let mut vars = shared.vars_mut();
         vars.mud_path[0x11] = tens as u8;

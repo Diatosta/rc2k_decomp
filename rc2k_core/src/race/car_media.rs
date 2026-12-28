@@ -12,6 +12,7 @@
 //! service = "media/box_service.png"   # the service area's background (800 x 600)
 //! pages = ["media/a.png", "media/b.png", "media/c.png", "media/d.png"]  # the car choice's four pages (800 x 600)
 //! results = "media/box_small.pcx"     # the small picture in the results and standings rows (a 24 bit PCX)
+//! mud = "media/box_mud.pcx"           # where the car gathers mud (`mud::strength_maps`)
 //! ```
 //!
 //! The game reads each file by a name of its own (`game_key`), which the mods' files stand in for.
@@ -33,6 +34,8 @@ pub enum Slot {
     Page(u8),
     /// The small picture in the results rows.
     Results,
+    /// Where the car gathers mud: how strongly each place of its first four pictures does.
+    Mud,
 }
 
 /// The pages of the car choice.
@@ -54,7 +57,7 @@ impl Slot {
         [Slot::Revs, Slot::Throttle, Slot::Announcer, Slot::Service]
             .into_iter()
             .chain((0..PAGES as u8).map(Slot::Page))
-            .chain([Slot::Results])
+            .chain([Slot::Results, Slot::Mud])
     }
 
     /// The word the car's file calls it by.
@@ -66,6 +69,7 @@ impl Slot {
             Slot::Service => "pictures.service".into(),
             Slot::Page(n) => format!("pictures.pages[{n}]"),
             Slot::Results => "pictures.results".into(),
+            Slot::Mud => "pictures.mud".into(),
         }
     }
 
@@ -82,6 +86,7 @@ impl Slot {
             Slot::Service => "service".into(),
             Slot::Page(n) => format!("page{}", n + 1),
             Slot::Results => "results".into(),
+            Slot::Mud => "mud".into(),
         }
     }
 }
@@ -100,6 +105,7 @@ pub(super) struct RawPictures {
     service: Option<String>,
     pages: Option<Vec<String>>,
     results: Option<String>,
+    mud: Option<String>,
 }
 
 /// The files a car's file names, by slot: keys of the mod's files (`mods::overlay::key`).
@@ -155,6 +161,7 @@ impl CarMedia {
             }
         }
         put(Slot::Results, pictures.results)?;
+        put(Slot::Mud, pictures.mud)?;
         Ok(CarMedia { files })
     }
 

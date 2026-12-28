@@ -13,6 +13,7 @@ announcer = "media/box_name.wav"
 service = "media/box_service.png"
 pages = ["media/box_page1.png", "media/box_page2.png", "media/box_page3.png", "media/box_page4.png"]
 results = "media/box_small.pcx"
+mud = "media/rc2k_test_car_mud.pcx"
 
 [model]
 body = "rc2k_test_car_body"

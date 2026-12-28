@@ -5,7 +5,7 @@ Preferences > Get Extensions > the arrow menu at the top right > Install from Di
 
     python3 tools/blender/build_extension.py [out folder]
 
-The zip holds `blender_manifest.toml` and `__init__.py` (from `extension/`) and the two add-on files as they are.
+The zip holds `blender_manifest.toml` and `__init__.py` (from `extension/`) and the add-ons' files as they are.
 Run `blender --command extension validate dist/rc2k_blender-<version>.zip` to check it with Blender's own checks.
 """
 
@@ -22,6 +22,8 @@ FILES = [
     ("rc2k_assets.py", "rc2k_assets.py"),
     ("rc2k_car.py", "rc2k_car.py"),
     ("rc2k_looks.py", "rc2k_looks.py"),
+    ("rc2k_mud.py", "rc2k_mud.py"),
+    ("rc2k_panel.py", "rc2k_panel.py"),
 ]
 
 

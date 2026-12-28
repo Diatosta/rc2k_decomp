@@ -1,10 +1,11 @@
 """Blender extension "Rally Championship mods": the car add-on and the asset pack add-on in one package. The car
-add-on uses the asset pack's file writers and readers, so both are registered together. The extension's preferences
+add-on uses the asset pack's file writers and readers, so both are registered together, with the car's panel in the 3D
+view's sidebar (its camera views and its mud). The extension's preferences
 keep the game folder the imports of the game's cars, models and stages start from."""
 
 import bpy
 
-from . import rc2k_assets, rc2k_car
+from . import rc2k_assets, rc2k_car, rc2k_mud, rc2k_panel
 
 
 class RallyChampionshipPreferences(bpy.types.AddonPreferences):
@@ -23,9 +24,13 @@ def register():
     bpy.utils.register_class(RallyChampionshipPreferences)
     rc2k_assets.register()
     rc2k_car.register()
+    rc2k_mud.register()
+    rc2k_panel.register()
 
 
 def unregister():
+    rc2k_panel.unregister()
+    rc2k_mud.unregister()
     rc2k_car.unregister()
     rc2k_assets.unregister()
     bpy.utils.unregister_class(RallyChampionshipPreferences)

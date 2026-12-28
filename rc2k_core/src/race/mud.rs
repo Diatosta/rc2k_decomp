@@ -3,8 +3,33 @@
 
 /// The mud textures are numbered 0 ..= 3.
 pub const MOST_TEXTURE: u32 = 3;
-/// Bytes of one texture's strength map: 128 x 128.
-pub(crate) const MAP_BYTES: u32 = 0x4000;
+/// The side of one texture's strength map: a place of it is 2 x 2 texels.
+pub const MAP_SIDE: u32 = 128;
+/// Bytes of one texture's strength map.
+pub(crate) const MAP_BYTES: u32 = MAP_SIDE * MAP_SIDE;
+
+/// The strength maps of the four mud textures, one after the other, out of a mod's mud picture: a
+/// quarter of it each (the first picture's at the upper left, then the upper right, the lower left and
+/// the lower right), white where the most mud sticks and black where none does.
+pub fn strength_maps(
+    picture: &crate::gfx::big_picture::BigPicture,
+) -> Result<Vec<u8>, crate::Invalid> {
+    let side = 2 * MAP_SIDE;
+    if (picture.width, picture.height) != (side, side) {
+        return Err(crate::Invalid("a mud picture that is not 256 x 256"));
+    }
+    let strength = |pixel: u32| {
+        let [_, r, g, b] = pixel.to_be_bytes().map(u32::from);
+        ((r + g + b) / 3) as u8
+    };
+    let maps = (0..=MOST_TEXTURE).flat_map(|n| {
+        let (left, top) = (n % 2 * MAP_SIDE, n / 2 * MAP_SIDE);
+        (0..MAP_BYTES).map(move |i| (top + i / MAP_SIDE) * side + left + i % MAP_SIDE)
+    });
+    Ok(maps
+        .map(|at| strength(picture.pixels[at as usize]))
+        .collect())
+}
 
 /// A place on the 256 x 256 texture halved `halvings` times (at most twice); `None` when an
 /// odd coordinate would be halved.
@@ -160,6 +185,32 @@ pub fn tint(colour: u32, mud: [u32; 3], amount: u32) -> Tint {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mud_pictures_quarters_are_the_four_maps() {
+        let side = 2 * MAP_SIDE;
+        let grey = |v: u32| 0xFF00_0000 | v << 16 | v << 8 | v;
+        // Each place its quarter's number times 60, one more at the quarter's last place.
+        let pixels = (0..side * side).map(|i| {
+            let (x, y) = (i % side, i / side);
+            let last = u32::from(x % MAP_SIDE == MAP_SIDE - 1 && y % MAP_SIDE == MAP_SIDE - 1);
+            grey((y / MAP_SIDE * 2 + x / MAP_SIDE) * 60 + last)
+        });
+        let mut picture = crate::gfx::big_picture::BigPicture {
+            width: side,
+            height: side,
+            pixels: pixels.collect(),
+        };
+        let maps = strength_maps(&picture).unwrap();
+        assert_eq!(maps.len(), 4 * MAP_BYTES as usize);
+        for n in 0..=MOST_TEXTURE {
+            let at = |x, y| maps[strength_index(n, x, y) as usize];
+            assert_eq!([at(0, 0), at(254, 0), at(0, 254)], [n as u8 * 60; 3]);
+            assert_eq!(at(255, 255), n as u8 * 60 + 1);
+        }
+        picture.width = 128;
+        assert!(strength_maps(&picture).is_err());
+    }
 
     #[test]
     fn places() {

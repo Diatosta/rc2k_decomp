@@ -107,6 +107,36 @@ same for every car: they stand at a distance from its middle that a model does n
 inside views (23, 25 to 32) shows the driver's and the interior view when its file says `has_views = true` in
 [`[flags]`](Car-files#flags-how-the-car-is-treated).
 
+The plugin has a button for each of these views: press **N** over the 3D view and open the tab **Rally**. **Camera
+views** looks through the car's camera and hides what the game does not draw from there; **Back** puts everything back.
+From the bumper the game draws nothing of the car. A view the car has no camera for is shown from where the game
+would look.
+
+### Mud
+
+The player's car gets dirty as it drives. Where, and how much, is a **mud map**: a grey picture over the car's own
+picture, white where the most mud sticks and black where none does. The game puts mud on the first four of a car's
+pictures (the exporter puts the muddy ones first), in the colour of the stage's mud, only on the player's own car, and
+washes it off for the next stage.
+
+You need do nothing for it: a car with no maps gets automatic ones when it is exported, with the most mud low down, behind
+the wheels and at the back, hardly any on the roof, and none on the glass, the wipers and inside. To see or change them,
+press **N** over the 3D view and open the tab **Rally**, the panel **Mud**:
+
+1. **Make mud** makes the automatic maps and shows the car dirty (the view changes to Material Preview: the Solid view
+   does not show mud).
+2. **Clean to filthy** is how dirty Blender shows the car, from the start of a stage to the end of a long muddy one. It changes
+   nothing that is exported.
+3. **Paint mud** lets you paint the maps straight on the car. **More mud** and **Less mud** set what the brush does
+   (Ctrl turns it round), its size and strength are Blender's own, and Alt+Q with the pointer over another part of the car
+   goes on to that part. **Done painting** ends it.
+4. **Make again** makes the automatic maps anew, over what was painted; **No mud** makes a car that stays clean.
+
+Faces that share a place on a picture share its mud, as they share its paint: give the sides, the roof and the ends
+places of their own (both sides may share one). The exporter writes the maps as `media/<id>_mud.pcx`
+([the file](Car-files#new-cars)). A car imported from the game brings its own maps, and a mod's car the ones in its file; a
+car that had none when it was imported stays clean until you press Make mud.
+
 ### Numbers, lamps, glass: the things that change
 
 Some faces of a car are drawn only while the car is in a state: the digit 4 on car 42, the brake lamp's lit face, the
@@ -211,6 +241,7 @@ mods/<mod>/
   models/<id>_dent.ro3        the crumpled body (with a dent key)
   models/<id>_hull.ro3        the hull
   pictures/<id>_<image>.pcx   the images
+  media/<id>_mud.pcx          where it gathers mud
 ```
 
 Exporting into a folder that has an `assets.toml` replaces the car's blocks in their place and keeps the others as
@@ -226,7 +257,7 @@ The exporter writes `cars/<id>.toml`; its `[model]` is what makes it a car with 
 ```toml
 [car]
 name = "Box Racer"
-model = 3                  # the game's car whose sounds, mud-less spec and menu pages it takes (and lights, without [model.lights])
+model = 3                  # the game's car whose sounds, spec and menu pages it takes (and lights, without [model.lights])
 icon = "box_icon"          # optional, with icon_mask: its icon in the race's corner (256 x 256, the icon in the top left 82 x 42)
 icon_mask = "box_icon_mask"  # the icon's shape, black where the icon is (see Car files)
 
@@ -281,7 +312,7 @@ the size and counts of the model files, the names the car's file gives (each mus
 pictures, wheels within the ranges (track 0.3 to 1.5 m, axles 0.1 to 3 m, height 0.1 to 0.8 m), a body with the
 needed parts and no face of group 31, no face of a look the game does not have, every face's picture 0 to 7 or 1000 to 3999, the dented
 body with as many points and faces as the body, of the same looks, lights and an exhaust within 5 m, a windscreen at least 0.1 m high and leaning back or upright, a hull of 2 to 55 points, none lower than 0.14 m, every wheel's group centred within 0.25 m of
-its axle, finite eyes within 5 m, no `gets_mud = true` (the game's mud masks fit the game's pictures). At most 6 added cars
+its axle, finite eyes within 5 m, a mud picture of 256 x 256, no `gets_mud = true` without one. At most 6 added cars
 with a model of their own can be in force together (the menus hold their pictures), and a mod that would go past that is
 left out with the reason; the game's cars given another model do not count.
 
@@ -319,8 +350,8 @@ The add-ons read what they write, so a car can be opened again in Blender (insta
 - **File > Import > Rally Championship game car** reads one of the game's cars from your own game's files (the dialog
   asks for the game's folder, the one that holds `files`, and lists the cars by the names the game's car choice
   shows, each with its number in brackets; the collection is named after the car). The game folder is kept in the extension's preferences (Edit > Preferences > Get Extensions > the extension > Game folder): the dialog starts with it, and the model and stage imports open their file picker in it; a folder you choose in a dialog is saved back (when Blender's "Auto-Save Preferences" is on): the body, the dented body and the hull of that car, its eight
-  pictures, its four cameras, its exhaust and the rain area of its windscreen, laid out as above with `rc2k_base` set to that car, so it exports as a mod car at once. The
-  game's groups become the roles (its wipers the four wipers; the parts drawn only from inside, the interior; those drawn only from outside, `outside`), its
+  pictures, its mud maps, its four cameras, its exhaust and the rain area of its windscreen, laid out as above with `rc2k_base` set to that car, so it exports as a mod car at once. The
+  game's groups become the roles (its wipers the four wipers; the roof scoop eight of the cars keep with a wiper, `outside`; the parts drawn only from inside, the interior; those drawn only from outside, `outside`), its
   race number, plate, lamps, cracks, rims and rev display become the looks' meshes and its lights the empties, and the hull's points on the ground (the wheels'
   contacts, which the game adds itself to a mod car) are left out. A face drawn with a picture of the game other
   than the car's eight (the glass, whose magenta is the game's see-through colour) shows it through a material whose

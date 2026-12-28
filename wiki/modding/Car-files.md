@@ -63,7 +63,7 @@ revs = "media/hatch_revs.wav"
 ```
 
 What the file leaves out is the car's own: without `[model.views]` or `[model.lights]` its cameras and lights stay where
-they were. Mud no longer gathers on it (the game's mud fits the game's pictures). Every one of the game's cars can have
+they were. Mud gathers on it only where its own `[pictures] mud` says (the game's mud fits the game's pictures). Every one of the game's cars can have
 another model at once: they do not count among the 6 added cars that may have one. A car a mod made from this car
 (`model = 7`) without a model of its own looks and sounds as the car now does.
 
@@ -117,7 +117,7 @@ title cannot be changed. A spec key that is not in the table is refused.
 | Field | Values | What it is |
 | --- | --- | --- |
 | `has_views` | true or false | the car has the camera views of a car (the game's cars 23 and 25 to 32 have none) |
-| `gets_mud` | true or false | mud gathers on it |
+| `gets_mud` | true or false | mud gathers on it. A car with a model of its own needs a mud picture for it (`[pictures] mud`, [below](#new-cars)), and gathers mud when it has one |
 | `hit_sounds` | true or false | its hits sound |
 | `shows_parts` | true or false | its parts show (and so can fall off); a car with a model of its own made from one of the special cars (23 to 32) loses its parts in a crash only with `true` |
 | `lights` | a car's number, whole, 0 to 33 | the light record the car's lights are drawn with (a car with a model of its own can give its lights' places: [`[model.lights]`](Making-a-car#3-the-cars-file)) |
@@ -217,6 +217,7 @@ announcer = "media/boxy_name.wav"     # said in the car choice when the car is s
 service = "media/boxy_service.png"    # the service area's background, 800 x 600 (PNG or PCX)
 pages = ["media/p1.png", "media/p2.png", "media/p3.png", "media/p4.png"]  # the car choice's four pages, 800 x 600
 results = "media/boxy_small.pcx"      # the small car in the results, standings and times rows
+mud = "media/boxy_mud.pcx"            # where mud gathers on the car
 ```
 
 | Key | What it is | The game checks |
@@ -226,6 +227,13 @@ results = "media/boxy_small.pcx"      # the small car in the results, standings 
 | `pictures.service` | the service area's background | a PNG or PCX of exactly 800 x 600 |
 | `pictures.pages` | the car choice's pages (description, engine, transmission, vehicle) behind the game's texts: exactly 4 | each 800 x 600 |
 | `pictures.results` | the small car beside a driver in the results, the standings and the best times | a PCX of full colour (3 planes of 8 bits), at most 64 x 32 pixels; magenta (255, 0, 255) around the car is see-through; a picture of more or fewer than one shape is left out with a line in the log |
+| `pictures.mud` | where the player's car gathers mud | a PNG or PCX of exactly 256 x 256 |
+
+The **mud** picture is four grey maps of 128 x 128 in one picture, one for each of the car's first four pictures: the
+first picture's in the upper left quarter, then the upper right, the lower left and the lower right. Each place of a map stands for 2 x 2
+pixels of the car's picture; white gathers the most mud, black none, and splashes land only where it is lighter than
+32 of 255. The game's own cars are mostly at 10 to 60, with 150 and more on the sills and round the wheels. The Blender plugin
+makes, paints and writes it ([Mud](Making-a-car#mud)).
 
 A file the mod does not hold, one of the wrong kind or size, refuses the mod with the reason, for example
 `cars/boxy.toml: sounds.revs: media/boxy_revs.wav: it has 2 channel(s) of 16 bits; a car's sound is mono, 16 bits`.
