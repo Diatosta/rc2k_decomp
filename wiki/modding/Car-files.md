@@ -34,7 +34,7 @@ A car that drives differently is another race, so the file is one of the mod's d
 ### Another model for a car that is there
 
 The same file may give the car **another model**, with the sections a new car's file has: `[model]` (a body, a hull,
-eight pictures: [Making a car](Making-a-car#3-the-cars-file)), `[car]` with an `icon` and its `icon_mask`, `[sounds]`
+eight pictures: [below](#a-model-of-its-own-model)), `[car]` with an `icon` and its `icon_mask`, `[sounds]`
 and `[pictures]` ([New cars](#new-cars)). Each is optional and stands alone: a file may change only the engine's sound.
 The car keeps its number, its name, its place in every list and how it drives, and everyone who drives it, the
 computer's drivers too, has the new model.
@@ -120,7 +120,7 @@ title cannot be changed. A spec key that is not in the table is refused.
 | `gets_mud` | true or false | mud gathers on it. A car with a model of its own needs a mud picture for it (`[pictures] mud`, [below](#new-cars)), and gathers mud when it has one |
 | `hit_sounds` | true or false | its hits sound |
 | `shows_parts` | true or false | its parts show (and so can fall off); a car with a model of its own made from one of the special cars (23 to 32) loses its parts in a crash only with `true` |
-| `lights` | a car's number, whole, 0 to 33 | the light record the car's lights are drawn with (a car with a model of its own can give its lights' places: [`[model.lights]`](Making-a-car#3-the-cars-file)) |
+| `lights` | a car's number, whole, 0 to 33 | the light record the car's lights are drawn with (a car with a model of its own can give its lights' places: [`[model.lights]`](#a-model-of-its-own-model)) |
 
 ## The cars' numbers
 
@@ -176,11 +176,11 @@ gets_mud = false
 | `description` | at most 7 lines, 48 printable ASCII characters each | its spec page's lines (one not given is blank); none given: the model's |
 | `icon`, `icon_mask` | names of pictures of the mod's `assets.toml`, both or neither | the car's icon in the race's corner and its mask (see below); none given: the model's icon |
 | `[spec]`, `[flags]` | as above | optional; a new car may have neither |
-| `[model]` | see [Making a car](Making-a-car) | optional: the car's own model, pictures and wheels; without it the car shows the model of the game's car `model` |
+| `[model]` | see [below](#a-model-of-its-own-model) | optional: the car's own model, pictures and wheels; without it the car shows the model of the game's car `model` |
 
 A new car uses the model of the game's car `model` unless it has a `[model]` section: a body, a crumpled body, a hull
-and eight pictures of its own, made in Blender. [Making a car](Making-a-car) is the whole route and the reference of that
-section.
+and eight pictures of its own, made in Blender. [Making a car](Making-a-car) is the whole route, and its exporter
+writes the section; its keys are [below](#a-model-of-its-own-model).
 
 A new car is its model's car, as the patches of the mods in force left it, with its own name and the figures of its file
 written over. Its number is 34 and its place among the new cars of the mods
@@ -250,6 +250,97 @@ off, a player who had a new car gets the game's first car again.
 
 Times, scores and record holders set while a car patch or a new car is in force are not the game's: see
 [Mods in play](Mods-in-play).
+
+### A model of its own: `[model]`
+
+The Blender exporter writes this section ([Making a car](Making-a-car#export)); you need not write it by hand. It is
+what makes a car one with a model of its own, in a new car's file or in
+[a change to a car that is there](#another-model-for-a-car-that-is-there).
+
+<!-- example: car name=box_racer -->
+```toml
+[car]
+name = "Box Racer"
+model = 3                  # the base car: the game's car whose sounds, spec and menu pages it takes
+icon = "box_icon"          # optional, with icon_mask (above)
+icon_mask = "box_icon_mask"
+
+[model]
+body = "box_body"          # models of the mod's assets.toml (bare names are the mod's own)
+dented = "box_dent"        # optional: the same points and faces, moved
+hull = "box_hull"
+pictures = ["box_paint", "box_tyre", "box_tyre", "box_tyre", "box_tyre", "box_tyre", "box_tyre", "box_tyre"]
+exhaust = [0.5, 0.27, -2.15]  # optional: where the smoke comes out
+
+[model.wheels]             # metres
+track = 0.8                # a wheel's distance from the middle, sideways
+front = 1.3                # the front axle ahead of the middle
+rear = 1.3                 # the rear axle behind it
+height = 0.3               # the wheels' centres above the ground
+
+[model.views]              # optional: where each view looks from
+driver_eye = [-0.37, 1.08, -0.2]
+interior_eye = [0.0, 1.1, -0.1]
+bonnet_eye = [0.0, 1.35, 0.3]
+bumper_eye = [0.0, 0.7, 1.95]
+
+[model.lights]             # optional: where the lights glow, the right one of each pair
+head = [0.67, 0.72, 1.82]
+spot_1 = [0.4, 0.7, 1.92]  # the night stages' lamps, up to three pairs
+spot_2 = [0.15, 0.7, 1.92]
+spot_3 = [0.55, 0.45, 2.12]
+brake = [0.67, 0.68, -1.82]
+brake_middle = [0.0, 0.76, -1.82]
+tail = [0.67, 0.76, -1.82]
+reverse = [0.4, 0.68, -1.82]
+fog = [0.4, 0.76, -1.82]
+
+[model.windscreen]         # optional: where the rain and the snow gather
+top = [0.52, 1.27, 0.23]   # the glass's top right corner
+bottom = [0.66, 0.88, 0.81]  # its bottom right corner; the left ones mirror them
+```
+
+Every place is three numbers in metres: x to the car's right, y above the ground, z forward from the car's middle.
+
+| Key | Values | What it is | Left out |
+| --- | --- | --- | --- |
+| `body` | a model of `assets.toml` | the car | needed |
+| `dented` | a model | the body crumpled: as many points and faces, of the same looks | the car does not crumple |
+| `hull` | a model | what the car hits things with: 2 to 55 points, none lower than 0.14 m | needed |
+| `pictures` | exactly 8 pictures of `assets.toml` (or a pack's, `pack/name`) | a face names its picture by its place, 0 to 7, in this list; a face's number from 1000 on is a picture of the game | needed |
+| `exhaust` | a place within 5 m | where the smoke and the flames come out | the base car's |
+| `[model.wheels]` `track` | 0.3 to 1.5 | a wheel's distance from the middle, sideways | needed |
+| `front`, `rear` | 0.1 to 3 | the axles ahead of and behind the middle | needed |
+| `height` | 0.1 to 0.8 | the wheels' centres above the ground | needed |
+| `[model.views]` `driver_eye`, `interior_eye`, `bonnet_eye`, `bumper_eye` | places within 5 m | where a view looks from ([The cameras](Making-a-car#the-cameras)) | the base car's (the bumper's: the game's) |
+| `[model.lights]` `head`, `spot_1`, `spot_2`, `spot_3`, `brake`, `brake_middle`, `tail`, `reverse`, `fog` | places within 5 m | where each light glows: the right one of a pair, which the game mirrors; `brake_middle` is alone ([Lights and the exhaust](Making-a-car#lights-and-the-exhaust)) | with the table: that light has no glow. Without the table: the base car's lights |
+| `[model.windscreen]` `top`, `bottom` | the glass's right corners, each at least 0.1 m from the middle, the top at least 0.1 m above the bottom and not ahead of it | where the rain and the snow gather, and the plane the inside wipers turn in | the base car's windscreen |
+
+- The model files are `assets.toml` models ([Asset packs](Adding-models-and-pictures)), numbered by the game, so they
+  are in the stage editor's list of new objects too.
+- The parts are told by the groups of the model's faces
+  ([the groups](Making-a-car#the-groups)), so the file has no table of them.
+- **What the car keeps from its base car** (`model`): the sounds, the figures of `[spec]` and `[flags]` (the car's
+  own `[spec]` and `[flags]` write over them as usual), what the rev display shows and the menu pages' pictures. Also,
+  unless the file gives its own: the lights' places, the exhaust's place, the windscreen, the views, the icon, and
+  what `[sounds]` and `[pictures]` can replace.
+
+### What the game checks of a model
+
+Every file is checked when the mod is found, and a bad one refuses the whole mod with the reason on the mods page.
+
+| What | The rule |
+| --- | --- |
+| the names in `[model]` | each is in `assets.toml` |
+| `pictures` | exactly 8 |
+| the wheels, the views, the lights, the exhaust, the windscreen | within the ranges of the table above |
+| a model file | not cut short, some points and faces, faces of 3 to 64 corners, within the size and counts of [Making a car](Making-a-car#limits) |
+| the body | has the needed parts (the body and the four wheels); no face of group 31; no face of a look the game does not have; every face's picture 0 to 7 or 1000 to 3999 |
+| each wheel's group | centred within 0.25 m of its axle |
+| the dented body | as many points and faces as the body, of the same looks |
+| the hull | 2 to 55 points, none lower than 0.14 m |
+| the mud picture | 256 x 256; no `gets_mud = true` without one |
+| added cars with a model of their own | at most 6 in force together (the menus hold their pictures): a mod that would go past that is left out with the reason. The game's cars given another model do not count |
 
 ## Checks
 

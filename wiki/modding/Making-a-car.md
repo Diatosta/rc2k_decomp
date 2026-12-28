@@ -2,147 +2,229 @@
 
 *Category: [Modding](Modding)*
 
-A mod can add a car that has a **model of its own**: its body, its wheels, the parts that fall off, its pictures,
-modelled in Blender and added to the game as a mod's new car. This page is the whole route, from Blender to the
-game. The same model can also [take the place of a car that is there](#7-in-place-of-a-car-that-is-there), one of the
-game's or another mod's. A car that only changes figures, or that borrows one of the game's models, needs no Blender: see
-[Car files](Car-files).
+A mod can add a car with a **model of its own**: its body, its wheels, the parts that fall off, its pictures. You make
+it in Blender and export it into a mod's folder. The same model can instead
+[take the place of a car that is there](#in-place-of-a-car-that-is-there).
 
-**Start from the sample.** The sample mod `rc2k_test_car` (in the repository's `mods/`) is a made-up boxy car, and its
-source is a Blender file, `tools/blender/samples/rc2k_test_car.blend`: open it to see everything below laid out as the
-exporter wants it (each part a mesh named by its role, the wheels on their axles, the hull drawn as wire, the `dent`
-shape key, the pictures packed, the collection's custom properties), with a Text block, `README`, that says what each
-part is. Exported unchanged into `mods/rc2k_test_car/`, it writes that mod's files exactly as they are. Save it under
-your own name and change it, or import a car to start from (section 6). The file was made by
-`tools/test_assets/make_car.py` (`blender -b --factory-startup --python tools/test_assets/make_car.py -- mods/rc2k_test_car`).
+You need Blender 4.2 or later, the game's Blender extension, and a little Blender: moving points, UV maps, materials.
+This page is the Blender side. What each key of the car's file means is on [Car files](Car-files). A car that only
+changes figures, or borrows one of the game's models, needs no Blender: it is on [Car files](Car-files) too.
 
-## 1. Model the car in Blender
+## The flow
 
-Metres, the ground at z = 0, the car's **front towards -Y**, up Z: the axes of every model
-([Adding models and pictures](Adding-models-and-pictures#making-the-model-files-the-blender-add-on), "Axes"), so Blender's Front view
-shows the car's nose, and the car's own left side is at +X (its right at -X). Make one mesh object a part
-and **name it by its role** (anything after the role, `wheel_fl.001`, is fine; a mesh with none of these names is
-part of the body):
+![Six steps in a row: install the Blender extension; open the sample car or import a game car; model the car, its meshes named by their part; export with File, Export, Rally Championship car into the mod; switch the mod on in the game's Mods page; choose the car and drive](images/car-flow.png)
 
-| Name begins | Group | What it is | Needed |
-| --- | --- | --- | --- |
-| `body` | 0 | the shell: whatever stays on the car | yes |
-| `interior` | 1 | seats, dashboard: drawn only near and from inside | no |
-| `windows` | 2 | the glass, drawn see-through | no |
-| `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` | 3 to 6 | the wheels (front or rear, left is +X), centred on their axles | yes |
-| `front_bumper` | 7 | comes off when the car is damaged | no |
-| `bonnet` | 8 | comes off; the driver sees it over the dashboard | no |
-| `rear_bumper` | 9 | comes off | no |
-| `spoiler` | 10 | comes off | no |
-| `lamps` | 11 | the night lamps on the bonnet: drawn only on night stages, come off | no |
-| `mirror_a`, `mirror_b` | 12, 13 | the mirrors, come off; drawn from inside | no |
-| `wiper_right`, `wiper_left` | 14, 15 | the [wipers](#wipers-and-the-windscreen-in-the-rain) as they are seen from outside | no |
-| `inside_wiper_a`, `inside_wiper_b` | 16, 17 | the wipers as the driver sees them: they sweep in the rain and the snow | no |
-| `outside` | 18 | what is seen from outside and from the bonnet, never from the seats: an air scoop, wide arches, a rear wing's struts, whatever would be in the driver's way | no |
-| `hull` | | the collision points (see below) | no |
+1. **Install** [the Blender extension](Adding-models-and-pictures#installing-the-blender-extension).
+2. **Start** from [the sample car or one of the game's cars](#start-from-the-sample-or-a-game-car).
+3. **Model** the car. Each topic has its section, in the order you are likely to need it:
 
-Keep the driver's eye (and the interior eye) outside the `windows` mesh: the glass is drawn with the game's glass
-picture, pale streaks, so a glass box that surrounds the eye fills the in-car view with streaks. Model the glass as
-sheets (a windscreen, side panes) that the eye looks through, and put the [driver's camera](#the-cameras) where the
-driver sits.
+   | You want | Section |
+   | --- | --- |
+   | the car's shape, wheels and what it hits walls with | [The parts](#the-parts) |
+   | its paint | [Pictures](#pictures), [Shine, shade and round surfaces](#shine-shade-and-round-surfaces) |
+   | a body that crumples | [Damage](#damage-the-dent-shape-key) |
+   | a race number, lamps that light, glass that cracks | [Numbers, lamps, glass](#numbers-lamps-glass-the-things-that-change) |
+   | the lights' glow and the exhaust's smoke in their places | [Lights and the exhaust](#lights-and-the-exhaust) |
+   | wipers, rain on the windscreen | [Wipers and the windscreen in the rain](#wipers-and-the-windscreen-in-the-rain) |
+   | the driver's view | [The cameras](#the-cameras) |
+   | mud | [Mud](#mud) |
+   | its name, icon, sounds and menu pictures | [The car's name and the rest](#the-cars-name-and-the-rest) |
 
-Things that change while the car is driven (the race number, lit lamps, cracked glass and more) are meshes with names of
-their own: [below](#numbers-lamps-glass-the-things-that-change).
+   Only the body and the four wheels are needed. Everything else is optional.
+4. **Export** it into your mod's folder: [Export](#export).
+5. **Switch the mod on** in the game's [mods page](Mods#the-mods-page).
+6. **Drive**: the car is in the car choice, after the game's cars. See [In the game](#in-the-game).
 
-The wheels turn about their axles and steer, so a wheel mesh is centred on its axle (the game's wheel is a short
-cylinder along X). The add-on measures the axles from the four wheel meshes: the left ones at +X, the front ones at -Y.
-A part that is missing is not on the car, and so cannot fall off.
+The tables of every name, property and limit are at [the end](#reference).
 
-- **Pictures**: UV-unwrap and give each face a material whose Image Texture node feeds Base Color. The car may use up
-  to 8 different images (scaled to 256 x 256, PCX).
-- **Shine, shade and round surfaces**: see [below](#shine-shade-and-round-surfaces). Without them paint is dull and every
-  edge is hard.
-- **Damage**: the body can be crumpled where the car is hit. Give any mesh a **shape key named `dent`** (the car as it
-  looks crumpled; the same points and faces, moved). The game blends from the whole shape to the dent by the damage,
-  front, back and sides separately. A car without a `dent` key does not crumple.
-  To make one in Blender: select the mesh, open Properties > Object Data > Shape Keys and press **+** once (that adds
-  `Basis`, the whole shape), then **+** again and rename the new key to exactly `dent`. With `dent` selected, go into
-  Edit Mode and move the points to the crumpled shape (only move points: do not add, delete or merge any, the key
-  keeps the same points and faces). Back in Object Mode leave the key's **Value at 0**: the exporter reads the
-  `dent` shape itself, and the value only changes how the car looks in Blender (at 1 the car is shown crumpled). Any
-  part may have its own `dent` key; parts without one keep their shape when the car is crumpled.
-- **Hull**: a mesh named `hull` with 2 to 55 vertices and at least one face. These points are what the car hits
-  walls and scenery with (the game's own hulls have about 30). Keep every point at least 0.14 m above the ground: the
-  game adds the four wheels' contact points on the ground (from the wheels' places) and a little clearance itself, and
-  takes the lowest points of the hull as the wheels' contacts, so a hull needs no wheel points and must not go lower.
-  With no hull the body's bounding box is used (lifted to 0.14 m).
-- **Limits**: at most 4096 points and 4096 faces in the body, faces of at most 64 corners (triangles and quads),
-  a file of at most 262144 bytes.
+## Start from the sample or a game car
 
-On the collection that holds the car (or the scene's), custom properties: `rc2k_name` (the name in the menus, up to 21
-characters) and `rc2k_base` (the game's car, 0 to 33, whose sounds, menu pages and, when it has none of its own, lights
-and cameras it takes; default 3). Also optional, the car's own icon, sounds and menu pictures ([Car files](Car-files#new-cars)): `rc2k_icon` and
-`rc2k_icon_mask` (names of pictures; the exporter lists them in `assets.toml` if it lacks them), `rc2k_sound_revs`,
-`rc2k_sound_throttle`, `rc2k_sound_announcer` (WAV files of the mod's folder, as `media/box_revs.wav`),
-`rc2k_picture_service`, `rc2k_pictures_pages` (the four car pages' files, separated by commas) and
-`rc2k_picture_results`. The exporter writes the `[sounds]` and `[pictures]` of the car's file from them and refuses a
-file that is not in the folder; making the files is up to you (`tools/test_assets/make_car_media.py` makes the Box
-Racer's). The add-on writes a `title` in `assets.toml` only for a model that has an `rc2k_title` different from its name.
+### The sample car
 
-### The cameras
+The sample mod `rc2k_test_car` (in the repository's `mods/`) is the Box Racer, a made-up boxy car. Its source is the
+Blender file `tools/blender/samples/rc2k_test_car.blend`. It has every thing on this page laid out as the exporter
+wants it, and a Text block, `README`, that says what each part is.
 
-Four of the game's views are fixed to the car, and a model may say where each looks from: add a camera (or an empty)
-with the view's name to the car's collection.
+1. Open the file and save it under your own name.
+2. Make your mod: `rc2k --new-mod my_car` in the game's folder ([Making a mod](Making-a-mod)).
+3. The sample names an icon, sounds and menu pictures that are files of its own mod's folder. Either copy the sample
+   mod's `media/` folder, `pictures/box_icon.pcx` and `pictures/box_icon_mask.pcx` into your mod, or delete those
+   [custom properties](#the-cars-name-and-the-rest) from the car's collection: the car then has its base car's.
+4. Change the car and [export](#export) it.
 
-| Name | The view | Without it |
+Exported unchanged into `mods/rc2k_test_car/`, the sample writes that mod's files exactly as they are. The file itself
+was made by a script:
+`blender -b --factory-startup --python tools/test_assets/make_car.py -- mods/rc2k_test_car`.
+
+All the pictures on this page show the Box Racer.
+
+### Importing a car
+
+The extension reads what it writes, and the game's own cars.
+
+**File > Import > Rally Championship game car** reads one of the game's cars from your own game's files.
+
+- The dialog asks for the game's folder (the one that holds `files`) and lists the cars by the names the car choice
+  shows, each with its number in brackets.
+- You get the body, the dented body, the hull, the car's eight pictures, its mud maps, its four cameras, its lights,
+  its exhaust and the rain area of its windscreen, laid out as this page says, with `rc2k_base` set to that car. So it
+  exports as a mod car at once.
+- The collection is named `car_<n>` and the car `Car <n>`: rename them.
+- The game's groups become the parts of [the table](#the-parts). Its race number, plate, lamps, cracks, rims and rev
+  display become [meshes named by their looks](#numbers-lamps-glass-the-things-that-change). What is drawn only from
+  inside becomes the `interior`, what is drawn only from outside the `outside` (the roof scoop that eight of the cars
+  keep with a wiper is there too).
+- The hull's points on the ground are left out: the game adds a mod car's itself.
+- A face that wears a picture of the game other than the car's eight (the glass) has a material whose custom property
+  `rc2k_game_picture` names it, and is exported naming that picture.
+- Magenta is the game's see-through colour (red and blue full, green none, by their top five bits). The pictures are
+  imported with it clear in the picture's alpha, so the glass shows through in Blender and casts no shadow. The
+  colours are untouched and the exporter ignores alpha, so an untouched import exports the same files.
+
+The game's folder is kept in the extension's preferences (Edit > Preferences > Get Extensions > the extension > Game
+folder). The dialogs start with it, and a folder you choose in a dialog is saved back when Blender's "Auto-Save
+Preferences" is on.
+
+**The game's models are yours to look at and to start from on your own machine. A mod that ships them gives away the
+game's art: a mod you share must carry models of its own.**
+
+**File > Import > Rally Championship car** reads a mod's `cars/<id>.toml` with its models and pictures, found through
+the mod's `assets.toml`. It also reads a file that changes a car that is there (`cars/07.toml`,
+`cars/<mod>/<car>.toml`) when the file has a `[model]`.
+
+- The collection is named by the id. The pictures are packed into the `.blend`.
+- The collection gets the [custom properties](#the-cars-name-and-the-rest) the exporter reads, and two more:
+  `rc2k_description` and `rc2k_figures`, the description and the `[spec]` and `[flags]` of the file. They are written
+  again when the car is exported to a new file.
+- A car the exporter wrote, imported and exported again, gives the same files, byte for byte. An imported face keeps
+  the normal its file had while it still faces the same way (the face attributes `rc2k_normal`, and `rc2k_dent_normal`
+  for the dented body). A face with no picture of the mod keeps the game picture it names (`rc2k_texture`).
+- Not kept: a picture of another pack, pictures that are not 256 x 256 24-bit (they are written as such), and a
+  picture used at two places of the list (one place is written).
+
+Either import lays the car out the same way:
+
+| What | How it comes |
+| --- | --- |
+| every part | a mesh named by its role; the wheels' origins at their centres |
+| the dented body | the `dent` shape key of the parts it moves |
+| the hull | a mesh drawn as wire |
+| the things that change | a mesh a look, all but one look of each hidden with the eye |
+| the lights and the exhaust | empties |
+| the views | cameras, turned and set as the game's view is |
+| the rain area of the windscreen | the mesh `rain_windscreen` |
+| the inside wipers | hidden with the eye: they lie where the outside ones do |
+
+The numbers, rev display, lamps, cracks, wheels, wipers, lights and cameras are each in a collection of their own
+inside the car's.
+
+## The parts
+
+![The Box Racer from the front and from the back with its parts labelled: windows, outside (the roof scoop), interior, mirror_a, mirror_b, wiper_right, wiper_left, bonnet, lamps, front_bumper, body, the four wheels, spoiler and rear_bumper](images/car-parts.png)
+
+**Axes.** Metres. The ground is z = 0, up is Z, and the car's **front looks towards -Y**. So Blender's Front view
+shows the car's nose, the car's own left side is at +X and its right at -X. These are the axes of every model
+([Adding models and pictures](Adding-models-and-pictures#making-the-model-files-the-blender-add-on), "Axes").
+
+**One mesh object is one part, named by its role.** The name begins with the role, and what follows is free
+(`wheel_fl.001`). A mesh with none of these names is part of the body. A part that is missing is not on the car, and
+so cannot fall off.
+
+| Name begins | What it is | Needed |
 | --- | --- | --- |
-| `view_bumper` | the lowest, at the front bumper | 0.75 m above the ground, 1.75 m ahead of the middle, for every car |
-| `view_bonnet` | over the bonnet; the body, the bonnet and the `outside` are drawn | the base car's |
-| `view_driver` | the driver's seat; the interior, body, bonnet, mirrors and inside wipers are drawn | the base car's |
-| `view_interior` | between the seats | the base car's |
+| `body` | the shell: whatever stays on the car | yes |
+| `interior` | seats, dashboard: drawn only near and from inside | no |
+| `windows` | the glass, drawn see-through | no |
+| `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` | the wheels: front or rear, left (+X) or right | yes |
+| `front_bumper` | comes off when the car is damaged | no |
+| `bonnet` | comes off; the driver sees it over the dashboard | no |
+| `rear_bumper` | comes off | no |
+| `spoiler` | comes off | no |
+| `lamps` | the night lamps on the bonnet: drawn only on night stages, come off | no |
+| `mirror_a`, `mirror_b` | the mirrors, come off; drawn from inside too | no |
+| `wiper_right`, `wiper_left` | the [wipers](#wipers-and-the-windscreen-in-the-rain) as they are seen from outside | no |
+| `inside_wiper_a`, `inside_wiper_b` | the wipers as the driver sees them | no |
+| `outside` | what is seen from outside and from the bonnet, never from the seats: an air scoop, wide arches, a rear wing's struts, whatever would be in the driver's way | no |
+| `hull` | the collision points (below) | no |
 
-Only the **place** counts: the game looks straight ahead from it (the interior view a little down), whatever the
-camera's turn and lens. An imported car's cameras are turned and set as the game's view is, so looking through one
-(select it, then View > Cameras > Set Active Object as Camera) shows about what the driver will see. Nothing nearer to the
-eye than about 0.4 m is drawn. The collection's properties `rc2k_driver_eye`, `rc2k_interior_eye`, `rc2k_bonnet_eye` and
-`rc2k_bumper_eye` (x to the right, y up, z ahead, metres) do the same for a view without its camera.
+Other names mean other things, each in its section: a [look](#numbers-lamps-glass-the-things-that-change)
+(`number_tens`, `lit_brake_left`, `crack_windscreen`, ...), `rain_windscreen`, and the empties and cameras
+(`light_...`, `exhaust`, `view_...`).
 
-The **chase views** (behind the car, near and far), the replay's cameras and those of the roadside are the game's and the
-same for every car: they stand at a distance from its middle that a model does not change. A car whose base car has no
-inside views (23, 25 to 32) shows the driver's and the interior view when its file says `has_views = true` in
-[`[flags]`](Car-files#flags-how-the-car-is-treated).
+**The wheels.** A wheel turns about its axle and steers, so centre its mesh on its axle. The game's wheel is a short
+cylinder along X. The exporter measures the axles from the four wheel meshes: the left ones must be at +X and the
+front ones at -Y.
 
-The plugin has a button for each of these views: press **N** over the 3D view and open the tab **Rally**. **Camera
-views** looks through the car's camera and hides what the game does not draw from there; **Back** puts everything back.
-From the bumper the game draws nothing of the car. A view the car has no camera for is shown from where the game
-would look.
+**The glass.** Model it as sheets (a windscreen, side panes) that the eye looks through, and keep the driver's eye and
+the interior eye outside the `windows` mesh. The glass is drawn with the game's glass picture, pale streaks: a glass
+box that surrounds the eye fills the in-car view with streaks.
 
-### Mud
+**The hull** is what the car hits walls and scenery with.
 
-The player's car gets dirty as it drives. Where, and how much, is a **mud map**: a grey picture over the car's own
-picture, white where the most mud sticks and black where none does. The game puts mud on the first four of a car's
-pictures (the exporter puts the muddy ones first), in the colour of the stage's mud, only on the player's own car, and
-washes it off for the next stage.
+![The Box Racer from the front right and from the back right: the hull is a wire box around it, rain_windscreen is on the glass, and empties mark light_head, light_spot_1, light_spot_2 and light_spot_3 at the front, light_brake, light_tail, light_reverse, light_fog and light_brake_middle at the back, and exhaust at the pipe's end](images/car-helpers.png)
 
-You need do nothing for it: a car with no maps gets automatic ones when it is exported, with the most mud low down, behind
-the wheels and at the back, hardly any on the roof, and none on the glass, the wipers and inside. To see or change them,
-press **N** over the 3D view and open the tab **Rally**, the panel **Mud**:
+- A mesh named `hull` with 2 to 55 vertices and at least one face. The game's own hulls have about 30 points.
+- Keep every point at least 0.14 m above the ground. The game adds the four wheels' contact points on the ground and a
+  little clearance itself, and takes the lowest points of the hull for the wheels. So a hull needs no wheel points and
+  must not go lower.
+- With no `hull` mesh the body's bounding box is used, lifted to 0.14 m.
 
-1. **Make mud** makes the automatic maps and shows the car dirty (the view changes to Material Preview: the Solid view
-   does not show mud).
-2. **Clean to filthy** is how dirty Blender shows the car, from the start of a stage to the end of a long muddy one. It changes
-   nothing that is exported.
-3. **Paint mud** lets you paint the maps straight on the car. **More mud** and **Less mud** set what the brush does
-   (Ctrl turns it round), its size and strength are Blender's own, and Alt+Q with the pointer over another part of the car
-   goes on to that part. **Done painting** ends it.
-4. **Make again** makes the automatic maps anew, over what was painted; **No mud** makes a car that stays clean.
+**Limits.** At most 4096 points and 4096 faces in the body, faces of 3 to 64 corners (triangles and quads are the
+usual), and a model file of at most 262144 bytes.
 
-Faces that share a place on a picture share its mud, as they share its paint: give the sides, the roof and the ends
-places of their own (both sides may share one). The exporter writes the maps as `media/<id>_mud.pcx`
-([the file](Car-files#new-cars)). A car imported from the game brings its own maps, and a mod's car the ones in its file; a
-car that had none when it was imported stays clean until you press Make mud.
+## Pictures
 
-### Numbers, lamps, glass: the things that change
+- UV-unwrap each mesh and give each face a material whose **Image Texture node feeds Base Color**.
+- The car may use up to **8 different images**. They are written as 256 x 256 PCX files, scaled if they are not.
+- Turn on **Backface Culling** in your materials (Material properties > Settings). The game draws a face from one side
+  only, the side its corners go counter-clockwise from, and a car has inner and outer faces at the same place (the
+  inside of the wheels, the interior under the roof). Without culling the inside faces show through in Blender. The
+  sample's materials and an imported car's have it on.
+- A material may show one of the game's pictures instead: set its custom property `rc2k_game_picture` to the
+  picture's number (an imported game car's glass has it). The image in Blender is then only for you to see.
 
-Some faces of a car are drawn only while the car is in a state: the digit 4 on car 42, the brake lamp's lit face, the
-cracks of a window that was hit. Each state is a **look**, and a mesh named by a look is drawn only then. All of them are
-optional, and a car made before they were there works as it did. A car that uses them needs a game that knows them: an
-older one refuses the mod (`the body has a face with a variant`).
+### Shine, shade and round surfaces
+
+Without these, paint is dull and every edge is hard.
+
+| What | How | Values |
+| --- | --- | --- |
+| Round surfaces | Object > Shade Smooth, or Shade Auto Smooth, which keeps hard edges hard. Sharp edges and custom normals count too. Shade Flat, which a new mesh has, shows every face. | the points and faces stay as they are |
+| Shine: how much of the sky the faces reflect | the material's custom property `rc2k_shine` (Properties editor > Material > Custom Properties, + New, an integer) | 0 to 255. The game's cars have **3 for paint** and **5 for glass**; more than 10 looks like a mirror. Not set: 0, but 5 on the `windows` |
+| Shade: the faces drawn darker | the material's custom property `rc2k_shade` | 1 is black, 255 hardly any darker, 0 not at all. The game's cars have **112 in the cockpit**, where the sun does not reach. Not set: 0, but 112 on the `interior` |
+
+- Set `rc2k_shade` to 0 on a part of the interior that should be bright. Faces of the `body` that are seen from
+  inside, door panels or the roof's lining, want a shade as well.
+- The faces of one mesh may have different materials. So one picture can be worn by two materials, a shining and a
+  dull one: it still counts as one image.
+- The [looks](#numbers-lamps-glass-the-things-that-change), a lit lamp for one, have no shine or shade unless their
+  material says.
+- Players who turn reflections off in the graphics options see no shine.
+- An imported car has all of this. Its materials are named by it (`rc2k tx1016.pcx shine 3`).
+
+## Damage: the dent shape key
+
+The body crumples where the car is hit. The crumpled shape is a **shape key named `dent`**: the same points and faces,
+moved. The game blends from the whole shape to the dent by the damage, front, back and sides separately.
+
+![The Box Racer twice: with the dent key at 0 it is whole, at 1 its nose, bonnet edge and side are pushed in](images/car-dent.png)
+
+1. Select the mesh. Open Properties > Object Data > Shape Keys.
+2. Press **+** once: that adds `Basis`, the whole shape.
+3. Press **+** again and rename the new key to exactly `dent`.
+4. With `dent` selected, go into Edit Mode and move the points to the crumpled shape. Only move points: do not add,
+   delete or merge any.
+5. Back in Object Mode leave the key's **Value at 0**. The exporter reads the `dent` shape itself. The value only
+   changes how the car looks in Blender: at 1 it is shown crumpled.
+
+Any mesh may have its own `dent` key. A part without one keeps its shape when the car is crumpled, and a car with no
+`dent` key at all does not crumple.
+
+## Numbers, lamps, glass: the things that change
+
+Some faces are drawn only while the car is in a state: the digit 4 on car 42, the brake lamp's lit face, the cracks
+of a window that was hit. Each state is a **look**, and a mesh named by a look is drawn only then. All of them are
+optional.
 
 | Mesh names | What it is | Part |
 | --- | --- | --- |
@@ -157,80 +239,203 @@ older one refuses the mod (`the body has a face with a variant`).
 | `wheel_fl_slow`, `wheel_fl_fast`, and the same for `fr`, `rl`, `rr` | a wheel's outer side, and the same blurred, while it turns fast | that wheel |
 | `crack_windscreen`, `crack_front_left`, `crack_front_right`, `crack_rear_left`, `crack_rear_right`, `crack_back` | a window's cracks | windows |
 
-The name may go on after that (`lit_head_left.001`), and several meshes may be the same look: a number on each door and
-one on the roof. The part in the last column is what the faces come off with; another is given with the mesh's custom
-property `rc2k_part` (a plate on the bonnet: `rc2k_part` = `bonnet`).
+- The name may go on after that (`lit_head_left.001`).
+- Several meshes may be the same look: a number on each door and one on the roof.
+- The last column is the part the faces come off with. The mesh's custom property `rc2k_part` names another (a plate
+  on the bonnet: `rc2k_part` = `bonnet`).
+- A car that uses looks needs a game that knows them. An older game refuses the mod
+  (`the body has a face with a variant`).
 
-- **A panel in place of ten meshes.** `number_tens`, `number_units`, `number_below_10`, `rally_plate` and `rev_display`
-  with no number after them are **panels**: one mesh whose UVs lie on the look 0 of the picture. The exporter makes the
-  other looks from the places to its right, each as wide as the first, and goes on in the next row when the picture
-  ends. So a picture with the digits 0 to 9 in cells of 48 x 48 (five to a row) and one face for the tens give the ten
-  digits. A panel has 10 looks, the plate 7, the rev display 14; the exporter refuses one whose picture has no room.
-- **The side plate** is those four together: the tens and the units side by side, the one digit in the middle, the
-  rally's plate above. Lay them a few millimetres off the door (the Box Racer's stand 6 mm off a white board), with
-  their front to the outside. In the menus the car has no number.
-- **Broken glass.** A `crack_` mesh lies over a window's glass. The game shows it, with the sound of breaking glass,
-  once damage has moved it a tenth of the way to its place in the shape key `dent`: so the glass and the cracks need a
-  `dent` key that moves them, and **a window the dent does not move never cracks**. For the picture, name the game's own
-  (custom property `rc2k_game_picture` = 1826 on the material, UVs on the picture's lower half) or give one of yours.
-- **Broken lamps.** The same bend puts a lamp out: a `lit_` mesh that the dent moves fails when the car is hit there, one
-  that it does not move always works.
-- **Where the lights glow.** An empty named `light_head`, `light_spot_1`, `light_spot_2`, `light_spot_3`, `light_brake`,
-  `light_brake_middle`, `light_tail`, `light_reverse` or `light_fog` is the place of that light's glow, on the car's
-  right side (-X): the game mirrors it for the left (the middle one is alone). With at least one of them the car has
-  only the lights it names; with none it has its base car's.
+**Hide the looks you do not want to see.** Hide them with the eye in the Outliner, so that the car is not shown with
+ten numbers at once. The exporter takes a car's hidden looks along with the meshes selected, and its hidden wheels and
+wipers too. Another hidden mesh, an older version of the body for one, stays out of the car.
 
-Look meshes may be hidden with the eye in the Outliner, so that the car is not shown with ten numbers at once: the
-exporter takes a car's hidden looks along with the meshes selected, and its hidden wheels and wipers too. (Another hidden
-mesh, an older version of the body for one, stays out of the car.)
+### A panel in place of ten meshes
 
-### Shine, shade and round surfaces
+`number_tens`, `number_units`, `number_below_10`, `rally_plate` and `rev_display` with no number after them are
+**panels**: one mesh whose UVs lie on the look 0 of the picture. The exporter makes the other looks from the places to
+its right, each as wide as the first, and goes on in the next row when the picture ends.
 
-Three things make a car look like the game's own:
+![Left, the Box Racer's door: the mesh rally_plate above the meshes number_tens and number_units, both showing 0. Right, its picture: the digit 0 is outlined as the look 0 of the numbers, with the digits 1 to 4 to its right and 5 to 9 in the next row; the first plate is the look 0 of the rally plate, with six more in two columns; the first cell of the row of small digits is the look 0 of the rev display](images/car-number-panel.png)
 
-- **Round surfaces.** The faces are lit as Blender shades them. Select the object and use Object > Shade Smooth (or Shade
-  Auto Smooth, which keeps the hard edges hard) and the light runs over a wing or a tyre with no edges; Shade Flat, which
-  a new mesh has, shows every face. Sharp edges and custom normals count too. The points and faces stay as they are.
-- **Shine.** The material's custom property `rc2k_shine` (Properties editor > Material > Custom Properties, + New, an
-  integer from 0 to 255) is how much of the sky its faces reflect. The game's cars have **3 for paint** and **5 for
-  glass**; more than 10 looks like a mirror. A material without it has none, but for the `windows`, which have 5. Players
-  who turn reflections off in the graphics options see none.
-- **Shade.** `rc2k_shade`, on the material as well, draws its faces darker: 1 is black, 255 hardly any darker, and 0 (or
-  no property) not at all. The game's cars have **112 in the cockpit**, where the sun does not reach, and that is what an
-  `interior` mesh has when its material does not say; set 0 on a part of it that should be bright. Faces of the `body`
-  that are seen from inside, door panels or the roof's lining, want it as well.
+- A number panel has 10 looks, the plate 7, the rev display 14.
+- So a picture with the digits 0 to 9 in cells of 48 x 48, five to a row, and one face for the tens give the ten
+  digits.
+- The exporter refuses a panel whose picture has no room for a look.
 
-The faces of a mesh may have different materials, so one picture can be used by two of them, a shining and a dull one: it
-still counts as one image. An imported car has all of this: its materials are named by it (`rc2k tx1016.pcx shine 3`).
-The looks [above](#numbers-lamps-glass-the-things-that-change), a lit lamp for one, have no shine or shade unless their
-material says.
+**The side plate** is four of them together: the tens and the units side by side, the one digit of a number below 10
+in the middle, the rally's plate above. Lay them a few millimetres off the door, with their front to the outside (the
+Box Racer's stand 6 mm off a white board). In the menus the car has no number.
 
-### Wipers and the windscreen in the rain
+### Broken glass and broken lamps
+
+- A `crack_` mesh lies over a window's glass. The game shows it, with the sound of breaking glass, once damage has
+  moved it a tenth of the way to its place in the [`dent` shape key](#damage-the-dent-shape-key). So the glass and the
+  cracks need a `dent` key that moves them: **a window the dent does not move never cracks**.
+- For the cracks' picture, name the game's own (the material's custom property `rc2k_game_picture` = 1826, UVs on the
+  picture's lower half) or give one of yours.
+- The same bend puts a lamp out. A `lit_` mesh that the dent moves fails when the car is hit there. One that it does
+  not move always works.
+
+## Lights and the exhaust
+
+These are **empties** (Add > Empty), not meshes. Only their place counts.
+
+| Empty's name | What it is |
+| --- | --- |
+| `light_head` | the head lamps' glow |
+| `light_spot_1`, `light_spot_2`, `light_spot_3` | the night stages' lamps |
+| `light_brake`, `light_brake_middle` | the brake lamps, and the one in the middle |
+| `light_tail` | the tail lamps |
+| `light_reverse` | the reversing lamps |
+| `light_fog` | the rear fog lamps |
+| `exhaust` | where the smoke comes out, and the flames of a gear change |
+
+- **One empty is a pair of lights.** Put it at the lamp of the car's right side (-X): the game mirrors it for the
+  left. (An empty on the left side is read as the right one.) `light_brake_middle` is alone and is not mirrored. Two
+  empties of the same light are refused.
+- **Three spot empties are six lamps.** On the Box Racer `light_spot_1` and `light_spot_2` are the two lamps on the
+  right half of the bonnet (the meshes `lit_spot_1` and `lit_spot_2`), and their mirrors are the two on the left
+  (`lit_spot_3`, `lit_spot_4`). `light_spot_3` is the right lamp in the bumper (`lit_spot_5`), and its mirror the left
+  one (`lit_spot_6`). The spots glow only on a night stage, and only while the `lamps` part is on the car.
+- With at least one `light_` empty the car has only the lights it names. With none it has its base car's.
+- The `lit_` meshes are the lamps' lit faces; the empties are where the glow in the air is drawn. A car may have
+  either without the other.
+- There is one `exhaust`. Without it the smoke comes out where the base car's exhaust is.
+
+## Wipers and the windscreen in the rain
 
 In the driver's and the interior view the rain and the snow gather on the windscreen, and the wipers clear it. Without
 any of this a car has the drops where its base car's windscreen is, and no wipers.
 
-- **The wipers** are up to four meshes, two pairs at the same place: `wiper_right` and `wiper_left` for the outside views,
-  where they lie still, and `inside_wiper_a` and `inside_wiper_b` for the inside ones, where they move. (Two copies of
-  each blade will do. The importer hides the inside ones with the eye.) Model them **lying along the bottom of the glass**.
-  An inside wiper turns about its **lowest point**, so make the end it turns on a little lower than the other. It sweeps
-  up from the side it lies on; the one that turns nearest the middle of the car goes through 90 degrees, the other through
-  80, and one alone through 90. Each has at most 64 points.
-- **`rain_windscreen`** is a mesh of four corners laid on the glass, as wide as it at the top and at the bottom. It is not
-  drawn and is no part of the car: it says where the drops are, how far the glass leans, and so the plane the wipers turn
-  in. Make its top at least 0.1 m above its bottom and not ahead of it.
+**The wipers** are up to four meshes, two pairs at the same place:
 
-### The exhaust
+| Meshes | Seen from | They |
+| --- | --- | --- |
+| `wiper_right`, `wiper_left` | the outside views | lie still, always |
+| `inside_wiper_a`, `inside_wiper_b` | the driver's and the interior view | sweep in the rain and the snow |
 
-An empty named `exhaust` is where the smoke comes out, and the flames of a gear change. Without it they come out where the
-base car's exhaust is. There is one for a car.
+- So **the outside wipers never move, only the inside ones do**. Two copies of each blade will do. Hide the inside
+  pair with the eye, as the importer does: they lie where the others do.
+- Model them **lying along the bottom of the glass**.
+- An inside wiper turns about its **lowest point**, so make the end it turns on a little lower than the other.
+- It sweeps up from the side it lies on. The one that turns nearest the middle of the car goes through 90 degrees, the
+  other through 80, and one alone through 90.
+- Each has at most 64 points.
 
-## 2. Export
+**`rain_windscreen`** is a mesh of four corners laid on the glass, as wide as it at the top and at the bottom.
 
-Install [the Blender extension](Adding-models-and-pictures#installing-the-blender-extension) first. Select the car's meshes (with none
-selected the active collection's meshes are taken) and choose **File > Export > Rally Championship car**; name the file `cars/<id>.toml` inside the mod's folder, `<id>` being
-lower-case letters, digits, `_` and `-`. The add-on checks the limits first and refuses with the reason (a missing
-wheel, a wheel on the wrong side, more than 8 images, too many points). It writes:
+- **It looks empty in Blender, and it is**: four corners that say where the rain lands. It is not drawn and is no part
+  of the car. (The sample shows it as wire.)
+- It says where the drops are and how far the glass leans, and so the plane the wipers turn in.
+- Make its top at least 0.1 m above its bottom and not ahead of it, and each side at least 0.1 m from the car's
+  middle.
+
+## The cameras
+
+Four of the game's views are fixed to the car. A model may say where each looks from: add a camera (or an empty) with
+the view's name to the car's collection.
+
+| Name | The view | The game draws | Without it |
+| --- | --- | --- | --- |
+| `view_bumper` | the lowest, at the front bumper | nothing of the car | 0.75 m above the ground, 1.75 m ahead of the middle, for every car |
+| `view_bonnet` | over the bonnet | the body, the bonnet and the `outside` | the base car's |
+| `view_driver` | the driver's seat | the interior, body, bonnet, mirrors and inside wipers | the base car's |
+| `view_interior` | between the seats | the same | the base car's |
+
+![Three of the Box Racer's views side by side: from the bonnet only the bonnet's stripes are seen; from the driver's seat the dashboard with its rev display, the roof, a pillar and a mirror; from between the seats the same from the middle, with both mirrors](images/car-camera-views.png)
+
+- Only the **place** counts. The game looks straight ahead from it (the interior view a little down), whatever the
+  camera's turn and lens.
+- Nothing nearer to the eye than about 0.4 m is drawn.
+- An imported car's cameras are turned and set as the game's view is. Looking through one (select it, then View >
+  Cameras > Set Active Object as Camera) shows about what the driver will see.
+- A view without its camera can be given by a custom property of the collection instead: `rc2k_driver_eye`,
+  `rc2k_interior_eye`, `rc2k_bonnet_eye`, `rc2k_bumper_eye`, three numbers in metres (x to the right, y up, z ahead).
+  The sample car gives its two inside views this way.
+- Two objects for the same view are refused.
+
+**Look through them from the panel.** Press **N** over the 3D view and open the tab **Rally**. Under **Camera views**
+is a button for each view. It looks through the car's camera and hides what the game does not draw from there.
+**Back** puts everything back. A view the car has no camera for is shown from where the game would look.
+
+**What a model does not change.** The chase views (behind the car, near and far), the replay's cameras and those of
+the roadside are the game's and the same for every car: they stand at a distance from its middle. A car whose base car
+has no inside views (23, 25 to 32) shows the driver's and the interior view when its file says `has_views = true` in
+[`[flags]`](Car-files#flags-how-the-car-is-treated).
+
+## Mud
+
+The player's car gets dirty as it drives. Where, and how much, is a **mud map**: a grey picture over the car's own
+picture, white where the most mud sticks and black where none does.
+
+- The game puts mud on the **first four** of a car's pictures. The exporter puts the muddy ones first. If more than
+  four are muddy, the muddiest four are taken and the exporter says how many stay clean.
+- The mud has the colour of the stage's mud, shows only on the player's own car, and is washed off for the next stage.
+
+**You need do nothing for it.** A car with no maps gets automatic ones when it is exported: the most mud low down,
+behind the wheels and at the back, hardly any on the roof, and none on the glass, the wipers and inside.
+
+![The Box Racer from the back left twice: with the slider Clean to filthy at 0 it is clean, at 1 its wheels, sills and back are brown](images/car-mud.png)
+
+To see or change the maps, press **N** over the 3D view, open the tab **Rally** and look at the panel **Mud**:
+
+| Button | What it does |
+| --- | --- |
+| **Make mud** | makes the automatic maps and shows the car dirty. The view changes to Material Preview: the Solid view does not show mud |
+| **Clean to filthy** | how dirty Blender shows the car, from the start of a stage to the end of a long muddy one. It changes nothing that is exported |
+| **Paint mud** | lets you paint the maps straight on the car |
+| **More mud**, **Less mud** | what the brush does while painting (Ctrl turns it round). Its size and strength are Blender's own |
+| **Done painting** | ends the painting |
+| **Make again** | makes the automatic maps anew, over what was painted |
+| **No mud** | makes a car that stays clean (the collection's custom property `rc2k_no_mud`) |
+
+![Painting mud: the 3D view in Texture Paint with the brush's ring on the bonnet and a brown zigzag painted across it; the Rally tab at the right shows Camera views with its four buttons and Mud with the slider at 0.35, the buttons More mud, Less mud and Done painting, and the line "Alt+Q over another part paints that"](images/car-mud-paint.png)
+
+- While painting, **Alt+Q** with the pointer over another part of the car goes on to that part.
+- Faces that share a place on a picture share its mud, as they share its paint. Give the sides, the roof and the ends
+  places of their own (both sides may share one).
+- The exporter writes the maps as `media/<id>_mud.pcx`. The file's layout is on [Car files](Car-files#new-cars).
+- A car imported from the game brings its own maps, and a mod's car the ones in its file. A car that had none when it
+  was imported stays clean until you press Make mud.
+
+## The car's name and the rest
+
+These are **custom properties of the collection that holds the car** (Properties editor > Collection > Custom
+Properties). Each is optional.
+
+| Property | What it is | Not set |
+| --- | --- | --- |
+| `rc2k_name` | the name in the menus, up to 21 characters (a longer one is cut) | the file's id |
+| `rc2k_base` | the **base car**: the game's car, 0 to 33, whose sounds, menu pages, figures and whatever else the model does not give it takes ([the cars' numbers](Car-files#the-cars-numbers)) | 3 |
+| `rc2k_icon`, `rc2k_icon_mask` | names of the two pictures of its icon in the race's corner; give both. The exporter lists them in `assets.toml` if it lacks them | the base car's icon |
+| `rc2k_sound_revs`, `rc2k_sound_throttle`, `rc2k_sound_announcer` | WAV files of the mod's folder, as `media/box_revs.wav` | the base car's |
+| `rc2k_picture_service` | the service area's background, a file of the mod's folder | the base car's |
+| `rc2k_pictures_pages` | the car choice's four pages: four files, separated by commas | the base car's |
+| `rc2k_picture_results` | the small picture in the results rows | the base car's |
+| `rc2k_driver_eye`, `rc2k_interior_eye`, `rc2k_bonnet_eye`, `rc2k_bumper_eye` | a view's place, for a view without [its camera](#the-cameras) | the base car's (the bumper's: the game's) |
+| `rc2k_no_mud` | the car stays clean ([Mud](#mud)) | it gathers mud |
+| `rc2k_description`, `rc2k_figures` | set by the importer: the description and the `[spec]` and `[flags]` of the file the car came from | none |
+
+- The exporter writes the `[sounds]` and `[pictures]` of the car's file from these. It **checks that each file is in
+  the mod's folder** and refuses one that is not. Making the files is up to you: their sizes and kinds are on
+  [Car files](Car-files#new-cars). (`tools/test_assets/make_car_media.py` makes the Box Racer's.)
+- How the car drives is not Blender's. Write its `[spec]` and `[flags]` in the car's file after the first export: the
+  exporter keeps them ([below](#export)).
+- **What the car keeps from its base car**: the sounds, the figures of `[spec]` and `[flags]`, what the rev display
+  shows, and the menu pages' pictures. Also, unless the model gives its own: the lights' places, the exhaust's place,
+  the windscreen, the cameras and the icon.
+
+## Export
+
+1. Select the car's meshes. With none selected, the active collection's meshes are taken.
+2. Choose **File > Export > Rally Championship car**.
+3. Go to your mod's folder and name the file `cars/<id>.toml`. The id is lower-case letters, digits, `_` and `-`, at
+   most 32 characters and not only digits.
+4. Leave **The car is** (in the panel at the right of the file list; **N** shows it) at **A new car**. The other
+   choices are [below](#in-place-of-a-car-that-is-there).
+
+The exporter checks the car first and [refuses with the reason](#what-the-exporter-refuses). Then it writes:
 
 ```
 mods/<mod>/
@@ -244,130 +449,36 @@ mods/<mod>/
   media/<id>_mud.pcx          where it gathers mud
 ```
 
-Exporting into a folder that has an `assets.toml` replaces the car's blocks in their place and keeps the others as
-they are. `cars/<id>.toml` is written anew, but for what is not Blender's: the `[spec]` and `[flags]` you wrote in it, with
-the notes above them, and the `description` stay. (Notes elsewhere in the file do not.)
+- A new `mod.toml` has the folder's name as the mod's id, the car's name, version 1.0.0 and the author "unknown": edit
+  it ([Mod manifest](Mod-manifest)).
+- Exporting into a folder that has an `assets.toml` replaces the car's blocks in their place and keeps the others as
+  they are.
+- `cars/<id>.toml` is written anew, but for what is not Blender's: the `[spec]` and `[flags]` you wrote in it, with
+  the notes above them, and the `description` stay. Notes elsewhere in the file do not.
+- The car's file lists eight pictures: the car's images, then the last one repeated.
+- The model files are models of `assets.toml`, so they are in the stage editor's list of new objects too.
 
-## 3. The car's file
+The car's file, key by key, is on [Car files](Car-files#a-model-of-its-own-model).
 
-The exporter writes `cars/<id>.toml`; its `[model]` is what makes it a car with a model of its own (the rest is as in
-[Car files](Car-files#new-cars)):
+## In the game
 
-<!-- example: car name=box_racer -->
-```toml
-[car]
-name = "Box Racer"
-model = 3                  # the game's car whose sounds, spec and menu pages it takes (and lights, without [model.lights])
-icon = "box_icon"          # optional, with icon_mask: its icon in the race's corner (256 x 256, the icon in the top left 82 x 42)
-icon_mask = "box_icon_mask"  # the icon's shape, black where the icon is (see Car files)
+Switch the mod on in the [mods page](Mods#the-mods-page). The car is then in the car choice with its own model and
+pictures. It drives with its wheels, loses its parts and crumples in a crash.
 
-[model]
-body = "box_body"          # models of the mod's assets.toml (bare names are the mod's own)
-dented = "box_dent"        # optional: the same points and faces, moved
-hull = "box_hull"
-pictures = ["box_paint", "box_tyre", "box_tyre", "box_tyre", "box_tyre", "box_tyre", "box_tyre", "box_tyre"]
-exhaust = [0.5, 0.27, -2.15]  # optional, metres as the eyes below: where the smoke comes out; else at the base car's
+- **A bad file refuses the whole mod**, with the reason on the mods page. What the game checks is on
+  [Car files](Car-files#what-the-game-checks-of-a-model).
+- **At most 6 added cars with a model of their own** can be in force together (the menus hold their pictures). A mod
+  that would go past that is left out with the reason. The game's cars given another model do not count.
+- A car made from one of the special cars (23 to 32) keeps its parts in a crash, as they do, unless its file says
+  `shows_parts = true` in [`[flags]`](Car-files#flags-how-the-car-is-treated).
+- A replay made with the car plays with the same model, as any mod's car does. The model files and pictures are part
+  of the mod's fingerprint, so a replay or a saved game is played only with the same files
+  ([Mods in play](Mods-in-play)).
 
-[model.wheels]             # metres
-track = 0.8                # a wheel's distance from the middle, sideways
-front = 1.3                # the front axle ahead of the middle
-rear = 1.3                 # the rear axle behind it
-height = 0.3               # the wheels' centres above the ground
+## In place of a car that is there
 
-[model.views]              # optional, metres: x sideways, y above the ground, z forward
-driver_eye = [-0.37, 1.08, -0.2]
-interior_eye = [0.0, 1.1, -0.1]
-bonnet_eye = [0.0, 1.35, 0.3]
-bumper_eye = [0.0, 0.7, 1.95]
-
-[model.lights]             # optional, metres as the eyes: where the lights glow, the right one of each pair
-head = [0.67, 0.72, 1.82]  # a light left out has no glow; without the table the car has its base car's lights
-spot_1 = [0.4, 0.7, 1.92]  # the night stages' lamps, up to three pairs
-spot_2 = [0.15, 0.7, 1.92]
-spot_3 = [0.55, 0.45, 2.12]
-brake = [0.67, 0.68, -1.82]
-brake_middle = [0.0, 0.76, -1.82]
-tail = [0.67, 0.76, -1.82]
-reverse = [0.4, 0.68, -1.82]
-fog = [0.4, 0.76, -1.82]
-
-[model.windscreen]         # optional, metres: where the rain and the snow gather; else on the base car's windscreen
-top = [0.52, 1.27, 0.23]   # the glass's top right corner
-bottom = [0.66, 0.88, 0.81]  # its bottom right corner; the left ones mirror them
-```
-
-`pictures` lists exactly 8 pictures of the mod's `assets.toml` (or a pack's, `pack/name`): a face of the model names
-its picture by the place, 0 to 7, in this list (the exporter does it); a number from 1000 on is a picture of the game.
-The model files are `assets.toml` models ([Asset packs](Adding-models-and-pictures)), numbered by the game, so they
-appear in the stage editor's list of new objects too.
-
-What the car keeps from its base car (`model`): the sounds, the figures of `[spec]` and `[flags]` (the car's `[spec]`
-and `[flags]` write over them as usual), where the lights glow (unless the car's file has `[model.lights]`), where its exhaust ends and its windscreen is (unless the file says), what the rev display shows, the sounds and the menu pages' pictures (the icon too, unless the car's file names its own, `icon` and `icon_mask`; and the engine sounds, the service area's background, the car choice's four pages and the small picture in the results rows, which the car's `[sounds]` and `[pictures]` can replace: [Car files](Car-files#new-cars)). The
-parts' layout is the table above: the game reads the groups of the faces, so the model needs no table of its own.
-
-## 4. What the game checks
-
-Every file is checked when the mod is found, and a bad one refuses the whole mod with the reason on the mods page:
-the size and counts of the model files, the names the car's file gives (each must be in `assets.toml`), exactly 8
-pictures, wheels within the ranges (track 0.3 to 1.5 m, axles 0.1 to 3 m, height 0.1 to 0.8 m), a body with the
-needed parts and no face of group 31, no face of a look the game does not have, every face's picture 0 to 7 or 1000 to 3999, the dented
-body with as many points and faces as the body, of the same looks, lights and an exhaust within 5 m, a windscreen at least 0.1 m high and leaning back or upright, a hull of 2 to 55 points, none lower than 0.14 m, every wheel's group centred within 0.25 m of
-its axle, finite eyes within 5 m, a mud picture of 256 x 256, no `gets_mud = true` without one. At most 6 added cars
-with a model of their own can be in force together (the menus hold their pictures), and a mod that would go past that is
-left out with the reason; the game's cars given another model do not count.
-
-## 5. In the game
-
-The car is in the car choice with its own model and pictures, drives with its wheels, loses its parts and crumples
-in a crash (a car made from one of the special cars, 23 to 32, keeps its parts, as they do, unless its file says
-`shows_parts = true` in [`[flags]`](Car-files#flags-how-the-car-is-treated)), and a replay made with it plays with the same model, as any mod's car does
-([Mods in play](Mods-in-play)): the model files and pictures are part of the mod's fingerprint, so a replay or a saved
-game is played only with the same files.
-
-## 6. Importing a car
-
-The game draws a face from one side only (the side its corners go counter-clockwise from; the back is not drawn), and a car has inner and outer faces at the same place (the inside of the wheels, the interior under the roof). The imported materials, and the sample's, have **Backface Culling** on (Material properties > Settings) so that Blender shows what the game shows; turn it on in your own materials too, or the inside faces show through.
-
-The add-ons read what they write, so a car can be opened again in Blender (install the extension, as for exporting):
-
-- **File > Import > Rally Championship car** reads a mod's `cars/<id>.toml` with its models and pictures (found
-  through the mod's `assets.toml`): a collection named by the id, every part a mesh named by its role, the wheels'
-  meshes standing at their axles (their origins at the wheels' centres), the dented body as the `dent` shape key of
-  the parts it moves, the hull (drawn as wire), the [things that change](#numbers-lamps-glass-the-things-that-change)
-  as a mesh a look (all but one look of each hidden with the eye), the lights and the exhaust as empties, the
-  [cameras](#the-cameras) and the windscreen's rain area the file places; the numbers, rev display, lamps, cracks, wheels,
-  wipers, lights and cameras each in a collection of their own; the faces' pictures as materials with the images packed into the
-  `.blend`, and the collection's custom properties as the exporter wants them (`rc2k_name`, `rc2k_base`, the
-  icon, the sounds and menu pictures, and `rc2k_description` and `rc2k_figures`: the description and the `[spec]` and
-  `[flags]` of the file, written again when the car is exported to a new file). It reads a file that changes a car that is
-  there (`cars/07.toml`, `cars/<mod>/<car>.toml`) in the same way when it has a `[model]`. A car the exporter wrote, imported and exported again, gives the same files,
-  byte for byte. An
-  imported face keeps the normal its file had while it still faces the same way (the face attribute `rc2k_normal`, and
-  `rc2k_dent_normal` for the dented body), and a face with no picture of the mod keeps the game picture it names
-  (`rc2k_texture`). What is not kept: a picture of another
-  pack, pictures that are not 256 x 256 24-bit (they are written as such), and a picture used at two places of the
-  list (one place is written).
-- **File > Import > Rally Championship game car** reads one of the game's cars from your own game's files (the dialog
-  asks for the game's folder, the one that holds `files`, and lists the cars by the names the game's car choice
-  shows, each with its number in brackets; the collection is named after the car). The game folder is kept in the extension's preferences (Edit > Preferences > Get Extensions > the extension > Game folder): the dialog starts with it, and the model and stage imports open their file picker in it; a folder you choose in a dialog is saved back (when Blender's "Auto-Save Preferences" is on): the body, the dented body and the hull of that car, its eight
-  pictures, its mud maps, its four cameras, its exhaust and the rain area of its windscreen, laid out as above with `rc2k_base` set to that car, so it exports as a mod car at once. The
-  game's groups become the roles (its wipers the four wipers; the roof scoop eight of the cars keep with a wiper, `outside`; the parts drawn only from inside, the interior; those drawn only from outside, `outside`), its
-  race number, plate, lamps, cracks, rims and rev display become the looks' meshes and its lights the empties, and the hull's points on the ground (the wheels'
-  contacts, which the game adds itself to a mod car) are left out. A face drawn with a picture of the game other
-  than the car's eight (the glass, whose magenta is the game's see-through colour) shows it through a material whose
-  custom property `rc2k_game_picture` names it, and is exported naming that picture of the game. The collection is
-  named `car_<n>` and the car `Car <n>`: rename them. The pictures are imported with the game's see-through colour
-  (magenta: red and blue full, green none, by their top five bits) clear in the picture's alpha, so the glass shows
-  through in the Solid view's textures and in Material Preview, and casts no shadow; the picture's colours are
-  untouched, and the exporter ignores alpha, so an untouched import exports the same files.
-
-The game's models are yours to look at and to start from on your own machine. A mod that ships them gives away the
-game's art: a mod you share must carry models of its own.
-
-## 7. In place of a car that is there
-
-A model need not be a new car: it can take the place of one of the game's cars, or of a car another mod adds. In the
-export dialog (the panel at the right of the file list; **N** shows it) set **The car is**:
+A model need not be a new car. It can take the place of one of the game's cars, or of a car another mod adds. In the
+export dialog set **The car is**:
 
 | Choice | Then | The file written |
 | --- | --- | --- |
@@ -375,15 +486,109 @@ export dialog (the panel at the right of the file list; **N** shows it) set **Th
 | In place of a game car | choose the car | `cars/<NN>.toml`, the car's number |
 | In place of a mod's car | write the mod's id and its car's, `mod/car` | `cars/<mod>/<car>.toml` |
 
-Go to **your own mod's** folder in the dialog, whichever you choose: the other mod's files are never touched. The names
-in the list of the game's cars are read from the game folder kept in the extension's preferences (without one, numbers).
+- Go to **your own mod's** folder in the dialog, whichever you choose. The other mod's files are never touched.
+- The names in the list of the game's cars are read from the game folder kept in the extension's preferences. Without
+  one the list shows numbers.
+- The car keeps its name, its number, its place in the championship and how it drives. Its model, pictures, wheels,
+  hull, dent, lights and cameras are the new ones, for the player and the computer's drivers alike.
+- `rc2k_name` and `rc2k_base` are not used.
+- The easiest start is **File > Import > Rally Championship game car**: change what you like, then export it in place
+  of the same car. Share only models and pictures of your own.
 
-The car keeps its name, its number, its place in the championship and how it drives; its model, pictures, wheels, hull,
-dent, lights and cameras are the new ones, for the player and the computer's drivers alike. `rc2k_name` and `rc2k_base`
-are not used. The easiest start is **File > Import > Rally Championship game car**: change what you like, then export it
-in place of the same car. What the file means, key by key, is on
-[Car files](Car-files#another-model-for-a-car-that-is-there); share only models and pictures of your own.
+What the file means, key by key, is on [Car files](Car-files#another-model-for-a-car-that-is-there).
 
-A mod that changes a game's car changes the game's play (its wheels and hull are part of how it drives), so times set
+A mod that changes a game's car changes the game's play (its wheels and hull are part of how it drives). So times set
 with it are kept apart from the game's own, and a replay or a saved game made with it asks for the same files:
 [Mods in play](Mods-in-play).
+
+## Reference
+
+### Names
+
+| Kind | Names | Section |
+| --- | --- | --- |
+| Meshes: the parts | `body`, `interior`, `windows`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `front_bumper`, `bonnet`, `rear_bumper`, `spoiler`, `lamps`, `mirror_a`, `mirror_b`, `wiper_right`, `wiper_left`, `inside_wiper_a`, `inside_wiper_b`, `outside` | [The parts](#the-parts) |
+| Meshes: not drawn | `hull`, `rain_windscreen` | [The parts](#the-parts), [Wipers](#wipers-and-the-windscreen-in-the-rain) |
+| Meshes: looks | `number_tens`, `number_units`, `number_below_10`, `rally_plate`, `rev_display` (panels, or with `_<n>`), `lit_...`, `dark_...`, `wheel_.._slow`, `wheel_.._fast`, `crack_...` | [The things that change](#numbers-lamps-glass-the-things-that-change) |
+| Shape key | `dent` | [Damage](#damage-the-dent-shape-key) |
+| Empties | `light_head`, `light_spot_1`, `light_spot_2`, `light_spot_3`, `light_brake`, `light_brake_middle`, `light_tail`, `light_reverse`, `light_fog`, `exhaust` | [Lights and the exhaust](#lights-and-the-exhaust) |
+| Cameras or empties | `view_bumper`, `view_bonnet`, `view_driver`, `view_interior` | [The cameras](#the-cameras) |
+
+Capital letters do not matter, and a name may go on after a full stop (`body.001`). The longest role a name begins
+with is the one it has.
+
+### Custom properties
+
+| On | Property | Section |
+| --- | --- | --- |
+| the car's collection | the car's name, base car, icon, sounds, menu pictures, views and mud | [The car's name and the rest](#the-cars-name-and-the-rest) |
+| a material | `rc2k_shine`, `rc2k_shade` | [Shine, shade and round surfaces](#shine-shade-and-round-surfaces) |
+| a material | `rc2k_game_picture` | [Pictures](#pictures) |
+| a look's mesh | `rc2k_part` | [The things that change](#numbers-lamps-glass-the-things-that-change) |
+
+The collection that carries the properties is the first one with an `rc2k_name` or an `rc2k_base` that holds one of
+the car's meshes, else the active collection.
+
+### The groups
+
+A model file keeps each face's part as a number, its **group**. The game's refusals name it
+(`the body has no face of group 3 (wheel_fl): the model needs it`).
+
+| Group | Part | Group | Part | Group | Part |
+| --- | --- | --- | --- | --- | --- |
+| 0 | `body` | 7 | `front_bumper` | 14 | `wiper_right` |
+| 1 | `interior` | 8 | `bonnet` | 15 | `wiper_left` |
+| 2 | `windows` | 9 | `rear_bumper` | 16 | `inside_wiper_a` |
+| 3 | `wheel_fl` | 10 | `spoiler` | 17 | `inside_wiper_b` |
+| 4 | `wheel_fr` | 11 | `lamps` | 18 | `outside` |
+| 5 | `wheel_rl` | 12 | `mirror_a` | | |
+| 6 | `wheel_rr` | 13 | `mirror_b` | | |
+
+The game reads the parts from the groups, so the model needs no table of its own.
+
+### Limits
+
+| What | Limit |
+| --- | --- |
+| points, faces of the body | 4096 each |
+| corners of a face | 3 to 64 |
+| a model file | 262144 bytes |
+| images | 8, each written as 256 x 256 |
+| hull | 2 to 55 points, at least one face, none lower than 0.14 m |
+| an inside wiper | 64 points |
+| the car's name | 21 characters |
+| the file's id | 32 characters: lower-case letters, digits, `_`, `-`; not only digits |
+| pictures that take mud | 4 |
+| `rc2k_shine`, `rc2k_shade` | 0 to 255 |
+| different directions of light of smooth faces | 4096 (more are rounded until they fit) |
+| added cars with a model of their own in force together | 6 |
+
+### What the exporter refuses
+
+The reason is shown in Blender. Fix it and export again: a refused export may have written some of the files
+already.
+
+| It says | What to do |
+| --- | --- |
+| `no meshes: select the car's meshes` | select the car, or make its collection the active one |
+| `the car has no wheel_fl mesh` (or another wheel) | all four wheels are needed |
+| `the left wheels (wheel_fl, wheel_rl) must be at +X ...`, `the front wheels must be at -Y ...` | turn the car: front towards -Y |
+| `the car uses 9 images (at most 8)` | share pictures between materials |
+| `the car's faces use no picture: give the materials an Image Texture` | an Image Texture node into Base Color |
+| `a model has at most 4096 points and 4096 faces`, `a face has N corners (3 to 64)`, `the model file would be N bytes (at most 262144)` | fewer points or faces |
+| `the model's smooth faces have too many different directions of light (at most 4096)` | shade some of it flat |
+| `the hull has N points (2 to 55) and needs a face` | a simpler hull, with a face |
+| `a hull point is lower than 0.14 m: ...` | lift the hull's lowest points |
+| `rc2k_shine of the material M is N (0 to 255)` (or `rc2k_shade`) | a value in the range |
+| `rc2k_part: X is no part of a car (...)` | one of the parts' names |
+| `X has no place on its picture: lay its UVs over the look 0`, `X: its picture has no room for the look N ...` | a [panel](#a-panel-in-place-of-ten-meshes)'s UVs and picture |
+| `two empties are the light X: the game mirrors the right one` | one empty a light |
+| `N empties are the exhaust: the game has smoke from one` | one `exhaust` |
+| `two objects are the eye of the X view` | one camera or empty a view |
+| `rain_windscreen has N points (it needs its four corners)`, `rain_windscreen is no windscreen: ...` | four corners, the top at least 0.1 m above the bottom and not ahead of it |
+| `rc2k_pictures_pages names N pictures, the car choice has 4 pages` | four files, separated by commas |
+| `the revs file media/x.wav is not in the mod's folder` (or another sound or picture) | put the file there, or take the property away |
+| `the car's id (the file's name) is lower case letters, digits, _ and - (at most 32, not only digits)` | another file name |
+| `cars/NN.toml: a file named by a number changes the game's car of that number, 00 to 33` | a name that is not a number, or one of the game's cars |
+| `write the other mod's car as its mod's id and its own: mod/car ...` | `mod/car` in the field |
+| `X is in a collection left out of the view layer: tick the collection in the Outliner` | tick the collection's box |

@@ -335,7 +335,7 @@ The add-on reads what it writes, and the game's own models (the game's folder is
   picture shows the picture of the kind's number). Only the faces of the model's ordinary look are imported; its
   faces of two corners become edges. It stands in the axes above (a sign's text reads as in the game). A game
   car's body read this way stands as a car does (front towards -Y);
-  to start a car from a game car, import it as a car ([Making a car](Making-a-car#6-importing-a-car)).
+  to start a car from a game car, import it as a car ([Making a car](Making-a-car#importing-a-car)).
 - **File > Import > Rally Championship stage** reads a stage of your game (its `files/levels/LEVELnn/LOCALDAT`): each
   object kind the stage's table names as a model drawn with that stage's pictures (in the collection `<stage> models`,
   left out of the view), every object standing on the course as an instance of its model, placed and turned as the
