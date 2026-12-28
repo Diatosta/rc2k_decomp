@@ -1,0 +1,20 @@
+# The Box Racer's words: the mod's line in the Mods list, and what the car's pages say
+description = "Un'auto inventata, fatta di scatole, con modello, suoni, immagini dei menu e presentazione propri: provala nella scelta dell'auto."
+
+[box]
+line_1 = "Fatta di scatole in un pomeriggio,"
+line_2 = "fende l'aria come un capanno."
+line_3 = "Non ha mai vinto un rally, né è"
+line_4 = "mai stata invitata a correrne uno."
+line_5 = "Ogni ruota ha dodici spigoli: non"
+line_6 = "ci si annoia. Gli equipaggi lodano"
+line_7 = "il baule, sempre pieno di scatole."
+engine = "4 scatole in linea"
+compression = "10:1, ondulata"
+transmission = "cambio in scatola"
+drive = "spigoli anteriori"
+steering = "spago e carrucola"
+front_brakes = "carta"
+rear_brakes = "carta"
+front_suspension = "cartone piegato"
+rear_suspension = "altro cartone"

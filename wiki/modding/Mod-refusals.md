@@ -345,7 +345,9 @@ Cars are `cars/<name>.toml` ([Car files](Car-files)). A file named by two digits
 | `a new car's file is named by an id of lower-case letters, digits, _ and - (at most 32, not only digits: those name the game's cars), e.g. cars/my_rally_car.toml` | A new car's file name is not a valid id. |
 | `car.name: 1 to 21 printable ASCII characters, none of them a space at either end` | The name is empty, over 21 characters, not ASCII, or has a space at an end. |
 | `car.model: <n> is not an original car's number, 0 to 33` | The model of the new car is one of the game's. |
-| `car.description: at most 7 lines of at most 48 printable ASCII characters` | The description is a list of at most 7 lines. |
+| `car.description: at most 7 lines of at most 48 characters, letters with accents (Latin-1) among them` | The description has more lines, a longer one, or a character the game's fonts have not. With its words in `lang/`, it is the player's language's text that is wrong. |
+| `sheet.<key>: 0 to <n>` | A figure of the car's `[sheet]` is below 0, or more than its page shows ([Car files](Car-files#what-its-pages-say-sheet)). |
+| `sheet.<key>: 1 to 24 characters, letters with accents (Latin-1) among them` | A word of the `[sheet]` is empty, too long or has a character the game's fonts have not. |
 | `spec.<name> is not a field of a car's spec (the fields are <list>)` | An unknown field in `[spec]`; the message lists the real ones. |
 | `spec.<name>: <reason>` | The value is wrong: `a whole number is expected`, `a number is expected`, `one number is expected, not a list`, `a list of <n> numbers is expected, this has <m>`, `<n> is not between <low> and <high>`. |
 | `flags.<name>: is not a flag of a car (the flags are has_views, gets_mud, hit_sounds, shows_parts, lights)` | An unknown flag. |

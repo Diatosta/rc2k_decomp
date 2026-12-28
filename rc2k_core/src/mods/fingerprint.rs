@@ -274,10 +274,16 @@ fn hash_of<'a>(
     counted.sort_by_key(|(key, _)| *key);
     let mut hash = Fnv(Fnv::OFFSET);
     for (key, bytes) in counted {
+        // What a car's pages say of it is only shown.
+        let bytes = if crate::race::car_def::stem_of_key(key).is_some() {
+            crate::race::car_sheet::played_bytes(bytes)
+        } else {
+            bytes.into()
+        };
         hash.put_length(key.len());
         hash.put(key.as_bytes());
         hash.put_length(bytes.len());
-        hash.put(bytes);
+        hash.put(&bytes);
     }
     Fingerprint(hash.0)
 }
@@ -285,6 +291,21 @@ fn hash_of<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cars_sheet_is_no_part_of_the_fingerprint() {
+        let of = |key: &str, text: &str| fingerprint([(key, text.as_bytes())]);
+        let (plain, with) = (
+            "[car]\nmodel = 3\n",
+            "[car]\nmodel = 3\n\n[sheet]\npower = 5\n",
+        );
+        assert_eq!(of("cars/x.toml", plain), of("cars/x.toml", with));
+        assert_ne!(
+            of("cars/x.toml", plain),
+            of("cars/x.toml", "[car]\nmodel = 4\n")
+        );
+        assert_ne!(of("rallies/x.toml", plain), of("rallies/x.toml", with));
+    }
 
     #[test]
     fn a_files_fingerprint_never_changes_and_tells_bytes_and_lengths_apart() {

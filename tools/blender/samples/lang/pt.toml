@@ -1,0 +1,20 @@
+# The Box Racer's words: the mod's line in the Mods list, and what the car's pages say
+description = "Um carro inventado, feito de caixas, com modelo, sons, imagens de menu e apresentação próprios: experimente-o na escolha do carro."
+
+[box]
+line_1 = "Feito de caixas numa só tarde,"
+line_2 = "corta o ar como uma arrecadação."
+line_3 = "Nunca ganhou um rali, nem foi"
+line_4 = "convidado a entrar em algum. Cada"
+line_5 = "roda tem doze cantos: não há viagem"
+line_6 = "monótona. A mala, muito elogiada,"
+line_7 = "vem sempre cheia de caixas."
+engine = "4 caixas em linha"
+compression = "10:1, canelada"
+transmission = "caixa de caixas"
+drive = "cantos da frente"
+steering = "cordel e roldana"
+front_brakes = "cartão"
+rear_brakes = "papel"
+front_suspension = "cartão dobrado"
+rear_suspension = "mais cartão"

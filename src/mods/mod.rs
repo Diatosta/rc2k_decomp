@@ -2431,13 +2431,14 @@ fn level_name() -> Vec<u8> {
 
 /// The text of a mod's text id (a rally's, a stage's or a new car's name, or a word of a game
 /// screen a program shows, as the game's text is:
-/// Windows-1252, ASCII here as `Rally::parse` and `NewCar::parse` demand); nothing for an id no
-/// mod gives.
+/// Windows-1252; a name is ASCII, as `Rally::parse` and `NewCar::parse` demand); nothing for an id
+/// no mod gives.
 pub fn text(id: u32) -> Vec<u8> {
     use rc2k_core::race::car_def::DESCRIPTION_LINES;
+    use rc2k_core::race::car_sheet::TEXTS;
     use rc2k_core::strings::own::{
-        MOD_CAR_DESCRIPTION, MOD_CAR_FIRST, MOD_CAR_LAST, MOD_FIRST, PROGRAM_SCREEN_FIRST,
-        PROGRAM_SCREEN_LAST,
+        MOD_CAR_DESCRIPTION, MOD_CAR_FIRST, MOD_CAR_LAST, MOD_CAR_SHEET_FIRST, MOD_CAR_SHEET_LAST,
+        MOD_FIRST, PROGRAM_SCREEN_FIRST, PROGRAM_SCREEN_LAST,
     };
     // The words of the game screen a mod's program shows (its review's items).
     if (PROGRAM_SCREEN_FIRST..=PROGRAM_SCREEN_LAST).contains(&id) {
@@ -2451,9 +2452,15 @@ pub fn text(id: u32) -> Vec<u8> {
         // Each line ends its row, as the text of the game's lines do when they are put together.
         let mut text = menu_new_car(place)
             .and_then(|c| c.car.description.get(line).cloned())
-            .map_or_else(Vec::new, String::into_bytes);
+            .map_or_else(Vec::new, |text| crate::files::ansi_bytes(&text));
         text.push(b'\n');
         return text;
+    }
+    if (MOD_CAR_SHEET_FIRST..=MOD_CAR_SHEET_LAST).contains(&id) {
+        let place = (id - MOD_CAR_SHEET_FIRST) as usize;
+        return menu_new_car(place / TEXTS)
+            .and_then(|c| c.car.sheet.text(place % TEXTS).map(str::to_owned))
+            .map_or_else(Vec::new, |text| crate::files::ansi_bytes(&text));
     }
     if (MOD_CAR_FIRST..=MOD_CAR_LAST).contains(&id) {
         let place = (id - MOD_CAR_FIRST) as usize;

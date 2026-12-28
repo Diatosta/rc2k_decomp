@@ -155,7 +155,7 @@ letters, digits, `_` and `-`, at most 32 characters, not only digits (those name
 [car]
 name = "Sunrise"      # 1 to 21 printable ASCII characters, no space at either end; shown after its number
 model = 3             # the game's car (0 to 33) whose model, pictures, lights and sounds it uses
-description = [       # optional: up to 7 lines of at most 48 printable ASCII characters for its spec page
+description = [       # optional: up to 7 lines of at most 48 characters for its spec page
   "A clone of car 3",
   "with a bigger engine",
   "and no mud.",
@@ -173,9 +173,10 @@ gets_mud = false
 | `[car]` | needed | the section that makes the file a car |
 | `name` | 1 to 21 printable ASCII characters | the car's name; the title is its number and the name |
 | `model` | whole, 0 to 33 | the game's car it is made from |
-| `description` | at most 7 lines, 48 printable ASCII characters each; some 36 fit on the page beside the turning car | its spec page's lines (one not given is blank); none given: the model's |
+| `description` | at most 7 lines, 48 characters each, letters with accents (Latin-1) among them; some 36 fit on the page beside the turning car | its spec page's lines (one not given is blank); none given: the model's. Each line may be in [several languages](#in-the-players-language) |
 | `icon`, `icon_mask` | names of pictures of the mod's `assets.toml`, both or neither | the car's icon in the race's corner and its mask (see below); none given: the model's icon |
 | `[spec]`, `[flags]` | as above | optional; a new car may have neither |
+| `[sheet]` | [below](#what-its-pages-say-sheet) | what its engine, transmission and vehicle pages say; optional |
 | `[model]` | see [below](#a-model-of-its-own-model) | optional: the car's own model, pictures and wheels; without it the car shows the model of the game's car `model` |
 
 A new car uses the model of the game's car `model` unless it has a `[model]` section: a body, a crumpled body, a hull
@@ -247,6 +248,85 @@ A computer's cars drive with the shared engine sound. Sound is not
 part of the race, so replays are not changed by it.
 
 A new car's name and description lines are texts of their own, apart from the rallies' 256.
+
+### What its pages say: `[sheet]`
+
+The car choice's pages on the engine, the transmission and the vehicle show the model's words and figures. A new
+car's `[sheet]` puts its own in their place:
+
+<!-- example: car name=boxy -->
+
+```toml
+# cars/boxy.toml
+[car]
+name = "Boxy"
+model = 3
+
+[sheet]                     # each key is optional: one left out is the model's
+capacity = 1998             # cubic centimetres
+engine = "4 in line"
+power = 210                 # brake horsepower
+power_rpm = 7500
+torque = 250                # newton metres
+torque_rpm = 5500
+bore = 85                   # millimetres, as every length here
+stroke = 88
+compression = "12:1"
+transmission = "6 speed"
+drive = "front wheels"
+steering = "power assisted"
+front_brake_size = 330
+front_brakes = "vented"
+rear_brake_size = 280
+rear_brakes = "solid"
+front_suspension = "struts"
+rear_suspension = "trailing arm"
+length = 4200
+width = 1770
+height = 1390
+wheelbase = 2600
+front_track = 1540
+rear_track = 1520
+weight = 980                # kilograms
+```
+
+- It is **only shown**: how the car drives is its [`[spec]`](#spec-the-cars-figures). So a sheet may be added or changed
+  and the car's replays, saved games and records stay good, which no other change to a car's file allows.
+- The words are 1 to 24 characters, letters with accents (Latin-1) among them. On the engine page about 20 fit.
+  On the transmission page about 16 fit for a suspension and about 6 for the brakes, whose size comes first; how many
+  depends on the language, so look at the page in the game. The figures are 0 (shown as not known, "n/a") or more: the lengths up to
+  5900, the horsepower and the torque up to 5000, the revolutions up to 30000, the capacity and the weight up to 20000.
+- The pages show them in the player's units (imperial or metric).
+- Only a new car has one: a file that changes a car that is there is refused with a `[sheet]`.
+
+#### In the player's language
+
+A line of the `description` and a word of the `[sheet]` may be a key of the mod's texts, `text:` and the key. The game
+then shows the text of the player's language, and the default language's (English, unless `mod.toml` says another) when
+the mod has not the player's:
+
+<!-- example: part -->
+```toml
+# cars/boxy.toml
+description = ["text:boxy.line_1", "text:boxy.line_2"]
+[sheet]
+engine = "text:boxy.engine"
+```
+
+<!-- example: toml -->
+```toml
+# lang/en.toml, and the same keys in lang/pt.toml, lang/fr.toml ...
+[boxy]
+line_1 = "Made of boxes,"
+line_2 = "driven by boxers."
+engine = "4 boxes in line"
+```
+
+- The lengths above are each language's text's, not the key's.
+- The texts can be changed, and languages added, with the car's replays, saved games and records staying good. Putting
+  keys in place of a description's plain lines is a change of the car's file, though, as any but the `[sheet]`'s is: do
+  it before you give the car away.
+- The Box Racer has its words in six languages. More on the files: [Mod texts](Mod-texts).
 
 A replay or a saved game keeps a new car by its id with the mod's (`mod:car`) and is played with exactly those mods.
 New cars are in the car choices where the player picks a car, in the spec pages and in the carousel, after the game's
@@ -372,7 +452,7 @@ reason names the file, the field and the range. Messages, quoted:
 - a light record out of range: `flags.lights: 34 is not a car's number, 0 to 33`
 - a bad name: `car.name: 1 to 21 printable ASCII characters, none of them a space at either end`
 - a model out of range: `car.model: 34 is not an original car's number, 0 to 33`
-- a bad description: `car.description: at most 7 lines of at most 48 printable ASCII characters`
+- a bad description: `car.description: at most 7 lines of at most 48 characters, letters with accents (Latin-1) among them`
 
 A key or a section the reader does not know (a `name` or a `model` in the `[car]` of a change to a car that is there
 among them: it keeps its own) is refused with the first line of the TOML reader's

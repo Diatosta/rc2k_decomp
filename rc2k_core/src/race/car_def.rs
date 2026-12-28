@@ -28,7 +28,9 @@
 use super::car_data::{KIND_ROWS, SPEC_ROWS};
 use super::car_media::{CarMedia, RawPictures, RawSounds, Slot};
 use super::car_model::{MOST_OWN_MODELS, ModelSpec, OwnModel, RawModel};
+use super::car_sheet::{RawSheet, Sheet};
 use crate::mods::id::{ContentId, ModId};
+use crate::programs::hud::text::first_unsupported;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -535,6 +537,8 @@ pub struct NewCar {
     /// The lines of the car's description on its spec page (`DESCRIPTION_LINES` at most); none:
     /// the model's own.
     pub description: Vec<String>,
+    /// What its engine, transmission and vehicle pages say in place of the model's (`[sheet]`).
+    pub sheet: Sheet,
     /// The car's own model (`[model]`), when it has one.
     pub own: Option<ModelSpec>,
     /// The pictures of the car's HUD icon (`icon`, `icon_mask` of `[car]`), when it names them.
@@ -562,6 +566,8 @@ struct RawNew {
     sounds: RawSounds,
     #[serde(default)]
     pictures: RawPictures,
+    #[serde(default)]
+    sheet: RawSheet,
 }
 
 #[derive(Deserialize)]
@@ -592,6 +598,11 @@ fn icon_spec(icon: Option<String>, mask: Option<String>) -> Result<Option<IconSp
         })?;
     }
     Ok(Some(IconSpec { picture, mask }))
+}
+
+/// Whether a car's pages can show `text`: at most `most` characters, each one the game's fonts have.
+pub(super) fn fits_page(text: &str, most: usize) -> bool {
+    text.chars().count() <= most && first_unsupported(text).is_none()
 }
 
 /// What a file of the folder `cars/` is.
@@ -710,19 +721,19 @@ impl NewCar {
         };
         let description = raw.car.description;
         if description.len() > DESCRIPTION_LINES
-            || description.iter().any(|l| {
-                l.len() > DESCRIPTION_WIDTH || !l.bytes().all(|b| (b' '..=b'~').contains(&b))
-            })
+            || !description.iter().all(|l| fits_page(l, DESCRIPTION_WIDTH))
         {
             return Err(fail(format!(
-                "car.description: at most {DESCRIPTION_LINES} lines of at most {DESCRIPTION_WIDTH} printable ASCII characters"
+                "car.description: at most {DESCRIPTION_LINES} lines of at most {DESCRIPTION_WIDTH} characters, letters with accents (Latin-1) among them"
             )));
         }
         let icon = icon_spec(raw.car.icon, raw.car.icon_mask).map_err(&fail)?;
         let media = CarMedia::from_raw(raw.sounds, raw.pictures).map_err(&fail)?;
+        let sheet = Sheet::from_raw(raw.sheet, resolve).map_err(&fail)?;
         let edits = edits_of(&raw.spec, &raw.flags).map_err(fail)?;
         let own = own_model(raw.model, &edits, &media).map_err(fail)?;
         Ok(NewCar {
+            sheet,
             id: stem.to_owned(),
             name,
             model,
@@ -1375,9 +1386,17 @@ mod tests {
         assert!(NewCar::parse("x1", NEW).unwrap().description.is_empty());
         let car = NewCar::parse("x1", &with("[\"One\", \"Two\"]")).unwrap();
         assert_eq!(car.description, ["One", "Two"]);
+        // Counted in characters, not bytes.
+        let accents = format!("[\"{}\"]", "\u{e9}".repeat(DESCRIPTION_WIDTH));
+        assert!(NewCar::parse("x1", &with(&accents)).is_ok());
         let eight = format!("[{}]", ["\"a\""; 8].join(","));
         let long = format!("[\"{}\"]", "a".repeat(DESCRIPTION_WIDTH + 1));
-        for bad in [eight.as_str(), long.as_str(), "[\"caf\u{e9}\"]"] {
+        for bad in [
+            eight.as_str(),
+            long.as_str(),
+            "[\"\u{436}\"]",
+            "[\"a\\tb\"]",
+        ] {
             let why = NewCar::parse("x1", &with(bad)).unwrap_err();
             assert!(why.contains("car.description"), "{why}");
         }

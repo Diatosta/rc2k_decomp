@@ -53,9 +53,10 @@ and menu pictures, files of the mod's folder (each optional; what is left out is
 pictures, separated by commas) and `rc2k_picture_results` (the small picture of the results rows): see the wiki page
 "Car files". The add-on names them in the car's file. One the mod's folder lacks is copied into it when it lies at the
 same place beside the Blender file (`media/engine.wav` in a folder `media` there; an icon as `pictures/<name>.pcx`);
-the files themselves are made elsewhere. The car's figures (`[spec]`, `[flags]`) and the lines
+the files themselves are made elsewhere. The car's figures (`[spec]`, `[flags]`, `[sheet]`) and the lines
 of its description are not Blender's: the add-on keeps those of the file it writes over, or, for a new file or one with
-no description, those of the file the car was imported from (`rc2k_figures`, `rc2k_description`).
+no description, those of the file the car was imported from (`rc2k_figures`, `rc2k_description`). A text among them that is
+a key (`text:<key>`) and in none of the mod's `lang/` files is brought from the folder `lang` beside the Blender file.
 """
 
 import contextlib
@@ -227,7 +228,7 @@ PAGES, MOST_SLIDES = 4, 100
 VIEWS = ("driver", "interior", "bonnet", "bumper")
 VIEW_NAME = "view_"
 # The tables of a car's file that hold its figures.
-FIGURE_TABLES = ("spec", "flags")
+FIGURE_TABLES = ("spec", "flags", "sheet")
 
 
 def eye_key(view):
@@ -282,7 +283,7 @@ def asset_id(stem):
 
 
 def figure_tables(text):
-    """The `[spec]` and `[flags]` of a car's file as they are written, with the notes above each."""
+    """The `[spec]`, `[flags]` and `[sheet]` of a car's file as they are written, with the notes above each."""
     out, notes, keep = [], [], False
     for line in text.splitlines():
         bare = line.strip()
@@ -303,7 +304,7 @@ def car_toml(name, base, body, dented, hull, pictures, wheels, eyes, icon=None, 
     to their places, `media` maps the names `revs`, `throttle`, `announcer`, `service`, `pages` (a list of 4), `slides` (a list),
     `results` and `mud` to the mod's files, `lights` the lights' names to their places, `exhaust` is the exhaust's place and
     `windscreen` the corners `top` and `bottom`; `description` the lines of the car's
-    description, `figures` the text of its `[spec]` and `[flags]`."""
+    description, `figures` the text of its `[spec]`, `[flags]` and `[sheet]`."""
     media = media or {}
     head = ""
     if name is not None:
@@ -389,6 +390,57 @@ def split_missing(folder, media, icons):
     pictures = assets.ModFolder(folder)
     gone = ["pictures/%s.pcx" % name for name in icons if name and "/" not in name and not pictures.picture_file(name)]
     return kept, [None] * len(icons) if gone else list(icons), missing + gone
+
+
+TEXT_KEY = re.compile(r"text:([a-z0-9_.-]+)")
+
+
+def texts_of(folder):
+    """The texts of the mod in `folder` by its languages' codes (`lang/<code>.toml`): each a dict of keys and texts, a
+    table inside a table adding its name and a dot to its keys, as the game reads them."""
+    def flat(table, before=""):
+        for name, value in table.items():
+            if isinstance(value, dict):
+                yield from flat(value, before + name + ".")
+            else:
+                yield before + name, value
+    folder = os.path.join(folder, "lang")
+    files = sorted(f for f in os.listdir(folder) if f.endswith(".toml")) if os.path.isdir(folder) else []
+    return {file[:-len(".toml")]: dict(flat(assets.read_toml(os.path.join(folder, file)))) for file in files}
+
+
+def bring_texts(folder, beside, words):
+    """Writes into the mod's language files the texts whose keys `words` name (`text:<key>`) that the mod has in no
+    language, from the files in `lang/` of the folder `beside`; the files written."""
+    own = texts_of(folder)
+    lacking = [key for key in dict.fromkeys(TEXT_KEY.findall(words)) if not any(key in texts for texts in own.values())]
+    written = []
+    for code, texts in (texts_of(beside) if lacking else {}).items():
+        # Before all else in the file, for what follows a table's head is in the table: so whole keys, in quotes.
+        new = "".join("%s = %s\n" % (json.dumps(key), json.dumps(texts[key], ensure_ascii=False)) for key in lacking if key in texts)
+        if not new:
+            continue
+        path = os.path.join(folder, "lang", code + ".toml")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        old = ""
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                old = f.read()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(new + old)
+        written.append("lang/%s.toml" % code)
+    return written
+
+
+def without_missing_texts(folder, description, figures):
+    """The description's lines and the text of the figures' tables without the lines whose key is in none of the mod's
+    languages (the game refuses such a mod), and those keys."""
+    known = {key for texts in texts_of(folder).values() for key in texts}
+    missing = [key for key in dict.fromkeys(TEXT_KEY.findall("\n".join([*description, figures]))) if key not in known]
+
+    def stays(line):
+        return not any(key in missing for key in TEXT_KEY.findall(line))
+    return [line for line in description if stays(line)], "".join(filter(stays, figures.splitlines(True))), missing
 
 
 def assets_text(old, car_id, models, pictures, extra_pictures=()):
@@ -820,6 +872,19 @@ def _self_test():
             assert bring_beside(folder, beside, media, ["icon", "gone"]) == ["media/b.wav", "media/s.png"]
             assert bring_beside(folder, beside, {"revs": "../a.wav"}, ["icon", "mask"]) == ["pictures/icon.pcx", "pictures/mask.pcx"]
             assert os.path.getsize(os.path.join(folder, "media", "p.png")) == 0 and not bring_beside(folder, beside, media, ["icon"])
+    # The texts a car names by keys: those the mod lacks come from beside the Blender file, the others stay.
+    with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as beside:
+        for where, code, text in ((folder, "en", '[box]\nengine = "mine"\n'), (beside, "en", '[box]\nengine = "its"\ndrive = "all"\n'),
+                                  (beside, "pt", '[box]\nengine = "dele"\ndrive = "tra\u00e7\u00e3o \\"4\\""\n')):
+            os.makedirs(os.path.join(where, "lang"), exist_ok=True)
+            with open(os.path.join(where, "lang", code + ".toml"), "w", encoding="utf-8") as f:
+                f.write(text)
+        figures = '[sheet]\nengine = "text:box.engine"\ndrive = "text:box.drive"\npower = 5\n'
+        assert without_missing_texts(folder, ["One", "text:line"], figures) == (
+            ["One"], figures.replace('drive = "text:box.drive"\n', ""), ["line", "box.drive"])
+        assert bring_texts(folder, beside, "text:line\n" + figures) == ["lang/en.toml", "lang/pt.toml"]
+        assert texts_of(folder) == {"en": {"box.engine": "mine", "box.drive": "all"}, "pt": {"box.drive": 'tra\u00e7\u00e3o "4"'}}
+        assert not bring_texts(folder, beside, figures) and without_missing_texts(folder, [], figures) == ([], figures, [])
     assert picture_list("slides", " a.png, b.png,") == ["a.png", "b.png"] and picture_list("pages", None) is None
     for key, count in (("pages", 3), ("slides", MOST_SLIDES + 1)):
         try:
@@ -878,7 +943,7 @@ def _self_test_targets(wheels):
             pass
     assert [asset_id(s) for s in ("kart", "07", "o/kart")] == ["kart", "car_07", "o_kart"]
     assert view_of("View_Driver.001") == "driver" and view_of("view_chase") is None
-    figures = "# more power\n[spec]\nengine_top = 9000 # [rpm]\n\n[flags]\ngets_mud = false\n"
+    figures = "# more power\n[spec]\nengine_top = 9000 # [rpm]\n\n[flags]\ngets_mud = false\n\n[sheet]\npower = 5\n"
     old = '[car]\nname = "X"\n\n' + figures + "\n[model]\nbody = 1\n"
     assert figure_tables(old) == figures and figure_tables("[model]\n") == ""
     text = car_toml(None, 7, "b", None, "h", ["p"] * 8, wheels, {"bonnet_eye": (0, 1.2, 0.4)}, figures=figures)
@@ -1318,12 +1383,15 @@ if bpy:
                     f.write(assets.pcx_bytes(mud.FILE_SIDE, mud.FILE_SIDE, mud.file_rgb([maps.get(i) for i in images])))
             path = os.path.join(folder, "cars", *(stem + ".toml").split("/"))
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            description, figures = str(collection.get("rc2k_description", "")).splitlines(), collection.get("rc2k_figures", "")
+            description, figures = str(collection.get("rc2k_description", "")).splitlines(), str(collection.get("rc2k_figures", ""))
             if os.path.exists(path):
                 # What is written by hand in the file stays: its figures and its description.
                 description = assets.read_toml(path).get("car", {}).get("description") or description
                 with open(path, encoding="utf-8") as f:
                     figures = figure_tables(f.read())
+            if bpy.data.filepath:
+                copied += bring_texts(folder, os.path.dirname(bpy.data.filepath), "\n".join([*description, figures]))
+            description, figures, no_text = without_missing_texts(folder, description, figures)
             with open(path, "w", encoding="utf-8") as f:
                 f.write(car_toml(name if is_new_car(stem) else None, int(collection.get("rc2k_base", 3)),
                                  "%s_body" % car_id, "%s_dent" % car_id if dent else None, "%s_hull" % car_id, used,
@@ -1348,6 +1416,9 @@ if bpy:
             if not_there:
                 self.report({"WARNING"}, "not in the mod's folder nor beside the Blender file, so the car has its base car's in their place: "
                             + ", ".join(not_there))
+            if no_text:
+                self.report({"WARNING"}, "in no lang/ file of the mod nor beside the Blender file, so the car's pages go without "
+                                         "these texts: " + ", ".join(no_text))
             if left_out:
                 self.report({"WARNING"}, "%d of the car's pictures stay clean: the game puts mud on %d, and the muddiest "
                                          "are taken" % (left_out, mud.MAPS))

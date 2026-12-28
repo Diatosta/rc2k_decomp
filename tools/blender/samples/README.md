@@ -23,8 +23,9 @@ Scripting workspace's text editor.
 3. Make your mod (`rc2k --new-mod my_car` in the game's folder) and export into its folder. With nothing selected
    the exporters take the active collection's meshes.
 
-The car's icon, sounds and menu pictures are files of their own, in `pictures/` and `media/` beside the `.blend`. The
-exporter copies those your mod lacks into it. Take the two folders along when you save the file somewhere else:
+The car's icon, sounds, menu pictures and texts are files of their own, in `pictures/`, `media/` and `lang/` (a file for
+each language, written by hand) beside the `.blend`. The
+exporter copies those your mod lacks into it. Take the three folders along when you save the file somewhere else:
 without them the exporter says what is missing, and the car has its base car's.
 
 ## How they are made

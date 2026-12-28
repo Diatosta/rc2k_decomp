@@ -9,6 +9,7 @@ pub mod car_marks;
 pub mod car_media;
 pub mod car_model;
 pub mod car_parts;
+pub mod car_sheet;
 pub mod car_windscreen;
 pub mod cars;
 pub mod checkpoints;

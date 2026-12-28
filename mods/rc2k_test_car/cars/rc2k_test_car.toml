@@ -1,7 +1,7 @@
 [car]
 name = "Box Racer"
 model = 3
-description = ["Drawn from boxes in one afternoon,", "it cuts the air like a garden shed.", "It has never won a rally, nor been", "asked to enter one. Each wheel has", "twelve corners, so no ride is dull.", "The crews praise its flat glass and", "the boot, which is full of boxes."]
+description = ["text:box.line_1", "text:box.line_2", "text:box.line_3", "text:box.line_4", "text:box.line_5", "text:box.line_6", "text:box.line_7"]
 icon = "box_icon"
 icon_mask = "box_icon_mask"
 
@@ -48,3 +48,30 @@ brake_middle = [0.0, 0.76, -1.82]
 tail = [0.667, 0.76, -1.82]
 reverse = [0.4, 0.675, -1.82]
 fog = [0.4, 0.76, -1.82]
+
+[sheet]
+capacity = 1078
+engine = "text:box.engine"
+power = 150
+power_rpm = 6500
+torque = 160
+torque_rpm = 4500
+bore = 70
+stroke = 70
+compression = "text:box.compression"
+transmission = "text:box.transmission"
+drive = "text:box.drive"
+steering = "text:box.steering"
+front_brake_size = 280
+front_brakes = "text:box.front_brakes"
+rear_brake_size = 240
+rear_brakes = "text:box.rear_brakes"
+front_suspension = "text:box.front_suspension"
+rear_suspension = "text:box.rear_suspension"
+length = 4200
+width = 1820
+height = 1390
+wheelbase = 2600
+front_track = 1600
+rear_track = 1600
+weight = 980
