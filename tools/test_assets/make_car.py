@@ -36,6 +36,11 @@ OFF, OFF_TWICE = 0.006, 0.012
 GAME_CRACKS = 1826
 # A dark stripe of the picture "tyre", as a cell of it.
 BLACK = (20, 20, 28, 28)
+# The picture "paint" (`skin_place`): pixels to a metre of the sides and the top, and of the two ends; the rows where
+# the sides, the underside's strip, the top and the ends begin, and the columns.
+SKIN_SCALE, END_SCALE = 56, 47
+SIDE_TOP, SIDE_FOOT, ROOF_TOP, END_TOP = 2, 78, 84, 186
+SKIN_LEFT, REAR_LEFT = 8, 130
 # How much of the sky the paint reflects: as the game's own cars' does.
 PAINT_SHINE = 3
 # The wipers' length, and how much higher the free end lies than the one they turn on.
@@ -43,7 +48,7 @@ WIPER_LENGTH, WIPER_RISE = 0.32, 0.02
 
 MOD_TOML = """id = "rc2k_test_car"
 name = "Test car"
-version = "1.2.0"
+version = "1.3.0"
 author = "rc2k"
 description = "A made-up boxy car with a model of its own (Blender script tools/test_assets/make_car.py): try it in the car choice."
 game = ">= 0.1"
@@ -120,6 +125,10 @@ Faces are lit as Blender shades them: the tyres are Shade Smooth with sharp edge
 The material "paint" has the custom property rc2k_shine, 3: how much of the sky it reflects (0 when it is not
 set, 5 for the windows). Another, rc2k_shade, darkens faces (1 the darkest, 255 hardly; the interior has 112 when it
 is not set).
+MUD: the pictures "paint", "tyre" and "marks" have a mud map each ("mud paint", ...; white gathers the most, black
+none), made with the panel Mud of the add-on (the 3D view's sidebar, N, the tab Rally). Its slider shows the
+car clean to filthy, "Paint mud" paints the maps on the car, "Make again" makes them by the car's shape.
+The panel Camera views above it looks through the game's four cameras.
 The cracks' material has the custom property rc2k_game_picture: in the game they are the game's own
 picture of broken glass (its lower half: keep the UVs there), and the image here only shows them
 in Blender.
@@ -148,6 +157,15 @@ def load_exporter():
     return module
 
 
+def make_mud():
+    """The car's mud maps, as the add-on's button makes them; the file shows the car clean."""
+    import rc2k_panel
+    rc2k_panel.mud.register()
+    rc2k_panel.register()
+    bpy.ops.rc2k.make_mud()
+    bpy.context.scene.rc2k_mud_shown = rc2k_panel.mud.CLEAN
+
+
 def run_script(name, folder):
     """Runs one of the test asset scripts beside this one on the mod's folder."""
     saved = sys.argv
@@ -171,9 +189,28 @@ def picture(name, colour_at):
     return image
 
 
+def skin_place(point, facing):
+    """The place on the picture "paint", in pixels, of a point of a face that looks towards `facing`: the car seen from
+    its side (both sides alike), below that from above, and below that its front and its rear. So every place of the
+    car's skin, but for its two sides, has its own on the picture, and mud gathers where it should."""
+    x, y, z = point
+    along, across = SKIN_LEFT + (y + 2.15) * SKIN_SCALE, x + 0.87
+    if abs(facing.x) >= max(abs(facing.y), abs(facing.z)):
+        return along, SIDE_TOP + (1.36 - z) * SKIN_SCALE
+    if abs(facing.z) >= abs(facing.y):
+        # The underside is a strip along the foot of the side.
+        return along, ROOF_TOP + across * SKIN_SCALE if facing.z > 0 else SIDE_FOOT + across
+    return (SKIN_LEFT if facing.y < 0 else REAR_LEFT) + across * END_SCALE, END_TOP + (1.36 - z) * END_SCALE
+
+
 def paint(x, y):
-    """Bright orange with a white stripe along the middle of the picture."""
-    return (1.0, 1.0, 1.0) if 112 <= y < 144 else (0.95, 0.35, 0.05)
+    """Bright orange with white stripes: along the sides, over the roof and the bonnet, and round the ends."""
+    white, orange = (1.0, 1.0, 1.0), (0.95, 0.35, 0.05)
+    if y < SIDE_FOOT + 3:
+        return white if 0.6 < 1.36 - (y - SIDE_TOP) / SKIN_SCALE < 0.7 else orange
+    if y < END_TOP - 2:
+        return white if 0.1 < abs((y - ROOF_TOP) / SKIN_SCALE - 0.87) < 0.3 else orange
+    return white if 0.6 < 1.36 - (y - END_TOP) / END_SCALE < 0.7 else orange
 
 
 def tyre(x, y):
@@ -231,6 +268,15 @@ def build(name, fill, mat, collection):
     obj = bpy.data.objects.new(name, mesh)
     collection.objects.link(obj)
     return obj
+
+
+def lay_skin(obj):
+    """The places of a painted part on the picture "paint" (`skin_place`)."""
+    layer = obj.data.uv_layers.new(name="UVMap")
+    for poly in obj.data.polygons:
+        for loop in poly.loop_indices:
+            u, v = skin_place(obj.data.vertices[obj.data.loops[loop].vertex_index].co, poly.normal)
+            layer.data[loop].uv = (u / SIDE, 1.0 - v / SIDE)
 
 
 def unwrap(obj):
@@ -541,7 +587,10 @@ def main():
     objects = {}
     for name, mat, fill in parts:
         obj = build(name, fill, mat, collection)
-        unwrap(obj)
+        if mat is skin:
+            lay_skin(obj)
+        else:
+            unwrap(obj)
         objects[name] = obj
     changing_parts(collection, objects["body"], marks, rims, cracks)
     rain_and_exhaust(collection, rubber)
@@ -570,6 +619,7 @@ def main():
     # One look of each thing in sight, as the add-on's importer leaves them.
     for obj in collection.all_objects:
         obj.hide_set(obj.name.startswith(("lit_", "crack_", "number_below_10", "inside_wiper")) or obj.name.endswith("_fast"))
+    make_mud()
     text = sample_blend.readme("README", README)
     sample_blend.show(text, (0.0, 0.0, 0.6), 7.5, objects["body"], "COLLECTION")
     os.makedirs(os.path.dirname(blend), exist_ok=True)

@@ -917,6 +917,12 @@ fn car_media_problem(
                 let bytes = read_of(read, Some(most + 1))?;
                 check_sound(*slot, &bytes[..bytes.len().min(0x1000)], bytes.len() as u64)
                     .map_err(|why| fail(format!("{path}: {why}")))?;
+            } else if *slot == Slot::Mud {
+                // Read as the race reads it: a file it cannot would end the race.
+                let bytes = read_of(read, None)?;
+                crate::gfx::big_picture::decode(&bytes)
+                    .and_then(|picture| crate::race::mud::strength_maps(&picture))
+                    .map_err(|why| fail(format!("{path}: {}", why.0)))?;
             } else {
                 let head = read_of(read, Some(0x80))?;
                 let size = if key.ends_with(".png") {
@@ -1161,6 +1167,37 @@ mod tests {
             .err()
             .unwrap();
         assert!(why.contains("the mod has no file media/revs.wav"), "{why}");
+    }
+
+    #[test]
+    fn a_cars_mud_picture_is_read_when_the_mod_is() {
+        let car = "[car]\nname = \"Box\"\nmodel = 3\n[pictures]\nmud = \"media/mud.png\"\n";
+        let list = files(&["cars/box.toml", "media/mud.png"]);
+        let found = Found {
+            folder: "night",
+            archive: false,
+            manifest: Ok(MANIFEST),
+            files: &list,
+        };
+        let with = |picture: Vec<u8>| {
+            assess(&found, 0, &mut |path, _| {
+                Ok(if path.ends_with(".toml") {
+                    car.as_bytes().to_vec()
+                } else {
+                    picture.clone()
+                })
+            })
+        };
+        let grey = |side: usize| {
+            crate::gfx::png_write::encode_rgb(side as u32, side as u32, &vec![90; side * side * 3])
+                .unwrap()
+        };
+        assert_eq!(with(grey(256)).unwrap().new_cars.len(), 1);
+        let why = with(grey(128)).err().unwrap();
+        assert!(
+            why.contains("cars/box.toml: pictures.mud: media/mud.png") && why.contains("256 x 256"),
+            "{why}"
+        );
     }
 
     const WITH_PROGRAM: &str = "id = \"night\"\nname = \"Night\"\nversion = \"1.0.0\"\nauthor = \"A\"\n\

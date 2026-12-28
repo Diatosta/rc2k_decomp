@@ -81,6 +81,8 @@ OVER_ATTRIBUTE = "rc2k_over"
 GAME_PICTURE = "rc2k_game_picture"
 # The material of a car's faces whose picture is not in the car's folder, for its properties.
 NO_PICTURE = "rc2k no picture"
+# The node of a material that shows mud over its picture (`rc2k_mud`), the picture going in at its first socket.
+MUD_NODE = "rc2k mud"
 # The material properties of a car's faces: how much they reflect the sky, and how dark they are drawn.
 SHINE, SHADE = "rc2k_shine", "rc2k_shade"
 # How close a face's normal must stay to its file's to keep the file's (the cosine of about 0.08 degrees).
@@ -1136,11 +1138,14 @@ if bpy:
     from bpy_extras.io_utils import ExportHelper, ImportHelper
 
     def material_image(material):
+        """The picture a material's faces are drawn with: the image that feeds its Base Color (through the mud shown over
+        it, if any), else its first image."""
         if not material or not material.node_tree or (bpy.app.version < (5, 0, 0) and not material.use_nodes):
             return None
-        nodes = [n for n in material.node_tree.nodes if n.type == "TEX_IMAGE" and n.image]
+        nodes = [n for n in material.node_tree.nodes
+                 if n.type == "TEX_IMAGE" and n.image and not n.name.startswith(MUD_NODE)]
         for node in nodes:
-            if any(l.to_socket.name == "Base Color" for l in node.outputs[0].links):
+            if any(l.to_socket.name == "Base Color" or l.to_node.name == MUD_NODE for l in node.outputs[0].links):
                 return node.image
         return nodes[0].image if nodes else None
 
@@ -1302,6 +1307,19 @@ if bpy:
         image.alpha_mode = "STRAIGHT"
         image.pack()
         return image
+
+    def picture_rgb(path):
+        """A picture file's width, height and pixels (RGB bytes, the top row first), as the file has them."""
+        if path.lower().endswith(".pcx"):
+            with open(path, "rb") as f:
+                return read_pcx(f.read())
+        image = bpy.data.images.load(path)
+        try:
+            (width, height), pixels = image.size, image.pixels[:]
+            rows = [pixels[y * width * 4:(y + 1) * width * 4] for y in reversed(range(height))]
+            return width, height, bytes(int(c * 255 + 0.5) for row in rows for k in range(0, len(row), 4) for c in row[k:k + 3])
+        finally:
+            bpy.data.images.remove(image)
 
     def picture_material(image, name=None):
         """The material of a picture: its Image Texture feeding Base Color (reused when it is there)."""

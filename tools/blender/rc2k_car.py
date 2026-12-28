@@ -30,6 +30,8 @@ come out. A mesh named rain_windscreen, four corners, is no part of the car: it 
 the windscreen, and the plane the inside wipers turn in. A car without them has its base car's.
 A camera (or an empty) named view_driver, view_interior, view_bonnet or view_bumper is where that view's eye is (the
 game's views all look straight ahead, whatever the camera's turn); a view with none is the base car's.
+Where the player's car gathers mud is a map of each of its pictures (`rc2k_mud`): those made or painted in the sidebar's
+panel (`rc2k_panel`), else made on export by the car's shape; a car whose collection has `rc2k_no_mud` stays clean.
 The four wheels are needed. A wheel's mesh is centred on its axle; the axles' places are measured from the wheels.
 A shape key named `dent` on any mesh makes the dented twin: the car as it is crumpled (same points and faces).
 Faces are lit as Blender shades them: Shade Smooth, sharp edges and custom normals make a surface round. A material's
@@ -65,14 +67,16 @@ if __package__:
     # Installed as part of the Blender extension: the asset pack's module is the package's.
     from . import rc2k_assets as assets  # noqa: E402
     from . import rc2k_looks as looks  # noqa: E402
+    from . import rc2k_mud as mud  # noqa: E402
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, HERE)
     try:
         import rc2k_assets as assets  # noqa: E402
         import rc2k_looks as looks  # noqa: E402
+        import rc2k_mud as mud  # noqa: E402
     except ImportError as why:
-        raise ImportError("rc2k_car.py needs rc2k_assets.py and rc2k_looks.py beside it") from why
+        raise ImportError("rc2k_car.py needs rc2k_assets.py, rc2k_looks.py and rc2k_mud.py beside it") from why
 
 ROLES = [
     "body", "interior", "windows", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "front_bumper", "bonnet",
@@ -199,7 +203,7 @@ def box_hull(low, high):
 
 
 SOUND_KEYS = ("revs", "throttle", "announcer")
-PICTURE_KEYS = ("service", "pages", "results")
+PICTURE_KEYS = ("service", "pages", "results", "mud")
 # The views whose eye a car's model may give, as the file names them (`driver_eye`), each a camera `view_driver`.
 VIEWS = ("driver", "interior", "bonnet", "bumper")
 VIEW_NAME = "view_"
@@ -277,8 +281,8 @@ def figure_tables(text):
 def car_toml(name, base, body, dented, hull, pictures, wheels, eyes, icon=None, icon_mask=None, media=None,
              lights=None, description=(), figures="", exhaust=None, windscreen=None):
     """The car's file; `name` None for a change to a car that is there, which keeps its name; `eyes` the views' keys
-    to their places, `media` maps the names `revs`, `throttle`, `announcer`, `service`, `pages` (a list of 4)
-    and `results` to the mod's files, `lights` the lights' names to their places, `exhaust` is the exhaust's place and
+    to their places, `media` maps the names `revs`, `throttle`, `announcer`, `service`, `pages` (a list of 4),
+    `results` and `mud` to the mod's files, `lights` the lights' names to their places, `exhaust` is the exhaust's place and
     `windscreen` the corners `top` and `bottom`; `description` the lines of the car's
     description, `figures` the text of its `[spec]` and `[flags]`."""
     media = media or {}
@@ -374,6 +378,29 @@ def role_name(group):
     """The mesh name of a part by its group: the role, or `group_<n>` for a group the roles do not name (the
     exporter puts such a mesh in the body)."""
     return ROLES[group] if group < len(ROLES) else "group_%d" % group
+
+
+def scoop_faces(model, roles, windscreen):
+    """The faces of a game car's wipers that are no wiper: eight of the cars have their roof's scoop in the left
+    wiper's group. A wiper lies low on the windscreen, so a piece (faces that share points) that reaches behind its
+    top edge is something else."""
+    wipers = [n for n, f in enumerate(model["faces"])
+              if roles.get(group_of(f["word"])) in ("wiper_right", "wiper_left") and look_of(f)[0] == 0]
+    piece = {}
+
+    def root(point):
+        while piece.setdefault(point, point) != point:
+            point = piece[point]
+        return point
+
+    for n in wipers:
+        first, *others = (c[0] for c in model["faces"][n]["corners"])
+        for other in others:
+            piece[root(other)] = root(first)
+    # A car file's x is towards the back.
+    edge = -windscreen["top"][2] if windscreen else math.inf
+    behind = {root(p) for p in piece if model["points"][p][0] > edge}
+    return {n for n in wipers if root(model["faces"][n]["corners"][0][0]) in behind}
 
 
 def usual_levels(group, variant):
@@ -543,16 +570,18 @@ def game_car_roles(row):
     return roles
 
 
-def game_car_model(model, roles, first_picture):
+def game_car_model(model, roles, first_picture, outside=()):
     """A game car's body (or dented twin) as a mod car's: each face's group made its role's, a face of a look the
     game never shows left out, and the points no face uses too (the same for the body and its twin, whose faces are
-    looks of the same things)."""
-    faces = [f for f in model["faces"] if len(f["corners"]) >= 3 and (look_of(f)[0] == 0 or looks.is_look(*look_of(f)))]
+    looks of the same things). The faces numbered in `outside` are of that part, whatever their group."""
+    kept = [n for n, f in enumerate(model["faces"])
+            if len(f["corners"]) >= 3 and (look_of(f)[0] == 0 or looks.is_look(*look_of(f)))]
+    faces = [model["faces"][n] for n in kept]
     used = sorted({c[0] for f in faces for c in f["corners"]})
     number = {old: new for new, old in enumerate(used)}
     out = []
-    for f in faces:
-        group = ROLES.index(roles.get(group_of(f["word"]), "body"))
+    for n, f in zip(kept, faces):
+        group = ROLES.index("outside" if n in outside else roles.get(group_of(f["word"]), "body"))
         picture = place_of(f["word"])
         place = picture - first_picture if first_picture <= picture < first_picture + GAME_PICTURES else picture
         out.append(dict(f, corners=[(number[p], u, v) for p, u, v in f["corners"]],
@@ -723,6 +752,7 @@ def _self_test():
     face = assets.read_ro3(data)["faces"][0]
     assert look_of(face) == (6, 4) and place_of(face["word"]) == 3 and group_of(face["word"]) == 5 and face["flags"] == 1
     looks.self_test()
+    mud.self_test()
     assets_test = getattr(assets, "tomllib", None)
     here = os.path.join(HERE, "..", "..", "mods", "rc2k_test_car")
     if assets_test is not None and os.path.isdir(here):
@@ -982,6 +1012,57 @@ if bpy:
                 eyes[key] = [float(v) for v in collection["rc2k_" + key]]
         return eyes
 
+    def car_pieces(objects):
+        """What the car's meshes are, in the order the parts are read back in (`car_parts`): ((part, variant, look,
+        name), mesh, the thing it is a look of or None), a panel once for each of its looks; and the hull's mesh."""
+        pieces, hull = [], None
+        for obj in objects:
+            found = looks.looks_of(obj.name)
+            if found:
+                thing, shown = found
+                part = ROLES.index(looks.part_of(thing, obj.get("rc2k_part"), ROLES))
+                pieces += [((part, thing.variant, look, obj.name), obj, thing) for look in shown]
+            elif role_of(obj.name) == "hull":
+                hull = obj
+            else:
+                pieces.append(((ROLES.index(role_of(obj.name)), 0, 0, obj.name), obj, None))
+        return sorted(pieces, key=lambda p: p[0]), hull
+
+    def worn_images(obj):
+        """The names of the pictures of the car a mesh's faces wear, in the order of its materials."""
+        used = {poly.material_index for poly in obj.data.polygons}
+        for n, slot in enumerate(obj.material_slots):
+            if n in used and slot.material and assets.GAME_PICTURE not in slot.material:
+                image = assets.material_image(slot.material)
+                if image:
+                    yield image.name
+
+    def automatic_mud(pieces, depsgraph):
+        """The mud maps of a car nobody painted, by its pictures' names (`mud.automatic`). The car's meshes must be in
+        sight (`in_sight`)."""
+        faces, spans = [], {}
+        for (group, variant, look, _), obj, thing in pieces:
+            if variant == looks.CRACKS:
+                continue
+            part, images = ROLES[group], []
+            points, parts_faces = mesh_faces(obj, depsgraph, group, images, 0.0, thing, look)
+            points = [assets.car_file_to_blender(p) for p in points]
+            for face in parts_faces:
+                at = [points[c[0]] for c in face["corners"]]
+                if part in WHEELS:
+                    spans.setdefault(part, []).extend(at)
+                if face["place"] is not None and face["place"] < len(images):
+                    normal = assets.car_file_to_blender(normal_of_file(face["normal"]))
+                    faces.append((images[face["place"]], part, normal,
+                                  [(p, u, v) for p, (_, u, v) in zip(at, face["corners"])]))
+        middles, radius = [], 0.3
+        for at in spans.values():
+            low, high = ([pick(p[k] for p in at) for k in range(3)] for pick in (min, max))
+            middles.append(tuple((a + b) / 2 for a, b in zip(low, high)))
+            radius = (high[2] - low[2]) / 2
+        tail = max((p[1] for _, _, _, corners in faces for p, _, _ in corners), default=0.0)
+        return mud.automatic(mud.Shape(middles, radius, tail), faces)
+
     class ExportCar(bpy.types.Operator, ExportHelper):
         bl_idname = "export_scene.rc2k_car"
         bl_label = "Rally Championship car"
@@ -1045,22 +1126,13 @@ if bpy:
             car_id = asset_id(stem)
             objects = [o for o in objects if not is_rain_windscreen(o)]
             depsgraph = context.evaluated_depsgraph_get()
-            images, body_parts, dent_parts, wheel_bounds, hull_obj = [], [], [], {}, None
+            collection = car_collection(context, objects)
+            pieces, hull_obj = car_pieces(objects)
+            maps, images, left_out = self.mud_maps(collection, pieces, depsgraph)
+            body_parts, dent_parts, wheel_bounds = [], [], {}
             low, high = [math.inf] * 3, [-math.inf] * 3
             has_dent = any(o.data.shape_keys and "dent" in o.data.shape_keys.key_blocks for o in objects)
-            pieces = []
-            for obj in objects:
-                found = looks.looks_of(obj.name)
-                if found:
-                    thing, shown = found
-                    part = ROLES.index(looks.part_of(thing, obj.get("rc2k_part"), ROLES))
-                    pieces += [((part, thing.variant, look, obj.name), obj, thing) for look in shown]
-                elif role_of(obj.name) == "hull":
-                    hull_obj = obj
-                else:
-                    pieces.append(((ROLES.index(role_of(obj.name)), 0, 0, obj.name), obj, None))
-            # The order the parts are read back in (`car_parts`).
-            for (group, _, look, _), obj, thing in sorted(pieces, key=lambda p: p[0]):
+            for (group, _, look, _), obj, thing in pieces:
                 body_parts.append(mesh_faces(obj, depsgraph, group, images, 0.0 if has_dent else None, thing, look))
                 if has_dent:
                     dent_parts.append(mesh_faces(obj, depsgraph, group, images, 1.0, thing, look))
@@ -1099,7 +1171,6 @@ if bpy:
                 raise ValueError("a hull point is lower than %.2f m: the game takes the lowest points for the wheels' "
                                  "contacts and adds them itself, so keep the hull above that" % HULL_FLOOR)
             hull = car_ro3(hp, hf)
-            collection = car_collection(context, objects)
             lights = light_places(collection.all_objects)
             exhaust, windscreen = exhaust_place(collection.all_objects), windscreen_of(collection.all_objects)
             name = str(collection.get("rc2k_name", car_id))[:MOST_NAME]
@@ -1130,6 +1201,12 @@ if bpy:
                 for file in (value if isinstance(value, list) else [value]):
                     if file and not os.path.exists(os.path.join(folder, file)):
                         raise ValueError("the %s file %s is not in the mod's folder" % (key, file))
+            if maps:
+                media["mud"] = "media/%s_mud.pcx" % car_id
+                path = os.path.join(folder, media["mud"])
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as f:
+                    f.write(assets.pcx_bytes(mud.FILE_SIDE, mud.FILE_SIDE, mud.file_rgb([maps.get(i) for i in images])))
             icon, icon_mask = collection.get("rc2k_icon"), collection.get("rc2k_icon_mask")
             path = os.path.join(folder, "cars", *(stem + ".toml").split("/"))
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1153,6 +1230,22 @@ if bpy:
                 with open(manifest, "w") as f:
                     f.write('id = "%s"\nname = "%s"\nversion = "1.0.0"\nauthor = "unknown"\n' % (mod_id, name))
             self.report({"INFO"}, "cars/%s.toml written in %s" % (stem, folder))
+            if left_out:
+                self.report({"WARNING"}, "%d of the car's pictures stay clean: the game puts mud on %d, and the muddiest "
+                                         "are taken" % (left_out, mud.MAPS))
+
+        @staticmethod
+        def mud_maps(collection, pieces, depsgraph):
+            """The car's mud maps by the names of its pictures (the painted ones, or automatic ones when none was made; none
+            for a car that gathers no mud), the pictures the file must have first (the game puts mud on a car's first
+            four), and how many muddy ones have no place among them."""
+            if collection.get(mud.NO_MUD):
+                return {}, [], 0
+            objects = list(dict.fromkeys(obj for _, obj, _ in pieces))
+            maps = mud.maps_of(objects) or automatic_mud(pieces, depsgraph)
+            order = list(dict.fromkeys(name for obj in objects for name in worn_images(obj)))
+            first, left_out = mud.chosen(order, maps)
+            return {name: maps[name] for name in first}, first, left_out
 
     # ---- import ----
 
@@ -1177,6 +1270,20 @@ if bpy:
         mesh.normals_split_custom_set(
             [assets.car_file_to_blender(normal_of_file(n)) if n else (0.0, 0.0, 0.0)
              for f in faces for n in assets.mirrored_corners(f["corner_normals"])])
+
+    def view_camera(name, eye):
+        """A camera that sees as the game does from `eye` (to the right, up, ahead)."""
+        x, y, z = eye
+        camera = bpy.data.cameras.new(name)
+        # As the game draws a view, 640 x 480 with the picture's middle 384 pixels away; what is nearer than the clip
+        # it leaves out.
+        camera.sensor_fit, camera.angle_y, camera.clip_start = "VERTICAL", 2 * math.atan(240 / 384), 0.4
+        camera.display_size = 0.15
+        obj = bpy.data.objects.new(name, camera)
+        obj.location = (-x, -z, y)
+        # Straight ahead: towards -Y, upright.
+        obj.rotation_euler = (math.pi / 2, 0.0, math.pi)
+        return obj
 
     def build_car(context, car_id, props, body, dent, hull, face_image, lights, eyes, exhaust=None,
                   windscreen=None, drop_low_hull=False):
@@ -1287,18 +1394,21 @@ if bpy:
             obj.display_type = "WIRE"
             collection.objects.link(obj)
         for view, (x, y, z) in eyes.items():
-            camera = bpy.data.cameras.new(VIEW_NAME + view)
-            # As the game draws a view, 640 x 480 with the picture's middle 384 pixels away; what is nearer than the
-            # clip it leaves out.
-            camera.sensor_fit, camera.angle_y, camera.clip_start = "VERTICAL", 2 * math.atan(240 / 384), 0.4
-            camera.display_size = 0.15
-            obj = bpy.data.objects.new(VIEW_NAME + view, camera)
-            obj.location = (-x, -z, y)
-            # Straight ahead: towards -Y, upright.
-            obj.rotation_euler = (math.pi / 2, 0.0, math.pi)
+            obj = view_camera(VIEW_NAME + view, (x, y, z))
             place_of_object(obj.name).objects.link(obj)
         assets.make_active(context, collection)
         return collection
+
+    def wear_mud(collection, maps, images):
+        """Gives an imported car's pictures `images` (None: not worn by a face) their mud `maps`; without maps the car
+        is marked as one that gathers none."""
+        named = {}
+        for image, strengths in zip(images, maps or ()):
+            if image:
+                named.setdefault(image.name, strengths)
+        if not maps:
+            collection[mud.NO_MUD] = True
+        mud.give_maps(collection.all_objects, named)
 
     def import_mod_car(context, path):
         """A mod's car (`cars/<id>.toml`), or the model it gives another car, with its models and pictures."""
@@ -1339,8 +1449,16 @@ if bpy:
             return images[name]
 
         lights = {k: tuple(v) for k, v in model.get("lights", {}).items() if k in looks.LIGHTS}
-        return build_car(context, car_id, props, body, dent, hull, face_image, lights, car_eyes(car),
-                         model.get("exhaust"), model.get("windscreen"))
+        collection = build_car(context, car_id, props, body, dent, hull, face_image, lights, car_eyes(car),
+                               model.get("exhaust"), model.get("windscreen"))
+        maps = None
+        if "mud" in car.get("pictures", {}):
+            file = assets.find_path(folder, car["pictures"]["mud"])
+            if file is None:
+                raise ValueError("the mud picture %s is not in %s" % (car["pictures"]["mud"], folder))
+            maps = mud.file_maps(*assets.picture_rgb(file))
+        wear_mud(collection, maps, [images.get(name) for name in pictures[:mud.MAPS]])
+        return collection
 
     def import_game_car(context, game, number, car_id):
         """The game's car `number` from the game's files, laid out as a mod car to start from."""
@@ -1360,8 +1478,10 @@ if bpy:
                 return assets.read_ro3(f.read())
 
         roles = game_car_roles(row)
-        body = game_car_model(read(kinds[0]), roles, first)
-        dent = game_car_model(read(kinds[1]), roles, first) if kinds[1] != kinds[0] else None
+        whole = read(kinds[0])
+        scoop = scoop_faces(whole, roles, game_car_windscreen(number))
+        body = game_car_model(whole, roles, first, scoop)
+        dent = game_car_model(read(kinds[1]), roles, first, scoop) if kinds[1] != kinds[0] else None
         if dent and len(dent["points"]) != len(body["points"]):
             dent = None
         cache = {}
@@ -1379,9 +1499,16 @@ if bpy:
         if lights_file:
             with open(lights_file, "rb") as f:
                 lights = looks.game_lights(f.read(), number, assets.UNIT)
-        return build_car(context, car_id, game_car_properties(number), body, dent, read(kinds[2]), face_image,
-                         lights, game_car_eyes(number, row), game_car_exhaust(number), game_car_windscreen(number),
-                         drop_low_hull=True)
+        collection = build_car(context, car_id, game_car_properties(number), body, dent, read(kinds[2]), face_image,
+                               lights, game_car_eyes(number, row), game_car_exhaust(number), game_car_windscreen(number),
+                               drop_low_hull=True)
+        file = assets.find_path(files, "b/mudfile.%03d" % mud.GAME_FILES[number]) if number in mud.GAME_FILES else None
+        maps = None
+        if file:
+            with open(file, "rb") as f:
+                maps = mud.game_maps(f.read())
+        wear_mud(collection, maps, [cache.get(first + k) for k in range(mud.MAPS)])
+        return collection
 
     class ImportCar(bpy.types.Operator, ImportHelper):
         """A mod's car (cars/<id>.toml): its parts, wheels, hull, dent and pictures, as the exporter wants them"""
