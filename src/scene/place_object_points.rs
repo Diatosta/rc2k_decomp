@@ -4,7 +4,7 @@
 //! The object (the car state's `object_number`) has `point_counts[n]` points and then
 //! `normal_counts[n]` normals, numbered from `first_point[n]`, twelve bytes each in the
 //! course's `object_points` table: a point three whole numbers, a normal three floats. Each
-//! gets the point record 0x1000 + (number & 0xFFF) (its +0 = the number). A point goes through
+//! gets the point record `point_records::of_object_point` (its +0 = the number). A point goes through
 //! the object matrix (`made_object_matrix`; the same arithmetic as `scene::rotate_point`) and
 //! onto the screen as `scene::project_point` does it (not if it is nearer than 4096). With the
 //! object's `move_by` not 0 the point is first moved towards the one that many bytes further on

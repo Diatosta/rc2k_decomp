@@ -1,10 +1,10 @@
-//! The scene's point records (0x40000 bytes, taken by `scene::allocate_point_records`), counted on
-//! the list, given back by `give_back`. 0x2000 records of eight dwords: the point's number, (after
+//! The scene's point records (`BYTES`, taken by `scene::allocate_point_records`), counted on
+//! the list, given back by `give_back`. `COUNT` records of eight dwords: the point's number, (after
 //! three unused dwords) the x on the screen, the point in the view (three floats, the depth last),
-//! the y on the screen. A scene point n has record n & 0xFFF, an object's point or normal n record
-//! 0x1000 + (n & 0xFFF).
+//! the y on the screen. First the scene's points' records, then those of the points and normals of the
+//! object being drawn (`rc2k_core::scene::projection::{scene_record, object_record}`).
 //!
-//! A record is named by its number + 1 (1 .. 0x2000), in the polygon entries' record field. The two
+//! A record is named by its number + 1 (1 .. `COUNT`), in the polygon entries' record field. The two
 //! other kinds of record the entries name follow: the four quad vertices
 //! (`PolygonWork::quads`, the view's own, `of_quad`) and the clipper's pool (the part's
 //! `PolygonWork::record_pool`, `of_pool`; `polygon_next_record` holds the next one's number).
@@ -12,12 +12,14 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::scene::polygon_work_store::QuadSlot;
-use rc2k_core::scene::projection::UNMADE_RECORD;
+use rc2k_core::scene::projection::{
+    OBJECT_RECORDS, SCENE_RECORDS, UNMADE_RECORD, object_record, scene_record,
+};
 
 /// The records.
-pub const COUNT: u32 = 0x2000;
+pub const COUNT: u32 = SCENE_RECORDS + OBJECT_RECORDS;
 /// The block's bytes, as counted.
-pub const BYTES: u32 = 0x4_0000;
+pub const BYTES: u32 = COUNT * size_of::<Record>() as u32;
 /// `point_records` while the records are taken.
 pub const HELD: u32 = 1;
 
@@ -78,7 +80,7 @@ pub fn put_written(
 
 /// The records `part` has written (since the last time) set back to 0 and forgotten: a piece
 /// drawn aside starts from records all 0 each time (`scene::workers::draw_aside`) without clearing
-/// all 0x2000.
+/// them all.
 pub fn clear_written(part: &crate::scene::scratch_store::PartScratch) {
     each_written(part, |k| part.records[k].iter().for_each(|c| c.set(0)));
     for bits in &part.records_written {
@@ -86,11 +88,11 @@ pub fn clear_written(part: &crate::scene::scratch_store::PartScratch) {
     }
 }
 
-/// The scene points' records of `part` (the first 0x1000) marked as holding no point, as a
+/// The scene points' records of `part` (the first `SCENE_RECORDS`) marked as holding no point, as a
 /// view's start leaves them (`race::clear_point_records`): a scratch whose records were set
 /// back to 0 would otherwise pass for holding scene point 0. Not counted as written.
 pub fn mark_scene_records_unmade(part: &crate::scene::scratch_store::PartScratch) {
-    for record in &part.records[..0x1000] {
+    for record in &part.records[..SCENE_RECORDS as usize] {
         record[0].set(UNMADE_RECORD);
     }
 }
@@ -157,14 +159,14 @@ pub fn at_offset(offset: u32) -> u32 {
     (offset >> 5) + 1
 }
 
-/// The record of scene point `n` (`n & 0xFFF`).
+/// The record of scene point `n`.
 pub fn of_scene_point(n: u32) -> u32 {
-    (n & 0xFFF) + 1
+    scene_record(n) + 1
 }
 
-/// The record of an object's point or normal `n` (`0x1000 + (n & 0xFFF)`).
+/// The record of an object's point or normal `n`.
 pub fn of_object_point(n: u32) -> u32 {
-    (n & 0xFFF) + 0x1001
+    object_record(n) + 1
 }
 
 /// The quad vertices' first record.

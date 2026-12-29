@@ -15,6 +15,23 @@ fn offsets() {
     assert_eq!(record_offset(0x8000_0000, 6, 8), Err(TooHigh::Object));
 }
 
+/// A model of as many points and normals as one may have (4096 of each, numbered in one run, wherever
+/// among the objects' it begins): each has a record of its own, and none is a scene point's.
+#[test]
+fn a_model_of_the_most_points_and_normals_has_a_record_for_each() {
+    for first in [0, 1, 0xFFF, 0x1_2345] {
+        let mut places: Vec<u32> = (first..first + 2 * 4096).map(object_record).collect();
+        places.sort_unstable();
+        assert!(
+            places
+                .iter()
+                .copied()
+                .eq(SCENE_RECORDS..SCENE_RECORDS + OBJECT_RECORDS)
+        );
+    }
+    assert!((0..0x3000).all(|n| scene_record(n) < SCENE_RECORDS));
+}
+
 #[test]
 fn records() {
     let s = Screen {

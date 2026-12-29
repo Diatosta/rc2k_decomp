@@ -37,7 +37,7 @@ impl Reading {
     }
 }
 
-/// The objects' point records (`scene::point_records`, 0x1000 + (n & 0xFFF) for a point or
+/// The objects' point records (`scene::point_records::of_object_point`, for a point or
 /// normal number `n`; its place, three words), the drawing part's.
 pub struct PointRecords<'a> {
     part: &'a crate::scene::scratch_store::PartScratch,

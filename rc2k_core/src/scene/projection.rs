@@ -1,7 +1,7 @@
 //! A point's place in the view and on the screen. Records are 0x20 bytes: the point's
 //! number, the x on the screen, the point in the view (three floats), the y on
-//! the screen; point n of the scene has record n & 0xFFF, point -n of an object record
-//! 0x1000 + (n & 0xFFF). Intermediates are `f64`, rounded to `f32` where stored (as in
+//! the screen; point n of the scene has record `scene_record`, point -n of an object record
+//! `object_record`. Intermediates are `f64`, rounded to `f32` where stored (as in
 //! `math::geometry`). Also an object's points and normals.
 
 /// The point word of a vertex that is neither a scene point nor an object's own (made by the
@@ -14,6 +14,22 @@ pub const UNMADE_RECORD: u32 = u32::MAX;
 pub const NEAR: f32 = 4096.0;
 /// What a lowered record's depth loses.
 pub const LOWERED_BY: f32 = 262144.0;
+
+/// The scene's point records: two of its points whose numbers are a multiple of this apart share one.
+pub const SCENE_RECORDS: u32 = 0x1000;
+/// The point records after them, for the points and the normals of the object being drawn, which are
+/// numbered in one run: as many as a model may have of both (4096 each), so that no two share one.
+pub const OBJECT_RECORDS: u32 = 0x2000;
+
+/// The place of scene point `n`'s record.
+pub fn scene_record(n: u32) -> u32 {
+    n % SCENE_RECORDS
+}
+
+/// The place of the record of an object's point or normal `n`.
+pub fn object_record(n: u32) -> u32 {
+    SCENE_RECORDS + n % OBJECT_RECORDS
+}
 
 /// Why a point's number has no record: past the object's points or past the scene's and
 /// the 0x40 after them.
@@ -31,11 +47,11 @@ pub fn record_offset(point: u32, object_points: u32, scene_points: u32) -> Resul
         if number >= object_points {
             return Err(TooHigh::Object);
         }
-        Ok(((number & 0xFFF) + 0x1000) << 5)
+        Ok(object_record(number) << 5)
     } else if point >= scene_points.wrapping_add(0x40) {
         Err(TooHigh::Scene)
     } else {
-        Ok((point & 0xFFF) << 5)
+        Ok(scene_record(point) << 5)
     }
 }
 

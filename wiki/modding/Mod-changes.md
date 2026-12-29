@@ -7,6 +7,8 @@ entry links to. What changed for players is on [Differences from the original](D
 
 ## Changes
 
+- **The Blender add-on counts what a car's model takes** (1.11.0): **Count** in the panel The car shows its points, directions of light, faces and file size beside their limits. Blender's statistics have the vertices only ([Points and directions of light](Making-a-car#points-and-directions-of-light)).
+- **A car of many points and smooth faces is drawn whole**: its points and its smooth faces' directions of light were kept in one table of 4096 places, so a car within both limits (4096 points, 4096 directions) but with more than 4096 of the two together lost its first parts, the body and the windows as a rule, with nothing to say so. Each now has room for its whole limit ([Points and directions of light](Making-a-car#points-and-directions-of-light)).
 - **A mod's car has its own small picture beside the clocks of the progress bar**: the cars ahead and behind were shown there as a Mitsubishi Evo whenever they were a mod's. The picture is made from the car's icon, or is its `model` car's when it names none; a mod has nothing to add ([Car files](Car-files), "The icon").
 - **A mirrored part of a car is no longer exported inside out**: a mesh whose object had a negative scale looked right in Blender, and in the game its near side was missing. The Blender add-on (1.10.3) writes it as Blender shows it ([Parts missing in the game](Making-a-car#parts-missing-in-the-game)).
 - **A mod's car has its own small picture in the network lobby**: `pictures.results` was shown in the results, the standings and the best times only, and the lobby's table showed the car the mod's is made from ([Car files](Car-files#new-cars)).
