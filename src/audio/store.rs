@@ -208,6 +208,7 @@ impl AudioShared {
                 bytes: 0x10000,
                 step: 0x8000,
                 tail: 0x8000,
+                left: 0,
             }),
             music_stream: StreamSlot::new(AudioStream {
                 playing: false,
@@ -220,6 +221,7 @@ impl AudioShared {
                 bytes: 0x10000,
                 step: 0x8000,
                 tail: 0x8000,
+                left: 0,
             }),
             audio_options: SharedRecord::new(AudioOptions {
                 kept: false,

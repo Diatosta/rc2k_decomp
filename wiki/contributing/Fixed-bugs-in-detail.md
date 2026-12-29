@@ -1445,3 +1445,12 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: in a network race with bots, once the host or some bots had finished or rolled, the bots still racing drove backwards into walls or stood still (seen on two stages).
 - **Seen or read**: seen in a race with a friend; read in `drive::drive_computer_car` and measured in the client's replay (the bots' last checkpoints and tilts), the cause worked out from the code.
 - **Fix**: in a network race each bot's stuck check and reversing are kept in its own slot (`rc2k_core::drive::computer_driver::recovery_turn`, tested: with a slot each a car that drives on is never sent reversing). Single-player and replays are unchanged: a network replay records the bots' states and does not drive them.
+
+## A streamed sound played what follows its data in the file
+
+*Fixed*: 2026-12-29.
+
+- **What**: a streamed sound (the speech and the long sounds played from the file as they go) is read from where the WAV file's `data` chunk starts to the end of the file, not to the end of the chunk. Whatever chunks follow the data (a `LIST` of tags, a cue list) were played as sound.
+- **In game**: nothing with the game's own files, whose data runs to the file's end. A mod's WAV file saved by a sound editor that writes its tags after the data ended with a click or a short burst of noise.
+- **Seen or read**: read in the stream's start and its refill (`audio::stream`); not seen in the game.
+- **Fix**: the stream takes the `data` chunk's own length from the file's header and reads no further (`rc2k_core::audio::samples::stream_data_length`, `AudioStream::take`, both tested). Raw data with no header is still read to the file's end.

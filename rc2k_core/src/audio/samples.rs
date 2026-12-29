@@ -104,6 +104,18 @@ pub enum Parsed {
     Unusable,
 }
 
+/// The length of the data a streamed file plays, from the file's first bytes and where `parse`
+/// found its data: a WAV file's `data` chunk's own length (`parse` gives only what the header read
+/// held of it); None for raw data, which is all of the file.
+pub fn stream_data_length(header: &[u8], data: u32) -> Option<u32> {
+    let wave = header.u32_le(0) == Some(RIFF) && header.u32_le(8) == Some(WAVE);
+    let chunk = data.checked_sub(8)?;
+    if !wave || header.u32_le(chunk as usize) != Some(DATA) {
+        return None;
+    }
+    header.u32_le(chunk as usize + 4)
+}
+
 /// The `read` bytes of a sample file in `file` (the work buffer: reads may go past what was read)
 /// parsed into `f`, each field written as the walk reaches it; `Usable` when a sample was found.
 /// RIFF / WAVE: chunks walked (no padding), `fmt ` must be PCM and gives channels, rate and bits
@@ -468,6 +480,19 @@ pub fn prepare(v: &mut Shape, mode: u32, data: &mut dyn SampleData) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_streams_data_ends_with_its_chunk() {
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF\0\0\0\0WAVEfmt \x04\0\0\0\x01\0\x02\0data\x40\x9C\0\0");
+        let data = wav.len() as u32;
+        wav.extend_from_slice(&[0; 16]);
+        assert_eq!(stream_data_length(&wav, data), Some(0x9C40));
+        // Raw data is the whole file; a place that is no data chunk's has no length.
+        assert_eq!(stream_data_length(&[0; 64], 0), None);
+        assert_eq!(stream_data_length(&wav, data - 4), None);
+        assert_eq!(stream_data_length(&wav, 4), None);
+    }
 
     const BITS: FormatBitTable = [(0x10, 8), (0, 16)];
     const CHANNELS: FormatBitTable = [(0x100, 1), (0, 2)];
