@@ -25,7 +25,7 @@ pub fn choose_car(o: Owners<'static>, vars: &NetShared) -> Result<(), Refused> {
         crate::menu::take_shown_car::take_shown_car(menus, Some(cars), data)?;
         let chosen = data.slots.records[0].get();
         vars.own.update(|r| {
-            r.set_byte(record::CAR, chosen.car_number as u8);
+            r.set_car(chosen.car_number);
             r.set_byte(record::COLOURS, chosen.gearing as u8);
         });
     }

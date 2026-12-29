@@ -37,7 +37,7 @@ fn below(a: f32, b: f32) -> bool {
 
 /// The record of the work car's kind (`record_of` holds it to the last).
 fn record<'a>(car_specs: &'a CarSpecs, car: &Car) -> &'a CarSpec {
-    &car_specs.cars[record_of(car.car_kind) as usize]
+    &car_specs.cars[record_of(car.car_kind, car_specs.cars.len())]
 }
 
 /// The whole-number steps both versions share, after the floats: the torque curve, the

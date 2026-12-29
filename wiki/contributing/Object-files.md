@@ -157,7 +157,7 @@ It also measures how far the object reaches from its upright axis, which the dra
 decide whether the object is in view.
 
 The game stops with an error if all objects together need more points or faces than it has
-room for (it has room for `0xC000` (49152) faces in a stage).
+room for (it has room for `0x10000` (65536) faces in a stage; the original had `0xC000`).
 
 ## A made-up example
 

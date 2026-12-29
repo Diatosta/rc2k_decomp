@@ -33,8 +33,8 @@ const ARCADE_RUN_KIND: u32 = 2;
 /// The engine of `car` as its block and its kind's record have it; `shown` is the engine speed the
 /// HUD shows.
 fn raw_engine(race: &Race, car: &Car, shown: f32) -> RawEngine {
-    let record = rc2k_core::physics::car_specs::record_of(car.car_kind) as usize;
-    let spec = &race.physics.car_specs().cars[record];
+    let cars = &race.physics.car_specs().cars;
+    let spec = &cars[rc2k_core::physics::car_specs::record_of(car.car_kind, cars.len())];
     RawEngine {
         shown,
         idle: race.shared.physics_tables().idle_engine_speed,

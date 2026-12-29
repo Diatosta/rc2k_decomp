@@ -158,12 +158,12 @@ fn the_cadence_of_the_three_messages_is_frozen() {
 #[test]
 fn the_players_record_bytes_are_frozen() {
     assert_eq!(
-        record::own_record(0x0B, 0x22, 0x33, 0x14, 1, 0x0C),
-        [0, 0x0B, 0x22, 0x33, 0x14, 1, 0x0C]
+        record::own_record(0x22, 0x33, 0x14, 1, 0x0C),
+        [0, 0, 0x22, 0x33, 0x14, 1, 0x0C]
     );
     assert_eq!(
-        record::own_record(0x0B, 0x22, 0x33, 0, 1, 0x0C),
-        [0, 0x0B, 0x22, 0x33, 0x29, 0, 0x0C]
+        record::own_record(0x22, 0x33, 0, 1, 0x0C),
+        [0, 0, 0x22, 0x33, 0x29, 0, 0x0C]
     );
     assert_eq!(record::DEFAULT_STAGE, 0x29);
     assert!(State::from_byte(0x10).is_host() && !State::from_byte(0x0F).is_host());
@@ -171,23 +171,33 @@ fn the_players_record_bytes_are_frozen() {
     assert_eq!(
         [
             record::STATE,
-            record::CAR,
             record::COLOURS,
             record::NATIONALITY,
             record::STAGE,
             record::DIRECTION,
             record::RACE_NUMBER,
-            record::RANDOM
+            record::RANDOM,
+            record::CAR,
+            record::LEN
         ],
-        [0, 1, 2, 3, 4, 5, 6, 7]
+        [0, 2, 3, 4, 5, 6, 7, 16, 20]
     );
     // Read back as a seat: from the host's record the stage (low seven bits) and direction.
-    let bytes = [0x10, 0x0B, 0x22, 0x33, 0x94, 3, 0x0C, 0];
+    // The car is a dword: one past the 255 a byte holds is read whole.
+    let mut bytes = [0u8; record::LEN];
+    bytes[..8].copy_from_slice(&[0x10, 0, 0x22, 0x03, 0x94, 3, 0x0C, 0]);
+    bytes[record::CAR..].copy_from_slice(&0x0001_2345u32.to_le_bytes());
     let seat = record::seat(|n| bytes[n]);
     assert_eq!(
         (seat.car, seat.colours, seat.race_number, seat.stage),
-        (0x0B, 0x22, 0x0C, Some((0x14, 1)))
+        (0x0001_2345, 0x22, 0x0C, Some((0x14, 1)))
     );
+    let read = record::Record::from_bytes(&bytes);
+    assert_eq!(read.car, 0x0001_2345);
+    assert_eq!(read.to_bytes(), bytes);
+    // No car past the cars in force is kept, however many there are.
+    assert_eq!(read.sanitised(0x0001_2346), (read, false));
+    assert_eq!(read.sanitised(0x0001_2345).0.car, 0);
 }
 
 /// Guards a compound address's element: the data type's GUID, the data's size and the data's

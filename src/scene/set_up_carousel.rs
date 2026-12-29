@@ -167,7 +167,13 @@ fn check_cars(parts: CarListParts, list: CarList, from_second: bool) -> Result<(
                     carousel::END
                 }
             };
-        let checked = carousel::check_cars(read, number, from_second);
+        let checked = carousel::check_cars(
+            read,
+            number,
+            from_second,
+            crate::menu::lists_store::most_list_entries() as usize,
+            crate::race::active_cars::count() as u32,
+        );
         failed.take().map_or(Ok(checked), Err)
     })???;
     Ok(())
@@ -254,8 +260,9 @@ pub fn set_up_carousel(
                 parts.carousel.set_list(CarList::A8);
                 scratch.front_end().object.borrow_mut().size = 0xCu32;
                 let cars = crate::race::active_cars::active();
-                parts.carousel.write().kinds[..FIXED_KINDS.len()]
-                    .copy_from_slice(&FIXED_KINDS.map(|kind| cars.shown_kind(kind)));
+                for (entry, kind) in FIXED_KINDS.into_iter().enumerate() {
+                    parts.carousel.write().kinds[entry] = cars.shown_kind(kind);
+                }
                 parts.carousel.write().count = 6u32;
                 parts.cars.table.write().last_car = 5u32;
                 for op in CARS_TAIL {
@@ -270,7 +277,10 @@ pub fn set_up_carousel(
             CarouselMenu::GivenFromSecond => {
                 let list = given()?;
                 check_cars(parts, list, true)?;
-                let count = reading(parts, list, |read| carousel::list_end(read, 1).unwrap_or(0))?;
+                let count = reading(parts, list, |read| {
+                    let most = crate::menu::lists_store::most_list_entries() as usize;
+                    carousel::list_end(read, 1, most).unwrap_or(0)
+                })?;
                 if count == 1 {
                     let first = list_entry(parts, list, 0)?;
                     parts.lists.set_car_entry(parts, list, 1, first)?;
@@ -344,7 +354,7 @@ pub fn set_up_carousel(
                     && let Some(items) = crate::menu::program_screen::players_items_shown()
                 {
                     let mut carousel = parts.carousel.write();
-                    let kinds = carousel.kinds;
+                    let kinds = carousel.kinds.clone();
                     for (entry, item) in items.iter().enumerate() {
                         carousel.kinds[entry] = kinds[*item as usize - 1];
                     }

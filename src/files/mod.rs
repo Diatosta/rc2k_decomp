@@ -17,6 +17,7 @@ pub(crate) mod instance;
 pub(crate) mod mod_overlay;
 pub(crate) mod numbered_path;
 pub(crate) mod open_stream;
+pub(crate) mod read_ahead;
 pub(crate) mod read_file;
 pub(crate) mod read_first_match;
 pub(crate) mod read_level_file;
@@ -259,8 +260,12 @@ pub mod state {
     /// it).
     static LAST_FILE_PATH: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(None);
 
-    /// Set to `path` (without its NUL), or to none.
+    /// Set to `path` (without its NUL), or to none. A thread that reads ahead leaves it alone: the
+    /// path is the game's own last file.
     pub fn set_last_file_path(path: Option<&[u8]>) {
+        if crate::files::read_ahead::is_reader() {
+            return;
+        }
         *LAST_FILE_PATH
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = path.map(<[u8]>::to_vec);

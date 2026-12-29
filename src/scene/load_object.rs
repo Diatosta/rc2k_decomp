@@ -7,8 +7,8 @@
 //! from the file (`rc2k_core::scene::object_shape`) and put into the tables one after another
 //! (`scene::add_object_shape`):
 //!
-//! - a slot under 0x50, or one of the slots a car's own model or a mod's model on the menu's ring
-//!   stands in (`FRONT_END_OWN_SLOTS`, `rc2k_core::scene::ring_models::SLOTS`): the whole file;
+//! - a slot under 0x50, or one of the slots a mod's model on the menu's ring stands in
+//!   (`rc2k_core::scene::ring_models::SLOTS`): the whole file;
 //! - a car's slot (0x50 on, 0x14 slots a car: `loading_car` holds the car, the part and the
 //!   car's first slot). The kind's place among the known kinds picks a light record whose
 //!   eleven group numbers become the parts' masks.
@@ -20,7 +20,7 @@
 //!     loaded them).
 //!
 //! At the end three fatal errors: the faces' memory used up (0x80600011), the points' memory used
-//! up (0x80600010), and 0xC000 faces or more (0x80600012).
+//! up (0x80600010), and as many faces as the faces' table holds, or more (0x80600012).
 
 use crate::errors::{FatalError, Refused};
 use crate::files::read_whole_file::read_whole_file_plain_buffer;
@@ -57,9 +57,6 @@ const GROUPS: [GroupWord; PARTS] = [
 ];
 /// The first slot a car's object is loaded into is 0x50; a car has 0x14 slots.
 const FIRST_CAR_SLOT: u32 = 0x50;
-/// The slots the menus hold the cars with a model of their own in, whole: past the eight race cars'
-/// slots (the last is 0xF3), which no race uses.
-pub const FRONT_END_OWN_SLOTS: std::ops::Range<u32> = 0xF4..0xFA;
 /// The parts of a car (its slots from the first): the first loads the whole car, 0xA takes the
 /// rest again and 0xB the whole file.
 const FIRST_PART: u32 = 0;
@@ -194,10 +191,7 @@ pub fn load_object(
             || crate::race::active_cars::active().is_own_kind(kind),
         ground_drop: GROUND_DROP,
     };
-    if slot < FIRST_CAR_SLOT
-        || FRONT_END_OWN_SLOTS.contains(&slot)
-        || rc2k_core::scene::ring_models::SLOTS.contains(&slot)
-    {
+    if slot < FIRST_CAR_SLOT || rc2k_core::scene::ring_models::SLOTS.contains(&slot) {
         let planned = plan(&file, slot, request(ALL_GROUPS, true), false)?;
         store(race, scene, &planned)?;
         return check(race, scene);

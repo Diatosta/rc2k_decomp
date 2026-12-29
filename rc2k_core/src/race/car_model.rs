@@ -45,9 +45,6 @@ use serde::Deserialize;
 
 /// The pictures a car has.
 pub const PICTURES: usize = 8;
-/// The most cars mods add with a model of their own together (the menus' picture kinds have room for
-/// six; a car of the game given another model keeps its place there).
-pub const MOST_OWN_MODELS: usize = 6;
 /// The most collision points the game keeps for a car (its tables hold 0x40, two of them made from the rest).
 const MOST_GAME_POINTS: usize = 62;
 /// The points the game adds to a car's hull (`add_contact_points`): the four wheels' contact points and three
@@ -270,6 +267,26 @@ pub struct ModelSpec {
     pub exhaust_mm: Option<[i32; 3]>,
     /// The windscreen; `None`: the base car's.
     pub windscreen: Option<Windscreen>,
+}
+
+/// The id of the asset a car's file names: `name` when it names another mod's (`mod/name`), else
+/// the mod's own.
+pub fn asset_id(mod_id: &crate::mods::id::ModId, name: &str) -> String {
+    if name.contains('/') {
+        name.to_owned()
+    } else {
+        format!("{mod_id}/{name}")
+    }
+}
+
+impl ModelSpec {
+    /// The ids of the assets the model is made of, for a car of the mod `mod_id`: the body, its dented
+    /// twin, the hull and the pictures.
+    pub fn asset_ids(&self, mod_id: &crate::mods::id::ModId) -> Vec<String> {
+        let models = [Some(&self.body), self.dented.as_ref(), Some(&self.hull)];
+        let names = models.into_iter().flatten().chain(&self.pictures);
+        names.map(|name| asset_id(mod_id, name)).collect()
+    }
 }
 
 pub(super) fn millimetres(metres: f64) -> i32 {

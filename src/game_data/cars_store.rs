@@ -431,17 +431,16 @@ pub fn description(table: &CarTable, handle: u32) -> Result<CarDescription, BadI
         .ok_or(BadInput("a new car's description that is not there"))?;
     let mut description = held.descriptions[car.car.model];
     description.car = n as u32;
-    description.name = crate::mods::car_name_id(n as u32);
+    use rc2k_core::strings::own::ModCarText;
+    let id = |text| crate::mods::car_text_id(n as u32, text);
+    description.name = id(ModCarText::Name);
     // Its own lines when the car has them; else the model's.
     if !car.car.description.is_empty() {
-        description.description = rc2k_core::strings::own::MOD_CAR_DESCRIPTION
-            + (added * rc2k_core::race::car_def::DESCRIPTION_LINES) as u32;
+        description.description = id(ModCarText::DescriptionLine(0));
     }
-    car.car.sheet.lay_over(
-        &mut description,
-        rc2k_core::strings::own::MOD_CAR_SHEET_FIRST
-            + (added * rc2k_core::race::car_sheet::TEXTS) as u32,
-    );
+    car.car
+        .sheet
+        .lay_over(&mut description, id(ModCarText::SheetWord(0)));
     Ok(description)
 }
 

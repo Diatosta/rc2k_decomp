@@ -735,8 +735,8 @@ course = 76
 | `cars/<mod>/<car>.toml` | the same for a car another mod adds |
 | `cars/<id>.toml`, an id that is not only digits | adds a car made from one of the game's |
 
-All change play. At most 14 new cars exist over all mods in force (`its N new cars do not fit: the mods before it
-add M and the game has room for 14 in all`). A new car's name and description lines have text ids of their own, apart
+All change play. Any number of new cars can be in force over all mods
+([Car files](Car-files#many-cars-at-once)). A new car's name and description lines have text ids of their own, apart
 from the rallies' 248. Every key, range and message is on [Car files](Car-files). One complete file of each:
 
 <!-- example: car name=07 -->

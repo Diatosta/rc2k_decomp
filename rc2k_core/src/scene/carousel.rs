@@ -185,31 +185,33 @@ pub fn own_place_value(word: u32) -> Option<u32> {
     (word != NOT_SET).then_some(word)
 }
 
-/// A list's entries, looked at for its end (-1), and the car numbers a kind is picked by.
+/// The entries a list of the game's own is looked at through for its end (-1). A list the mods'
+/// cars follow is looked at that many entries further.
 pub const LIST_ENTRIES: usize = 0x100;
-pub const CAR_NUMBERS: u32 = 0x400;
 pub const END: u32 = crate::menu::car_lists::END;
 
-/// Where a list's end is from entry `from` on, within `LIST_ENTRIES`.
-pub fn list_end(entry: impl Fn(usize) -> u32, from: usize) -> Option<usize> {
-    (from..LIST_ENTRIES).find(|&n| entry(n) == END)
+/// Where a list's end is from entry `from` on, within `most` entries.
+pub fn list_end(entry: impl Fn(usize) -> u32, from: usize, most: usize) -> Option<usize> {
+    (from..most).find(|&n| entry(n) == END)
 }
 
-/// Checks a list of cars before anything is written: refuses a list without its end, a
-/// missing car, or a car number past the kinds' table. With `from_second` (the given-from-second menu) the list
+/// Checks a list of cars before anything is written: refuses a list without its end within `most`
+/// entries, a missing car, or a car number that is none of the `cars` in force. With `from_second` (the given-from-second menu) the list
 /// is checked as it is after a list of one has had its car copied over its end.
 pub fn check_cars(
     entry: impl Fn(usize) -> u32,
     number: impl Fn(u32) -> u32,
     from_second: bool,
+    most: usize,
+    cars: u32,
 ) -> Result<(), Invalid> {
     let copied = if from_second {
-        let count = list_end(&entry, 1).ok_or(Invalid("a list of cars without its end"))?;
+        let count = list_end(&entry, 1, most).ok_or(Invalid("a list of cars without its end"))?;
         count == 1
     } else {
         false
     };
-    for n in 0..LIST_ENTRIES {
+    for n in 0..most {
         let car = if copied && n == 1 { entry(0) } else { entry(n) };
         if car == END {
             return Ok(());
@@ -217,7 +219,7 @@ pub fn check_cars(
         if car == 0 {
             return Err(Invalid("a car that is not there"));
         }
-        if number(car) >= CAR_NUMBERS {
+        if number(car) >= cars {
             return Err(Invalid("a car's number past the table"));
         }
     }
@@ -314,19 +316,22 @@ mod tests {
     fn car_lists() {
         let list = [0x100u32, 0x200, END, 0x300, END];
         let entry = |n: usize| list.get(n).copied().unwrap_or(0);
-        assert_eq!(list_end(entry, 1), Some(2));
-        assert!(check_cars(entry, |c| c / 0x100, false).is_ok());
-        assert!(check_cars(entry, |c| c * 4, false).is_err());
+        assert_eq!(list_end(entry, 1, LIST_ENTRIES), Some(2));
+        assert_eq!(list_end(entry, 1, 2), None);
+        assert!(check_cars(entry, |c| c / 0x100, false, LIST_ENTRIES, 0x400).is_ok());
+        assert!(check_cars(entry, |c| c / 0x100, false, 2, 0x400).is_err());
+        assert!(check_cars(entry, |c| c / 0x100, false, LIST_ENTRIES, 2).is_err());
+        assert!(check_cars(entry, |c| c * 4, false, LIST_ENTRIES, 0x400).is_err());
         // A list of one has its car over its end: then check on to the next end.
         let one = [0x100u32, END, 0x200, END];
         let entry = |n: usize| one.get(n).copied().unwrap_or(0);
-        assert!(check_cars(entry, |_| 1, true).is_ok());
-        assert!(check_cars(entry, |_| 1, false).is_ok());
+        assert!(check_cars(entry, |_| 1, true, LIST_ENTRIES, 0x400).is_ok());
+        assert!(check_cars(entry, |_| 1, false, LIST_ENTRIES, 0x400).is_ok());
         let one = [0x100u32, END, 0, END];
         let entry = |n: usize| one.get(n).copied().unwrap_or(0);
-        assert!(check_cars(entry, |_| 1, true).is_err());
+        assert!(check_cars(entry, |_| 1, true, LIST_ENTRIES, 0x400).is_err());
         let two = [0x100u32, 0x100, 0, END];
         let entry = |n: usize| two.get(n).copied().unwrap_or(0);
-        assert!(check_cars(entry, |_| 1, false).is_err());
+        assert!(check_cars(entry, |_| 1, false, LIST_ENTRIES, 0x400).is_err());
     }
 }

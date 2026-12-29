@@ -727,6 +727,12 @@ fn run(o: &Owners<'static>, line: &str) {
             return;
         }
         ("state", []) => Some(state(o, course)),
+        // The frames' pace: `pace start` begins the count, `pace` tells it so far.
+        ("pace", ["start"]) => {
+            *pace() = Some(Pace::default());
+            Some("ok".to_string())
+        }
+        ("pace", []) => pace().as_ref().map(Pace::report),
         ("lit", []) => Some(lit_faces(o, course)),
         // Each race car's checkpoint and place (x, z), for the network bots' checks.
         ("cars", []) => Some(
@@ -1012,6 +1018,9 @@ pub fn poll(o: &Owners<'static>, course: &Course) {
     note_screen(o.menus, o.gfx, course);
     let now = Instant::now();
     note_slow_frame(o.race, o.gfx, course, now);
+    if let Some(pace) = pace().as_mut() {
+        pace.note(o.gfx.drawing.draw_surface.frames.get(), now);
+    }
     super::follow::pump(&driven_car(o.race, course), course.in_race());
     let clock = crate::clock::tick_count::tick_count(&o.system.session.picture_clock);
     pending().releases.retain(|(when, release)| {
@@ -1039,6 +1048,60 @@ pub fn poll(o: &Owners<'static>, course: &Course) {
     if let Some((id, answer)) = crate::editor::probe_answer() {
         reply(&id, &answer);
     }
+}
+
+/// The time between frames since `pace start`: how smoothly a screen runs while a test holds a key
+/// (`tools/remote.py pace`).
+#[derive(Default)]
+struct Pace {
+    /// The frame counted last and when it was seen.
+    last: Option<(u32, Instant)>,
+    /// Each frame's number and the milliseconds since the frame before it.
+    frames: Vec<(u32, f32)>,
+}
+
+/// A frame slower than this many milliseconds is counted as slow: two frames of a 60 Hz screen.
+const SLOW_FRAME_MS: f32 = 33.0;
+/// How many of the slowest frames a report names.
+const SLOWEST_NAMED: usize = 12;
+
+impl Pace {
+    /// A pump at `now` with `frame` frames drawn so far.
+    fn note(&mut self, frame: u32, now: Instant) {
+        match self.last {
+            Some((seen, _)) if seen == frame => {}
+            Some((_, before)) => {
+                let ms = now.duration_since(before).as_secs_f32() * 1000.0;
+                self.frames.push((frame, ms));
+                self.last = Some((frame, now));
+            }
+            None => self.last = Some((frame, now)),
+        }
+    }
+
+    /// The count of frames, the slowest, how many were slow and the slowest few with their numbers.
+    fn report(&self) -> String {
+        let mut slowest = self.frames.clone();
+        slowest.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let slow = self.frames.iter().filter(|f| f.1 > SLOW_FRAME_MS).count();
+        let named: Vec<String> = slowest
+            .iter()
+            .take(SLOWEST_NAMED)
+            .map(|(frame, ms)| format!("{ms:.1}@{frame}"))
+            .collect();
+        format!(
+            "frames={} slowest_ms={:.1} over_{SLOW_FRAME_MS}ms={slow} slowest={}",
+            self.frames.len(),
+            slowest.first().map_or(0.0, |f| f.1),
+            named.join(",")
+        )
+    }
+}
+
+fn pace() -> std::sync::MutexGuard<'static, Option<Pace>> {
+    static PACE: Mutex<Option<Pace>> = Mutex::new(None);
+    PACE.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// With `RC2K_SLOW_FRAMES=<ms>`, a log line for each pump in a race that comes more than

@@ -21,7 +21,7 @@ use crate::menu::owner::Menus;
 use crate::scene::assign_kind_textures::assign_kind_textures;
 use crate::scene::assign_menu_textures::assign_menu_textures;
 use crate::scene::clear_depth_buffer::clear_depth_buffer;
-use crate::scene::draw_carousel_entry::{ENTRIES, OWN, find_object_of_kind, own_place};
+use crate::scene::draw_carousel_entry::{OWN, entries, find_object_of_kind, own_place};
 use crate::scene::draw_menu_object::draw_menu_object_with_steps;
 use crate::scene::load_slot_textures::load_slot_textures;
 use crate::scene::map_texture_places::map_texture_places;
@@ -40,7 +40,7 @@ pub fn draw_highlighted(
 ) -> Result<(), Refused> {
     let screens = &menus.screens;
     let item = screens.loop_flags.read().item.wrapping_sub(1);
-    if item >= ENTRIES {
+    if item >= entries() {
         return Err(BadInput("a highlighted item of 0 or past the carousel's kinds").into());
     }
     let kind = screens.carousel.read().kinds[item as usize];

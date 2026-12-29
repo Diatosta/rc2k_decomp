@@ -94,32 +94,30 @@ pub fn room_for_rallies(have: usize, adds: usize) -> Result<(), String> {
     ))
 }
 
-/// Whether a mod that gives `adds` more added cars a model of their own (its cars, or another mod's it
-/// changes) fits after the `have` already in force.
-pub fn room_for_own_models(have: usize, adds: usize) -> Result<(), String> {
-    let most = crate::race::car_model::MOST_OWN_MODELS;
-    if have + adds <= most {
-        return Ok(());
-    }
-    Err(format!(
-        "its {adds} cars with a model of their own do not fit: the mods before it have {have} and the menus have room for {most} in all"
-    ))
-}
-
-/// Whether a mod adding `adds` cars fits after the `have` already in force; else why not.
+/// Whether a mod adding `adds` cars fits after the `have` already in force; else why not. Only the
+/// ids of the cars' texts run out.
 pub fn room_for_cars(have: usize, adds: usize) -> Result<(), String> {
-    let most = crate::race::car_def::MOST_NEW_CARS;
+    let most = crate::strings::own::MOST_MOD_CARS;
     if have + adds <= most {
         return Ok(());
     }
     Err(format!(
-        "its {adds} new cars do not fit: the mods before it add {have} and the game has room for {most} in all"
+        "its {adds} cars do not fit: the mods before it add {have} and the game has ids for the texts of {most} in all"
     ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cars_fit_until_their_texts_have_no_ids_left() {
+        let most = crate::strings::own::MOST_MOD_CARS;
+        assert!(room_for_cars(0, 300).is_ok());
+        assert!(room_for_cars(most - 300, 300).is_ok());
+        let why = room_for_cars(most - 300, 301).unwrap_err();
+        assert!(why.contains("its 301 cars do not fit"), "{why}");
+    }
 
     fn m(id: &str, areas: &[Area]) -> (ModId, u32) {
         (
@@ -219,25 +217,5 @@ mod tests {
         assert!(room_for_rallies(242, 6).is_ok());
         let why = room_for_rallies(242, 7).unwrap_err();
         assert!(why.contains("248") && why.contains("242") && why.contains('7'));
-    }
-
-    #[test]
-    fn the_new_cars_have_room_for_their_slots_and_names() {
-        assert!(room_for_cars(10, 4).is_ok());
-        let why = room_for_cars(10, 5).unwrap_err();
-        assert!(why.contains("14") && why.contains("10") && why.contains('5'));
-        // Each has a text id for its name.
-        let ids = crate::strings::own::MOD_CAR_LAST - crate::strings::own::MOD_CAR_FIRST + 1;
-        assert!(ids as usize >= crate::race::car_def::MOST_NEW_CARS);
-        // And the seven lines of its description, past the names.
-        let names_end =
-            crate::strings::own::MOD_CAR_FIRST + crate::race::car_def::MOST_NEW_CARS as u32;
-        assert!(crate::strings::own::MOD_CAR_DESCRIPTION >= names_end);
-        let lines =
-            (crate::race::car_def::MOST_NEW_CARS * crate::race::car_def::DESCRIPTION_LINES) as u32;
-        assert!(
-            crate::strings::own::MOD_CAR_DESCRIPTION + lines - 1
-                <= crate::strings::own::MOD_CAR_LAST
-        );
     }
 }

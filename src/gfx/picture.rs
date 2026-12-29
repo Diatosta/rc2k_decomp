@@ -2,7 +2,7 @@
 //! components, before it is converted to the surface's format and drawn. The background of every
 //! menu screen goes through it. Its variables are `PICTURE`.
 //! The buffers are Rust's (`Buffer`: the game's, the overlay's of `load_picture_with_overlay`, the
-//! map key sheet's), counted on their lists as the game's blocks were and given back with them.
+//! map key sheet's, the one a picture is read into beside a screen's), counted on their lists as the game's blocks were and given back with them.
 //! `PICTURE.buffer` and `DECODER.pixels` hold a buffer's number (0 none), and its users work on its
 //! bytes (`with_buffer`, `read_bytes`, `write_bytes`). The drawing layer reaches the picture as
 //! `gfx::surface::Target::Picture` (no address).
@@ -32,21 +32,26 @@ pub enum Buffer {
     Overlay = 2,
     /// `race::load_game_map`'s key sheet, on `MAP.key_list` while it runs.
     Key = 3,
+    /// `beside_the_screen`'s, on the lexicon's list while it runs.
+    Beside = 4,
 }
 
-/// The three picture buffers and their change counters.
+/// How many picture buffers there are.
+const BUFFERS: usize = 4;
+
+/// The picture buffers and their change counters.
 pub struct PictureBuffers {
-    buffers: [Owned<Vec<u8>>; 3],
+    buffers: [Owned<Vec<u8>>; BUFFERS],
     /// Each buffer's change counter: it moves on every access that may write the buffer, so equal
     /// counters mean equal bytes (`generation`).
-    generations: [AtomicU64; 3],
+    generations: [AtomicU64; BUFFERS],
 }
 
 impl PictureBuffers {
     pub const fn new() -> Self {
         PictureBuffers {
-            buffers: [const { Owned::new("no picture buffer") }; 3],
-            generations: [const { AtomicU64::new(0) }; 3],
+            buffers: [const { Owned::new("no picture buffer") }; BUFFERS],
+            generations: [const { AtomicU64::new(0) }; BUFFERS],
         }
     }
 }
@@ -126,6 +131,39 @@ pub fn with_buffer<R>(
 /// `f` on the picture buffer's bytes (`PICTURE.buffer`).
 pub fn with_picture<R>(pictures: &Pictures, f: impl FnOnce(&mut [u8]) -> R) -> Result<R, BadInput> {
     with_buffer(&pictures.buffers, pictures.picture.buffer.get(), f)
+}
+
+/// The bytes of the buffer pictures are read into beside a screen: a screen's and a row more, as
+/// the main buffer's block was.
+const BESIDE_BYTES: u32 = 0x1D4C00 + 0xC80;
+
+/// `read` run with another buffer as the picture buffer, and the picture's size and buffer as they
+/// were afterwards: a menu's screen draws from the picture buffer for as long as it is shown, so a
+/// picture read while it is shown (a texture's, which is decoded there) must not be read into it.
+pub fn beside_the_screen<R>(
+    gfx: &crate::gfx::owner::Gfx,
+    strings: &crate::strings::owner::Strings,
+    read: impl FnOnce() -> Result<R, Refused>,
+) -> Result<R, Refused> {
+    let pictures = &gfx.pictures;
+    let list = &strings.lexicon.memory.memory;
+    let beside = take(&pictures.buffers, Buffer::Beside, list, BESIDE_BYTES)?;
+    let picture = &pictures.picture;
+    let kept = [
+        picture.width.get(),
+        picture.height.get(),
+        picture.row_bytes.get(),
+        picture.buffer.get(),
+    ];
+    picture.buffer.set(beside);
+    let done = read();
+    picture.width.set(kept[0]);
+    picture.height.set(kept[1]);
+    picture.row_bytes.set(kept[2]);
+    picture.buffer.set(kept[3]);
+    give_back(&pictures.buffers, Buffer::Beside);
+    crate::memory::free_list::free_list(list)?;
+    done
 }
 
 /// Whether a picture buffer is set (`PICTURE.buffer` not 0).

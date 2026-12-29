@@ -741,8 +741,14 @@ impl MenuLists {
     }
 }
 
-/// The most entries a list of cars is read through before its end mark.
-const MOST_LIST_ENTRIES: u32 = 0x100;
+/// The most entries a list of cars as it is kept is read through before its end mark.
+const MOST_STORED_ENTRIES: u32 = rc2k_core::scene::carousel::LIST_ENTRIES as u32;
+
+/// The most entries a list of cars is read through before its end mark: those of a list as it is
+/// kept, and the cars the mods in the menus add after them, however many.
+pub fn most_list_entries() -> u32 {
+    MOST_STORED_ENTRIES.saturating_add(crate::mods::menu_new_car_count() as u32)
+}
 
 impl MenuLists {
     /// A list of cars, from its first entry to the end of these lists: a list is read on to its
@@ -801,7 +807,7 @@ impl MenuLists {
         parts: CarListParts,
         list: CarList,
     ) -> Result<u32, crate::errors::BadInput> {
-        for n in 0..MOST_LIST_ENTRIES {
+        for n in 0..MOST_STORED_ENTRIES {
             if self.stored_car_entry(parts, list, n)? == u32::MAX {
                 return Ok(n);
             }

@@ -113,8 +113,13 @@ mod tests {
     #[test]
     fn an_own_models_parts_are_its_own() {
         let mut records = Box::new(LightRecords::new());
-        let record = rc2k_core::race::car_def::FIRST_OWN_RECORD;
-        records.own[0].groups = rc2k_core::race::car_model::group_words();
+        let record = rc2k_core::race::car_def::FIRST_REPLACED_RECORD;
+        records
+            .own
+            .push(crate::race::light_records_store::LightRecord {
+                groups: rc2k_core::race::car_model::group_words(),
+                ..crate::race::light_records_store::LightRecord::EMPTY
+            });
         let bonnet = GroupWord::Bonnet as usize - GroupWord::NightLamps as usize;
         let place = row_place(Some(record), 3);
         assert_eq!(

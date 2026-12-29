@@ -22,9 +22,12 @@ pub fn sound_hit_parts(
     kind_tables: &KindTables,
     sound: &crate::sound::owner::Sound,
 ) -> Result<(), Refused> {
-    if !has_hit_sounds(shared.car().car_kind, |kind| {
-        kind_tables.kind_hit_sounds[kind as usize]
-    }) {
+    if !has_hit_sounds(
+        kind_tables
+            .kind_hit_sounds
+            .get(shared.car().car_kind as usize)
+            .copied(),
+    ) {
         return Ok(());
     }
     let (noise_word, parts_present, timers) = {

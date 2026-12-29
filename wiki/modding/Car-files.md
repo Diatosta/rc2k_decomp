@@ -64,7 +64,7 @@ revs = "media/hatch_revs.wav"
 
 What the file leaves out is the car's own: without `[model.views]` or `[model.lights]` its cameras and lights stay where
 they were. Mud gathers on it only where its own `[pictures] mud` says (the game's mud fits the game's pictures). Every one of the game's cars can have
-another model at once: they do not count among the 6 added cars that may have one. A car a mod made from this car
+another model at once. A car a mod made from this car
 (`model = 7`) without a model of its own looks and sounds as the car now does.
 
 ## Changing another mod's car
@@ -192,9 +192,9 @@ writes the section; its keys are [below](#a-model-of-its-own-model).
 
 A new car is its model's car, as the patches of the mods in force left it, with its own name and the figures of its file
 written over. Its number is 34 and its place among the new cars of the mods
-in force (the mods' order, the files by name), so up to 14 new cars at one time. A mod whose cars do not fit after the
-mods before it is left out, with
-`its N new cars do not fit: the mods before it add M and the game has room for 14 in all`.
+in force (the mods' order, the files by name). There is no limit to how many new cars are in force together: the
+game's tables grow with them, and the menus hold only the cars near the one shown (see
+[below](#many-cars-at-once)).
 **The icon** is the small picture of the car the race screen shows in its corner. `icon` names a picture of the mod's
 `assets.toml` (a bare name, the mod's own: not a pack's) that is 256 x 256 pixels as the game's icon sheets are, with the
 82 x 42 pixel icon in its top left corner (the rest of the picture is not drawn), and `icon_mask` the picture of its
@@ -432,7 +432,29 @@ Every file is checked when the mod is found, and a bad one refuses the whole mod
 | the dented body | as many points and faces as the body, of the same looks |
 | the hull | 2 to 55 points, none lower than 0.14 m |
 | the mud picture | 256 x 256; no `gets_mud = true` without one |
-| added cars with a model of their own | at most 6 in force together (the menus hold their pictures): a mod that would go past that is left out with the reason. The game's cars given another model do not count |
+| added cars with a model of their own | any number in force together; the menus load a car's body and pictures when the car comes near the front of the list ([below](#many-cars-at-once)) |
+
+### Many cars at once
+
+Any number of new cars can be in force, with or without a model of their own. What follows from it:
+
+- **In the menus** a car with a model of its own is loaded when it comes near the one shown (the three before and
+  after it), in the background: its name, class and pages change at once with each press, and its body and pictures
+  appear together a moment later. Nothing is drawn in its place until then. The menus hold six such cars at a time
+  (fewer when their bodies are large: all held bodies share what is left of 65536 faces after the menus' own objects).
+- **A file found damaged only then** (changed after the mod was accepted) does not end the game: the car is shown
+  without its body, with one line in `rc2k.log`,
+  `menus: the car <mod>:<car> is shown without its body: <reason>`. In a race it is refused as before.
+- **A car's models and pictures are numbered apart** from those a stage can use. The models a car names as its body,
+  dented body and hull, its eight pictures, its icon and icon mask get numbers of their own range (models from 1200,
+  pictures from 4000), not the 400 models and 1000 pictures [the mods' stages share](Adding-models-and-pictures). So
+  cars take no room from stages, such a file is not in the editor's lists, and a stage's edit list cannot name it:
+  `the model <id> is a part of a car: a stage cannot use it (list the file again under another name)`. To use one
+  file both ways, list it twice in `assets.toml` under two names.
+- **What is left as a limit**: 31568 car models (three a car) and 28768 car pictures (eight a car, and two for an
+  icon) over all mods in force, so some 3000 cars with all of their own; and 524288 cars for their texts' ids. Past
+  one of them the mod is left out with the reason (`adds models of cars past the 31568 the game has numbers for`,
+  `its <n> cars do not fit: the mods before it add <m> and the game has ids for the texts of 524288 in all`).
 
 ## Checks
 

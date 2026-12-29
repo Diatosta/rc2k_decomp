@@ -55,7 +55,8 @@ fn names() {
         [0, 0, 1, 1, 2, 2, 3, 3]
     );
     assert_eq!(number_digits(1234), *b"1234");
-    assert_eq!(number_digits(10_000)[0], b'0' + 10);
+    assert_eq!(number_digits(10_000), *b"a000");
+    assert_eq!(number_digits(32_767), *b"w767");
 }
 
 #[test]

@@ -15,9 +15,9 @@ const MOST_SORTED: u32 = 0x3D;
 const MOST_CONVERTED: u32 = 0x40;
 
 /// A car's entry of one of the two kind tables (the car held to the cars in the tables).
-pub fn car_table(table: &[u32; rc2k_core::race::car_def::MAX_CARS], car: u32) -> u32 {
+pub fn car_table(table: &[u32], car: u32) -> u32 {
     // Logic in `rc2k_core::race::cars::table_entry`.
-    let n = rc2k_core::race::cars::table_entry(car);
+    let n = rc2k_core::race::cars::table_entry(car, table.len());
     table[n]
 }
 
