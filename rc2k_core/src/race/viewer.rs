@@ -606,6 +606,23 @@ pub fn pastes(clip: u32, blocks: u32, block: u32) -> Result<bool, Invalid> {
     Ok(true)
 }
 
+/// The numbers a screenshot's name can have: `000.png` to `999.png`.
+pub const SNAPSHOT_NUMBERS: usize = 1000;
+
+/// The number the next screenshot takes, `taken` saying which numbers have a picture: one past
+/// the highest taken (1 in an empty folder); with the last number taken, the lowest that is
+/// free; none when every number has its picture.
+pub fn free_snapshot_number(taken: &[bool; SNAPSHOT_NUMBERS]) -> Option<u32> {
+    let next = taken
+        .iter()
+        .rposition(|&t| t)
+        .map_or(1, |highest| highest + 1);
+    if next < SNAPSHOT_NUMBERS {
+        return Some(next as u32);
+    }
+    taken.iter().position(|&t| !t).map(|free| free as u32)
+}
+
 /// The snapshot's three digits one more (999 wraps to 000), and where the counting stopped:
 /// the last digit touched and the loop counter.
 pub fn next_snapshot(digits: [u8; 3]) -> ([u8; 3], usize, u32) {
@@ -688,6 +705,16 @@ mod tests {
         assert_eq!(picture_rate(500), 100);
         assert_eq!(picture_time(0, 25), 40);
         assert_eq!(picture_time(0x50, 25), 0x50);
+        let mut taken = [false; SNAPSHOT_NUMBERS];
+        assert_eq!(free_snapshot_number(&taken), Some(1));
+        taken[41] = true;
+        assert_eq!(free_snapshot_number(&taken), Some(42));
+        // With the last number taken no picture is written over: the gaps are filled.
+        taken[999] = true;
+        assert_eq!(free_snapshot_number(&taken), Some(0));
+        taken[..41].fill(true);
+        assert_eq!(free_snapshot_number(&taken), Some(42));
+        assert_eq!(free_snapshot_number(&[true; SNAPSHOT_NUMBERS]), None);
         assert_eq!(next_snapshot(*b"041"), (*b"042", 2, 2));
         assert_eq!(next_snapshot(*b"099"), (*b"100", 0, 0));
         assert_eq!(next_snapshot(*b"999"), (*b"000", 0, u32::MAX));
