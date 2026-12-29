@@ -87,7 +87,7 @@ pub(crate) const KIND_SLOTS: u32 = 0x400;
 /// past the table, before anything.
 pub fn texture_slot(shown: u32) -> Result<usize, Invalid> {
     if shown >= KIND_SLOTS {
-        return Err(Invalid("a HUD texture past g_kindFirstSlots"));
+        return Err(Invalid("a HUD texture past the 1024 texture kinds"));
     }
     Ok(shown as usize)
 }
