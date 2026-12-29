@@ -187,8 +187,8 @@ Other names mean other things, each in its section: a [look](#numbers-lamps-glas
 (`light_...`, `exhaust`, `view_...`).
 
 **The wheels.** A wheel turns about its axle and steers, so centre its mesh on its axle. The game's wheel is a short
-cylinder along X. The exporter measures the axles from the four wheel meshes: the left ones must be at +X and the
-front ones at -Y.
+cylinder along X. The exporter measures the axles from the four wheel meshes, with their modifiers: the left ones must be at +X and the
+front ones at -Y, and the left and the right ones as far from the middle (X = 0).
 
 **The glass.** Model it as sheets (a windscreen, side panes) named `windows`. It is seen from outside only: the game
 does not draw it from the seats, so it cannot be in the driver's way.
@@ -827,6 +827,8 @@ already.
 | `... is the folder all the mods are in: ...` | make a folder for your mod inside `mods/` and export into that |
 | `the car has no wheel_fl mesh` (or another wheel) | all four wheels are needed |
 | `the left wheels (wheel_fl, wheel_rl) must be at +X ...`, `the front wheels must be at -Y ...` | turn the car: front towards -Y |
+| `the car is not in the middle: move all of it by ... m along X` | select every mesh, light and camera of the car and move them so that the left and the right wheels are as far from X = 0 |
+| `wheel_fl is 1.08 m from the car's middle (X = 0), the four wheels' mean is ...`, and the like for Y and Z | the game takes one distance for the left and the right wheels and one height for all, and a wheel may be 0.25 m off at most. Move the wheel, or take what does not belong to it out of its mesh; a second mesh named like it (`wheel_fl.001`) counts too |
 | `the car uses 9 images (at most 8)` | share pictures between materials |
 | `the car's faces use no picture: give the materials an Image Texture` | an Image Texture node into Base Color |
 | `a model has at most 4096 points and 4096 faces`, `a face has N corners (3 to 64)`, `the model file would be N bytes (at most 262144)` | fewer points or faces |

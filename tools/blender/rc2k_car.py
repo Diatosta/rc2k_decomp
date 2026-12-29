@@ -104,6 +104,7 @@ USUAL_SHINE = {"windows": 5}
 USUAL_SHADE = {"interior": 112}
 MOST_NORMALS = 0x1000  # the most different directions a model's faces and corners look
 WHEELS = ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]
+WHEEL_SLACK = 0.25  # m: how far the game lets a wheel's middle be from its place in the car's file
 MOST_PICTURES = 8
 MOST_HULL = 55  # the game adds seven points (the wheels' contacts, clearance)
 HULL_FLOOR = 0.14  # no hull point lower than this (metres)
@@ -188,6 +189,48 @@ def car_ro3(points, faces):
     return bytes(out)
 
 
+def face_span(points, faces):
+    """The lowest and highest corner of a part as it is exported (`mesh_faces`), in Blender's axes; None for one with
+    no face. A point no face uses is not in the game's model, so it does not count."""
+    at = [assets.car_file_to_blender(points[c[0]]) for face in faces for c in face["corners"]]
+    if not at:
+        return None
+    return tuple([pick(p[k] for p in at) for k in range(3)] for pick in (min, max))
+
+
+def joined_spans(one, other):
+    """The span of two parts together (`face_span`; either may be None)."""
+    if one is None or other is None:
+        return one or other
+    return ([min(a, b) for a, b in zip(one[0], other[0])], [max(a, b) for a, b in zip(one[1], other[1])])
+
+
+def check_wheels(centres, places):
+    """Refuses a wheel that is not where `places` (`wheel_places`) puts it, as the game would refuse the car: it
+    gives the left and the right wheels one distance from the middle, and all four one height."""
+    side = {role: abs(centres[role][0]) for role in WHEELS}
+    for role in WHEELS:
+        front = role in ("wheel_fl", "wheel_fr")
+        off = [side[role] - places["track"], abs(centres[role][1]) - places["front" if front else "rear"],
+               centres[role][2] - places["height"]]
+        if max(abs(v) for v in off) <= WHEEL_SLACK:
+            continue
+        told = ", ".join("%s %.2f" % (r, side[r]) for r in WHEELS)
+        shift = (centres["wheel_fl"][0] + centres["wheel_fr"][0] + centres["wheel_rl"][0] + centres["wheel_rr"][0]) / 4
+        if abs(off[0]) > WHEEL_SLACK and abs(abs(off[0]) - abs(shift)) < 0.05:
+            raise ValueError("the car is not in the middle: move all of it by %.2f m along X (the wheels' distances from "
+                             "X = 0 in m: %s)" % (-shift, told))
+        if abs(off[0]) > WHEEL_SLACK:
+            raise ValueError("%s is %.2f m from the car's middle (X = 0), the four wheels' mean is %.2f m, and it must lie "
+                             "within %.2f m of that (%s): move it, or look for something else in its mesh or named like it"
+                             % (role, side[role], places["track"], WHEEL_SLACK, told))
+        if abs(off[1]) > WHEEL_SLACK:
+            raise ValueError("%s is more than %.2f m ahead of or behind the middle of its pair (Y): put the left and the "
+                             "right one level with each other" % (role, WHEEL_SLACK))
+        raise ValueError("%s is centred %.2f m above the ground, the four wheels' mean is %.2f m, and it must lie within "
+                         "%.2f m of that (Z)" % (role, centres[role][2], places["height"], WHEEL_SLACK))
+
+
 def wheel_places(centres):
     """The `[model.wheels]` figures from the wheels' centres in Blender's axes, by role; or the reason they do
     not fit a car."""
@@ -204,12 +247,14 @@ def wheel_places(centres):
     if any(c[1] >= 0 for c in front) or any(c[1] <= 0 for c in rear):
         raise ValueError("the front wheels must be at -Y (the car's front) and the rear ones at +Y")
     track = sum(abs(c[0]) for c in left + right) / 4
-    return {
+    places = {
         "track": round(track, 3),
         "front": round(-sum(c[1] for c in front) / 2, 3),
         "rear": round(sum(c[1] for c in rear) / 2, 3),
         "height": round(sum(c[2] for c in left + right) / 4, 3),
     }
+    check_wheels(centres, places)
+    return places
 
 
 def box_hull(low, high):
@@ -798,6 +843,30 @@ def numbers_text(values):
     return "[%s]" % ", ".join(repr(round(v, 3) + 0.0) for v in values)
 
 
+def _self_test_wheels():
+    """The wheels that the game would refuse, and what is told of each."""
+    def told(**moved):
+        centres = {"wheel_fl": (0.8, -1.3, 0.3), "wheel_fr": (-0.8, -1.3, 0.3), "wheel_rl": (0.8, 1.2, 0.3),
+                   "wheel_rr": (-0.8, 1.2, 0.3)}
+        centres.update(moved)
+        try:
+            wheel_places(centres)
+        except ValueError as why:
+            return str(why)
+        return ""
+    assert told(wheel_fl=(1.0, -1.3, 0.4)) == ""
+    off_centre = told(wheel_fl=(1.1, -1.3, 0.3), wheel_fr=(-0.5, -1.3, 0.3), wheel_rl=(1.1, 1.2, 0.3), wheel_rr=(-0.5, 1.2, 0.3))
+    assert "move all of it by -0.30 m along X" in off_centre, off_centre
+    assert "wheel_fl is 1.30 m from" in told(wheel_fl=(1.3, -1.3, 0.3))
+    assert "(Y)" in told(wheel_fl=(0.8, -2.0, 0.3))
+    assert "wheel_rr is centred 0.70 m" in told(wheel_rr=(-0.8, 1.2, 0.7))
+    # A part is measured by its faces' corners, in Blender's axes.
+    points = [assets.blender_to_car_file(p) for p in ((1, 2, 3), (2, 2, 3), (1, 5, 3), (9, 9, 9))]
+    span = face_span(points, [{"corners": [(0, 0, 0), (1, 0, 0), (2, 0, 0)]}])
+    assert span == ([1, 2, 3], [2, 5, 3]) and face_span(points, []) is None, span
+    assert joined_spans(span, None) == span and joined_spans(span, ([0, 3, 3], [1, 3, 4])) == ([0, 2, 3], [2, 5, 4])
+
+
 def _self_test():
     points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
     data = car_ro3(points, [{"corners": [(0, 0, 0), (1, 256, 0), (2, 0, 256)], "place": 3, "group": 5, "normal": (0, 0, 1)}])
@@ -813,6 +882,7 @@ def _self_test():
         raise AssertionError("a left wheel at -X is refused")
     except ValueError:
         pass
+    _self_test_wheels()
     text = assets_text('[[model]]\nname = "x_body"\n\n[[model]]\nname = "other"\n', "x", ["x_body"], ["x_p0"])
     assert text.count("[[model]]") == 2 and "other" in text and "x_p0" in text
     again = assets_text('[[model]]\nname = "x_body"\n\n[[picture]]\nname = "ic"\n', "x", ["x_body"], ["x_p0"], ["ic"])
@@ -1317,24 +1387,20 @@ if bpy:
             collection = car_collection(context, objects)
             pieces, hull_obj = car_pieces(objects)
             maps, images, left_out = self.mud_maps(collection, pieces, depsgraph)
-            body_parts, dent_parts, wheel_bounds = [], [], {}
-            low, high = [math.inf] * 3, [-math.inf] * 3
+            body_parts, dent_parts, wheel_spans, car_span = [], [], {}, None
             has_dent = any(o.data.shape_keys and "dent" in o.data.shape_keys.key_blocks for o in objects)
             for (group, _, look, _), obj, thing in pieces:
                 body_parts.append(mesh_faces(obj, depsgraph, group, images, 0.0 if has_dent else None, thing, look))
                 if has_dent:
                     dent_parts.append(mesh_faces(obj, depsgraph, group, images, 1.0, thing, look))
-                bpts = [obj.matrix_world @ v.co for v in obj.data.vertices]
-                lo = [min(p[k] for p in bpts) for k in range(3)]
-                hi = [max(p[k] for p in bpts) for k in range(3)]
-                low = [min(a, b) for a, b in zip(low, lo)]
-                high = [max(a, b) for a, b in zip(high, hi)]
+                # Measured as exported: with the modifiers, which the mesh being edited does not show.
+                span = face_span(*body_parts[-1])
+                car_span = joined_spans(car_span, span)
                 if ROLES[group] in WHEELS:
-                    bounds = wheel_bounds.setdefault(ROLES[group], (lo, hi))
-                    wheel_bounds[ROLES[group]] = ([min(a, b) for a, b in zip(bounds[0], lo)],
-                                                  [max(a, b) for a, b in zip(bounds[1], hi)])
+                    wheel_spans[ROLES[group]] = joined_spans(wheel_spans.get(ROLES[group]), span)
             # A wheel's middle is that of its mesh and its rims' together.
-            centres = {role: tuple((a + b) / 2 for a, b in zip(lo, hi)) for role, (lo, hi) in wheel_bounds.items()}
+            centres = {role: tuple((a + b) / 2 for a, b in zip(lo, hi)) for role, (lo, hi) in
+                       ((role, span) for role, span in wheel_spans.items() if span)}
             if len(images) > MOST_PICTURES:
                 raise ValueError("the car uses %d images (at most %d): %s" % (len(images), MOST_PICTURES, ", ".join(images)))
             wheels = wheel_places(centres)
@@ -1349,7 +1415,7 @@ if bpy:
                            file_normal(assets.blender_to_car_file(hull_obj.matrix_world.to_3x3() @ poly.normal)))}
                       for poly in hull_obj.data.polygons]
             else:
-                bp, quads = box_hull(low, high)
+                bp, quads = box_hull(*car_span)
                 hp = [assets.blender_to_car_file(p) for p in bp]
                 hf = [{"corners": assets.mirrored_corners([(i, 0, 0) for i in q]), "place": None, "group": 0,
                        "normal": (0, 1, 0)} for q in quads]
