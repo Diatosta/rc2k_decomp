@@ -402,7 +402,7 @@ race drive. Both start as the original game has them, and a change counts from t
 | Row | Values | What it does |
 | --- | --- | --- |
 | different opponent cars | 3 (the original's), 4, 5 | How many different cars the opponents drive. When fewer cars can be drawn, the race has as many as there are. |
-| opponents | as the original, any car | "As the original": the game's own cars near yours in its order of cars, drawn as the original draws them. "Any car": any car you could choose yourself for the arcade, the mods' cars and a cheat's car while its cheat is on. |
+| opponents | as the original, any car | "As the original": the game's own cars near yours in its order of cars, drawn as the original draws them. "Any car": any car you could choose yourself for the arcade, the mods' cars and a cheat's car while its cheat is on. In the arcade each new go at a level draws other cars, and they stay your rivals for all the level's stages. |
 
 - With 3 and "as the original" an arcade race has exactly the original's opponents.
 - A network race takes the host's two rows ([Network play](Network-play)).

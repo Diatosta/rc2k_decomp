@@ -38,6 +38,8 @@ struct InForce {
     rules: Rules,
     /// The cars "any" may draw, the first car's among them (`any_candidates` takes it out).
     listed: Vec<u32>,
+    /// What an arcade race's "any" draws from the listed cars by.
+    seed: u32,
 }
 
 static IN_FORCE: Mutex<InForce> = Mutex::new(InForce {
@@ -46,7 +48,31 @@ static IN_FORCE: Mutex<InForce> = Mutex::new(InForce {
         which: Which::Original,
     },
     listed: Vec::new(),
+    seed: 0,
 });
+
+/// The number of a level's first stage.
+const FIRST_STAGE: u32 = 1;
+
+/// The seed of the arcade level being played, kept from its first stage to its last so that
+/// its rivals stay the same cars. None before the program's first level with "any" in force.
+static LEVEL_SEED: Mutex<Option<u32>> = Mutex::new(None);
+
+/// The seed for the stage about to be raced: a new one at a level's first stage (each go at a
+/// level meets other cars) and when none is kept (a level taken up again after a start).
+/// The race's own noise seed does not serve: the arcade's stages count from 1 where the race
+/// draws it for stage 0 alone, so it is the same in every arcade race.
+fn level_seed(o: Owners<'_>) -> u32 {
+    let (_, stage) = o.menus.play.arcade.position();
+    let first_stage = stage <= FIRST_STAGE;
+    let mut kept = LEVEL_SEED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if first_stage {
+        *kept = None;
+    }
+    *kept.get_or_insert_with(|| o.race.shared.random.next_random())
+}
 
 fn lock() -> std::sync::MutexGuard<'static, InForce> {
     IN_FORCE
@@ -66,6 +92,11 @@ pub fn any_cars(first: u32) -> Vec<u32> {
     any_candidates(lock().listed.iter().copied(), first)
 }
 
+/// The seed an arcade race's "any" draws by.
+pub fn any_seed() -> u32 {
+    lock().seed
+}
+
 /// The arcade race drew `kinds` different cars for its opponents: the race is set up, and its
 /// replay kept, with that many.
 pub fn set_drawn(kinds: u32) {
@@ -73,7 +104,11 @@ pub fn set_drawn(kinds: u32) {
 }
 
 fn put_in_force(race: &crate::race::owner::Race, rules: Rules, listed: Vec<u32>, ghost: bool) {
-    *lock() = InForce { rules, listed };
+    *lock() = InForce {
+        rules,
+        listed,
+        seed: 0,
+    };
     race.shared.ghost_cars.store(ghost, Ordering::Relaxed);
 }
 
@@ -114,6 +149,10 @@ pub fn begin_local_race(o: Owners<'_>) -> Result<(), Refused> {
         )?,
     };
     put_in_force(o.race, rules, listed, crate::remote::local_ghost());
+    if rules.which == Which::Any {
+        let seed = level_seed(o);
+        lock().seed = seed;
+    }
     Ok(())
 }
 
