@@ -1,4 +1,4 @@
-//! The stage of a mod the next race, or the stage the editor has open, is driven on. The game
+//! The stage of a mod the next race is driven on. The game
 //! names a stage by its number and finds its course and settings by that number
 //! (`srclvls\level41\cdat00c`); a stage of a mod is driven as its base stage (so everything the
 //! game keeps by stage number is the base stage's) and only these files are the mod's: while a
@@ -221,12 +221,6 @@ fn put(selected: Option<Selected>, conditions: Option<RallyConditions>) {
     ANY.store(selected.is_some(), Ordering::Release);
     *lock() = selected;
     *given() = conditions;
-}
-
-/// Selects a stage of a refused mod for the stage editor (`repair::open`), which alone may load it.
-#[cfg(debug_ui)]
-pub fn select_to_repair(stage: Selected) {
-    put(Some(stage), None);
 }
 
 /// The look and the rain or snow the selected stage's rally gives it, if it gives any.

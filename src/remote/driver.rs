@@ -509,8 +509,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         f64::from(CAR.position.bits_at(0) as i32) / 65536.0,
         f64::from(CAR.position.bits_at(1) as i32) / 65536.0,
         f64::from(CAR.position.bits_at(2) as i32) / 65536.0,
-        // The camera's place (metres), heading and pitch (degrees): what a test puts the editor's
-        // camera at to compare the race's view with the editor's.
+        // The camera's place (metres), heading and pitch (degrees).
         f64::from(CAR.camera_position[0].to_bits() as i32) / 65536.0,
         f64::from(CAR.camera_position[1].to_bits() as i32) / 65536.0,
         f64::from(CAR.camera_position[2].to_bits() as i32) / 65536.0,
@@ -655,7 +654,7 @@ fn run(o: &Owners<'static>, line: &str) {
             Some("ok".to_string())
         }
         // Text typed at the window as SDL's text event gives it: taken by a field of the debug
-        // window (the stage editor's panel) that is being edited.
+        // window that is being edited.
         ("uitext", words) if !words.is_empty() => {
             sdl_input::push_text_event(&words.join(" "));
             Some("ok".to_string())
@@ -853,38 +852,6 @@ fn run(o: &Owners<'static>, line: &str) {
         }
         // The Network tab's figures as one line a player (for the checks of two copies).
         ("nethealth", []) => Some(crate::net::health::with(|h| h.summary().join(" | "))),
-        // The stage editor's list of stages opened, from whatever menu is up (a key then chooses),
-        // as the advanced page's row does (`tools/remote.py editorlist`).
-        ("editorlist", []) => Some(
-            crate::editor::open_stage_list()
-                .map_or_else(|why| format!("error: {why}"), |()| "ok".to_string()),
-        ),
-        // The stage editor opened on a mode of a mod and a target its program builds the course of,
-        // from whatever menu is up (`tools/remote.py editor MOD MODE TARGET`).
-        ("editor", [mod_id, mode, target]) => Some(
-            crate::editor::open_program_mode(mod_id, mode, target)
-                .map_or_else(|why| format!("error: {why}"), |()| "ok".to_string()),
-        ),
-        // The open stage editor asked: the camera put somewhere, where a place or a point is on
-        // the window, what is picked (`tools/remote.py editorcam | editorat | editorpoint | editorinfo`).
-        (
-            "editorcam" | "editorat" | "editorray" | "editorpick" | "editorbelow" | "editornear"
-            | "editorgaps" | "editoroverlaps" | "editorpoint" | "editorface" | "editorfades"
-            | "editorcar" | "editorsound" | "editorinfo" | "editorcheckpoint" | "editorsections"
-            | "editorpace" | "editorobject" | "editorline" | "editorobjects" | "editorslot"
-            | "editorscene" | "editornewscene" | "editorput" | "editortarget" | "editorpicture"
-            | "editoraddpicture" | "editoraddasset" | "editorchoose" | "editormap"
-            | "editormakepicture" | "editormeasure" | "editorbumps" | "editordetails"
-            | "editornewstage" | "editorrepair",
-            words,
-        ) => {
-            let mut question = vec![&command["editor".len()..]];
-            question.extend(words.iter().copied());
-            match crate::editor::probe(id, &question) {
-                Ok(()) => return,
-                Err(why) => Some(format!("error: {why}")),
-            }
-        }
         // The game's clock speed at any moment (the debug window's game speed, 1 to 16).
         ("speed", [n]) => n
             .parse::<u32>()
@@ -1057,9 +1024,6 @@ pub fn poll(o: &Owners<'static>, course: &Course) {
         String::from_utf8_lossy(&bytes)
             .lines()
             .for_each(|line| run(o, line));
-    }
-    if let Some((id, answer)) = crate::editor::probe_answer() {
-        reply(&id, &answer);
     }
 }
 
@@ -1493,15 +1457,6 @@ pub fn pace_call(car: u32, checkpoint: u32, group: u32) {
         crate::program_log::log(&format!(
             "pace call: car {car} checkpoint {checkpoint} group {group}"
         ));
-    }
-}
-
-/// With `RC2K_SOUND_LOG`: what the stage editor's pace notes window plays of the co-driver's
-/// recordings ("editor speech: <what>").
-#[cfg(debug_ui)]
-pub fn editor_speech(what: &str) {
-    if std::env::var_os("RC2K_SOUND_LOG").is_some() {
-        crate::program_log::log(&format!("editor speech: {what}"));
     }
 }
 

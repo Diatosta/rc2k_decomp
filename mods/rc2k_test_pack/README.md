@@ -8,8 +8,8 @@ block, `README`, that says what each property does).
 
 ## What it is for
 
-It is the hand-test mod for asset packs: models and pictures a stage maker adds to a stage in the stage editor
-(New object list, texture browser), and the rules for what a car does when it hits a model. No automated test
+It is the hand-test mod for asset packs: models and pictures a stage maker adds to a stage through the stage's
+edit list, and the rules for what a car does when it hits a model. No automated test
 reads this folder.
 
 ## Structure
@@ -63,7 +63,8 @@ surface = "gravel"
    models, the pictures and the list. Exported unchanged into this folder, the sample writes this mod's files as they are.
 4. `tools/test_assets/make_pack.py` is how the sample was made, by script
    (`blender -b --factory-startup --python tools/test_assets/make_pack.py -- mods/rc2k_test_pack`).
-5. Switch the mod on and open the stage editor: the models are in New object, the pictures in the texture browser.
+5. Switch the mod on. A stage shows a model once its edit list names it by id
+   ([Asset packs](../../wiki/modding/Adding-models-and-pictures.md)).
 
 ## Wiki
 

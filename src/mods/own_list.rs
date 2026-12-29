@@ -1,6 +1,6 @@
 //! The list of the mods made on this machine, on the disk: `var/mods/own.toml`
-//! (`rc2k_core::mods::own_list`). Every way of making a mod puts the mod in it, the stage editor
-//! puts in a mod the player chose to save into, and removing a mod takes it out.
+//! (`rc2k_core::mods::own_list`). Every way of making a mod puts the mod in it, and removing a mod
+//! takes it out.
 //!
 //! The file is read each time it is asked (it is a few lines, and a second copy of the game or a
 //! hand may have changed it) and written whole or not at all. A file that is not a list is never
@@ -58,8 +58,7 @@ pub fn remove(file: &Path, id: &str) -> Result<(), String> {
 }
 
 /// The game's list as it is now. A file that cannot be read or is not a list is told in the
-/// program's log, and no mod is then taken as listed: the stage editor asks before it saves into
-/// one, and nothing is written over the file.
+/// program's log, and no mod is then taken as listed; nothing is written over the file.
 pub fn current() -> OwnMods {
     read(&file()).unwrap_or_else(|why| {
         crate::program_log::log(&format!("mods: {why}"));

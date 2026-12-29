@@ -24,7 +24,6 @@ pub mod pace_file;
 pub mod pace_finder;
 pub mod portable;
 pub mod profile;
-pub mod resample;
 pub mod roadside;
 pub mod seam;
 pub mod shade;

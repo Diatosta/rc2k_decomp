@@ -1558,7 +1558,8 @@ pub enum Action {
     /// The game opens the stage editor in one of the mod's own editor modes
     /// ([`editor`](crate::editor)). A mode that is not one the program registered stops the
     /// program. When the editor cannot be opened on the target, the player reads why and the
-    /// program goes on.
+    /// program goes on. The game has no editor any more: the player reads that, whatever the
+    /// target, and the program goes on.
     OpenEditor {
         /// The mode's whole id: the mod's id, a colon and the mode's own id (`mymod:place`).
         mode: String,

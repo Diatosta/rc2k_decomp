@@ -2,7 +2,7 @@ id = "markers"
 name = "Markers"
 version = "1.0.0"
 author = "Sample"
-description = "The sample of a stage editor mode: named markers put on a course with a tool, commands, a panel and an overlay. A race on its rally shows a pole at each marker."
+description = "The sample of a mode document: named markers on a course. A race on its rally shows a pole at each marker."
 game = ">= 0.1"
 
 [[programs]]

@@ -47,32 +47,6 @@ pub const EXTRA_SLOTS: [std::ops::RangeInclusive<u8>; 6] = [
     0xFB..=0xFB,
 ];
 
-/// The most cars a connected race may hold: `EXTRA_SLOTS` borrows the whole-object slot of the car
-/// blocks from this number on (blocks count from 0). Races with that many cars or fewer are the
-/// single rally and the split screens of up to four players; more cars come only with a network
-/// race's bots or players (up to eight) and replays of those, which a connected race is not.
-pub const MOST_CARS: u32 = 4;
-
-/// The first slot of the car blocks, and the slots a block has.
-const CAR_BLOCK_FIRST: u8 = 0x50;
-const CAR_BLOCK_SLOTS: u8 = 0x14;
-
-/// The car block a slot of the car blocks is in, if it is in one.
-pub fn car_block_of(slot: u8) -> Option<u32> {
-    slot.checked_sub(CAR_BLOCK_FIRST)
-        .map(|n| u32::from(n / CAR_BLOCK_SLOTS))
-}
-
-/// Refuses a race of more cars than a connected race may hold (see `MOST_CARS`).
-pub fn check_cars(cars: u32) -> Result<(), super::BuildError> {
-    if cars > MOST_CARS {
-        return Err(super::BuildError::new(format!(
-            "a connected race of {cars} cars: at most {MOST_CARS}"
-        )));
-    }
-    Ok(())
-}
-
 /// Whether a marker's slot byte is one of `EXTRA_SLOTS`.
 pub fn is_extra_slot(slot: u8) -> bool {
     EXTRA_SLOTS.iter().any(|range| range.contains(&slot))
@@ -81,17 +55,12 @@ pub fn is_extra_slot(slot: u8) -> bool {
 pub const FIRST_OBJECT: u8 = 2;
 /// The second replay camera set's marker.
 pub const CAMERA_SECOND: u8 = 0x38;
-/// A lamp's marker.
-pub const LAMP: u8 = 0x3B;
 /// The first replay camera set's marker.
 pub const CAMERA_FIRST: u8 = 0x3C;
 /// A route marker running against the stage (the arcade's reversed stage).
 pub const CHAIN_BACK: u8 = 0x3D;
 /// A route marker running with the stage.
 pub const CHAIN: u8 = 0x3E;
-/// A sound spot's marker.
-pub const SOUND: u8 = 0x3F;
-
 /// A route marker's check byte (0x26) at the route's start mark, where the cars stand.
 pub const START_MARK: u8 = 1;
 /// A route marker's check byte at a timed line: the start line, a split, the finish line.
@@ -979,19 +948,6 @@ pub mod tests {
         assert_eq!(word(&image, 1), 0);
         assert_eq!(word(&image, 2), 0x80);
         assert_eq!(image.clear_walls(), 0);
-    }
-
-    #[test]
-    fn the_slots_borrowed_from_car_blocks_belong_to_blocks_no_connected_race_holds() {
-        for slot in EXTRA_SLOTS.iter().cloned().flatten() {
-            if let Some(block) = car_block_of(slot) {
-                assert!(block >= MOST_CARS, "{slot:#x} is in block {block}");
-                // Only the whole-object slot of a block loads an object of its own.
-                assert_eq!((slot - CAR_BLOCK_FIRST) % CAR_BLOCK_SLOTS, 0xB);
-            }
-        }
-        assert!(check_cars(MOST_CARS).is_ok());
-        assert!(check_cars(MOST_CARS + 1).is_err());
     }
 
     #[test]

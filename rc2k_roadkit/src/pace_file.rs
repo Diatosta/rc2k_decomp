@@ -90,14 +90,6 @@ impl Direction {
         }
     }
 
-    /// The way the other route is driven.
-    pub fn other(self) -> Direction {
-        match self {
-            Direction::Forward => Direction::Backward,
-            Direction::Backward => Direction::Forward,
-        }
-    }
-
     /// The route markers' kind (the face's second byte) of this direction's route.
     pub fn marker_kind(self) -> u8 {
         match self {
@@ -135,9 +127,6 @@ impl Side {
         }
     }
 }
-
-/// The sharpest grade: the game's grades run from 1 (the gentlest) to 5.
-pub const MOST_GRADE: u8 = 5;
 
 /// What "long" adds to a graded corner's code.
 const LONG: u8 = 8;
@@ -414,32 +403,6 @@ pub fn phrases_of(codes: &[u8]) -> Result<(Phrase, Vec<Phrase>), String> {
     Ok((call, then))
 }
 
-/// Every phrase a note may say, in the order the editor offers them: the corners (auto, then each
-/// side's graded, square, hairpin and tight hairpin), the words, then each preposition before each
-/// thing on the road. A note's first phrase may be any; the phrases after it are the ones that
-/// are not corners.
-pub fn phrases() -> Vec<Phrase> {
-    let sides = [Side::Left, Side::Right];
-    let mut all = vec![Phrase::Corner(Corner::Auto)];
-    for side in sides {
-        all.extend((1..=MOST_GRADE).map(|grade| {
-            Phrase::Corner(Corner::Graded {
-                side,
-                grade,
-                long: false,
-            })
-        }));
-    }
-    for corner in [Corner::Square, Corner::Hairpin, Corner::TightHairpin] {
-        all.extend(sides.map(|side| Phrase::Corner(corner(side))));
-    }
-    all.extend(WORDS.iter().map(|&(_, code)| Phrase::Word(code)));
-    for &(_, preposition) in &PREPOSITIONS {
-        all.extend(NOUNS.map(|noun| Phrase::Before(preposition, noun)));
-    }
-    all
-}
-
 fn noun_names() -> Vec<&'static str> {
     WORDS
         .iter()
@@ -577,21 +540,6 @@ impl PaceFile {
     }
 }
 
-/// The notes a text holds, each read alone (its places and phrases) but not checked against the
-/// others or the room (`parse` checks those): what a file that is being rewritten says.
-pub fn read_unchecked(text: &str) -> Result<PaceFile, String> {
-    let raw: Raw = toml::from_str(text).map_err(|e| e.to_string())?;
-    let read = |notes: Option<Vec<RawNote>>| {
-        notes
-            .map(|n| n.into_iter().map(note_of).collect::<Result<Vec<_>, _>>())
-            .transpose()
-    };
-    Ok(PaceFile {
-        forward: read(raw.forward)?,
-        backward: read(raw.backward)?,
-    })
-}
-
 /// The line that lists a direction with no note.
 pub fn empty_list_line(direction: Direction) -> String {
     format!("{} = []\n", direction.key())
@@ -693,22 +641,6 @@ pub fn notes_problem(notes: &[Note]) -> Option<PlaceError> {
         }
     }
     None
-}
-
-/// For each of `notes` alone, why the route cannot take it, whatever the notes around it: wrong in
-/// itself, before the first place a note can start or past the route's end (`place` with that note
-/// only). What a road made again can do to a note that fitted before.
-pub fn alone_problems(notes: &[Note], route: &Route) -> Vec<Option<String>> {
-    notes
-        .iter()
-        .map(|note| {
-            note_problem(note).or_else(|| {
-                place(std::slice::from_ref(note), route)
-                    .err()
-                    .map(|e| e.why)
-            })
-        })
-        .collect()
 }
 
 /// A note as the file says it, its phrases read.
@@ -995,58 +927,6 @@ mod tests {
         why
     }
 
-    #[test]
-    fn every_phrase_reads_back_by_its_name_and_its_codes_are_the_games() {
-        let mut names: Vec<String> = WORDS.iter().map(|(n, _)| (*n).to_owned()).collect();
-        for side in ["left", "right"] {
-            for grade in 1..=MOST_GRADE {
-                names.push(format!("{side} {grade}"));
-            }
-            for kind in ["square", "hairpin", "tight hairpin"] {
-                names.push(format!("{kind} {side}"));
-            }
-        }
-        names.push(AUTO.to_owned());
-        for (p, _) in PREPOSITIONS {
-            for noun in noun_names() {
-                names.push(format!("{p} {noun}"));
-            }
-        }
-        for name in &names {
-            let phrase = Phrase::parse(name).unwrap();
-            assert_eq!(&phrase.name(), name);
-            // Every code is one the co-driver has words for: below the game's bad data (0x54),
-            // not a distance or "into" (the load writes those), or the auto corner.
-            for code in phrase.codes() {
-                assert!(
-                    code == C || (code < 0x54 && !(0x20..=0x29).contains(&code)),
-                    "{name}: {code:#x}"
-                );
-            }
-        }
-        assert_eq!(Phrase::parse("left 1").unwrap().codes(), [0x01]);
-        assert_eq!(Phrase::parse("right 5").unwrap().codes(), [0x15]);
-        assert_eq!(Phrase::parse("square right").unwrap().codes(), [0x16]);
-        assert_eq!(Phrase::parse("hairpin left").unwrap().codes(), [0x07]);
-        assert_eq!(
-            Phrase::parse("tight hairpin right").unwrap().codes(),
-            [0x18]
-        );
-        assert_eq!(Phrase::parse("over crest").unwrap().codes(), [0x34, 0x41]);
-        assert_eq!(
-            Phrase::parse("past junction").unwrap().codes(),
-            [0x37, 0x44]
-        );
-        assert_eq!(Phrase::parse("finish").unwrap().codes(), [0x2F]);
-        assert_eq!(Phrase::parse("auto").unwrap().codes(), [0x63]);
-        let long = Corner::Graded {
-            side: Side::Right,
-            grade: 3,
-            long: true,
-        };
-        assert_eq!(long.code(), 0x1B);
-    }
-
     const SAMPLE: &str = r#"
 backward = []
 
@@ -1273,20 +1153,6 @@ call = "finish"
                 .starts_with("has notes, but its route has no start line")
         );
         assert!(place(&[], &no_start).is_ok());
-    }
-
-    #[test]
-    fn every_phrase_offered_reads_back_as_itself() {
-        let all = phrases();
-        assert_eq!(
-            all.len(),
-            1 + 10 + 6 + WORDS.len() + PREPOSITIONS.len() * NOUNS.count()
-        );
-        for phrase in &all {
-            assert_eq!(Phrase::parse(&phrase.name()).as_ref(), Ok(phrase));
-        }
-        let distinct: std::collections::HashSet<String> = all.iter().map(|p| p.name()).collect();
-        assert_eq!(distinct.len(), all.len());
     }
 
     #[test]

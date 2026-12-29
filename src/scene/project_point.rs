@@ -94,10 +94,7 @@ pub(crate) fn to_screen(
         flat_depth: flat_depth as i32,
     };
     let view = [4, 5, 6].map(|k| f32::from_bits(record[k]));
-    let ortho = window.borrow().ortho_divisor;
-    let [x, y] = if ortho > 0.0 {
-        screen_at(Ambient, view, screen, ld(ortho))
-    } else if flat {
+    let [x, y] = if flat {
         screen_flat(view, screen, checked)
     } else {
         screen_plain(view, screen)

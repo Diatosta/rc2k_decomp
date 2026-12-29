@@ -86,20 +86,6 @@ impl StageArcade {
             .chain(self.extensions.iter().copied())
             .collect()
     }
-
-    /// The `[arcade]` table as text, for a manifest.
-    pub fn manifest_text(&self) -> String {
-        let list = self
-            .extensions
-            .iter()
-            .map(u32::to_string)
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!(
-            "\n[arcade]\nstart = {}\nextensions = [{list}]\n",
-            self.start
-        )
-    }
 }
 
 /// The reason a line of `numbers` does not fit a stage of `splits` splits, if it does not: the
@@ -175,13 +161,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_clock_is_read_checked_and_written_back() {
+    fn the_clock_is_read_and_checked() {
         let raw: Raw = toml::from_str("start = 70\nextensions = [45, 60]\n").unwrap();
         let clock = StageArcade::of(raw).unwrap();
         assert_eq!(clock.numbers(), vec![70, 45, 60]);
-        let text = clock.manifest_text();
-        let back: Raw = toml::from_str(&text.replace("[arcade]\n", "")).unwrap();
-        assert_eq!(StageArcade::of(back).unwrap(), clock);
         // A stage with no split has only its start time.
         let alone: Raw = toml::from_str("start = 30\n").unwrap();
         assert_eq!(StageArcade::of(alone).unwrap().numbers(), vec![30]);

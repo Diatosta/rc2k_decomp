@@ -115,7 +115,7 @@ parts with left and right (or Enter).
   and a mod whose files changed is read again.
 - **remove a mod** makes the next mod chosen with Enter the one to remove (Escape, the row again, or the
   page's button stops it). The page asks, naming the mod and the mods that need it, which are **switched
-  off** with it, and saying that the mod's settings, HUD places, saved data and editor documents go
+  off** with it, and saying that the mod's settings, HUD places, saved data and stored documents go
   too. On yes the mod is switched off, its folder or archive is deleted from `mods`, the game's own
   folder for it (`var/mods/<id>/`, [below](#what-the-game-keeps-for-a-mod)) is deleted with all it
   holds, and the mod leaves the page (and, for a mod made on this machine, the game's list of those:
@@ -153,7 +153,7 @@ var/mods/
     hud.toml          the player's choices for the mod's HUD pieces
     store.rc2m        what the mod's program keeps
     best_scores.toml  the best scores of the mod's series
-    documents/        what the editor saved for a mod that is a zip
+    documents/        documents the removed stage editor saved for a mod that is a zip
 ```
 
 | File | Holds | More |
@@ -164,7 +164,7 @@ var/mods/
 | `<id>/hud.toml` | A table for each HUD piece the player changed. | [Interface programs](Program-interface) |
 | `<id>/store.rc2m` | The keys and values of the mod's program. | [Interface programs](Program-interface) |
 | `<id>/best_scores.toml` | The best scores tables of the mod's series (`Series::best_scores`): ten rows a group, for each class and the overall. | [Interface programs](Program-races#series-best-scores) |
-| `<id>/documents/` | An editor mode's documents, under the names the mod gives them. | [Editor modes](Program-editor-modes) |
+| `<id>/documents/` | A mode's documents saved by the removed stage editor, read in place of the mod's own for a race. | [Editor modes](Program-editor-modes#documents-on-disk) |
 
 - Each file says its `format` (the records file its `version`), which is 1. A file of another format is
   not read: it is refused with its reason, and never written over unread.
@@ -207,7 +207,7 @@ keeps the game from starting.
 
 - A notice at the start says safe mode is on. The mods page lists the mods you chose with the state
   `safe mode`; they are not judged, and nothing on the page can be changed: switching, moving, adding,
-  looking again and removing are all refused with "safe mode: started with --no-mods", as is the stage editor.
+  looking again and removing are all refused with "safe mode: started with --no-mods".
 - Your choices are **not changed**: the list and the settings of the mods are saved as they were, and the next
   start without the switch has the same mods on. The mods' records, saved games and stores are not touched.
 - What needs a mod is refused with its reason, and the game goes on: a replay or a saved game made with a mod
@@ -221,9 +221,8 @@ keeps the game from starting.
 A refused mod is switched off whole; none of its files is used. The reason is in words, under the rows of
 the page: [Why a mod is refused](Mod-refusals) lists them.
 
-Press the refused mod's row to open its page: the whole reason, and a row "repair ..." for each stage of it that
-the [stage editor](Stage-editor-stages#repairing-a-stage-of-a-refused-mod) can open (the first five; the editor's own
-list has all). Only the editor opens them: races, rallies and network games still have nothing of the mod.
+Press the refused mod's row to open its page, which has the whole reason. The fault is put right in the mod's
+folder ([Why a mod is refused](Mod-refusals)).
 
 A mod whose big picture cannot be held (not enough memory, or a picture bigger than the graphics card's textures) is not
 refused: the game draws its own copy of that picture and shows a notice once, naming the mod and the picture (at most

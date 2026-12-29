@@ -18,8 +18,6 @@ pub mod online;
 pub mod own_list;
 pub mod pick;
 mod reload;
-#[cfg(debug_ui)]
-pub mod repair;
 pub mod road_surfaces;
 pub(crate) mod scan;
 pub mod stage_redirect;
@@ -522,65 +520,6 @@ pub fn edit_sections_holder(stage: u32) -> Option<String> {
     })
 }
 
-/// A mod that holds sections for a stage of the game.
-#[cfg(debug_ui)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SectionsHolder {
-    pub id: String,
-    pub name: String,
-    /// The mod is an archive: its files cannot be edited in place.
-    pub archive: bool,
-    /// The race reads this mod's sections of the stage (the first mod in force that has them).
-    pub race_uses: bool,
-    /// Why the race uses them or not.
-    pub why: String,
-}
-
-/// Every mod, in force or only installed, that holds sections for the game's stage `stage`, in the
-/// order the mods are in force and then the others.
-#[cfg(debug_ui)]
-pub fn edit_sections_holders(stage: u32) -> Vec<SectionsHolder> {
-    let guard = state();
-    let Some(s) = guard.as_ref() else {
-        return Vec::new();
-    };
-    let mut first_in_force = true;
-    let mut made = Vec::new();
-    let order = s
-        .in_force
-        .iter()
-        .filter_map(|id| s.folders.iter().find(|f| f.id == *id))
-        .chain(s.folders.iter().filter(|f| !s.in_force.contains(&f.id)));
-    for folder in order {
-        let Some(accepted) = folder
-            .result
-            .as_ref()
-            .ok()
-            .filter(|m| edit_sections_stages(m).contains(&stage))
-        else {
-            continue;
-        };
-        let in_force = s.in_force.contains(&folder.id);
-        let race_uses = in_force && first_in_force;
-        first_in_force &= !in_force;
-        let why = if race_uses {
-            "the race uses it: this mod is in force".to_owned()
-        } else if let Some((_, why)) = s.left_out.iter().find(|(id, _)| *id == folder.id) {
-            format!("the race leaves this mod out: {why}")
-        } else {
-            "the race does not read it: this mod is not switched on".to_owned()
-        };
-        made.push(SectionsHolder {
-            id: folder.id.clone(),
-            name: accepted.manifest.name.clone(),
-            archive: accepted.archive,
-            race_uses,
-            why,
-        });
-    }
-    made
-}
-
 /// The files of the mod's variants that its settings' values switch in: the key each stands for
 /// and the folder it is in.
 fn variant_files_in<'a>(accepted: &'a Accepted, values: &Values) -> Vec<(String, &'a str)> {
@@ -883,31 +822,6 @@ fn mods_root() -> Result<(std::path::PathBuf, usize), String> {
     let root = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
         .map_err(|e| known("mods folder", e))?;
     Ok((crate::files::host_path(&root), base.len()))
-}
-
-/// Why a mod is refused.
-#[cfg(debug_ui)]
-enum Refusal {
-    /// Its own files did not pass.
-    OwnFiles(String),
-    /// It passed, but cannot be in force with the mods before it.
-    AmongOthers(String),
-}
-
-/// Why the mod `id` of the player's `mods` folder is refused, if it is there and refused.
-#[cfg(debug_ui)]
-fn refusal_of(id: &str) -> Option<Refusal> {
-    let guard = state();
-    let s = guard.as_ref()?;
-    let folder = s
-        .folders
-        .iter()
-        .find(|f| f.id == id && f.under.is_empty())?;
-    if let Err(why) = &folder.result {
-        return Some(Refusal::OwnFiles(why.clone()));
-    }
-    let (_, why) = s.left_out.iter().find(|(out, _)| out == id)?;
-    Some(Refusal::AmongOthers(why.clone()))
 }
 
 /// The refusal of each mod of `folders` that `own` lists as made on this machine with a
@@ -1325,24 +1239,6 @@ pub struct BuilderProgram {
     pub module: Vec<u8>,
     pub api: u32,
     pub own: OwnReader,
-}
-
-/// Whether the mod `mod_id` is an archive (its files are read, never written).
-#[cfg(debug_ui)]
-pub fn is_archive(mod_id: &str) -> bool {
-    let guard = state();
-    guard
-        .as_ref()
-        .and_then(|s| s.folders.iter().find(|f| f.id == mod_id))
-        .is_some_and(|f| f.archive.is_some())
-}
-
-/// The ids of the mods in force, in order.
-#[cfg(debug_ui)]
-pub fn in_force_ids() -> Vec<String> {
-    state()
-        .as_ref()
-        .map_or_else(Vec::new, |s| s.in_force.clone())
 }
 
 /// The file `key` of mod `mod_id` (in force), within `most` bytes: `Ok(None)` when the mod has no
@@ -2865,16 +2761,10 @@ pub fn apply_values(o: Owners<'static>) -> Result<(), Refused> {
 }
 
 /// The `mods` folder read again and what the list switches on put in force: for files a mod
-/// gained while the program ran (the editor saved a stage or an edit list). Whatever the mods'
+/// gained while the program ran (a mod added, or its files changed on disk). Whatever the mods'
 /// files were read for is read again, those of a mod whose files are not what they were included.
 /// Nothing while a replay's or a saved game's mods are in force or an event is played.
 pub fn rescan(o: Owners<'static>) -> Result<(), Refused> {
-    rescan_switching_on(o, &[])
-}
-
-/// `rescan`, where the mods of `on` are switched on (the editor made them, and they hold only what
-/// the player just made, or the player asked the editor to switch them on).
-pub fn rescan_switching_on(o: Owners<'static>, on: &[String]) -> Result<(), Refused> {
     // In safe mode the folders are not read, whatever was added to them.
     if safe_mode() {
         return Ok(());
@@ -2911,16 +2801,14 @@ pub fn rescan_switching_on(o: Owners<'static>, on: &[String]) -> Result<(), Refu
         };
         let names: Vec<String> = folders.iter().map(|f| f.id.clone()).collect();
         let content = changed_content(&s.folders, &folders);
-        s.list = s.list.arranged(&names).switched_on(on);
+        s.list = s.list.arranged(&names);
         s.folders = folders;
         s.menu_cars = None;
-        #[cfg(debug_ui)]
-        repair::forget();
         let values = resolved_values(&s.folders, &s.saved).0;
         (chosen_by(&s.folders, &s.list, &values), content)
     };
     let put = put_in_force(Reach::Menus(o), chosen, content);
-    // A mod the editor saved into may have parts left out now (its stage's splits changed).
+    // A mod whose files changed may have parts left out now (its stage's splits changed).
     for row in rows() {
         tell_left_out(&row);
     }

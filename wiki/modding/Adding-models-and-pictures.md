@@ -3,8 +3,7 @@
 *Category: [Modding](Modding)*
 
 A mod can add new models (objects that stand on a course: posts, signs, buildings) and new pictures, not only
-replace the game's. They are offered in the [stage editor](Stage-editor) (the New object tool lists the models, the
-texture browser lists the pictures) and can be used on any stage, a game stage or a stage of a mod, through the stage's
+replace the game's. They can be used on any stage, a game stage or a stage of a mod, through the stage's
 edits.
 
 ## Ids, not numbers
@@ -42,8 +41,8 @@ mods/roadside/
 ```toml
 [[model]]
 name = "post"                  # id: roadside/post
-title = "Marker post"          # optional: the name the editor lists it by (without it, the name)
-group = "Poles"                # optional: the tab of the editor's Objects window it is listed in (see below)
+title = "Marker post"          # optional: a name to show for it (without it, the name)
+group = "Poles"                # optional: a group to list it in (see below)
 file = "models/post.ro3"       # default: models/<name>.ro3
 pictures = ["stripes"]
 behaves_like = 3               # optional: the game's object kind whose record the model starts from
@@ -58,7 +57,7 @@ file = "pictures/stripes.pcx"  # default: pictures/<name>.pcx
 surface = "gravel"             # optional: what a car drives on where the picture is laid (see below)
 ```
 
-- `group` names the tab of the stage editor's Objects window the model is listed in ([Stage editor](Stage-editor-objects-and-pictures#new-objects)).
+- `group` names the group the model is listed in (the stage editor the game used to have listed its objects in tabs).
   A game group's name (Trees, Buildings, Vehicles, Signs, People, Animals, Others, in any case) puts it in that tab;
   any other name makes a new tab after the game's, one tab for a name however it is written (the first spelling
   met is shown) however many mods use it. The name is 1 to 24 characters: letters, digits, spaces, `-`, `_` and `'`,
@@ -77,11 +76,8 @@ surface = "gravel"             # optional: what a car drives on where the pictur
   model may name what the kind's record does by name: `hit`, `reach`, `sound` and `fades_at`, as described in
   [Object files](Object-files#what-a-kinds-record-does) (without `behaves_like` the record starts from nothing hit, its
   outline tried; a `reach` the response has no kind for, a sound past 11 or a distance past 65535 refuses the mod with the
-  reason). The properties can also be changed in the stage editor: choose the model in the New object list (or select one
-  placed) and the Item panel's "Object properties" shows them; for a model of a mod in a folder they are edited there, one
-  undo step each, and written into `assets.toml` when saved (Ctrl+S; the file is read and written as a table, so
-  comments in it are not kept); the race uses them from the next start after the editor is closed. The game's own kinds are
-  shown there but not changed. Give a model that is to be hit enough points where the car goes (the game's trees have a
+  reason).
+  Give a model that is to be hit enough points where the car goes (the game's trees have a
   ring of them), or use `reach = "centre"` for a small one.
 - Files in `models/` and `pictures/` must be named by the list; the list must name files the mod has.
 - Models change how the game plays (a car hits them) and the pictures are part of what a replay is played with: the
@@ -130,11 +126,12 @@ other kinds and no grip figures to set: how a car grips on each kind is the game
 that is not four long, refuses the mod with the reason. A surface changes how the game plays, so it is part of the mod's
 fingerprint with the rest of `assets.toml`.
 
-Without `surface` the picture has the surface of the texture it is made like: when the browser adds a picture to a
-stage of a mod it copies that texture's record (the one chosen in the list, or of the first selected face), so a picture
-laid over tarmac drives as tarmac. With `surface` the four surface bytes of the new texture's record are the picture's;
-everything else of the record, how the texture is drawn included, is still copied from that texture. The record is
-stored in the stage, so the surface stays as it was when the picture was added.
+The game checks `surface` and keeps it with the pack, and does not lay it into a stage by itself. What a car
+drives on is in the record of the stage's texture: bytes `0x20` to `0x23` of a `[[texture]]` entry's `record` in the
+stage's edit list are the four quarters' kinds, numbered in the order of the names above (`none` is 0, `tarmac` 1,
+`gravel` 2 ... `snow gravel` 12). The stage editor the game once had copied a picture's `surface` into those bytes
+when it added the picture to a stage; a record written by hand holds them itself, and `surface` in the pack says
+what they are meant to be. The record is stored in the stage, so the surface stays as it was written.
 
 ## How a picture is drawn over another
 
@@ -154,13 +151,13 @@ draw = "added"                     # a light shaft: bright where it lies, never 
 surface = "grass"                  # (optional) it can say a surface too
 ```
 
-Any other name refuses the mod with the reason. Without `draw` the picture is drawn as the texture it is made like is
-(the same record rule as `surface`: only what the picture names is changed).
+Any other name refuses the mod with the reason. As with `surface`, the stage's texture record is what the game
+draws by: its byte `0x24` is 0 for `blended`, 1 for `shadow` and 2 for `added`, and a record written by hand holds
+it itself.
 
-## In the editor
+## In a stage's edits
 
-New object lists the models after the game's objects, with the mod's name; choose one and click the ground as for any
-object. The edit list ([Stages of a mod](Mod-stages#the-edit-list)) gets the usual entries, by id: the slot of the
+A stage uses a model through its edit list ([Stages of a mod](Mod-stages#the-edit-list)), by id: the slot of the
 stage's table the model takes, and the pictures it loads. As a whole file:
 
 <!-- example: edits assets=roadside -->
@@ -176,7 +173,7 @@ model = "roadside/post"
 asset = "roadside/stripes"
 ```
 
-The texture browser lists the pictures, one collection a mod ("Show: the mod"). A game stage's edits cannot add textures
+A game stage's edits cannot add textures
 to the stage: put a picture on the faces of a stage of a mod, where it is added to the stage's table of textures like a
 picture of another mod's stage, or use a model that carries it. A stage that names an id no mod in force holds does not
 load, and the log names the id.
@@ -294,14 +291,12 @@ Step by step:
 3. Give the object custom properties: `rc2k_hit` ("none", "solid", "shakes", "falls", "rises", "touches" or
    "flashes"), `rc2k_reach` ("centre" or "outline"), `rc2k_sound` (0 to 11), `rc2k_fades_at` (the distance it is drawn
    to) and, if you like, `rc2k_behaves_like` (a number below 800: the game's object kind whose record the model starts
-   from; without any of these a car passes through), `rc2k_title` (what the editor lists it as) and `rc2k_group` (the
-   tab of the Objects window).
+   from; without any of these a car passes through), `rc2k_title` (its name to show) and `rc2k_group` (its group).
    A picture's `[[picture]]` keys are the custom properties of the material that wears it: `rc2k_surface` (a surface
    name, or four separated by commas for the quarters), `rc2k_draw` (`blended`, `shadow` or `added`) and `rc2k_title`;
    a material with `rc2k_picture` set has its picture exported even when no model wears it.
 4. Export into `mods/<pack id>/`. A mod that makes stages names the pack in its `depends`.
-5. Switch the pack on in the game's mods page, open the stage editor, choose New object, find the model (last in the list,
-   "from mod ...") and click the ground.
+5. Switch the pack on in the game's mods page. A stage shows a model once its edit list names it (above).
 
 A model file is the game's own `.ro3`: a header, the points (16.16 fixed point), then the faces (the corner count, the
 texture word, the face's normal number, then for each corner its point, its place in the picture in 16.16 pixels and its
@@ -314,7 +309,7 @@ The sample mod `rc2k_test_pack` (in the repository's `mods/`, and in a built gam
 crate that shakes where any point of it is under the car, a traffic cone that is knocked away when the car is over its foot
 and a sign board on a post that is a wall (`hit` and `reach` in its `assets.toml`; its arrow points right, its post at
 its left end as you face its front), and three pictures, a checker, stripes (which says its surface is gravel) and an
-arrow. Switch it on, and the stage editor's New object list and texture browser offer them. Its source is
+arrow. Its source is
 the Blender file `tools/blender/samples/rc2k_test_pack.blend`: exported unchanged into `mods/rc2k_test_pack/`, it writes
 the pack's files exactly as they are. The file was made by a script, `tools/test_assets/make_pack.py`
 (`blender -b --factory-startup --python tools/test_assets/make_pack.py -- mods/rc2k_test_pack`).
@@ -352,8 +347,7 @@ What the course mesh holds:
 - Every drawn face as the game cuts it, two triangles (corners 0, 1, 2 and 3, 2, 1; a triangle face has the first),
   each wound so that Blender's **Backface Culling** (on in every course material) shows the side the game draws. A
   two-sided face (the walls of trees, fences) has its back as triangles of their own, lit by the face's back lights.
-  Each triangle keeps its face's number in the course file (the face attribute `rc2k_face`, the one the stage
-  editor shows) and `rc2k_back` for a back.
+  Each triangle keeps its face's number in the course file (the face attribute `rc2k_face`) and `rc2k_back` for a back.
 - The stage's pictures: each texture of the stage's table is its picture (`TXnnnn.PCX` of the game, or of the stage's
   own folder for a mod's stage) laid by the texture's record in the game's `TEXTINFO` the way the face turns it
   (the UV map `UVMap`), or laid from above where the record says so, or by a mod stage's own picture corners. The

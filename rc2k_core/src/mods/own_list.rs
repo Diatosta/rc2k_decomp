@@ -1,5 +1,5 @@
-//! The mods made on this machine (by the program's `--new-mod`, the Mods page's "new mod" row or
-//! the stage editor), kept in the game's own file (`var\mods\own.toml`):
+//! The mods made on this machine (by the program's `--new-mod` or the Mods page's "new mod" row),
+//! kept in the game's own file (`var\mods\own.toml`):
 //!
 //! ```toml
 //! format = 1
@@ -33,8 +33,7 @@ const FORMAT: u32 = 1;
 pub const MOST_MODS: usize = 4096;
 
 /// What the file begins with, for whoever opens it.
-const HEADING: &str =
-    "# The mods made on this machine. The stage editor saves into these without asking.\n";
+const HEADING: &str = "# The mods made on this machine.\n";
 
 /// The file's text as it is written.
 #[derive(Serialize, Deserialize)]
@@ -156,7 +155,7 @@ mod tests {
         let text = list.to_text();
         assert_eq!(
             text,
-            "# The mods made on this machine. The stage editor saves into these without asking.\n\
+            "# The mods made on this machine.\n\
              format = 1\n\n[[mod]]\nid = \"my-edits\"\n\n[[mod]]\nid = \"night-stages\"\nproject = true\n"
         );
         assert_eq!(OwnMods::parse(&text), Ok(list));

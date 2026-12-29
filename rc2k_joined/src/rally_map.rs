@@ -674,126 +674,6 @@ pub fn build(stages: &[StageInput], roads: &[RoadInput]) -> Result<RallyMap, Bui
     })
 }
 
-/// The rally's whole map as a small picture, for the page where the rally is chosen.
-#[derive(Clone, Debug, PartialEq)]
-pub struct RoutePicture {
-    pub width: usize,
-    pub height: usize,
-    /// The pixels, row by row: the colour of the map where it is (the average of its pixels
-    /// there), black where it is not.
-    pub rgb: Vec<Rgb>,
-    /// For each pixel, how much of it the map covers, 0 to 255.
-    pub coverage: Vec<u8>,
-    /// Where the route's first and last checkpoints are in the picture, in pixels.
-    pub start: (f64, f64),
-    pub finish: (f64, f64),
-}
-
-impl RoutePicture {
-    /// The picture shrunk by `scale` (0 to 1; Lanczos, the colours averaged in light and weighted by
-    /// coverage, then lightly sharpened), the route's ends moved with it.
-    pub fn scaled(&self, scale: f64) -> RoutePicture {
-        if scale >= 1.0 {
-            return self.clone();
-        }
-        let scale = scale.clamp(1e-3, 1.0);
-        let width = ((self.width as f64 * scale).ceil() as usize).max(1);
-        let height = ((self.height as f64 * scale).ceil() as usize).max(1);
-        let (rgb, coverage) = super::resample::shrink(
-            &self.rgb,
-            &self.coverage,
-            (self.width, self.height),
-            (width, height),
-            scale,
-        );
-        let moved = |(x, y): (f64, f64)| (x * scale, y * scale);
-        RoutePicture {
-            width,
-            height,
-            rgb,
-            coverage,
-            start: moved(self.start),
-            finish: moved(self.finish),
-        }
-    }
-}
-
-impl RallyMap {
-    /// The map shrunk to fit `room` (width, height) pixels, as large as it can be there, never
-    /// larger than itself, from the least to the most of the map's tiles. `None`: no tile, or no
-    /// place for the route's ends.
-    pub fn route_picture(&self, room: (usize, usize)) -> Option<RoutePicture> {
-        let table = &self.table;
-        let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0, 0);
-        for ty in 0..table.height {
-            for tx in 0..table.width {
-                if table.words[ty * table.width + tx] != 0 {
-                    (x0, y0) = (x0.min(tx), y0.min(ty));
-                    (x1, y1) = (x1.max(tx + 1), y1.max(ty + 1));
-                }
-            }
-        }
-        if x0 == usize::MAX || room.0 == 0 || room.1 == 0 {
-            return None;
-        }
-        let (x0, y0, x1, y1) = (x0 * TILE, y0 * TILE, x1 * TILE, y1 * TILE);
-        let (bw, bh) = ((x1 - x0) as f64, (y1 - y0) as f64);
-        let scale = (room.0 as f64 / bw).min(room.1 as f64 / bh).min(1.0);
-        let (width, height) = (
-            ((bw * scale).ceil() as usize).max(1),
-            ((bh * scale).ceil() as usize).max(1),
-        );
-        let mut rgb = Vec::with_capacity(width * height);
-        let mut coverage = Vec::with_capacity(width * height);
-        for oy in 0..height {
-            let (sy0, sy1) = (
-                y0 + (oy as f64 / scale) as usize,
-                (y0 + ((oy + 1) as f64 / scale).ceil() as usize).min(y1),
-            );
-            for ox in 0..width {
-                let (sx0, sx1) = (
-                    x0 + (ox as f64 / scale) as usize,
-                    (x0 + ((ox + 1) as f64 / scale).ceil() as usize).min(x1),
-                );
-                let (mut sum, mut seen, mut all) = ([0u32; 3], 0u32, 0u32);
-                for y in sy0..sy1.max(sy0 + 1) {
-                    for x in sx0..sx1.max(sx0 + 1) {
-                        all += 1;
-                        let Some(p) = table.pixel(x, y) else { continue };
-                        if p.iter().map(|&c| u32::from(c)).sum::<u32>() > BLACK {
-                            seen += 1;
-                            for k in 0..3 {
-                                sum[k] += u32::from(p[k]);
-                            }
-                        }
-                    }
-                }
-                if seen == 0 {
-                    rgb.push([0, 0, 0]);
-                    coverage.push(0);
-                } else {
-                    rgb.push(sum.map(|c| ((c + seen / 2) / seen) as u8));
-                    coverage.push(((seen * 255 + all / 2) / all) as u8);
-                }
-            }
-        }
-        let place = |&(_, [x, y]): &(usize, [u16; 2])| {
-            (
-                (f64::from(x) / 4.0 - x0 as f64) * scale,
-                (f64::from(y) / 4.0 - y0 as f64) * scale,
-            )
-        };
-        Some(RoutePicture {
-            width,
-            height,
-            rgb,
-            coverage,
-            start: place(self.places.first()?),
-            finish: place(self.places.last()?),
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::road_map::tests::map_pixel;
@@ -819,33 +699,6 @@ mod tests {
     }
 
     const SCALE: f64 = 0.0945;
-
-    #[test]
-    fn a_scaled_picture_keeps_its_colours_and_moves_its_ends() {
-        let picture = RoutePicture {
-            width: 16,
-            height: 16,
-            rgb: (0..256)
-                .map(|i| {
-                    if i % 16 < 8 {
-                        [200, 100, 50]
-                    } else {
-                        [0, 0, 0]
-                    }
-                })
-                .collect(),
-            coverage: (0..256).map(|i| if i % 16 < 8 { 255 } else { 0 }).collect(),
-            start: (4.0, 8.0),
-            finish: (12.0, 16.0),
-        };
-        let half = picture.scaled(0.5);
-        assert_eq!((half.width, half.height), (8, 8));
-        assert_eq!(half.coverage[0], 255);
-        assert_eq!(half.coverage[7], 0);
-        assert!(half.rgb[0][0].abs_diff(200) <= 1 && half.rgb[0][2].abs_diff(50) <= 1);
-        assert_eq!((half.start, half.finish), ((2.0, 4.0), (6.0, 8.0)));
-        assert_eq!(picture.scaled(1.0), picture);
-    }
 
     /// A stage whose route runs along the made-up map's red line, 13 checkpoints placed 20 pixels
     /// apart, turned `turns` quarter turns and moved by `shift` metres.
@@ -1053,41 +906,6 @@ mod tests {
             )
             .is_err()
         );
-    }
-
-    #[test]
-    fn the_whole_route_is_shown_in_a_small_picture() {
-        let map = made_up();
-        let a = stage(&map, 0, (0.0, 0.0), 0);
-        let b = stage(&map, 1, (3200.0, 1500.0), 160);
-        let road = road_between(&a, &b, 121);
-        let built = build(&[a, b], std::slice::from_ref(&road)).unwrap();
-        let picture = built.route_picture((200, 150)).unwrap();
-        // As large as the room lets it be, in the map's proportions.
-        assert!(picture.width == 200 || picture.height == 150);
-        assert!(picture.width <= 200 && picture.height <= 150);
-        assert_eq!(picture.rgb.len(), picture.width * picture.height);
-        assert_eq!(picture.coverage.len(), picture.rgb.len());
-        // Some of the picture is map and some is not; the map's pixels are in colour.
-        assert!(picture.coverage.contains(&0));
-        assert!(picture.coverage.iter().any(|&c| c > 200));
-        for (p, &c) in picture.rgb.iter().zip(&picture.coverage) {
-            assert_eq!(c == 0, *p == [0, 0, 0]);
-        }
-        // The route's ends are in the picture, on the map, the start apart from the finish.
-        let (w, h) = (picture.width as f64, picture.height as f64);
-        for (x, y) in [picture.start, picture.finish] {
-            assert!((0.0..w).contains(&x) && (0.0..h).contains(&y), "{x} {y}");
-            let i = y as usize * picture.width + x as usize;
-            assert!(picture.coverage[i] > 0);
-        }
-        assert!(picture.start != picture.finish);
-        // A room larger than the map shows it as it is.
-        let whole = built.route_picture((100_000, 100_000)).unwrap();
-        assert!(
-            whole.width <= built.table.width * TILE && whole.height <= built.table.height * TILE
-        );
-        assert!(built.route_picture((0, 10)).is_none());
     }
 
     #[test]

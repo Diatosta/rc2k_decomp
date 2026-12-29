@@ -169,7 +169,9 @@ pub fn run_on(
     start_on(engine, mod_id, module, api, input, files, limits)?.finish()
 }
 
-/// Runs the course builder to its end and checks what it returns (`start`, waited for).
+/// Runs the course builder to its end and checks what it returns (`start`, waited for): the tests'
+/// way of building a course.
+#[cfg(test)]
 pub fn run(
     mod_id: &str,
     module: Vec<u8>,

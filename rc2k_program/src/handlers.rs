@@ -806,7 +806,8 @@ impl Handlers {
 
     /// Adds a mode to the stage editor, with its functions ([`EditorMode`]). In `init` only:
     /// the game takes a program's modes when it starts it, and a handler that adds one later
-    /// fails.
+    /// fails. The game has no editor any more: the mode is taken and never opened, and only its
+    /// documents are read, for a race ([`crate::editor`]).
     pub fn editor_mode(&mut self, mode: EditorMode) {
         self.last_number += 1;
         let mut spec = mode.spec;

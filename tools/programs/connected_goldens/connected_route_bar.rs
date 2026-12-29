@@ -4,7 +4,7 @@
 //! program, so the test is ignored:
 //!
 //! ```text
-//! RC2K_CONNECTED_EDITOR_WASM=mods/connected/programs/connected_editor.wasm \
+//! RC2K_CONNECTED_HUD_WASM=mods/connected/programs/connected_hud.wasm \
 //! cargo test --release --lib connected_route_bar -- --ignored --nocapture
 //! ```
 //!
@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 const MOD: &str = "connected";
 /// The environment variable that names the built program.
-const PROGRAM: &str = "RC2K_CONNECTED_EDITOR_WASM";
+const PROGRAM: &str = "RC2K_CONNECTED_HUD_WASM";
 const PIECE: &str = "route_bar";
 /// The most instructions a call may run: half a HUD call's own, so that a longer course or a
 /// slower step still leaves the reserve alone.
@@ -172,7 +172,7 @@ fn host(wasm: &[u8]) -> InterfaceHost {
     host.reload(vec![Spec {
         mod_id: MOD.to_owned(),
         mod_name: "Connected rally".to_owned(),
-        file: "programs/connected_editor.wasm".to_owned(),
+        file: "programs/connected_hud.wasm".to_owned(),
         api: 1,
         hash: Digest::of(&wasm),
         load: Box::new(move || Ok(wasm.clone())),
@@ -320,7 +320,7 @@ fn cost(places: usize, km: f64, size: (u32, u32), same_as: Option<&[u8]>) -> Cos
 /// With `RC2K_ROUTE_BAR_SAME_AS` (another build of the program, for a change meant to keep the
 /// bar's look) every drawing must also be that build's.
 #[test]
-#[ignore = "needs the built program (RC2K_CONNECTED_EDITOR_WASM)"]
+#[ignore = "needs the built program (RC2K_CONNECTED_HUD_WASM)"]
 fn the_route_bar_runs_under_half_a_hud_calls_instructions_on_long_courses() {
     // What the game refuses of a drawing is in its log.
     crate::program_log::watch(|line| eprintln!("{line}"));

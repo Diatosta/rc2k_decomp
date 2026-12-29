@@ -85,7 +85,6 @@ kind = "course_builder"
 | The race starts | The kept build is read, or the course is built while the loading bar shows the program's `progress`. |
 | A replay of such a race is played | The same: the course is built again or read, and compared with the replay's. |
 | A network race on the builder's course starts | Every machine builds it (or reads its kept build) from the host's order, the loading screen showing each player's share; the race starts once every machine's course has the host's hash ([Network play](Network-play#a-course-a-mods-program-builds)). |
-| An editor mode opens on the builder's course | The same, with the editor's records in the input ([Editor modes](Program-editor-modes)). |
 
 A build runs on a worker thread, on a fresh instance of the module. A build that fails, runs out of its
 limits, is cancelled or answers what the game refuses stops the race with the reason in a message and in
@@ -102,7 +101,7 @@ A builder is one function, `fn(BuildIn) -> Result<Course, Failure>`, made into a
 | `stages` | The rally's stages, in the order of its file (2 to 64; 1 to 64 for a race a program starts), each a `StageIn`: `number`, the stage's number in the game (the course number the rally file names; for a stage of a mod, the game's stage it is driven as); `backwards`, whether it is driven from its finish to its start; `mod_stage`, for a stage of a mod the name of its folder in the mod. |
 | `args` | The rally's `[course.args]` (or the numbers of the race a program starts), at most 16, each a name and a whole number. `job.arg("name")` is the value of one, if the rally gives it. |
 | `document` | In a race: the key of the document the rally keeps this drive's hand work in, when it has one (below). None for a race a program starts. |
-| `editor` | The entries of a stage editor mode's document, in the editor and in a race on a drive whose document has entries: [Editor modes](Program-editor-modes#two-phases-on-a-built-course). A builder with no editor mode has `None`, and so has a race a program starts. |
+| `editor` | The entries of a mode's document, in a race on a drive whose document has entries: [Editor modes](Program-editor-modes#documents-in-a-race). A builder of a mod with no mode has `None`, and so has a race a program starts. |
 | `revision` | The build revision the game asks for (1 today). A builder written for another returns `Err`. |
 
 A stage names its files: `stage.course_file()` is the path of its course file (`srclvls/level41/cdat00c` for the game's
@@ -129,8 +128,6 @@ The player is told which mods' edits a build includes, never left to guess:
 - The **stage page** of the rally has a line under the description, `Built with the edits of: <mod name> (stages 41,
   43)`, naming each mod (in the mods' order) with the stages of the rally it edits; nothing when none does. The panel
   that says the route is being built carries the same line.
-- The stage editor's **Item panel** (under the stage line) and its **status line** after a build or a rebuild say the
-  same for the course a mode opened.
 - The race's log has it too (`race::program_course: <rally>: Built with the edits of: ...`).
 
 Turning such a mod on or off, or changing its edit list, builds the course again: the kept build holds the course
@@ -154,8 +151,8 @@ program in another language and for reading the crate's own source. The input bl
 | `IN_REVISION` | `0x0101` | once | `u32`: the build revision the game asks for. |
 | `IN_STAGE` | `0x0102` | once for each stage, in order (2 to 64) | `u32` the stage's number (the game's course number; for a stage of a mod, the game's stage it is driven as), `u8` the way (0 forwards, 1 backwards), and for a stage of a mod `u8` the length of its folder's name and the name: the builder reads its files as `stages/<name>/cdat00c`, `localdat` and `map.sq`. |
 | `IN_SETTING` | `0x0103` | once for each argument | `u8` the name's length, the name, `u8` the kind (0 switch, 1 number, 2 choice), `i64` the value. |
-| `IN_TARGET`, `IN_ENTRY`, `IN_EDIT_BASE`, `IN_EDIT_PACK`, `IN_RACE_PLAN` | `0x0104`, `0x0106` .. `0x0109` | | The editor's records: [Editor modes](Program-editor-modes). A builder with no editor mode never sees them. |
-| `IN_DOCUMENT` | `0x010A` | once, in a race's input, when the drive has one | The key (`a-z 0-9 _ -`, up to 48) of the document the rally keeps the drive's hand work in, the way included (`wales_fwd`): the rally file names it (`document`) or the game makes it from the mod, rally and drive ([Rallies and cars](Mod-rallies-and-cars#course-a-course-a-program-builds)). The editor's records of a build opened on a target carry the target as before; the stages are in `IN_STAGE` there too. |
+| `IN_TARGET`, `IN_ENTRY`, `IN_EDIT_BASE`, `IN_EDIT_PACK`, `IN_RACE_PLAN` | `0x0104`, `0x0106` .. `0x0109` | | The records of a build from a document's entries: [Editor modes](Program-editor-modes#documents-in-a-race). A builder of a mod with no mode never sees them. |
+| `IN_DOCUMENT` | `0x010A` | once, in a race's input, when the drive has one | The key (`a-z 0-9 _ -`, up to 48) of the document the rally keeps the drive's hand work in, the way included (`wales_fwd`): the rally file names it (`document`) or the game makes it from the mod, rally and drive ([Rallies and cars](Mod-rallies-and-cars#course-a-course-a-program-builds)). |
 
 The rally's `[course.args]` arrive as `IN_SETTING` records: at most 16, each a name of `a-z`, `0-9` and
 `_` up to 64 characters, with a whole number (a switch is 0 or 1, and a bound setting is its number, above).
@@ -192,7 +189,7 @@ bank a section names; the rest are for a course that goes beyond one stage's tab
 | `OUT_MAP` | `0x018C` | The route's map, as tiles. |
 | `OUT_NO_MAP` | `0x0195` | Never with `OUT_MAP`: why the course has no map of its own though it should have one (`built::Parts::no_map`; one line of plain text, 1 to 240 bytes). The game shows a notice naming the mod, the course and this reason, and races the course with its first stage's map. A course with neither record lies on its first stage's ground and takes that stage's map, told only in the log. |
 | `OUT_TIMED` | `0x018D` | The timed places with the stage each belongs to. |
-| `OUT_ORIGINS`, `OUT_SKIPPED`, `OUT_PLAN_TARGET`, `OUT_PLAN_ENTRY` | `0x018E` .. `0x0191` | For an editor mode: [Editor modes](Program-editor-modes). |
+| `OUT_ORIGINS`, `OUT_SKIPPED`, `OUT_PLAN_TARGET`, `OUT_PLAN_ENTRY` | `0x018E` .. `0x0191` | For a build from a document's entries: [Editor modes](Program-editor-modes#documents-in-a-race). |
 | `OUT_FACE_PICTURES` | `0x0194` | Faces that carry picture corners of their own (`built::FacePicture`: a `u32` count, then for each the face's number and its four corners' u, v as `u32` in 2^-24 of a page; rising, each face once): a face cut out of a tile shows its part of the picture. The game puts them in the course's `FPIC` section ([Course files](Course-files#the-extended-course-format)); with a course that is a container already they are refused. |
 | `OUT_PLAN_MODE_DOCUMENTS` | `0x0193` | A plan's answer, empty, with `OUT_PLAN_TARGET` and no `OUT_PLAN_ENTRY`: the game reads the entries from the target's documents of the mod's modes on a built course (above). |
 
@@ -270,14 +267,13 @@ second start of the same rally reads it instead of running the program.
 
 What stays in the folder goes by **route**: the mod and what was asked of it (the rally's stages and their
 ways, the arguments and settings that change the build, the document's name). The builds of one route are
-versions of one course: the program, a file it reads or the join editor's entries changed between them.
+versions of one course: the program or a file it reads changed between them.
 
 - The build used last of every route is kept for as long as its mod is installed, switched on or not, however
   many routes there are. A build of the connected rally is 15 to 35 MB, so its drives, each way, take about
   400 MB together, and up to twice that where a drive's two phases are both kept.
-- The older builds of a route are extras, for an undone step in the join editor or a replay of the course as
-  it was: the 3 used last of each route, while the whole folder stays under 2 GB. An extra never costs a
-  route its newest build, and a row of edits in the join editor leaves the last one and three before it.
+- The older builds of a route are extras, for a replay of the course as it was: the 3 used last of each route, while the whole folder stays under 2 GB. An extra never costs a
+  route its newest build.
 - A build whose mod is no longer installed goes when the game next starts or next keeps a build; so does a
   file the game cannot read or that leads nowhere. Nothing goes for its mod while the mods folder cannot be
   read, or in a run started with `--no-mods`.
@@ -324,17 +320,14 @@ Since the module is in the mod's fingerprint, a new build of the builder is anot
 records and network games ([Mods in play](Mods-in-play)); a replay is decided by its course's hash alone.
 Keep the module of a released version.
 
-## A builder and the stage editor
+## A builder and a document of entries
 
-An editor mode of the mod's interface program may name the builder as its source. The player then opens
-the stage editor on the built course, and the mode's document changes how it is built: entries that go into
-the build, and entries applied to the finished course in a second, quick call. See
-[Editor modes](Program-editor-modes#two-phases-on-a-built-course).
-
-A race on a course the builder makes is built as the editor builds it when the drive's document has entries: the
-game reads the document the editor saved and calls the builder for the two phases, so the course raced is the course
-edited ([Editor modes](Program-editor-modes#two-phases-on-a-built-course)). A drive whose document has no entries is
-built in one call, with `job.editor` `None`.
+A mode of the mod's interface program may name the builder as its source (`ModeCourse::Built` or
+`BuiltInTwoPhases`) and a document file for each drive. A race on a course the builder makes is then built from the
+document when it has entries: the game reads the file and calls the builder for the two phases, the entries that go
+into the build first, then those applied to the finished course
+([Editor modes](Program-editor-modes#documents-in-a-race)). A drive whose document has no entries is built in one
+call, with `job.editor` `None`. (The stage editor that wrote such documents is gone; they are written by hand now.)
 
 On the wire the game first asks the builder for its plan (`IN_RACE_PLAN`, with `IN_DOCUMENT`): which document its
 build reads. `course_builder!` answers it without calling the builder's function: the drive's document, with
@@ -523,6 +516,6 @@ clock and no random numbers, and nothing stays in its memory from one build to t
 
 | Source | What it is |
 | --- | --- |
-| `tools/programs/rebuild_test` | A small builder in two phases (`builder/`), with the editor mode whose entries it applies (`modes/`). Its mod, `mods/rebuild_test`, has a rally that names the builder, so the course is raced and edited: the mod's `README.md` says how to try it, the source's walks through the code. `tools/programs/race_probe`'s entry "Probe built course" races the same builder's course from a program (`CourseRef::Source`). |
+| `tools/programs/rebuild_test` | A small builder in two phases (`builder/`), with the mode whose document's entries it applies (`modes/`). Its mod, `mods/rebuild_test`, has a rally that names the builder, so the course is raced: the mod's `README.md` says how to try it, the source's walks through the code. `tools/programs/race_probe`'s entry "Probe built course" races the same builder's course from a program (`CourseRef::Source`). |
 | `tools/programs/flat_report` | The game's test program, in the raw form: reads a file, reports, builds nothing, with the blocks written by hand. |
 | `tools/programs/connected_builder` | The connected rally's builder, which joins six stages by road it makes ([internals](Connected-rally-internals)). |

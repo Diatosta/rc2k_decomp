@@ -17,7 +17,7 @@ sample_track/
   mod.toml                          the manifest: id, name, version, the switch
   stages/flat/
     stage.toml                      the stage's name, which game stage it is driven as, the page's text
-    cdat00c                         the course, in the game's own format (made by the stage editor)
+    cdat00c                         the course, in the game's own format (made by the stage editor the game once had)
     tx0902.pcx                      the stage's own texture, 64 x 64
     pacenotes.toml                  the co-driver's calls, by name and place along the route
   variants/blue/stages/flat/
@@ -38,13 +38,13 @@ description = "A short flat road on open ground, made with the stage editor: the
 
 `base = 21` means the stage is driven as the game's stage 21. Its route map, weather and class times are
 stage 21's; its page's text is the `description` (left out, stage 21's text). Only the course (`cdat00c`), the
-pictures and the text are the mod's own. A stage gets its own page map with a `menu.png` (the stage editor's
-"Make the map" draws it); this one has none, so its page shows stage 21's map.
+pictures and the text are the mod's own. A stage gets its own page map with a `menu.png`; this one has none,
+so its page shows stage 21's map.
 
 **The texture.** `tx0902.pcx` is a picture of the stage. Pictures of a stage are numbered from 902, even
 numbers only, the numbers the game has no picture for. A face of the course picks it by that number. This course
-also moves its pictures: the checked picture and the grass take turns on the same faces, in the game and in the
-editor alike. A moment with grass only is not a picture that failed to load.
+also moves its pictures: the checked picture and the grass take turns on the same faces. A moment with grass
+only is not a picture that failed to load.
 
 **The co-driver.** `pacenotes.toml` lists the calls of the route driven forwards: each note's place in metres from
 the start line, its corner (`auto` for one the game grades from the road, or `left 3` and the like) and the words
@@ -74,12 +74,12 @@ stage, so the switch changes how the game plays. A race and its replay keep the 
 ## Make your own
 
 1. In the game's folder run `rc2k --new-mod my_track --mod-name "My track"`. It makes `mods/my_track/` with its `mod.toml`
-   and a `README.md` that lists what a mod can hold. The stage editor's "New mod..." button
-   does the same.
-2. Start the game and open the stage editor. Choose "new stage". Name the mod (`my_track`), the stage, and the
-   game stage it is shown as. The editor writes `stages/<name>/` into the mod.
-3. Open the textures. Add a 64 x 64 PNG or PCX with "Add it as a texture". The editor writes it as
-   `tx09NN.pcx` in the stage's folder. Put it on some faces and save.
+   and a `README.md` that lists what a mod can hold.
+2. Make the course with RC2KEdit, the stage editor by Dummiesman, and put its `cdat00c` into
+   `mods/my_track/stages/<name>/` with a `stage.toml` like the one above
+   ([Making a stage](../../wiki/modding/Making-a-stage.md)). The game has no stage editor of its own.
+3. Give the stage a picture of its own: a 64 x 64 PCX named `tx09NN.pcx` (an even number from 902) in the
+   stage's folder, on the faces that pick that number.
 4. For a switch, copy the `[[settings]]` and `[[files_if]]` tables above into `mod.toml`. Put the second
    picture in `variants/<value>/stages/<name>/tx09NN.pcx`, the same path as the first.
 5. Switch the mod on at options, mods. Choose "look in the mods folder again" after each change on disk.
@@ -93,5 +93,5 @@ stage, so the switch changes how the game plays. A race and its replay keep the 
 - [Stages of a mod](../../wiki/modding/Mod-stages.md)
 - [Settings and variants](../../wiki/modding/Mod-settings.md)
 - [Mod manifest](../../wiki/modding/Mod-manifest.md)
-- [Stage editor, new stages](../../wiki/modding/Stage-editor-stages.md)
+- [Making a stage](../../wiki/modding/Making-a-stage.md)
 - [Packaging and sharing](../../wiki/modding/Packaging-a-mod.md), [Testing a mod](../../wiki/modding/Testing-a-mod.md)

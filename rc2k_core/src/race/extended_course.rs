@@ -94,12 +94,6 @@ pub const SKIN_KINDS: [std::ops::Range<u16>; 3] = [0..0x34, 0x40..0x70, 0x80..0x
 pub const MOST_OBJECT_ENTRIES: usize = 256;
 /// The bytes of a face's entry in the `FPIC` section: its number and its eight coordinates.
 const FACE_PICTURE_BYTES: usize = 4 + 8 * 4;
-/// The coordinate of a picture's far edge: one whole page of the picture's texture (a texel is
-/// `PAGE / 256`), as the polygon drawer takes coordinates. A coordinate is a whole number of
-/// 2^-24 pages, so a window is told to a 65536th of a texel, and the coordinates run to 255
-/// pages, enough for a picture repeated that many times across one face.
-pub const PAGE: u32 = 1 << 24;
-
 /// A face's own picture corners: where each of its four corners lies on its picture, as (u, v) in
 /// 2^-24 pages (`PAGE` is one whole page), corner by corner in the face's own order (corner 0 to 3,
 /// as the face record lists them). A face without them is laid by its texture's record, its
@@ -376,16 +370,6 @@ impl Extras {
 
 fn is_picture(picture: u32) -> bool {
     (1..=LAST_PICTURE).contains(&picture)
-}
-
-/// The highest texture kind of the game's own: the last place of its last picture.
-pub const LAST_GAME_KIND: u32 = LAST_PICTURE * 16 + 15;
-
-/// Whether a texture kind is one of the game's own: not 0 (no picture), not past the game's
-/// last picture (the kind's upper bits are the picture's number), and so with no mark of an
-/// added asset.
-pub fn texture_kind_is_game(kind: u32) -> bool {
-    (1..=LAST_GAME_KIND).contains(&kind)
 }
 
 /// What a course file holds: the course in the game's layout and what the extended format adds
@@ -972,15 +956,6 @@ mod tests {
         short[at..at + 4].copy_from_slice(&3u32.to_le_bytes());
         assert!(split(&short).is_err());
         assert!(join(&[1], &kinds(&vec![1; MOST_EXTRA + 1])).is_err());
-    }
-
-    #[test]
-    fn a_game_texture_kind_has_a_picture_of_the_game_and_no_asset_mark() {
-        assert!(texture_kind_is_game(1));
-        assert!(texture_kind_is_game(LAST_GAME_KIND));
-        for bad in [0, LAST_GAME_KIND + 1, ASSET_FLAG | 1, 4_000_000_000] {
-            assert!(!texture_kind_is_game(bad), "{bad}");
-        }
     }
 
     #[test]

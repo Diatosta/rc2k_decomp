@@ -4,7 +4,7 @@
 
 A course can be cut into **sections**: stretches between two checkpoints, each with its own look (light, fog,
 sun, rain or snow, sky) and its own time. A stage of the game is one section and plays exactly as it always
-did. A **mod stage** (made in the [stage editor](Stage-editor), or by hand) becomes a sectioned course by
+did. A **mod stage** becomes a sectioned course by
 carrying a `sections.toml`; a mod's [program](Mod-programs) that builds a course can hand the game the same table
 as its result. The files of a stage as a whole are on [Stages of a mod](Mod-stages).
 
@@ -63,10 +63,14 @@ one drive with no service between the stages, so besides the sections the race p
   their blend, weighted by how near the pixel is to each one's own route, so no picture's square
   edge cuts across another's contour lines and labels.
 
-## Making the sections in the editor
+## Making the sections
 
-The [stage editor](Stage-editor-stages#sections-look-and-weather-along-a-stage) writes this file and the looks for a stage of a mod, and reads them back
-when the stage is opened again; a file written by hand opens in it as well.
+Both files are written by hand. `sections.toml` is the text above. A look is a level's `localdat`: set the
+sun, sky, fog, rain and how wet the road is in RC2KEdit's **Window > Level Settings** (a track editor by Dummiesman,
+[Making a stage](Making-a-stage)), save the level, and copy its `localdat` beside `sections.toml` under the look's
+name (`night.look`). Only the fields listed under [What a look file changes](#what-a-look-file-changes) are read from it, so a `localdat`
+of the same stage with another light and weather is all a look needs. (The stage editor the game used to have wrote
+both files from its Sections window.)
 
 ## Sections for a stage of the game
 
@@ -120,7 +124,7 @@ A complete stage with a sections file and a look is the example on [Stages of a 
 ## What a look file changes
 
 A look file is a copy of the stage's `localdat` (the base stage's, or the stage's own) with the fields it should change
-altered; the editor's Sections window writes one. These fields of it are read, at these offsets of the 8300 bytes
+altered. These fields of it are read, at these offsets of the 8300 bytes
 (the layout of every field is in [Course files](Course-files#the-stages-settings-localdat)):
 
 | Offsets | What |

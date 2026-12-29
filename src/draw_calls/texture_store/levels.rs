@@ -112,7 +112,7 @@ pub fn system_level_id(texture: u32) -> Option<TextureId> {
         .map(|l| l.id)
 }
 
-/// A level of a picture of the program's own (the stage editor's reference pictures, a page's carousel): `rgba` is its
+/// A level of a picture of the program's own (a page's carousel): `rgba` is its
 /// pixels as bytes of red, green, blue and alpha, rows `width` pixels long; they are kept as the game's
 /// 32-bit textures are (blue first). Made past the surfaces of the two pools, which no allocating
 /// or releasing of textures touches; the id to note fans with.

@@ -31,18 +31,10 @@ pub const MARKER: u8 = 0xFF;
 /// The object markers' second bytes are `FIRST_OBJECT ..= LAST_OBJECT`.
 pub const FIRST_OBJECT: u8 = 2;
 pub const LAST_OBJECT: u8 = 0x37;
-/// The second replay camera set's marker.
-pub const CAMERA_SECOND: u8 = 0x38;
-/// A lamp's marker.
-pub const LAMP: u8 = 0x3B;
-/// The first replay camera set's marker.
-pub const CAMERA_FIRST: u8 = 0x3C;
 /// A route marker running against the stage.
 pub const CHAIN_BACK: u8 = 0x3D;
 /// A route marker running with the stage.
 pub const CHAIN: u8 = 0x3E;
-/// A sound spot's marker.
-pub const SOUND: u8 = 0x3F;
 /// The first byte of a face below which it is a drawn face.
 pub const DRAWN_BELOW: u8 = 0x10;
 
@@ -51,17 +43,6 @@ pub type FaceBytes = [u8; FACE];
 
 /// A scene point: x, y and z in 16.16.
 pub type Point = [i32; 3];
-
-/// How far apart two places are, squared. (Two places at opposite ends of the course are so far
-/// apart that the square is past an `i64`.)
-pub fn distance_squared(a: Point, b: Point) -> i128 {
-    (0..3)
-        .map(|k| {
-            let d = i128::from(a[k]) - i128::from(b[k]);
-            d * d
-        })
-        .sum()
-}
 
 /// The dword at `at`.
 pub fn dword(bytes: &[u8], at: usize) -> u32 {
@@ -88,16 +69,6 @@ pub fn is_drawn(face: &FaceBytes) -> bool {
     is_drawn_kind(face[0])
 }
 
-/// A face's switches word.
-pub fn switches(face: &FaceBytes) -> u16 {
-    u16::from_le_bytes([face[2], face[3]])
-}
-
-/// Whether a face is a marker of `kind`.
-pub fn is_marker(face: &FaceBytes, kind: u8) -> bool {
-    face[0] == MARKER && face[1] == kind
-}
-
 /// `set_dword` for the tests of other modules.
 #[cfg(test)]
 pub(crate) fn set_dword_for_tests(bytes: &mut [u8], at: usize, value: u32) {
@@ -119,15 +90,6 @@ pub struct CourseImage {
 }
 
 impl CourseImage {
-    /// The bytes the image holds: its header, faces, points and the faces' own picture corners
-    /// (each kept with its key).
-    pub fn bytes(&self) -> usize {
-        HEADER
-            + self.faces.len() * FACE
-            + self.points.len() * std::mem::size_of::<Point>()
-            + self.pictures.len() * (4 + std::mem::size_of::<PictureCorners>())
-    }
-
     /// Where a course file's faces and points begin and where its points end (the counts in its
     /// header say how many of each). Refused: a file shorter than its header or its counts.
     fn lists_at(file: &[u8]) -> Result<(usize, usize, usize), EditError> {
@@ -154,24 +116,6 @@ impl CourseImage {
             )));
         }
         Ok((faces_at, points_at, end))
-    }
-
-    /// The face records of a course file of either format, as the file has them: what the records
-    /// themselves say is read, not whether the points they name are there (`parse` checks that).
-    /// Refused: a file shorter than its counts, and a container that is not one.
-    pub fn face_records(file: &[u8]) -> Result<Vec<FaceBytes>, EditError> {
-        let parts = extended_course::split(file).map_err(|e| EditError::new(e.0))?;
-        let (faces_at, points_at, _) = Self::lists_at(parts.course)?;
-        Ok(parts.course[faces_at..points_at]
-            .as_chunks::<FACE>()
-            .0
-            .to_vec())
-    }
-
-    /// The face records in the bytes of a plain course file, to be changed in their place.
-    pub fn faces_in(file: &mut [u8]) -> Result<&mut [FaceBytes], EditError> {
-        let (faces_at, points_at, _) = Self::lists_at(file)?;
-        Ok(file[faces_at..points_at].as_chunks_mut::<FACE>().0)
     }
 
     /// The lists of a course file (the counts in its header say how many of each). Refused: a file
@@ -250,25 +194,6 @@ impl CourseImage {
         Self::wrapped(packed.file, self.textures_used(), &extras, false)
     }
 
-    /// Gives a face its own picture corners, or takes them away (`None`). Refused: a face that is
-    /// not there or not drawn.
-    pub fn set_picture(
-        &mut self,
-        face: usize,
-        corners: Option<PictureCorners>,
-    ) -> Result<(), EditError> {
-        if !self.faces.get(face).is_some_and(is_drawn) {
-            return Err(EditError::new(format!(
-                "face {face} is not a drawn face: it cannot have picture corners"
-            )));
-        }
-        match corners {
-            Some(corners) => self.pictures.insert(face as u32, corners),
-            None => self.pictures.remove(&(face as u32)),
-        };
-        Ok(())
-    }
-
     /// `extras` with the faces' own picture corners put in, each face numbered as `number` says
     /// (a face it gives none, a face gone, has its corners left out): what a file is written with.
     /// The image's are the only ones written: picture corners `extras` held (of the course they were
@@ -332,111 +257,6 @@ impl CourseImage {
     /// A face's point `k`, if the face names one that is there.
     pub fn corner(&self, face: &FaceBytes, k: usize) -> Option<Point> {
         self.points.get(dword(face, 4 + 4 * k) as usize).copied()
-    }
-
-    /// The numbers of a drawn face's corner points: three for a triangle (its fourth names the third
-    /// or nothing), four for a quad, in the corners' order.
-    pub fn corner_numbers(&self, face: &FaceBytes) -> Vec<u32> {
-        self.corner_numbers_iter(face).collect()
-    }
-
-    /// `corner_numbers` without making a list: the course's faces are many, and a question that
-    /// looks at all of them is not to make one list for each.
-    pub fn corner_numbers_iter(&self, face: &FaceBytes) -> impl Iterator<Item = u32> + '_ {
-        let named = |k: usize| dword(face, 4 + 4 * k);
-        let count = if named(3) == named(2) || named(3) as usize >= self.points.len() {
-            3
-        } else {
-            4
-        };
-        let words: [u32; 4] = std::array::from_fn(named);
-        words
-            .into_iter()
-            .take(count)
-            .filter(|&p| (p as usize) < self.points.len())
-    }
-
-    /// Whether a drawn face names, among the corners it has (three for a triangle, four for a
-    /// quad), a point the course does not have: `corner_numbers` then gives fewer than the face
-    /// has.
-    pub fn has_missing_corner(&self, face: &FaceBytes) -> bool {
-        let named = |k: usize| dword(face, 4 + 4 * k) as usize;
-        let count = if named(3) == named(2) || named(3) >= self.points.len() {
-            3
-        } else {
-            4
-        };
-        (0..count).any(|k| named(k) >= self.points.len())
-    }
-
-    /// Whether a drawn face names a fourth corner point the course does not have (and not the
-    /// third again, which is how a triangle is written): the game draws it as a triangle.
-    pub fn has_missing_fourth_corner(&self, face: &FaceBytes) -> bool {
-        let named = |k: usize| dword(face, 4 + 4 * k) as usize;
-        named(3) != named(2) && named(3) >= self.points.len()
-    }
-
-    /// A drawn face's corners: three for a triangle, four for a quad.
-    pub fn corners(&self, face: &FaceBytes) -> Vec<Point> {
-        self.corner_numbers(face)
-            .into_iter()
-            .map(|p| self.points[p as usize])
-            .collect()
-    }
-
-    /// The numbers of the points a face uses, each once, in the order of its corners: the four of a
-    /// quad, three of a triangle, the one a marker stands at.
-    pub fn face_points(&self, face: &FaceBytes) -> Vec<u32> {
-        let count = if is_drawn(face) { 4 } else { 1 };
-        let mut points: Vec<u32> = Vec::with_capacity(count);
-        for k in 0..count {
-            let p = dword(face, 4 + 4 * k);
-            if (p as usize) < self.points.len() && !points.contains(&p) {
-                points.push(p);
-            }
-        }
-        points
-    }
-
-    /// Which faces use each point.
-    pub fn point_users(&self) -> PointUsers {
-        // Counted, then placed: no list is made for each point (a course has hundreds of
-        // thousands of them).
-        let mut starts = vec![0u32; self.points.len() + 1];
-        for face in &self.faces {
-            let (named, count) = self.points_of(face);
-            for &p in &named[..count] {
-                starts[p as usize + 1] += 1;
-            }
-        }
-        for n in 1..starts.len() {
-            starts[n] += starts[n - 1];
-        }
-        let mut next = starts.clone();
-        let mut faces = vec![0u32; starts.last().copied().unwrap_or(0) as usize];
-        for (n, face) in self.faces.iter().enumerate() {
-            let (named, count) = self.points_of(face);
-            for &p in &named[..count] {
-                faces[next[p as usize] as usize] = n as u32;
-                next[p as usize] += 1;
-            }
-        }
-        PointUsers { starts, faces }
-    }
-
-    /// `face_points`, with no list made: the points (the first `count` of the array), each once.
-    fn points_of(&self, face: &FaceBytes) -> ([u32; 4], usize) {
-        let limit = if is_drawn(face) { 4 } else { 1 };
-        let mut named = [0u32; 4];
-        let mut count = 0;
-        for k in 0..limit {
-            let p = dword(face, 4 + 4 * k);
-            if (p as usize) < self.points.len() && !named[..count].contains(&p) {
-                named[count] = p;
-                count += 1;
-            }
-        }
-        (named, count)
     }
 
     /// Keeps the faces `keep` is true of, in order, and numbers the rest anew: the chain links and
@@ -508,12 +328,6 @@ impl CourseImage {
     /// own cell, each cell's runs in a record.
     pub fn pack(&self) -> Vec<u8> {
         self.pack_mapped().file
-    }
-
-    /// The course file of the faces `keep` is true of, with where each face and point of the lists
-    /// went in it.
-    pub fn pack_keeping(&self, keep: impl Fn(usize, &FaceBytes) -> bool) -> Packed {
-        self.pack_keeping_spared(keep, 0)
     }
 
     /// `pack_keeping`, with `spare_points` points left over after the others: room for the points
@@ -670,41 +484,6 @@ impl CourseImage {
     }
 }
 
-/// The points a scene of a course a mod's program built has room for besides the course's own: the
-/// points the program's second phase adds (each corner moved apart from the faces that shared it is
-/// one).
-pub const SPARE_POINTS: usize = 2048;
-
-/// The course file `file` (a plain one or a container) with `spare` points after its own, at the
-/// origin and used by no face: room for the points that are added while a scene shows the course.
-pub fn with_spare_points(file: &[u8], spare: usize) -> Result<Vec<u8>, EditError> {
-    let parts = extended_course::split(file).map_err(|e| EditError::new(e.0))?;
-    let mut plain = parts.course.to_vec();
-    if plain.len() < HEADER {
-        return Err(EditError::new("a course file shorter than its header"));
-    }
-    let (records, faces, points) = (
-        dword(&plain, 4) as usize,
-        dword(&plain, 8) as usize,
-        dword(&plain, 12) as usize,
-    );
-    let end = records
-        .checked_mul(RECORD)
-        .and_then(|n| n.checked_add(faces.checked_mul(FACE)?))
-        .and_then(|n| n.checked_add(points.checked_mul(POINT)?))
-        .and_then(|n| n.checked_add(HEADER))
-        .filter(|&end| end <= plain.len())
-        .ok_or_else(|| EditError::new("a course file shorter than its counts"))?;
-    plain.splice(end..end, std::iter::repeat_n(0, spare * POINT));
-    set_dword(&mut plain, 12, (points + spare) as u32);
-    // A plain course stays one: only a container has its textures' extras to carry.
-    if parts.extended {
-        extended_course::join(&plain, &parts.extras).map_err(|e| EditError::new(e.0))
-    } else {
-        Ok(plain)
-    }
-}
-
 /// How many faces and points of a course file (a plain one or a container) no cell record's run
 /// holds. The race finds what to draw and what a car stands on by the cells, so such a face is never
 /// drawn nor driven on: a program's second phase adds its faces and points after the last ones.
@@ -765,27 +544,6 @@ pub struct Packed<F = Option<u32>> {
 pub fn face_cell(image: &CourseImage, face: &FaceBytes) -> u32 {
     let p = image.corner(face, 0).unwrap_or([0; 3]);
     cell_key(p[0], p[2])
-}
-
-/// The faces that use each point (the course's points are shared: a point moved moves them all).
-#[derive(Clone, Debug, Default)]
-pub struct PointUsers {
-    /// Where each point's users begin in `faces`, and the end of the last's (one more than the
-    /// points).
-    starts: Vec<u32>,
-    /// The users of point 0, then those of point 1, and so on, each in face order.
-    faces: Vec<u32>,
-}
-
-impl PointUsers {
-    /// The faces that use `point`, in face order.
-    pub fn of(&self, point: u32) -> &[u32] {
-        let at = point as usize;
-        match (self.starts.get(at), self.starts.get(at + 1)) {
-            (Some(&from), Some(&to)) => &self.faces[from as usize..to as usize],
-            _ => &[],
-        }
-    }
 }
 
 /// The new numbers of the faces a chain marker links to and the ground face a marker names.
@@ -887,21 +645,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_face_records_are_read_whatever_points_they_name() {
-        let image = straight(2, 0, 0);
-        let mut file = image.pack_mapped().file;
-        let faces = CourseImage::parse(&file).unwrap().faces;
-        assert_eq!(CourseImage::face_records(&file).unwrap(), faces);
-        // A face naming a point past the course's: the course is refused, its records are read.
-        let first_face = HEADER + dword(&file, 4) as usize * RECORD;
-        set_dword(&mut file, first_face + 4, image.points.len() as u32 + 9);
-        assert!(CourseImage::parse(&file).is_err());
-        assert_eq!(CourseImage::face_records(&file).unwrap().len(), faces.len());
-        // A file shorter than its counts is refused all the same.
-        assert!(CourseImage::face_records(&file[..file.len() - 1]).is_err());
-    }
-
-    #[test]
     fn faces_added_after_the_last_cell_are_filed_into_their_cells() {
         let image = straight(3, 0, 0);
         let packed = image.pack();
@@ -955,24 +698,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn faces_name_their_points_once_and_points_know_their_faces() {
-        let image = straight(3, 0, 0);
-        let quad = image.faces[1];
-        assert_eq!(image.face_points(&quad).len(), 4);
-        let marker = image.faces.iter().find(|f| f[0] == MARKER).unwrap();
-        assert_eq!(image.face_points(marker).len(), 1);
-        // A triangle: the fourth corner names the third.
-        let mut triangle = quad;
-        let third = dword(&triangle, 12);
-        set_dword(&mut triangle, 16, third);
-        assert_eq!(image.face_points(&triangle).len(), 3);
-        let users = image.point_users();
-        let corner = dword(&quad, 4);
-        assert_eq!(users.of(corner), &[1]);
-        assert!(users.of(u32::MAX).is_empty());
-    }
-
-    #[test]
     fn a_course_packed_with_spare_points_has_them_after_the_others_and_none_uses_them() {
         let image = straight(40, -200, 100);
         let plain = image.pack_mapped();
@@ -998,27 +723,6 @@ pub(crate) mod tests {
                 .all(|p| *p == [0; 3])
         );
         assert_eq!(again.faces, CourseImage::parse(&plain.file).unwrap().faces);
-    }
-
-    #[test]
-    fn spare_points_are_put_after_those_of_a_file_whether_plain_or_a_container() {
-        // The file's own numbering is the one kept (packing may number the points otherwise).
-        let plain = straight(8, 0, 0).pack();
-        let image = CourseImage::parse(&plain).unwrap();
-        let more = with_spare_points(&plain, 7).unwrap();
-        let (again, _) = CourseImage::parse_file(&more).unwrap();
-        assert_eq!(again.faces, image.faces);
-        assert_eq!(&again.points[..image.points.len()], &image.points[..]);
-        assert_eq!(again.points.len(), image.points.len() + 7);
-        // The same in a container.
-        let extras = Extras::default();
-        let packed = extended_course::join(&plain, &extras).unwrap();
-        let more = with_spare_points(&packed, 7).unwrap();
-        assert!(extended_course::is_extended(&more));
-        let (again, got) = CourseImage::parse_file(&more).unwrap();
-        assert_eq!(again.points.len(), image.points.len() + 7);
-        assert_eq!(got, extras);
-        assert!(with_spare_points(&plain[..plain.len() - 1], 1).is_err());
     }
 
     /// A texture past a byte that only the lines name (no face uses it yet) is kept by the save
@@ -1071,28 +775,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_course_packs_and_parses_back() {
-        let image = straight(40, -200, 100);
-        let file = image.pack();
-        let again = CourseImage::parse(&file).unwrap();
-        assert_eq!(again.faces.len(), image.faces.len());
-        assert_eq!(again.points.len(), image.points.len());
-        // Packed twice: the same file.
-        assert_eq!(again.pack(), file);
-        // Each marker still names its own ground quad, whose first corner is at its x.
-        for face in again.faces.iter().filter(|f| is_marker(f, CHAIN)) {
-            let named = dword(face, 0x3C) as usize;
-            let quad = &again.faces[named];
-            assert!(is_drawn(quad));
-            let (p, q) = (
-                again.corner(face, 0).unwrap(),
-                again.corner(quad, 0).unwrap(),
-            );
-            assert_eq!(q[0], p[0]);
-        }
-    }
-
-    #[test]
     fn every_face_is_in_the_cell_of_its_first_corner() {
         let file = straight(200, -500, -300).pack();
         let records: Vec<[u32; 8]> = file[HEADER..]
@@ -1115,25 +797,6 @@ pub(crate) mod tests {
             }
         }
         assert!(met.iter().all(|&m| m), "every face is in a record");
-    }
-
-    #[test]
-    fn taking_a_face_away_keeps_the_links() {
-        let mut image = straight(10, 0, 0);
-        // Quad 3 goes: the markers after it name quads one number lower, the markers' own links
-        // follow the renumbering.
-        image.retain_faces(|n, _| n != 3);
-        assert_eq!(image.faces.len(), 20);
-        let first = 9;
-        let marker = &image.faces[first];
-        assert!(is_marker(marker, CHAIN));
-        // The marker over old quad 4 (old face 14, now 13) names quad 3.
-        let over_four = &image.faces[13];
-        assert_eq!(dword(over_four, 0x3C), 3);
-        // The marker over old quad 2 links to old face 13 (now 12).
-        assert_eq!(dword(&image.faces[11], 0x0C), 12);
-        // The marker that named the quad taken away names face 0.
-        assert_eq!(dword(&image.faces[12], 0x3C), 0);
     }
 
     #[test]
@@ -1162,33 +825,6 @@ pub(crate) mod tests {
         for (old, place) in image.points.iter().enumerate() {
             assert_eq!(&again.points[packed.points[old] as usize], place);
         }
-    }
-
-    #[test]
-    fn packing_keeping_some_faces_maps_the_ones_gone_to_nothing() {
-        let image = straight(10, 0, 0);
-        let tree = image
-            .faces
-            .iter()
-            .position(|f| f[0] == MARKER && f[1] == 5)
-            .unwrap();
-        let packed = image.pack_keeping(|n, _| n != tree && n != 2);
-        assert_eq!(packed.faces[tree], None);
-        assert_eq!(packed.faces[2], None);
-        assert_eq!(packed.faces.iter().flatten().count(), image.faces.len() - 2);
-        let again = CourseImage::parse(&packed.file).unwrap();
-        assert_eq!(again.faces.len(), image.faces.len() - 2);
-        assert!(!again.faces.iter().any(|f| f[0] == MARKER && f[1] == 5));
-        // The kept faces are where the map says, and the markers still name their ground faces.
-        let at = packed.faces[11].unwrap() as usize;
-        assert!(is_marker(&again.faces[at], CHAIN));
-        let named = dword(&again.faces[at], 0x3C) as usize;
-        assert!(is_drawn(&again.faces[named]));
-        assert_eq!(
-            again.corner(&again.faces[named], 0),
-            image.corner(&image.faces[1], 0),
-            "the marker over old quad 1 names its quad"
-        );
     }
 
     #[test]

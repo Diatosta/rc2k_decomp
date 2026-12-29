@@ -2,8 +2,7 @@
 //! carousel (`menu::carousel_store`): the front entry, the turn, `menu::step_carousel` moving it by
 //! the time passed, `scene::carousel::drawn` choosing the entries seen and `ring_place` where each
 //! stands. The page's items are pictures, so each entry is a flat picture standing at its place
-//! and seen through the menu's camera, laid in the scene like the stage editor's reference
-//! pictures (a car of the car choice is a model drawn there).
+//! and seen through the menu's camera (a car of the car choice is a model drawn there).
 
 use crate::errors::{BadInput, Refused};
 use crate::menu::owner::Menus;

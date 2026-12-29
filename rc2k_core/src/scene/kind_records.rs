@@ -22,9 +22,6 @@ pub fn record_of(kind: u32) -> u32 {
     }
 }
 
-/// Where a kind's record holds its material (how a race turns its model as it draws it).
-pub const MATERIAL_AT: usize = 0x20;
-
 /// The kinds one file holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KindRange {
@@ -87,19 +84,6 @@ impl KindRecords {
         self.bytes
             .copy_within(from * RECORD_LEN..(from + 1) * RECORD_LEN, to * RECORD_LEN);
         Ok(())
-    }
-
-    /// The record of kind `kind`. Refused: a kind past the records.
-    pub fn record(&self, kind: usize) -> Result<&[u8], Invalid> {
-        if kind >= KINDS {
-            return Err(Invalid("a kind past the kind records"));
-        }
-        Ok(&self.bytes[kind * RECORD_LEN..(kind + 1) * RECORD_LEN])
-    }
-
-    /// The material of kind `kind`. Refused: a kind past the records.
-    pub fn material(&self, kind: usize) -> Result<u8, Invalid> {
-        Ok(self.record(kind)?[MATERIAL_AT])
     }
 
     /// The record of kind `kind`, to change. Refused: a kind past the records.

@@ -77,17 +77,6 @@ pub fn encode_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, Inva
     encode_with(width, height, rgba, (4, 6), Filter::None, 6, &[])
 }
 
-/// `encode_rgba` with text chunks (`tEXt`: a key of 1 to 79 ASCII characters, a value of ASCII
-/// characters, neither with a NUL) before the data. Refused when a text is not so.
-pub fn encode_rgba_with_text(
-    width: u32,
-    height: u32,
-    rgba: &[u8],
-    text: &[(&str, &str)],
-) -> Result<Vec<u8>, Invalid> {
-    encode_with(width, height, rgba, (4, 6), Filter::None, 6, text)
-}
-
 /// The value of the text chunk `key` of a PNG file, if it has one (the first of that key).
 pub fn text_of(file: &[u8], key: &str) -> Option<String> {
     let mut at = SIGNATURE.len();
@@ -205,18 +194,6 @@ mod tests {
     }
 
     #[test]
-    fn a_text_chunk_is_written_and_found_and_the_picture_still_reads() {
-        let png = encode_rgba_with_text(1, 1, &[1, 2, 3, 4], &[("note", "a b c")]).unwrap();
-        assert_eq!(text_of(&png, "note").as_deref(), Some("a b c"));
-        assert_eq!(text_of(&png, "other"), None);
-        assert_eq!(text_of(&encode_rgba(1, 1, &[0; 4]).unwrap(), "note"), None);
-        assert_eq!(
-            crate::gfx::big_picture::decode_png(&png).unwrap().pixels,
-            vec![0x0401_0203]
-        );
-    }
-
-    #[test]
     fn the_check_sum_is_the_standard_one() {
         assert_eq!(crc32(&[b"123456789"]), 0xCBF4_3926);
         assert_eq!(crc32(&[b"IEND"]), 0xAE42_6082);
@@ -291,23 +268,5 @@ mod tests {
             .len();
         let sub = encode_rgb_with(64, 64, &rgb, Filter::Sub, 2).unwrap().len();
         assert!(sub < plain, "{sub} against {plain}");
-    }
-
-    #[test]
-    fn pixels_of_the_wrong_size_and_texts_a_chunk_cannot_hold_are_refused() {
-        assert!(encode_rgb(2, 2, &[0; 11]).is_err());
-        assert!(encode_rgb(2, 2, &[0; 13]).is_err());
-        assert!(encode_rgba(2, 2, &[0; 12]).is_err());
-        assert!(encode_rgb(0, 0, &[]).is_ok());
-        let pixels = [0u8; 4];
-        let with = |key: &str, value: &str| encode_rgba_with_text(1, 1, &pixels, &[(key, value)]);
-        assert!(with("note", "a b").is_ok());
-        assert!(with("", "a").is_err());
-        assert!(with(&"k".repeat(79), "a").is_ok());
-        assert!(with(&"k".repeat(80), "a").is_err());
-        assert!(with("no\0pe", "a").is_err());
-        assert!(with("note", "no\0pe").is_err());
-        assert!(with("not\u{e9}", "a").is_err());
-        assert!(with("note", "\u{e9}").is_err());
     }
 }

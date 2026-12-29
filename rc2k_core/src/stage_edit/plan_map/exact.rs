@@ -19,11 +19,6 @@ pub fn orient(a: Pt, b: Pt, c: Pt) -> i32 {
     cross3(a, b, c).signum() as i32
 }
 
-/// The dot product of two vectors.
-pub fn dot(ax: i64, ay: i64, bx: i64, by: i64) -> i128 {
-    i128::from(ax) * i128::from(bx) + i128::from(ay) * i128::from(by)
-}
-
 /// A fraction with a positive denominator.
 #[derive(Clone, Copy, Debug)]
 pub struct Frac {
@@ -212,24 +207,4 @@ pub fn meeting(a: Pt, b: Pt, c: Pt, d: Pt) -> Meeting {
     } else {
         Meeting::Clean
     }
-}
-
-/// Whether the closed segment `c, d` meets the open segment `a, b` (its ends left out).
-pub fn meets_open(a: Pt, b: Pt, c: Pt, d: Pt) -> bool {
-    let (d1, d2) = (orient(a, b, c), orient(a, b, d));
-    if d1 * d2 > 0 {
-        return false;
-    }
-    if d1 == 0 && d2 == 0 {
-        // Collinear: the projections along `a, b`, open at its ends.
-        let (ux, uy) = (b.x - a.x, b.y - a.y);
-        let length = dot(ux, uy, ux, uy);
-        let (p, q) = (
-            dot(c.x - a.x, c.y - a.y, ux, uy),
-            dot(d.x - a.x, d.y - a.y, ux, uy),
-        );
-        return p.max(q) > 0 && p.min(q) < length;
-    }
-    let (o3, o4) = (orient(c, d, a), orient(c, d, b));
-    o3 * o4 < 0
 }

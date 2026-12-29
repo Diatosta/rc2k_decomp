@@ -408,8 +408,7 @@ Every place is three numbers in metres: x to the car's right, y above the ground
 | `[model.lights]` `head`, `spot_1`, `spot_2`, `spot_3`, `brake`, `brake_middle`, `tail`, `reverse`, `fog` | places within 5 m | where each light glows: the right one of a pair, which the game mirrors; `brake_middle` is alone ([Lights and the exhaust](Making-a-car#lights-and-the-exhaust)) | with the table: that light has no glow. Without the table: the base car's lights |
 | `[model.windscreen]` `top`, `bottom` | the glass's right corners, each at least 0.1 m from the middle, the top at least 0.1 m above the bottom and not ahead of it | where the rain, the snow and the dirt gather, and the plane the inside wipers turn in | the base car's windscreen |
 
-- The model files are `assets.toml` models ([Asset packs](Adding-models-and-pictures)), numbered by the game, so they
-  are in the stage editor's list of new objects too.
+- The model files are `assets.toml` models ([Asset packs](Adding-models-and-pictures)), numbered by the game.
 - The parts are told by the groups of the model's faces
   ([the groups](Making-a-car#the-groups)), so the file has no table of them.
 - **What the car keeps from its base car** (`model`): the sounds, the figures of `[spec]` and `[flags]` (the car's

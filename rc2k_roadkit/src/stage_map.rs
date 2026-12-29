@@ -232,11 +232,6 @@ impl Region {
         let tile = self.tiles[ty * self.w + tx]?;
         Some(self.pixels[tile * TILE_PIXELS + (py as usize % TILE) * TILE + px as usize % TILE])
     }
-
-    /// The width and height in pixels.
-    pub fn size(&self) -> (usize, usize) {
-        (self.w * TILE, self.h * TILE)
-    }
 }
 
 impl TileMap {

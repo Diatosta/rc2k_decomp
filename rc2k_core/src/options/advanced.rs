@@ -46,9 +46,6 @@ pub enum Kind {
     /// Not a setting: the page's last row, which only phones have (`rows_on_page`): it opens the
     /// share sheet with the program's log.
     Extra,
-    /// Not a setting: the first part's last row, which only the builds with the debug UI have
-    /// (`rows_on_page`): it opens the stage editor's list of stages.
-    StageEditor,
 }
 
 /// One row.
@@ -67,7 +64,7 @@ const fn flag(key: &'static str, inverted: bool, when: When) -> Row {
 
 /// The rows in the order the page shows them: the first part the drawing and the screen, the
 /// second driving, sound and controls.
-pub const ROWS: [Row; 18] = [
+pub const ROWS: [Row; 17] = [
     Row {
         kind: Kind::Threads,
         when: When::Now,
@@ -85,11 +82,6 @@ pub const ROWS: [Row; 18] = [
     },
     flag("nofmv", true, When::Now),
     flag("screensnapshot", false, When::Now),
-    // Ends the first part where the build has it (`rows_on_page`).
-    Row {
-        kind: Kind::StageEditor,
-        when: When::Now,
-    },
     flag("nonlinearsteering", false, When::Now),
     flag("noautoneutral", true, When::Now),
     // Read after each stage's results: on, every stage's review screen offers saving, not only
@@ -134,19 +126,17 @@ pub const ROWS: [Row; 18] = [
 /// the rest.
 pub const ROW_SLOTS: usize = 12;
 
-/// How many settings the first part of the page shows (the stage editor's row comes after them
-/// where the build has it); the second shows the rest, with the deletion row at its end. Kept
-/// short so the page does not run down the screen.
+/// How many settings the first part of the page shows; the second shows the rest, with the
+/// deletion row at its end. Kept short so the page does not run down the screen.
 pub const PAGE_ROWS: usize = 6;
 
-/// The rows of a part of the page (0 or 1) as a range of `ROWS`. The stage editor's row ends the
-/// first part where the build has one (`editor`) and the last row ends the second where the
-/// build has one (`extra`); each is left out elsewhere, and the rest keep their places.
-pub fn rows_on_page(page: usize, editor: bool, extra: bool) -> std::ops::Range<usize> {
+/// The rows of a part of the page (0 or 1) as a range of `ROWS`. The last row ends the second
+/// part where the build has one (`extra`); it is left out elsewhere, and the rest keep their places.
+pub fn rows_on_page(page: usize, extra: bool) -> std::ops::Range<usize> {
     if page == 0 {
-        0..PAGE_ROWS + usize::from(editor)
+        0..PAGE_ROWS
     } else {
-        PAGE_ROWS + 1..ROWS.len() - usize::from(!extra)
+        PAGE_ROWS..ROWS.len() - usize::from(!extra)
     }
 }
 
@@ -343,17 +333,6 @@ pub fn shorten_words_to_width(text: &str, most: i32, mut width: impl FnMut(&str)
     shorten_to_width(text, most, width)
 }
 
-/// `text` as it fits `most` pixels: whole when it does, else without its first label ("Joins: "
-/// of "Joins: Wales, forwards", when the rest still fits), else cut between words as
-/// `shorten_words_to_width` does.
-pub fn fit_label(text: &str, most: i32, mut width: impl FnMut(&str) -> i32) -> String {
-    if width(text) <= most {
-        return text.to_owned();
-    }
-    let rest = text.split_once(": ").map_or(text, |(_, rest)| rest);
-    shorten_words_to_width(rest, most, width)
-}
-
 /// The mod menu page's rows. A row's text starts at `settings_pages::SPLIT_LEFT_X`; the caret of
 /// the highlighted row sits at the right end of the row, `MENU_CARET_X` (the page's right margin
 /// less the caret's width), and the text keeps `MENU_CARET_GAP` pixels clear of it.
@@ -480,7 +459,7 @@ impl Values {
             Kind::OpponentKinds => self.opponents.kinds = self.opponents.kinds_stepped(up),
             Kind::Opponents => self.opponents.which = self.opponents.which.stepped(up),
             Kind::Flag { .. } => self.flags[row] = !self.flags[row],
-            Kind::DeleteData | Kind::Extra | Kind::StageEditor => {}
+            Kind::DeleteData | Kind::Extra => {}
         }
     }
 }
@@ -712,24 +691,6 @@ mod tests {
     }
 
     #[test]
-    fn a_label_drops_its_first_word_before_it_is_cut() {
-        let wide = |text: &str| 10 * text.chars().count() as i32;
-        assert_eq!(
-            fit_label("Joins: Wales, forwards", 220, wide),
-            "Joins: Wales, forwards"
-        );
-        assert_eq!(
-            fit_label("Joins: Wales, forwards", 160, wide),
-            "Wales, forwards"
-        );
-        assert_eq!(
-            fit_label("Joins: Isle of Man, backwards", 150, wide),
-            "Isle of Man.."
-        );
-        assert_eq!(fit_label("No label here", 130, wide), "No label here");
-    }
-
-    #[test]
     fn the_menu_rows_use_the_room_up_to_the_caret() {
         let (alone, _) = menu_text_room(false);
         let (beside, right) = menu_text_room(true);
@@ -756,7 +717,6 @@ mod tests {
         assert!(matches!(ROWS[0].kind, Kind::Threads));
         assert!(matches!(ROWS[1].kind, Kind::Renderer));
         assert!(matches!(ROWS[3].kind, Kind::SmoothFrames));
-        assert!(matches!(ROWS[PAGE_ROWS].kind, Kind::StageEditor));
         assert!(matches!(ROWS[ROWS.len() - 8].kind, Kind::QuitPictures));
         assert!(matches!(ROWS[ROWS.len() - 6].kind, Kind::AutoSaveReplays));
         assert!(matches!(ROWS[ROWS.len() - 5].kind, Kind::AutoSaveProgress));
@@ -765,19 +725,16 @@ mod tests {
         assert!(matches!(ROWS[ROWS.len() - 2].kind, Kind::DeleteData));
         assert!(matches!(ROWS[ROWS.len() - 1].kind, Kind::Extra));
         // Every part fits the menu's row items.
-        for (editor, extra) in [(false, false), (false, true), (true, false), (true, true)] {
-            assert!(rows_on_page(0, editor, extra).len() <= ROW_SLOTS);
-            assert!(rows_on_page(1, editor, extra).len() <= ROW_SLOTS);
+        for extra in [false, true] {
+            assert!(rows_on_page(0, extra).len() <= ROW_SLOTS);
+            assert!(rows_on_page(1, extra).len() <= ROW_SLOTS);
         }
-        // The stage editor's row is some builds' alone, at the end of the first part, and no
-        // other row moves for it.
-        assert_eq!(rows_on_page(0, true, false), 0..PAGE_ROWS + 1);
-        assert_eq!(rows_on_page(0, false, false), 0..PAGE_ROWS);
-        assert_eq!(rows_on_page(1, true, false).start, PAGE_ROWS + 1);
-        assert_eq!(rows_on_page(1, false, false).start, PAGE_ROWS + 1);
+        // The second part begins where the first ends.
+        assert_eq!(rows_on_page(0, false), 0..PAGE_ROWS);
+        assert_eq!(rows_on_page(1, false).start, PAGE_ROWS);
         // The last row is some builds' alone and the deletion row keeps its slot.
-        assert_eq!(rows_on_page(1, false, true).end, ROWS.len());
-        assert_eq!(rows_on_page(1, false, false).end, ROWS.len() - 1);
+        assert_eq!(rows_on_page(1, true).end, ROWS.len());
+        assert_eq!(rows_on_page(1, false).end, ROWS.len() - 1);
         // Each flag key once.
         for (n, a) in ROWS.iter().enumerate() {
             for b in &ROWS[n + 1..] {
@@ -805,7 +762,7 @@ mod tests {
         // The last of the settings but the auto-saves and the opponents, on the second part of the page, above
         // the deletion row.
         assert_eq!(at, ROWS.len() - 7);
-        assert!(rows_on_page(1, false, false).contains(&at));
+        assert!(rows_on_page(1, false).contains(&at));
         // Not inverted: on means the saved game's own controls come back.
         assert!(matches!(
             ROWS[at].kind,

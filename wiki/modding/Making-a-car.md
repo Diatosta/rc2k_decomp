@@ -597,7 +597,6 @@ mods/<mod>/
 - `cars/<id>.toml` is written anew, but for what is not Blender's: the `[spec]`, `[flags]` and `[sheet]` you wrote in it, with
   the notes above them, and the `description` stay. Notes elsewhere in the file do not.
 - The car's file lists eight pictures: the car's images, then the last one repeated.
-- The model files are models of `assets.toml`, so they are in the stage editor's list of new objects too.
 
 The car's file, key by key, is on [Car files](Car-files#a-model-of-its-own-model).
 

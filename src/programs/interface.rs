@@ -20,8 +20,6 @@ use super::store_file::StoreFile;
 use rc2k_core::content::registry::CONTENT_VERSION;
 use rc2k_core::programs::answers::{QueryService, Sources};
 use rc2k_core::programs::control::Control;
-use rc2k_core::programs::editor::overlay3::{Overlay3, decode_overlay};
-use rc2k_core::programs::editor::queries::{EditorQueries, EditorQueryHandle, EditorSnapshot};
 use rc2k_core::programs::editor::registration::decode_modes;
 use rc2k_core::programs::host::{Files, Host, LogLine};
 use rc2k_core::programs::interface::calls::{INIT_LIMITS, MEMORY_BYTES, Outcome, limits_of};
@@ -33,14 +31,11 @@ use rc2k_core::programs::interface::reply::{Decoded, ReplyContext, decode_reply,
 use rc2k_core::programs::key::{Digest, ModuleHash};
 use rc2k_core::programs::limits::{MAX_LOG_LINE_BYTES, MAX_LOG_LINES};
 use rc2k_core::programs::pictures::SharedPictures;
-use rc2k_core::programs::pieces::{FailureWindow, HudPiece, PieceVerdict, Ran};
+use rc2k_core::programs::pieces::{HudPiece, PieceVerdict, Ran};
 use rc2k_core::programs::save_pace::SavePace;
 use rc2k_core::programs::store::{Claim, SharedStore};
 use rc2k_program::api::{API_VERSION, log_level};
-use rc2k_program::editor::calls::EditorCallIn;
-use rc2k_program::editor::event::EditorEvent;
 use rc2k_program::editor::mode::ModeSpec;
-use rc2k_program::editor::overlay3::OverlayIn;
 use rc2k_program::event::Event;
 use rc2k_program::hud::HudInputs;
 use rc2k_program::kind::Kind;
@@ -115,24 +110,6 @@ struct Live {
     off: Vec<OffPiece>,
     /// The editor modes the program registered.
     modes: Vec<ModeSpec>,
-    /// What the editor's queries are answered from during an editor call.
-    #[cfg_attr(
-        not(debug_ui),
-        allow(
-            dead_code,
-            reason = "only the editor, which builds with the debug UI, uses it"
-        )
-    )]
-    editor: EditorQueryHandle,
-    /// How each editor handler has done lately, and the ones switched off.
-    #[cfg_attr(
-        not(debug_ui),
-        allow(
-            dead_code,
-            reason = "only the editor, which builds with the debug UI, uses it"
-        )
-    )]
-    editor_health: Vec<(u32, FailureWindow)>,
     /// Log lines kept so far, for the session's cap.
     log_lines: u32,
     calls: u64,
@@ -142,12 +119,6 @@ struct Live {
     pictures: SharedPictures,
     /// How many of the program's long HUD calls the log has been told of.
     long_calls_said: u8,
-    /// The instructions the last editor call that finished ran (for the tests that bound them).
-    #[cfg(test)]
-    last_editor_fuel: u64,
-    /// The bytes of the module's memory at the end of the last editor call that finished.
-    #[cfg(test)]
-    last_editor_memory: u64,
     /// The instructions the last HUD call that finished ran (for the tests that bound them).
     #[cfg(test)]
     last_hud_fuel: u64,
@@ -191,21 +162,12 @@ struct Program {
 enum PieceId {
     /// A HUD piece, by its id.
     Hud(String),
-    /// A handler of an editor mode, by its number.
-    #[cfg_attr(
-        not(debug_ui),
-        allow(
-            dead_code,
-            reason = "only the editor, which builds with the debug UI, uses it"
-        )
-    )]
-    Editor(u32),
 }
 
 /// A piece switched off.
 struct OffPiece {
     piece: PieceId,
-    /// What the piece is, in words: "HUD piece `map`", "editor.overlay handler".
+    /// What the piece is, in words: "HUD piece `map`".
     what: String,
     why: String,
 }
@@ -214,7 +176,6 @@ struct OffPiece {
 struct Carry {
     hud_pieces: Vec<(String, HudPiece)>,
     off: Vec<OffPiece>,
-    editor_health: Vec<(u32, FailureWindow)>,
     log_lines: u32,
     calls: u64,
 }
@@ -227,48 +188,6 @@ pub(crate) struct EventCall<'a> {
     /// The input block the game made for the event.
     pub input: &'a [u8],
     pub context: ReplyContext,
-}
-
-/// What a call of an editor overlay came to.
-#[derive(Debug, PartialEq)]
-#[cfg_attr(
-    not(debug_ui),
-    allow(
-        dead_code,
-        reason = "only the editor, which builds with the debug UI, uses it"
-    )
-)]
-pub(crate) enum OverlayResult {
-    /// The program's checked drawing.
-    Drawing(Overlay3),
-    /// The call failed or the drawing was refused (the reason); nothing is drawn.
-    Refused(String),
-    /// The call ran out of time (the reason): nothing is drawn this frame, and the handler is not
-    /// held to account for it.
-    Skipped(String),
-    /// The program is not running, or the handler was switched off.
-    Off,
-}
-
-/// What a call of an editor handler came to.
-#[derive(Debug, PartialEq)]
-#[cfg_attr(
-    not(debug_ui),
-    allow(
-        dead_code,
-        reason = "only the editor, which builds with the debug UI, uses it"
-    )
-)]
-pub(crate) enum EditorCall<T> {
-    /// The program's checked reply.
-    Done(T),
-    /// The call failed or the reply was refused (the reason); nothing was done.
-    Refused(String),
-    /// The call ran out of time (the reason): nothing is done this time, and the handler is not
-    /// held to account for it (only an overlay's call is skipped so).
-    Skipped(String),
-    /// The program is not running, or the handler was switched off.
-    Off,
 }
 
 /// What a call came to.
@@ -293,10 +212,10 @@ pub(crate) struct InterfaceHost {
     epoch: Instant,
     /// The programs (mod id and file) whose restart the player was told of in this run.
     restart_told: HashSet<(String, String)>,
-    /// Tests only: the shortest time an editor or HUD call may have, so a loaded machine does not
+    /// Tests only: the shortest time a HUD call may have, so a loaded machine does not
     /// run a quick call out of its few milliseconds (the instruction allowance still applies).
     #[cfg(test)]
-    editor_time_floor: Duration,
+    hud_time_floor: Duration,
     /// Tests only: the warnings for the mods' authors the log was given.
     #[cfg(test)]
     warnings: Vec<String>,
@@ -312,7 +231,7 @@ impl InterfaceHost {
             epoch: Instant::now(),
             restart_told: HashSet::new(),
             #[cfg(test)]
-            editor_time_floor: Duration::ZERO,
+            hud_time_floor: Duration::ZERO,
             #[cfg(test)]
             warnings: Vec::new(),
         }
@@ -324,10 +243,10 @@ impl InterfaceHost {
         &self.warnings
     }
 
-    /// Tests only: editor and HUD calls get at least `floor` of time.
+    /// Tests only: HUD calls get at least `floor` of time.
     #[cfg(test)]
-    pub(crate) fn set_editor_time_floor(&mut self, floor: Duration) {
-        self.editor_time_floor = floor;
+    pub(crate) fn set_hud_time_floor(&mut self, floor: Duration) {
+        self.hud_time_floor = floor;
     }
 
     /// The mod set changed or the mods were read again: `specs` are the programs now. A program
@@ -393,30 +312,6 @@ impl InterfaceHost {
         })
     }
 
-    /// The instructions the mod's last finished editor call ran.
-    #[cfg(test)]
-    pub(crate) fn last_editor_fuel(&self, mod_id: &str) -> Option<u64> {
-        self.programs
-            .iter()
-            .find(|p| p.spec.mod_id == mod_id)
-            .and_then(|p| match &p.state {
-                State::Running(live) => Some(live.last_editor_fuel),
-                _ => None,
-            })
-    }
-
-    /// The bytes of the mod's module's memory at the end of its last finished editor call.
-    #[cfg(test)]
-    pub(crate) fn last_editor_memory(&self, mod_id: &str) -> Option<u64> {
-        self.programs
-            .iter()
-            .find(|p| p.spec.mod_id == mod_id)
-            .and_then(|p| match &p.state {
-                State::Running(live) => Some(live.last_editor_memory),
-                _ => None,
-            })
-    }
-
     /// The instructions the mod's last finished HUD call ran.
     #[cfg(test)]
     pub(crate) fn last_hud_fuel(&self, mod_id: &str) -> Option<u64> {
@@ -432,10 +327,7 @@ impl InterfaceHost {
     /// The mod's name, as its manifest has it.
     #[cfg_attr(
         not(debug_ui),
-        allow(
-            dead_code,
-            reason = "only the editor, which builds with the debug UI, uses it"
-        )
+        allow(dead_code, reason = "only the debug window names the mod")
     )]
     pub(crate) fn mod_name(&self, mod_id: &str) -> Option<String> {
         self.programs
@@ -575,7 +467,6 @@ impl InterfaceHost {
         program.carry = Some(Carry {
             hud_pieces: live.hud_pieces,
             off: live.off,
-            editor_health: live.editor_health,
             log_lines: live.log_lines,
             calls: live.calls,
         });
@@ -631,7 +522,6 @@ impl InterfaceHost {
                         piece.restarted();
                     }
                     live.off = carry.off;
-                    live.editor_health = carry.editor_health;
                     live.log_lines = carry.log_lines;
                     live.calls = carry.calls;
                 }
@@ -673,13 +563,11 @@ impl InterfaceHost {
         }
         let pictures = SharedPictures::default();
         host.set_pictures(pictures.clone());
-        let editor = EditorQueryHandle::default();
-        host.set_queries(Box::new(EditorQueries::new(
-            Box::new(QueryService::new(sources.clone()).with_texts(Box::new({
+        host.set_queries(Box::new(QueryService::new(sources.clone()).with_texts(
+            Box::new({
                 let (texts, language) = (spec.texts.clone(), spec.language.clone());
                 move |text: &str| texts.resolve(&language, text)
-            }))),
-            editor.clone(),
+            }),
         )));
         let limits = Limits {
             fuel: INIT_LIMITS.fuel,
@@ -734,6 +622,15 @@ impl InterfaceHost {
             output.stats.fuel,
             output.stats.memory >> 10,
         ));
+        if !modes.is_empty() {
+            let ids: Vec<&str> = modes.iter().map(|mode| mode.id.as_str()).collect();
+            log(&format!(
+                "{}: it registered {} editor mode(s) ({}): the game has no editor, so they are never opened (a race still reads their documents)",
+                spec.mod_id,
+                modes.len(),
+                ids.join(", "),
+            ));
+        }
         Ok(Live {
             instance,
             store,
@@ -741,17 +638,11 @@ impl InterfaceHost {
             hud_pieces: Vec::new(),
             off: Vec::new(),
             modes,
-            editor,
-            editor_health: Vec::new(),
             log_lines: kept,
             calls: 0,
             words: HudWords::default(),
             pictures,
             long_calls_said: 0,
-            #[cfg(test)]
-            last_editor_fuel: 0,
-            #[cfg(test)]
-            last_editor_memory: 0,
             #[cfg(test)]
             last_hud_fuel: 0,
         })
@@ -789,216 +680,6 @@ impl InterfaceHost {
         match &program.state {
             State::Running(live) => Some(live.modes.clone()),
             _ => None,
-        }
-    }
-
-    /// The mods whose programs registered editor modes (those that run), by mod id.
-    pub(crate) fn mods_with_modes(&mut self, sources: SourcesMaker<'_>) -> Vec<String> {
-        let ids: Vec<String> = self
-            .programs
-            .iter()
-            .map(|p| p.spec.mod_id.clone())
-            .collect();
-        ids.into_iter()
-            .filter(|id| !self.editor_modes(id, sources).is_empty())
-            .collect()
-    }
-
-    /// Calls the editor handler `handler` of the mod for the overlay `overlay`, its queries
-    /// answered from `snapshot`. A drawing that is refused, or a call over its allowance, counts
-    /// against the handler (three in twenty switch it off); a trap switches the handler off at
-    /// once and has the program made again at its next call.
-    #[cfg_attr(
-        not(debug_ui),
-        allow(
-            dead_code,
-            reason = "only the editor, which builds with the debug UI, uses it"
-        )
-    )]
-    pub(crate) fn call_overlay(
-        &mut self,
-        mod_id: &str,
-        handler: u32,
-        input: &OverlayIn,
-        snapshot: Arc<EditorSnapshot>,
-        sources: SourcesMaker<'_>,
-    ) -> OverlayResult {
-        let call = EditorCallIn::Overlay(input.clone());
-        match self.call_editor(
-            mod_id,
-            handler,
-            EditorEvent::Overlay,
-            &call,
-            snapshot,
-            sources,
-            |bytes| decode_overlay(bytes).map_err(|why| format!("returned a drawing that {why}")),
-        ) {
-            EditorCall::Done(drawing) => OverlayResult::Drawing(drawing),
-            EditorCall::Refused(why) => OverlayResult::Refused(why),
-            EditorCall::Skipped(why) => OverlayResult::Skipped(why),
-            EditorCall::Off => OverlayResult::Off,
-        }
-    }
-
-    /// Calls the editor handler `handler` of the mod with `call` (an event of `event`'s kind), its
-    /// queries answered from `snapshot`, and checks the reply with `decode`. A reply that is
-    /// refused, a call over its allowance or a query refused counts against the handler (three in
-    /// twenty switch it off for the session, and the player is told); a trap switches the
-    /// handler off at once and has the program made again at its next call.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "one call carries the mod, the handler, the event, its input, the editor's state, the sources and the reply's check"
-    )]
-    #[cfg_attr(
-        not(debug_ui),
-        allow(
-            dead_code,
-            reason = "only the editor, which builds with the debug UI, uses it"
-        )
-    )]
-    pub(crate) fn call_editor<T>(
-        &mut self,
-        mod_id: &str,
-        handler: u32,
-        event: EditorEvent,
-        call: &EditorCallIn,
-        snapshot: Arc<EditorSnapshot>,
-        sources: SourcesMaker<'_>,
-        decode: impl FnOnce(&[u8]) -> Result<T, String>,
-    ) -> EditorCall<T> {
-        let Some(n) = self.programs.iter().position(|p| p.spec.mod_id == mod_id) else {
-            return EditorCall::Off;
-        };
-        self.ensure(n, sources);
-        let State::Running(live) = &mut self.programs[n].state else {
-            return EditorCall::Off;
-        };
-        if is_off(live, &PieceId::Editor(handler)) {
-            return EditorCall::Off;
-        }
-        let Ok(block) = call.block() else {
-            return EditorCall::Refused(
-                "an id or a text is too long to tell the program".to_owned(),
-            );
-        };
-        let allowance = event.limits();
-        let time = Duration::from_millis(u64::from(allowance.millis));
-        #[cfg(test)]
-        let time = time.max(self.editor_time_floor);
-        live.instance.set_limits(Limits {
-            fuel: allowance.fuel,
-            time,
-            memory: MEMORY_BYTES,
-            output: allowance.output_bytes,
-        });
-        live.editor.begin_call(snapshot);
-        live.calls += 1;
-        let run = live.instance.call_raw(Kind::Interface, handler, &block);
-        live.editor.end_call();
-        let State::Running(live) = &mut self.programs[n].state else {
-            return EditorCall::Off;
-        };
-        let mut late = None;
-        let mut abandoned = None;
-        let (reply, lines) = match run {
-            Ok(output) => {
-                #[cfg(test)]
-                {
-                    live.last_editor_fuel = output.stats.fuel;
-                    live.last_editor_memory = output.stats.memory;
-                }
-                // What the player did is told in the log with what it took (a command over a
-                // whole selection is the program's heaviest call); a tool's events, the panels
-                // and the drawings, which come with the mouse or every frame, are not.
-                if matches!(
-                    event,
-                    EditorEvent::Open
-                        | EditorEvent::Command
-                        | EditorEvent::MenuPick
-                        | EditorEvent::Translate
-                        | EditorEvent::PanelEvent
-                ) {
-                    crate::program_log::log(&format!(
-                        "program of {mod_id} ran {}: {} instructions, {} ms of processor time ({} ms by the clock)",
-                        event.name(),
-                        output.stats.fuel,
-                        output.stats.cpu_millis,
-                        output.stats.millis
-                    ));
-                }
-                (decode(&output.bytes), output.log)
-            }
-            Err(e) => {
-                abandoned = abandons_instance(&e).then(|| e.to_string());
-                if skips_late_call(event, &e) {
-                    late = Some(format!("{e}"));
-                }
-                let lines = live.instance.host().take_log();
-                if is_fatal(&e) && !gives_up_on_one_call(&e) {
-                    // A trap or a fault: the handler is switched off at once, and the instance,
-                    // whose memory cannot be trusted now, is made again for the next call.
-                    self.settle_store(n, false);
-                    let id = self.programs[n].spec.mod_id.clone();
-                    if let State::Running(live) = &mut self.programs[n].state {
-                        write_log(&id, &mut live.log_lines, &lines);
-                    }
-                    self.switch_off(
-                        n,
-                        PieceId::Editor(handler),
-                        format!("{} handler", event.name()),
-                        &format!("it {e}"),
-                    );
-                    self.restart_after_abandoned(n, event.name(), &e.to_string(), false);
-                    return EditorCall::Off;
-                }
-                (Err(e.to_string()), lines)
-            }
-        };
-        // The writes stay for a reply that is taken, as for any other call.
-        self.settle_store(n, reply.is_ok());
-        let id = self.programs[n].spec.mod_id.clone();
-        let State::Running(live) = &mut self.programs[n].state else {
-            return EditorCall::Off;
-        };
-        write_log(&id, &mut live.log_lines, &lines);
-        // A program whose instance was thrown away starts again with the handlers of its start.
-        if abandoned.is_none() && !self.take_changed_handlers(n) {
-            return EditorCall::Off;
-        }
-        let State::Running(live) = &mut self.programs[n].state else {
-            return EditorCall::Off;
-        };
-        let window = match live.editor_health.iter().position(|(h, _)| *h == handler) {
-            Some(k) => &mut live.editor_health[k].1,
-            None => {
-                live.editor_health.push((handler, FailureWindow::editor()));
-                &mut live.editor_health.last_mut().expect("just pushed").1
-            }
-        };
-        if let Some(why) = late {
-            // Not counted against the handler: only the call is skipped.
-            if let Some(e) = abandoned {
-                self.restart_after_abandoned(n, event.name(), &e, true);
-            }
-            return EditorCall::Skipped(why);
-        }
-        let off = window.record(reply.is_err());
-        match reply {
-            Ok(reply) => EditorCall::Done(reply),
-            Err(why) => {
-                if off {
-                    self.switch_off(
-                        n,
-                        PieceId::Editor(handler),
-                        format!("{} handler", event.name()),
-                        &format!("it failed too often ({why})"),
-                    );
-                }
-                if let Some(e) = abandoned {
-                    self.restart_after_abandoned(n, event.name(), &e, !off);
-                }
-                EditorCall::Refused(why)
-            }
         }
     }
 
@@ -1086,7 +767,7 @@ impl InterfaceHost {
         #[cfg(test)]
         let allowance = rc2k_core::programs::interface::calls::CallLimits {
             time: if piece.is_some() {
-                allowance.time.max(self.editor_time_floor)
+                allowance.time.max(self.hud_time_floor)
             } else {
                 allowance.time
             },
@@ -1408,21 +1089,6 @@ fn hud_piece<'a>(live: &'a mut Live, id: &str) -> &'a mut HudPiece {
         }
     };
     &mut live.hud_pieces[k].1
-}
-
-/// Whether a failed call of an editor event is only skipped: an overlay that ran out of time (a
-/// slow machine, and the next frame asks again) is not held against its handler. Running
-/// out of instructions or any misbehaviour still is.
-pub(super) fn skips_late_call(event: EditorEvent, e: &ProgramError) -> bool {
-    event == EditorEvent::Overlay && matches!(e, ProgramError::TookTooLong(_))
-}
-
-/// Whether a failed call of an editor event is the program refusing that one call (it ended with
-/// a status and a reason, as an older program does for an event kind it does not know): it is
-/// counted against its handler like a refused answer, and the program is not stopped for it.
-/// Traps, memory and host faults still stop it.
-fn gives_up_on_one_call(e: &ProgramError) -> bool {
-    matches!(e, ProgramError::Failed { .. })
 }
 
 /// Whether a failed call is the program's fault for good (a trap, memory that ran out, a host

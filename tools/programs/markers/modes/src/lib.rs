@@ -192,8 +192,9 @@ fn mods_page_entries(menu: EntriesIn) -> Result<EntriesOut, Failure> {
     Ok(entries)
 }
 
-/// The handler of `Event::MenuPick`: the player picked the entry of a document. The game builds
-/// that drive's course and opens the stage editor on it in the course mode. A target is the
+/// The handler of `Event::MenuPick`: the player picked the entry of a document. The game was to
+/// build that drive's course and open its editor on it in the course mode (it has no editor any
+/// more: the player reads that). A target is the
 /// document's key; the game opens a mode with a course builder only on a target that is the
 /// document of a rally's drive.
 fn entry_picked(picked: PickIn) -> Result<Action, Failure> {

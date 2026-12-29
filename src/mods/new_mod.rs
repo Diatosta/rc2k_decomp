@@ -1,7 +1,6 @@
 //! Making a new mod on the disk: the files `rc2k_core::mods::new_mod` says a new mod holds,
 //! written into the mods folder (and, for a mod with a program, its project's folder). Every way
-//! of making a mod comes here: the program's `--new-mod`, the Mods page's "new mod" row and the
-//! stage editor.
+//! of making a mod comes here: the program's `--new-mod` and the Mods page's "new mod" row.
 //!
 //! Nothing that is there is written over: a mod or a project folder that exists refuses the
 //! whole, before anything is written; and when a file cannot be written, what was written before

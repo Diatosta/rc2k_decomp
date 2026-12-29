@@ -19,7 +19,7 @@ mods/
     cars/<mod>/<car>.toml       the same for a car another mod adds
     cars/<id>.toml              cars the mod adds
     assets.toml                 the list of added models and pictures
-    presets.toml                wall, road and stream looks for the stage editor
+    presets.toml                looks for the stage editor the game used to have (not read)
     models/*.ro3                added models
     pictures/*.pcx, *.png       added pictures
     programs/*.wasm             programs, and data files of their own
@@ -39,11 +39,11 @@ mods/
 | `cars/<NN>.toml`, `cars/<id>.toml` | a changed car, a new car (with a model of its own: [Making a car](Making-a-car)) | behaviour | [Car files](Car-files) |
 | `lang/<code>.toml` | the mod's texts in one language | neither (a look) | [Mod texts](Mod-texts) |
 | `assets.toml`, `models/`, `pictures/` | added models and pictures | behaviour | [Asset packs](Adding-models-and-pictures) |
-| `presets.toml` | wall, road and stream looks the stage editor lists under the mod's name | neither (the editor only) | [Presets a mod ships](Stage-editor-lines#presets-a-mod-ships) |
+| `presets.toml` | wall, road and stream looks for the stage editor the game used to have | neither (the game does not read it) | |
 | a `.wasm` file a `[[programs]]` table names | a program | a course builder: behaviour; an interface program: neither | [Mod programs](Mod-programs) |
-| other files under `programs/` | data a program of the mod reads, and the documents of its editor modes | behaviour | [Editor modes](Program-editor-modes) |
+| other files under `programs/` | data a program of the mod reads, and the documents of its modes | behaviour | [Editor modes](Program-editor-modes#documents-on-disk) |
 | the folder of a `[[files_if]]` table | files that stand for the mod's own while a setting has a value | as the file each stands for | [Settings and variants](Mod-settings) |
-| `stage_lines/...` | what the stage editor keeps of its own work (its reference pictures are not kept in a mod: `*.views.toml` is refused) | see the page | [Stages of a mod](Mod-stages#what-the-stage-editor-writes-into-a-mod) |
+| `stage_lines/...` | the road lines of the stage editor the game used to have (a list of its reference pictures, `*.views.toml`, is refused) | see the page | [Stages of a mod](Mod-stages#what-the-removed-stage-editor-wrote-into-a-mod) |
 
 Not allowed:
 
@@ -61,7 +61,7 @@ whose name begins with a dot, which is not looked at. The one exception is `READ
 file like any other.
 
 Nothing in a mod's folder says who made it. The game keeps the ids of the mods made on this machine (with
-the mods page's "new mod", `--new-mod` or the stage editor) in a file of its own, `var/mods/own.toml`:
+the mods page's "new mod" or `--new-mod`) in a file of its own, `var/mods/own.toml`:
 
 <!-- example: own_mods -->
 ```toml
@@ -75,8 +75,7 @@ project = true
 id = "my-edits"
 ```
 
-The stage editor saves into a mod of this list without asking, and asks first for any other; answering "Save
-into it anyway" puts the mod in the list. `project = true` is a mod made with a program's project. Removing
+`project = true` is a mod made with a program's project. Removing
 a mod on the mods page takes it out of the list.
 
 ## Names
@@ -133,7 +132,7 @@ and whether the game's own records stay in use ([Mods in play](Mods-in-play)).
 | Language texts | `files/locale/**`, `lang/*.toml` | look | language files |
 | Models of the menus | `.ro3` outside the folders below | look | menu models |
 | The other copies of models | `.lwo`, `.ro4` | nothing (the game never opens them) | unused files |
-| A mod's editor presets | `presets.toml` at the mod's top | nothing (only the stage editor reads it) | unused files |
+| Presets for the removed stage editor | `presets.toml` at the mod's top | nothing (the game does not read it) | unused files |
 | What saving leaves beside a file | `*.bak` (the file before the last save), `*.tmp` (a write cut off) | nothing (neither the game nor a program may read one) | unused files |
 | An interface program | the `.wasm` of a `kind = "interface"` table | nothing | interface programs |
 | Models of the cars and their parts | `files/b/**.ro3` | **behaviour** | car models |
@@ -222,9 +221,8 @@ it is asked for; nothing is unpacked to the disk.
 
 A film in a zip is played like any other: the player reads a film whole into memory.
 
-A mod in a zip cannot be written to. The stage editor saves into mods in folders, and an editor mode's
-document of a zipped mod is kept in the player's own store, `var/mods/<id>/documents/`
-([Editor modes](Program-editor-modes)).
+A mod in a zip is never written to. A document the removed stage editor saved for a zipped mod is in the player's
+own store, `var/mods/<id>/documents/`, and is still read ([Editor modes](Program-editor-modes#documents-on-disk)).
 
 ## Sizes
 
@@ -234,7 +232,7 @@ document of a zipped mod is kept in the player's own store, `var/mods/<id>/docum
 | A file in a zip, unpacked | 256 MB |
 | A mod, added from the mods page or put into `mods` by hand | 65 536 files; 256 MB of the files that decide play (pictures, sounds and films do not count) |
 | `mod.toml` | 64 KB |
-| A stage's edit list, its lines file, an editor mode's document | 32 MB |
+| A stage's edit list, a mode's document | 32 MB |
 | Any other text file of a mod (`.toml`) | 1 MB |
 | A program's module | 64 MB |
 | An object file | 262144 bytes |

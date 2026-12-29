@@ -179,7 +179,6 @@ pub fn put_in_force(session: &crate::net::dp_session::Session) {
         document: record.document,
         // The host's rules, not this machine's settings: every car wears and changes tyres alike.
         rules: record.rules,
-        editor: None,
         // The course is compared by its hash once every machine has built it (`host_verdict`).
         expect: None,
         may_differ: false,

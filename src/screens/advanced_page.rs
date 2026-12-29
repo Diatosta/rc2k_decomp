@@ -47,7 +47,6 @@ fn row_name(row: usize) -> u32 {
         Kind::Renderer => first(1),
         Kind::QuitPictures => first(10),
         Kind::DeleteData => id::DELETE_DATA,
-        Kind::StageEditor => id::STAGE_EDITOR,
         Kind::Extra => id::SHARE_LOG,
         Kind::SmoothFrames => id::SMOOTH_FRAMES,
         Kind::AutoSaveReplays => id::AUTO_SAVE_REPLAYS,
@@ -206,7 +205,7 @@ fn draw_settings(
     set_apply_button(o, true, id::APPLY)?;
     let values = advanced_items::shown(o);
     let mut texts = Vec::new();
-    let shown_rows = rows_on_page(page, caps::STAGE_EDITOR, caps::SHARE_SHEET);
+    let shown_rows = rows_on_page(page, caps::SHARE_SHEET);
     // The rows of the part shown take the row items in order; the rest are hidden.
     for slot in 0..ROW_SLOTS {
         let row = shown_rows.start + slot;
@@ -223,15 +222,12 @@ fn draw_settings(
         )?;
         // A setting's row has the left / right arrows; the deletion row is an action, which
         // the buttons' single arrow says (the slots are shared by both parts of the page).
-        let sprite = if row < shown_rows.end
-            && matches!(
-                ROWS[row].kind,
-                Kind::DeleteData | Kind::Extra | Kind::StageEditor
-            ) {
-            ItemSprite::Sprite(ACTION_SPRITE)
-        } else {
-            ItemSprite::Sprite(SETTING_SPRITE)
-        };
+        let sprite =
+            if row < shown_rows.end && matches!(ROWS[row].kind, Kind::DeleteData | Kind::Extra) {
+                ItemSprite::Sprite(ACTION_SPRITE)
+            } else {
+                ItemSprite::Sprite(SETTING_SPRITE)
+            };
         crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
             .update(|item| item.sprites = sprite);
     }
@@ -306,7 +302,7 @@ fn draw_settings(
             }),
             Kind::Flag { .. } => own(if values.flags[n] { id::ON } else { id::OFF }),
             // An action: no value beside the name.
-            Kind::Extra | Kind::StageEditor | Kind::DeleteData => Vec::new(),
+            Kind::Extra | Kind::DeleteData => Vec::new(),
         });
     }
     let mut screen = SettingsScreen::new(canvas, o);
@@ -960,8 +956,6 @@ fn draw_mod_settings(
     use crate::screens::game_screen::SettingsScreen;
     let own = |n: u32| own_text(o.strings, n);
     let refused = matches!(row.status, crate::mods::Status::Refused(_));
-    // A refused mod's page has the stages of it that can be put right in place of its settings.
-    let repairs = advanced_items::repairs(row);
     let (settings, pieces, entries) = if refused {
         (Vec::new(), Vec::new(), 0)
     } else {
@@ -972,11 +966,7 @@ fn draw_mod_settings(
         )
     };
     let defaults = !refused && advanced_items::has_defaults(place);
-    let lines = 1
-        + settings.len()
-        + usize::from(!pieces.is_empty())
-        + usize::from(entries > 0)
-        + repairs.len();
+    let lines = 1 + settings.len() + usize::from(!pieces.is_empty()) + usize::from(entries > 0);
     for slot in 0..ROW_SLOTS {
         let hidden = slot >= lines;
         let name = id::BLANK;
@@ -1026,10 +1016,6 @@ fn draw_mod_settings(
             latin1(&own(id::MODS_MENU)),
             filled(&own(id::MODS_MENU_COUNT), &[entries]),
         ));
-    }
-    for repair in &repairs {
-        let label = filled_text(&own(id::MODS_REPAIR), &repair.shown);
-        extra.push((latin1(&label), own(id::STAGE_EDITOR)));
     }
     texts.extend(extra);
     // The labels are shown whole: the value column and the arrows move right for the widest one
@@ -1085,9 +1071,7 @@ fn draw_mod_settings(
             notes.push(crate::files::ansi_bytes(&line));
         }
     }
-    notes.push(own(if !repairs.is_empty() {
-        id::MODS_REPAIR_HELP
-    } else if refused {
+    notes.push(own(if refused {
         id::MODS_REFUSED_HELP
     } else if pieces.is_empty() {
         id::MODS_SETTINGS_HELP

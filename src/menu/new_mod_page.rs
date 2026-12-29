@@ -11,9 +11,8 @@ use rc2k_core::strings::own::id;
 use rc2k_program::page::{Page, PageValue};
 use std::sync::Mutex;
 
-/// Whether this build offers a mod with a program: the machines a program can be built on (the
-/// desktop systems, which are also those with the stage editor).
-const PROGRAMS: bool = crate::platform::caps::STAGE_EDITOR;
+/// Whether this build offers a mod with a program: the machines a program can be built on.
+const PROGRAMS: bool = crate::platform::caps::BUILDS_PROGRAMS;
 
 /// What the player has filled in, kept while the form is open.
 static FORM: Mutex<Option<Form>> = Mutex::new(None);

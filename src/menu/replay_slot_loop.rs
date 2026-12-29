@@ -28,19 +28,6 @@ pub fn replay_slot_loop(
 /// The item the loading screen opens on, 0 for its first.
 static START_ITEM: AtomicU32 = AtomicU32::new(0);
 
-/// The loading screen with the highlight opening on `item` (counted from 1 on its page); only the
-/// stage editor's list asks for one.
-#[cfg(debug_ui)]
-pub fn replay_slot_loop_on(
-    o: crate::owners::Owners<'static>,
-    item: u32,
-) -> Result<Option<u32>, Refused> {
-    START_ITEM.store(item, Ordering::Relaxed);
-    let slot = replay_slot_loop(o, false);
-    START_ITEM.store(0, Ordering::Relaxed);
-    slot
-}
-
 /// The item the loading screen is to open on, when one was asked for.
 pub(super) fn take_start_item() -> Option<u32> {
     Some(START_ITEM.swap(0, Ordering::Relaxed)).filter(|&item| item != 0)

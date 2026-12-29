@@ -220,12 +220,6 @@ pub fn against_base(route: &Route, base_course: u32) -> Option<u32> {
     Some(((u64::from(own) * u64::from(PROPORTION) + u64::from(base) / 2) / u64::from(base)) as u32)
 }
 
-/// The pace time at each timed place of `route` (the splits, then the finish), in seconds: what
-/// the fastest rival's times are laid out by.
-pub fn shares(route: &Route) -> Vec<f64> {
-    pace_times(route, &ROAD_PACE)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

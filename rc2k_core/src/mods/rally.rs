@@ -523,11 +523,6 @@ fn thousandths(
     Ok(m as u32)
 }
 
-/// A share in thousandths as a rally's file writes it.
-fn share_text(m: u32) -> String {
-    format!("{}", f64::from(m) / 1000.0)
-}
-
 impl ArcadeLevel {
     fn of(raw: Option<&RawArcade>) -> Result<ArcadeLevel, String> {
         let Some(raw) = raw else {
@@ -600,72 +595,6 @@ impl ArcadeLevel {
                 u32::try_from(scaled).unwrap_or(u32::MAX).max(1)
             })
             .collect()
-    }
-
-    /// The four fields of the editor (rivals, pace of the first, pace of the last, clock) as text:
-    /// blank for what is not set.
-    pub fn fields(&self) -> [String; 4] {
-        [
-            self.rivals.map_or_else(String::new, |n| n.to_string()),
-            self.pace.map_or_else(String::new, |(f, _)| share_text(f)),
-            self.pace.map_or_else(String::new, |(_, l)| share_text(l)),
-            self.clock.map_or_else(String::new, share_text),
-        ]
-    }
-
-    /// What the editor's four fields (see `fields`) set; the reason when they are not a level's.
-    pub fn from_fields(fields: &[String; 4]) -> Result<ArcadeLevel, String> {
-        let [rivals, first, last, clock] = fields.each_ref().map(|t| t.trim());
-        let number = |name: &str, t: &str| -> Result<Option<f64>, String> {
-            if t.is_empty() {
-                return Ok(None);
-            }
-            t.parse::<f64>()
-                .map(Some)
-                .map_err(|_| format!("{name}: \"{t}\" is not a number"))
-        };
-        let rivals = match rivals {
-            "" => None,
-            t => Some(t.parse::<u32>().map_err(|_| {
-                format!(
-                    "Rivals: \"{t}\" is not a whole number ({LEAST_ARCADE_RIVALS} to {MOST_ARCADE_RIVALS})"
-                )
-            })?),
-        };
-        let raw = RawArcade {
-            rivals,
-            pace_first: number("Pace of the first", first)?,
-            pace_last: number("Pace of the last", last)?,
-            clock: number("Clock", clock)?,
-        };
-        ArcadeLevel::of(Some(&raw))
-    }
-
-    /// Whether nothing is set.
-    pub fn is_default(&self) -> bool {
-        *self == ArcadeLevel::default()
-    }
-
-    /// The `[arcade]` table as a rally's file holds it (empty when nothing is set).
-    pub fn text(&self) -> String {
-        if self.is_default() {
-            return String::new();
-        }
-        let mut text = String::from("\n[arcade]\n");
-        if let Some(n) = self.rivals {
-            text.push_str(&format!("rivals = {n}\n"));
-        }
-        if let Some((first, last)) = self.pace {
-            text.push_str(&format!(
-                "pace_first = {}\npace_last = {}\n",
-                share_text(first),
-                share_text(last)
-            ));
-        }
-        if let Some(clock) = self.clock {
-            text.push_str(&format!("clock = {}\n", share_text(clock)));
-        }
-        text
     }
 }
 
@@ -973,27 +902,6 @@ fn read_stages(
         });
     }
     Ok(stages)
-}
-
-/// The lines of a `[[stage]]` that give `conditions` (`look`, `rain`, `snow`), each ending in a
-/// line break; empty for none. What `stage_conditions` reads back.
-pub fn conditions_text(conditions: &Conditions) -> String {
-    let mut text = String::new();
-    match &conditions.look {
-        Some(Look::OfStage(course)) => text.push_str(&format!("look = {course}\n")),
-        Some(Look::File(path)) => {
-            text.push_str(&format!("look = {}\n", toml::Value::String(path.clone())));
-        }
-        None => {}
-    }
-    if let Some(fall) = conditions.fall {
-        let key = match fall.kind {
-            FallKind::Rain => "rain",
-            FallKind::Snow => "snow",
-        };
-        text.push_str(&format!("{key} = {}\n", fall.amount));
-    }
-    text
 }
 
 /// The most rain or snow a stage is given (the heaviest the game tells apart).
@@ -1334,29 +1242,6 @@ mod arcade_tests {
     }
 
     #[test]
-    fn a_rally_sets_its_arcade_rivals_or_has_the_levels() {
-        assert!(read("").unwrap().arcade.is_default());
-        let set = read("[arcade]\nrivals = 60\npace_first = 0.9\npace_last = 0.7\n")
-            .unwrap()
-            .arcade;
-        assert_eq!(set.rivals, Some(60));
-        assert_eq!(set.pace, Some((900, 700)));
-        let back = format!("name = \"R\"\n[[stage]]\ncourse = 41\n{}", set.text());
-        assert_eq!(
-            Rally::parse(&ModId::new("m").unwrap(), "r", &back)
-                .unwrap()
-                .arcade,
-            set
-        );
-        assert_eq!(ArcadeLevel::from_fields(&set.fields()).unwrap(), set);
-        assert!(
-            ArcadeLevel::from_fields(&Default::default())
-                .unwrap()
-                .is_default()
-        );
-    }
-
-    #[test]
     fn the_connected_rally_sets_each_drives_pace_and_clock() {
         let text = include_str!("../../../mods/connected/rallies/connected.toml");
         let rally = Rally::parse(&ModId::new("connected").unwrap(), "connected", text).unwrap();
@@ -1375,36 +1260,6 @@ mod arcade_tests {
             .collect();
         let want = [960, 920, 910, 880, 850, 840].map(Some);
         assert_eq!(clocks, want);
-    }
-
-    #[test]
-    fn a_level_gives_a_share_of_the_clock_rounded_and_never_less_than_a_second() {
-        let level = read("[arcade]\nclock = 0.5\n").unwrap().arcade;
-        assert_eq!(level.clock, Some(500));
-        assert_eq!(
-            level.clock_numbers(&[102, 27, 3, 1, 0]),
-            vec![51, 14, 2, 1, 0]
-        );
-        let twice = ArcadeLevel {
-            clock: Some(2000),
-            ..ArcadeLevel::default()
-        };
-        assert_eq!(twice.clock_numbers(&[999]), vec![1998]);
-        // No share, or a share of 1, is the game's clock.
-        assert_eq!(
-            ArcadeLevel::default().clock_numbers(&[53, 47]),
-            vec![53, 47]
-        );
-        let whole = read("[arcade]\nclock = 1.0\n").unwrap().arcade;
-        assert_eq!(whole.clock_numbers(&[53, 47]), vec![53, 47]);
-        assert_eq!(ArcadeLevel::from_fields(&level.fields()).unwrap(), level);
-        let back = format!("name = \"R\"\n[[stage]]\ncourse = 41\n{}", level.text());
-        assert_eq!(
-            Rally::parse(&ModId::new("m").unwrap(), "r", &back)
-                .unwrap()
-                .arcade,
-            level
-        );
     }
 
     #[test]
@@ -1438,6 +1293,38 @@ mod arcade_tests {
     }
 
     #[test]
+    fn a_rally_sets_its_arcade_rivals_or_has_the_levels() {
+        assert_eq!(read("").unwrap().arcade, ArcadeLevel::default());
+        let set = read("[arcade]\nrivals = 60\npace_first = 0.9\npace_last = 0.7\n")
+            .unwrap()
+            .arcade;
+        assert_eq!(set.rivals, Some(60));
+        assert_eq!(set.pace, Some((900, 700)));
+    }
+
+    #[test]
+    fn a_level_gives_a_share_of_the_clock_rounded_and_never_less_than_a_second() {
+        let level = read("[arcade]\nclock = 0.5\n").unwrap().arcade;
+        assert_eq!(level.clock, Some(500));
+        assert_eq!(
+            level.clock_numbers(&[102, 27, 3, 1, 0]),
+            vec![51, 14, 2, 1, 0]
+        );
+        let twice = ArcadeLevel {
+            clock: Some(2000),
+            ..ArcadeLevel::default()
+        };
+        assert_eq!(twice.clock_numbers(&[999]), vec![1998]);
+        // No share, or a share of 1, is the game's clock.
+        assert_eq!(
+            ArcadeLevel::default().clock_numbers(&[53, 47]),
+            vec![53, 47]
+        );
+        let whole = read("[arcade]\nclock = 1.0\n").unwrap().arcade;
+        assert_eq!(whole.clock_numbers(&[53, 47]), vec![53, 47]);
+    }
+
+    #[test]
     fn arcade_rivals_out_of_the_limits_are_refused_with_the_reason() {
         let why = |t: &str| read(t).unwrap_err();
         for n in [0, 1, 2, 90] {
@@ -1450,12 +1337,6 @@ mod arcade_tests {
         assert!(why("[arcade]\nspeed = 1").contains("unknown field"));
         assert!(why("[arcade]\nclock = 0.2").contains("a share of the clock is 0.25 to 2"));
         assert!(why("[arcade]\nclock = 2.5").contains("a share of the clock is 0.25 to 2"));
-        let fields = ["x".to_owned(), String::new(), String::new(), String::new()];
-        assert!(
-            ArcadeLevel::from_fields(&fields)
-                .unwrap_err()
-                .contains("Rivals")
-        );
     }
 }
 
@@ -1579,17 +1460,6 @@ mod tests {
             given[3].fall.map(|f| (f.kind, f.amount)),
             Some((FallKind::Snow, 0))
         );
-        // What the stage editor writes is read back the same.
-        for stage in &r.stages {
-            let back = format!(
-                "name = \"R\"\n[[stage]]\ncourse = 41\n{}",
-                conditions_text(&stage.conditions)
-            );
-            assert_eq!(
-                Rally::parse(&modid(), "r", &back).unwrap().stages[0].conditions,
-                stage.conditions
-            );
-        }
     }
 
     #[test]

@@ -43,9 +43,6 @@ pub struct WindowValues {
     pub clip_farthest: u32,
     /// How far is seen times 0x20, twice (`scene::set_view_window`).
     pub view_depth: [u32; 2],
-    /// An orthographic view's divisor (0: the view is in perspective): the stage editors' views
-    /// along an axis. The screen's x and y are the view's over it in place of the depth.
-    pub ortho_divisor: f32,
 }
 
 impl WindowValues {
@@ -65,7 +62,6 @@ impl WindowValues {
             view_offset_float: [0.0; 2],
             clip_farthest: 0,
             view_depth: [0; 2],
-            ortho_divisor: 0.0,
         }
     }
 }
@@ -102,11 +98,6 @@ impl Merge for WindowValues {
             &start.clip_farthest,
         );
         merge_run(&mut self.view_depth, &now.view_depth, &start.view_depth);
-        merge_float(
-            &mut self.ortho_divisor,
-            &now.ortho_divisor,
-            &start.ortho_divisor,
-        );
     }
 }
 

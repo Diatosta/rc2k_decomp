@@ -1,5 +1,15 @@
 //! Modes of the stage editor: what a program adds to the editor, and what the editor tells it.
 //!
+//! # No longer used by the game
+//!
+//! The game has no stage editor any more, so it never opens a mode and never calls the functions
+//! of an [`EditorMode`](crate::handlers::EditorMode): the events, ops, queries, panels and
+//! overlays of this module are kept only so that programs written against them still build and
+//! load. What the game still uses is the mode's description: a program that registers a mode is
+//! taken as before, and a race on a course the mod's builder makes is built from the entries of
+//! the mode's documents ([`mode::ModeSpec`], [`mode::DocumentSpec`], [`entry`]), which are now
+//! files written by hand. The rest of this page says how the editor used the module.
+//!
 //! The stage editor is the game's own tool for changing a course (in the builds that have the
 //! debug window: the 64-bit desktop builds). A program may add **modes** to it. A mode is a way
 //! of working on a course that the program defines: its own **entries** (a marker, a hidden

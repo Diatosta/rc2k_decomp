@@ -2139,23 +2139,6 @@ impl SideLand {
         let reach = self.up.len().max(self.beyond.len());
         (0..reach).rev().find_map(|m| self.any_land(m))
     }
-
-    /// The land's height `metres` from the route where the stage has land that far out or
-    /// farther: between the nearest metres that have land on either side of the place (what
-    /// lies between two stretches of measured land, a fence's foot and a bank behind it, is
-    /// taken to run from the one to the other). None beyond the farthest land.
-    pub fn up_across(&self, metres: f64) -> Option<f64> {
-        let at = metres.max(0.0);
-        let k = at.floor() as usize;
-        let after = (self.up.iter().enumerate().skip(k + 1)).find_map(|(m, u)| Some((m, (*u)?)))?;
-        let before =
-            (self.up.iter().enumerate().take(k + 1).rev()).find_map(|(m, u)| Some((m, (*u)?)));
-        let Some(before) = before else {
-            return Some(after.1);
-        };
-        let share = (at - before.0 as f64) / (after.0 - before.0) as f64;
-        Some(before.1 + (after.1 - before.1) * share)
-    }
 }
 
 /// The land beside the end of the route `all` (its last point for a finish, its first for a
@@ -2881,52 +2864,6 @@ fn roadside_of(
 
 #[cfg(test)]
 pub(crate) mod tests {
-    #[test]
-    fn the_land_across_a_stretch_with_none_runs_between_the_land_on_either_side() {
-        let side = SideLand {
-            up: vec![Some(0.0), Some(1.0), None, None, Some(4.0), Some(4.0), None],
-            ..SideLand::default()
-        };
-        assert_eq!(side.up_across(0.5), Some(0.5));
-        assert_eq!(side.up_across(2.5), Some(2.5));
-        assert_eq!(side.up_across(4.5), Some(4.0));
-        assert_eq!(side.up_across(5.0), None);
-        assert_eq!(side.up_across(9.0), None);
-    }
-
-    #[test]
-    fn the_land_of_every_kind_goes_on_where_the_driven_ground_ends() {
-        // Ground the car drives on to 2 m, a field behind a fence from 4 m to 6 m.
-        let side = SideLand {
-            up: vec![
-                Some(0.0),
-                Some(0.0),
-                Some(1.0),
-                None,
-                None,
-                None,
-                None,
-                None,
-            ],
-            beyond: vec![
-                Some(0.5),
-                Some(0.5),
-                Some(0.5),
-                None,
-                Some(3.0),
-                Some(4.0),
-                Some(5.0),
-            ],
-            ..SideLand::default()
-        };
-        assert_eq!(side.up_across(3.0), None);
-        // (The driven ground where there is some, the field beyond it.)
-        assert_eq!(side.land_across(1.5), Some(0.5));
-        assert_eq!(side.land_across(3.0), Some(2.0));
-        assert_eq!(side.land_across(5.5), Some(4.5));
-        assert_eq!(side.land_across(6.0), None);
-        assert_eq!(side.outermost(), Some(5.0));
-    }
 
     #[test]
     fn the_land_light_is_read_between_metres_that_have_one() {

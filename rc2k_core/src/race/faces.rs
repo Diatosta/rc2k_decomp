@@ -104,16 +104,6 @@ pub fn second_texture_of(face: &[u8; FACE_BYTES]) -> u16 {
     }
 }
 
-/// A drawn face's two texture numbers put in its bytes. Refused: a number of `MOST_TEXTURES` or
-/// more.
-pub fn set_textures(face: &mut [u8; FACE_BYTES], first: u16, second: u16) -> Result<(), Invalid> {
-    if usize::from(first) >= MOST_TEXTURES || usize::from(second) >= MOST_TEXTURES {
-        return Err(Invalid("a texture number past the most a stage can have"));
-    }
-    store_textures(face, first, second);
-    Ok(())
-}
-
 /// The byte that holds the high four bits of two texture numbers (below 0x1000).
 pub fn high_textures_byte(first: u16, second: u16) -> u8 {
     ((first >> 8) & 0xF) as u8 | (((second >> 8) & 0xF) as u8) << 4
@@ -643,38 +633,12 @@ impl Face {
     }
 }
 
-/// A course record (0x20 bytes): its fields by name.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Record(pub [u8; RECORD_BYTES]);
-
-/// A course record's size.
-pub(crate) const RECORD_BYTES: usize = 0x20;
-
-impl Default for Record {
-    fn default() -> Self {
-        Self([0; RECORD_BYTES])
-    }
-}
-
-impl Record {
-    /// The first dword (its low four bits and bits 11 .. 14 the kind the records are
-    /// grouped by).
-    pub fn head(&self) -> u32 {
-        u32::from_le_bytes(self.0[0..4].try_into().unwrap_or_default())
-    }
-
-    /// A scene point record's point number.
-    pub fn number(&self) -> u32 {
-        u32::from_le_bytes(self.0[4..8].try_into().unwrap_or_default())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn face_and_record_fields() {
+    fn face_fields() {
         let mut b = [0u8; FACE_BYTES];
         for (n, x) in b.iter_mut().enumerate() {
             *x = n as u8;
@@ -689,8 +653,6 @@ mod tests {
         assert_eq!(f.map_place(), (0x2D2C, 0x2F2E));
         f.set_switches(0xBEEF);
         assert_eq!((f.0[2], f.0[3], f.0[4]), (0xEF, 0xBE, 4));
-        let r = Record(b[..RECORD_BYTES].try_into().unwrap());
-        assert_eq!((r.head(), r.number()), (0x0302_0100, 0x0706_0504));
     }
 
     #[test]
@@ -884,7 +846,7 @@ mod tests {
     #[test]
     fn texture_numbers_carry_their_high_bits_in_drawn_faces_only() {
         let mut face = [0u8; FACE_BYTES];
-        set_textures(&mut face, 0x2A5, 0x3FF).unwrap();
+        store_textures(&mut face, 0x2A5, 0x3FF);
         assert_eq!(
             (face[1], face[0x21], face[HIGH_TEXTURES_AT]),
             (0xA5, 0xFF, 0x32)
@@ -896,10 +858,8 @@ mod tests {
             (0x2A5, 0x3FF)
         );
         // A byte's numbers set no high bits.
-        set_textures(&mut face, 7, 0).unwrap();
+        store_textures(&mut face, 7, 0);
         assert_eq!(face[HIGH_TEXTURES_AT], 0);
-        assert!(set_textures(&mut face, 1024, 0).is_err());
-        assert!(set_textures(&mut face, 0, 0xFFF).is_err());
         // A marker's byte is its check, not texture bits.
         let mut marker = [0u8; FACE_BYTES];
         marker[0] = 0xFF;

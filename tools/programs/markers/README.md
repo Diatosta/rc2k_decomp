@@ -1,5 +1,11 @@
 # markers: the programs
 
+> **The game has no stage editor any more.** This mod was written as the sample of a mode of the editor the game
+> used to have. Its interface program still loads and registers the mode (which names the document the course
+> builder reads), but the game never opens a mode: the functions for the editor's events below (`mode_opened`,
+> the tool, the commands, the panel, the overlay, `Action::OpenEditor`) are never called. What is in use is the
+> document and the course builder. See [Editor modes](../../../wiki/modding/Program-editor-modes.md).
+
 The source of the sample mod [markers](../../../mods/markers/README.md), **the sample of a stage editor mode**: a
 tool, commands, a popup, a section of the panel and an overlay put named markers on a course, and the mod's course
 builder stands a pole at each marker, so the markers are on the course in a race too. To see it in the game:

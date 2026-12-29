@@ -10,31 +10,10 @@
 //! corner after the first phrase, a preposition with no thing after it) is left out and told.
 
 use super::pace::{B, SLOT_PLACES, SLOTS};
-use super::pace_file::{Direction, MOST_NOTES, Note, PaceFile, Route, phrases_of};
+use super::pace_file::{Direction, MOST_NOTES, Note, Route, phrases_of};
 use crate::race::pace_file::CourseRoute;
 use crate::stage_edit::check::route;
 use crate::stage_edit::image::CourseImage;
-
-/// The notes of a course's routes, and a line for each one left out.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Imported {
-    pub file: PaceFile,
-    pub left_out: Vec<String>,
-}
-
-/// The calls of both routes of `image` as a pace file: each direction whose route has notes is
-/// listed with them; one with none is not listed (its course is silent either way).
-pub fn import(image: &CourseImage) -> Imported {
-    let mut imported = Imported::default();
-    for direction in Direction::ALL {
-        let (notes, mut left_out) = notes_of(image, direction);
-        imported.left_out.append(&mut left_out);
-        if !notes.is_empty() {
-            *imported.file.notes_mut(direction) = Some(notes);
-        }
-    }
-    imported
-}
 
 /// The codes of each checkpoint's slots of a route, in the route's order.
 pub fn codes_of(image: &CourseImage, direction: Direction) -> Vec<[u8; SLOTS as usize]> {
@@ -243,33 +222,6 @@ mod tests {
         }
         for code in [0x0E, 0x0F, 0x10, 0x1E, 0x1F, 0x20, 0x2F] {
             assert_eq!(corner_of(code), None);
-        }
-    }
-
-    #[test]
-    fn a_course_written_with_a_pace_files_codes_imports_its_notes() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../mods/sample_track/stages/flat");
-        let text = std::fs::read_to_string(folder.join(super::super::pace_file::FILE)).unwrap();
-        let file = PaceFile::parse("flat", &text).unwrap();
-        let (mut image, _) =
-            CourseImage::parse_file(&std::fs::read(folder.join("cdat00c")).unwrap()).unwrap();
-        // The course itself is silent.
-        assert_eq!(import(&image), Imported::default());
-        let notes = file.notes(Direction::Forward).unwrap();
-        let route = Route::of_course(&image, Direction::Forward);
-        let codes = place(notes, &route).unwrap();
-        put_codes(&mut image, Direction::Forward, &codes);
-        assert_eq!(codes_of(&image, Direction::Forward), codes);
-        let imported = import(&image);
-        assert!(imported.left_out.is_empty(), "{:?}", imported.left_out);
-        assert_eq!(imported.file.notes(Direction::Backward), None);
-        let read = imported.file.notes(Direction::Forward).unwrap();
-        assert_eq!(read.len(), notes.len());
-        // Placed again, the same codes.
-        assert_eq!(place(read, &route).unwrap(), codes);
-        for (r, n) in read.iter().zip(notes) {
-            assert_eq!((r.call, &r.then, r.apart), (n.call, &n.then, n.apart));
         }
     }
 }

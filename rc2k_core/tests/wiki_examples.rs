@@ -28,12 +28,6 @@ use rc2k_core::mods::stage::StageDef;
 use rc2k_core::race::car_def::CarFile;
 use rc2k_core::race::pace_file::PaceFile;
 use rc2k_core::stage_edit::edits::EditList;
-use rc2k_core::stage_edit::mod_presets::ModPresets;
-use rc2k_core::stage_edit::road_preset::RoadPresetFile;
-use rc2k_core::stage_edit::stream_look::StreamLookFile;
-use rc2k_core::stage_edit::ui_scale::UiSettings;
-use rc2k_core::stage_edit::wall_preset::PresetFile;
-use rc2k_core::stage_edit::workspaces::Workspaces;
 
 /// The kinds of example a mark may name, with what each is read as.
 const KINDS: &[(&str, &str)] = &[
@@ -64,30 +58,6 @@ const KINDS: &[(&str, &str)] = &[
     ),
     ("own_mods", "the game's `var/mods/own.toml`"),
     ("records", "the mods' records file, `var/mods/records.toml`"),
-    (
-        "wall_presets",
-        "the stage editor's own wall presets, `var/rc2k_wall_presets.toml`",
-    ),
-    (
-        "road_presets",
-        "the stage editor's own road presets, `var/rc2k_road_presets.toml`",
-    ),
-    (
-        "stream_presets",
-        "the stage editor's own stream looks, `var/rc2k_stream_presets.toml`",
-    ),
-    (
-        "mod_presets",
-        "the wall, road and stream presets a mod ships, `presets.toml` in the mod",
-    ),
-    (
-        "workspaces",
-        "the stage editor's own workspaces, `var/rc2k_editor_workspaces.toml`",
-    ),
-    (
-        "editor_ui",
-        "the stage editor's own interface settings, `var/rc2k_editor_ui.toml`",
-    ),
     (
         "toml",
         "a whole file no reader of `rc2k_core` owns: read as TOML",
@@ -149,16 +119,6 @@ fn wiki_pages() -> Vec<PathBuf> {
     }
     pages.sort();
     pages
-}
-
-/// The page named `name` (`Stage-editor.md`), in whichever folder of the wiki it is.
-fn wiki_page(name: &str) -> PathBuf {
-    let found: Vec<PathBuf> = wiki_pages()
-        .into_iter()
-        .filter(|path| path.file_name().is_some_and(|n| n == name))
-        .collect();
-    assert_eq!(found.len(), 1, "the wiki has one page {name}: {found:?}");
-    found.into_iter().next().unwrap()
 }
 
 /// The marked examples of `text`, the page `page`, and the lines of the `toml` fences that have no
@@ -238,16 +198,6 @@ fn check(example: &Example, assets_of_page: &BTreeMap<String, Assets>) -> Result
         "own_mods" => rc2k_core::mods::own_list::OwnMods::parse(text).map(drop),
         "records" => RecordsFile::parse(text).map(drop),
         "series_scores" => ScoresFile::parse(text).map(drop),
-        "wall_presets" => PresetFile::parse(text).map(drop).map_err(|e| e.to_string()),
-        "road_presets" => RoadPresetFile::parse(text)
-            .map(drop)
-            .map_err(|e| e.to_string()),
-        "stream_presets" => StreamLookFile::parse(text)
-            .map(drop)
-            .map_err(|e| e.to_string()),
-        "mod_presets" => ModPresets::parse(text).map(drop).map_err(|e| e.to_string()),
-        "workspaces" => Workspaces::parse(text).map(drop).map_err(|e| e.to_string()),
-        "editor_ui" => UiSettings::parse(text).map(drop).map_err(|e| e.to_string()),
         "toml" => text
             .parse::<toml::Table>()
             .map(drop)
@@ -355,19 +305,6 @@ fn an_example_the_reader_refuses_is_reported_with_its_reason() {
     let (examples, _) = examples_of("Page.md", page);
     let why = check(&examples[0], &BTreeMap::new()).expect_err("a rally of no stage is refused");
     assert!(why.contains("1 to 6 stages"), "{why}");
-}
-
-#[test]
-fn every_command_of_the_editors_table_is_in_the_wiki_with_its_key() {
-    use rc2k_core::stage_edit::commands::Cmd;
-    let text = fs::read_to_string(wiki_page("Stage-editor-windows.md")).expect("the page");
-    for cmd in Cmd::all() {
-        let row = format!("| {} | {} |", cmd.label(), cmd.key_name());
-        assert!(
-            text.contains(&row),
-            "Stage-editor-windows.md lacks the row {row:?}"
-        );
-    }
 }
 
 /// The published wiki is one flat set of pages and links name a page without its folder, so a name

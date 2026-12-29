@@ -41,10 +41,6 @@ pub const CORNER_UV_OFFSETS: [u32; 32] = [
     0xC, 4, 0xC, 0, 8,
 ];
 
-/// How many split times a drive's record holds, and how many drives a stage's table keeps.
-pub const CHECKPOINTS: usize = 16;
-pub const PER_LIST: usize = 10;
-
 /// Where `files\m\markinfo` goes in the course info, and how much of it.
 pub const MARK_INFO: (usize, usize) = (0x1C_2000, 0x8000);
 /// Where the three line feeds go in the texture info.

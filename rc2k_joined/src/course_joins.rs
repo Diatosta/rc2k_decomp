@@ -98,19 +98,6 @@ pub struct JoinId {
     pub ends: Ends,
 }
 
-impl JoinId {
-    /// The join in words, as the editor shows it: `41 finish -> 42 start`.
-    pub fn words(&self) -> String {
-        format!(
-            "{} {} -> {} {}",
-            self.stages[0],
-            self.ends[0].word(),
-            self.stages[1],
-            self.ends[1].word()
-        )
-    }
-}
-
 /// The stage's own number a tag stands for.
 pub fn identity_of(tag: u32) -> u32 {
     tag % REPEAT_STEP
@@ -192,13 +179,6 @@ pub fn parse_label(label: &str) -> Option<(u32, Direction)> {
     Some((tag.parse().ok()?, way))
 }
 
-/// The id of the mod stage a label names (`stage 101 (night)`). None: a stage of the game, or not a
-/// stage's label.
-pub fn label_id(label: &str) -> Option<&str> {
-    let (rest, _) = split_label(label)?;
-    split_id(rest).1
-}
-
 /// The part of a label after `stage ` without the endings, and the way the ending says.
 fn split_label(label: &str) -> Option<(&str, Direction)> {
     let label = label.strip_suffix(OUTSIDE).unwrap_or(label);
@@ -215,15 +195,6 @@ fn split_id(rest: &str) -> (&str, Option<&str>) {
         Some((tag, id)) => (tag, id.strip_suffix(')')),
         None => (rest, None),
     }
-}
-
-/// The place a label stands for in the course driven (`stage_label`): None for a label of a stage
-/// the course does not drive, and for any other label.
-pub fn course_place(label: &str) -> Option<(u32, Direction)> {
-    if label.ends_with(OUTSIDE) {
-        return None;
-    }
-    parse_label(label)
 }
 
 /// Refused, in words: a course in which a stage follows itself (the join's two ends would be one
@@ -275,59 +246,6 @@ mod tests {
         assert_eq!(identity_of(42), 42);
         // A course with every stage once is tagged by the stages' own numbers.
         assert_eq!(tags_of(&[41, 42, 43]), [41, 42, 43]);
-    }
-
-    #[test]
-    fn the_same_join_is_the_same_wherever_it_occurs() {
-        let ids = [41, 42, 41, 42];
-        let joins = joins_of(&ids, &[Forward; 4]);
-        assert_eq!(joins[0].words(), "41 finish -> 42 start");
-        assert_eq!(joins[1].words(), "42 finish -> 41 start");
-        assert_eq!(joins[2], joins[0]);
-        assert_eq!(first_of_each(&joins), [0, 1, 0]);
-        // The same stages driven the other way are other joins.
-        let ways = [Forward, Forward, Backward, Forward];
-        let mixed = joins_of(&ids, &ways);
-        assert_eq!(mixed[1].words(), "42 finish -> 41 finish");
-        assert_eq!(mixed[2].words(), "41 start -> 42 start");
-        assert_eq!(first_of_each(&mixed), [0, 1, 2]);
-    }
-
-    #[test]
-    fn labels_say_the_way_of_a_stage_only_in_a_course_that_needs_it() {
-        assert!(!is_extended(&[41, 42, 43], &[Backward; 3]));
-        assert!(is_extended(&[41, 42, 41], &[Forward; 3]));
-        assert!(is_extended(&[41, 42, 43], &[Forward, Backward, Forward]));
-        assert_eq!(stage_label(41, None, Backward, false), "stage 41");
-        assert_eq!(
-            stage_label(1041, None, Backward, true),
-            "stage 1041 reversed"
-        );
-        assert_eq!(stage_label(42, None, Forward, true), "stage 42");
-        let own = stage_label(1101, Some("night"), Backward, true);
-        assert_eq!(own, "stage 1101 (night) reversed");
-        assert_eq!(parse_label(&own), Some((1101, Backward)));
-        assert_eq!(label_id(&own), Some("night"));
-        assert_eq!(label_id("stage 41"), None);
-        assert_eq!(
-            parse_label(&format!(
-                "{}{OUTSIDE}",
-                stage_label(101, Some("a"), Forward, false)
-            )),
-            Some((101, Forward))
-        );
-        for (tag, way) in [(41, Forward), (1041, Backward)] {
-            assert_eq!(
-                parse_label(&stage_label(tag, None, way, true)),
-                Some((tag, way))
-            );
-        }
-        assert_eq!(parse_label("made by the builder"), None);
-        assert_eq!(parse_label("stage x"), None);
-        // A stage the course does not drive names its faces, but is no place of the course.
-        assert_eq!(parse_label(&outside_label(43)), Some((43, Forward)));
-        assert_eq!(course_place(&outside_label(43)), None);
-        assert_eq!(course_place("stage 43 reversed"), Some((43, Backward)));
     }
 
     #[test]

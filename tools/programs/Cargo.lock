@@ -27,10 +27,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "connected_editor"
+name = "connected_hud"
 version = "0.1.0"
 dependencies = [
- "rc2k_joined",
  "rc2k_program",
 ]
 

@@ -69,7 +69,6 @@ fn select_replays_stage(race: &Race) -> Result<(), Refused> {
             document: program.document.clone(),
             // The rules the race was driven under, not the settings in force now.
             rules: program.rules,
-            editor: None,
             may_differ: race.replay.v2().lock().course_may_differ,
             expect: Some(program),
         }));
