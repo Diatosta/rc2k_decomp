@@ -1526,3 +1526,12 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: the player's copy of the game's files destroyed.
 - **Seen or read**: read in `install::install_files` and `install::installer::copy_file`.
 - **Fix**: such a folder is refused as a folder that cannot be used, and a file is never copied onto itself, by whatever path it is named (`installer::same_place`, tested).
+
+## A names file with many long driver names ended the game as it started
+
+*Fixed*: 2026-12-29.
+
+- **What**: the original's block for the drivers' other names holds 4,152 bytes, and 180 names of 30 letters need 5,580. The original wrote past the block; this version refused the file and ended.
+- **In game**: the game not starting with such a names file.
+- **Seen or read**: read in `settings::read_driver_names` and the names' block (`strings::owner`).
+- **Fix**: the block has room for every driver's name at its full length (a test holds the sum).
