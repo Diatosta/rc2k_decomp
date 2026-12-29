@@ -77,6 +77,7 @@ pub const MOD_CAR_SHEET_LAST: u32 = MOD_CAR_SHEET_FIRST
 pub const MOD_DRIVE_NAME_FIRST: u32 = 0x4000;
 pub const MOD_DRIVE_NAME_LAST: u32 = MOD_DRIVE_NAME_FIRST + STAGE_NAMES_A_RALLY * MOD_RALLIES - 1;
 const _: () = assert!(MOD_CAR_SHEET_LAST < MOD_DRIVE_NAME_FIRST);
+const _: () = assert!(MOD_MADE_RALLY_NAME <= MOD_LAST);
 /// The stages a rally lists: the names' ids of one rally are this many.
 const STAGE_NAMES_A_RALLY: u32 = 6;
 
@@ -1194,7 +1195,6 @@ mod tests {
     fn every_rally_has_its_name_and_its_drives_names() {
         let last = MOD_RALLIES as usize - 1;
         assert!(MOD_FIRST + (last as u32) < MOD_LEVEL_NAME);
-        assert!(MOD_MADE_RALLY_NAME <= MOD_LAST);
         for rally in [0, 1, 20, 128, last] {
             for drive in 0..6 {
                 let id = mod_drive_name_id(rally, drive).unwrap();
