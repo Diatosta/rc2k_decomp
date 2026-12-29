@@ -526,13 +526,10 @@ pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     if usize::from(row) >= ROWS.len() {
         return Ok(());
     }
-    match ROWS[usize::from(row)].kind {
-        Kind::Extra => {
-            // An action: either key, or a tap, opens the share sheet.
-            crate::platform::share_log();
-            return Ok(());
-        }
-        _ => {}
+    if ROWS[usize::from(row)].kind == Kind::Extra {
+        // An action: either key, or a tap, opens the share sheet.
+        crate::platform::share_log();
+        return Ok(());
     }
     shown(o);
     let mut guard = STATE

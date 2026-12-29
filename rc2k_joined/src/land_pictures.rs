@@ -24,11 +24,6 @@ pub struct KindRecords {
 }
 
 impl KindRecords {
-    /// No records: nothing is laid again.
-    pub fn none() -> Self {
-        Self::default()
-    }
-
     /// The records of the game's three info files (`files/a/textinfo`, `files/m/markinfo`,
     /// `files/b/textinfo`).
     pub fn of_files(texture_a: &[u8], marks: &[u8], texture_b: &[u8]) -> Self {

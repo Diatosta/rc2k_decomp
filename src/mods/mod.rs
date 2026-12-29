@@ -19,7 +19,6 @@ pub mod own_list;
 pub mod pick;
 mod reload;
 #[cfg(debug_ui)]
-pub mod repair;
 pub mod road_surfaces;
 pub(crate) mod scan;
 pub mod stage_redirect;
@@ -2744,16 +2743,10 @@ pub fn apply_values(o: Owners<'static>) -> Result<(), Refused> {
 }
 
 /// The `mods` folder read again and what the list switches on put in force: for files a mod
-/// gained while the program ran (the editor saved a stage or an edit list). Whatever the mods'
+/// gained while the program ran (a mod added, or its files changed on disk). Whatever the mods'
 /// files were read for is read again, those of a mod whose files are not what they were included.
 /// Nothing while a replay's or a saved game's mods are in force or an event is played.
 pub fn rescan(o: Owners<'static>) -> Result<(), Refused> {
-    rescan_switching_on(o, &[])
-}
-
-/// `rescan`, where the mods of `on` are switched on (the editor made them, and they hold only what
-/// the player just made, or the player asked the editor to switch them on).
-pub fn rescan_switching_on(o: Owners<'static>, on: &[String]) -> Result<(), Refused> {
     // In safe mode the folders are not read, whatever was added to them.
     if safe_mode() {
         return Ok(());
@@ -2790,15 +2783,13 @@ pub fn rescan_switching_on(o: Owners<'static>, on: &[String]) -> Result<(), Refu
         };
         let names: Vec<String> = folders.iter().map(|f| f.id.clone()).collect();
         let content = changed_content(&s.folders, &folders);
-        s.list = s.list.arranged(&names).switched_on(on);
+        s.list = s.list.arranged(&names);
         s.folders = folders;
-        #[cfg(debug_ui)]
-        repair::forget();
         let values = resolved_values(&s.folders, &s.saved).0;
         (chosen_by(&s.folders, &s.list, &values), content)
     };
     let put = put_in_force(Reach::Menus(o), chosen, content);
-    // A mod the editor saved into may have parts left out now (its stage's splits changed).
+    // A mod whose files changed may have parts left out now (its stage's splits changed).
     for row in rows() {
         tell_left_out(&row);
     }

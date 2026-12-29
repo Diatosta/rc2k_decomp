@@ -13,8 +13,6 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     use rc2k_core::mods::sections::SectionsDef;
     use rc2k_core::mods::stage::StageDef;
     use rc2k_core::stage_edit::edits::EditList;
-    use rc2k_core::stage_edit::lines_file;
-    use rc2k_core::stage_edit::references::References;
     let Ok(text) = std::str::from_utf8(data) else {
         return;
     };
@@ -25,13 +23,7 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     let _ = SectionsDef::parse("s", text);
     let _ = Added::parse(&id, text, &["models/a.ro3", "pictures/a.pcx"]);
     let _ = RecordsFile::parse(text);
-    let _ = EditList::parse(text);
-    let _ = References::parse(text);
-    let _ = lines_file::read(text, &Default::default());
-    let _ = rc2k_core::stage_edit::wall_preset::PresetFile::parse(text);
-    let _ = rc2k_core::stage_edit::road_preset::RoadPresetFile::parse(text);
-    let _ = rc2k_core::stage_edit::mod_presets::ModPresets::parse(text);
-    let _ = rc2k_core::stage_edit::texture_sets::TextureSets::parse(text);
+    let _ = EditList::parse_with(text, &Default::default());
     let _ = rc2k_core::race::car_def::CarPatch::parse("01", text);
     let _ = rc2k_core::race::car_def::CarFile::parse("01", text);
     let _ = rc2k_core::race::car_def::NewCar::parse("fast", text);

@@ -13,10 +13,6 @@ use super::sections::SectionsDef;
 use super::stage::StageDef;
 use crate::race::car_def::{CarFile, CarPatch, NewCar};
 use crate::stage_edit::edits::EditList;
-use crate::stage_edit::lines_file;
-use crate::stage_edit::references::References;
-use crate::stage_edit::texture_sets::TextureSets;
-use crate::stage_edit::wall_preset::PresetFile;
 
 /// The longest reason a parser gives: a line or two of words, with a clipped quote of the file.
 const MOST_REASON_BYTES: usize = 1024;
@@ -47,25 +43,11 @@ fn parsers() -> Vec<Parser> {
         ("the saved HUD options", |t| {
             crate::programs::hud::options::ModPieces::parse(t).err()
         }),
-        ("an edit list", |t| EditList::parse(t).err().map(|e| e.0)),
-        ("reference pictures", |t| {
-            References::parse(t).err().map(|e| e.0)
-        }),
-        ("a lines file", |t| {
-            lines_file::read(t, &Default::default()).err().map(|e| e.0)
-        }),
-        ("wall presets", |t| PresetFile::parse(t).err().map(|e| e.0)),
-        ("road presets", |t| {
-            crate::stage_edit::road_preset::RoadPresetFile::parse(t)
+        ("an edit list", |t| {
+            EditList::parse_with(t, &Default::default())
                 .err()
                 .map(|e| e.0)
         }),
-        ("a mod's presets", |t| {
-            crate::stage_edit::mod_presets::ModPresets::parse(t)
-                .err()
-                .map(|e| e.0)
-        }),
-        ("texture sets", |t| TextureSets::parse(t).err().map(|e| e.0)),
     ]
 }
 

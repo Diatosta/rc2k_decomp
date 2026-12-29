@@ -110,13 +110,6 @@ pub struct Face {
     pub cover: Vec<(u32, i32)>,
 }
 
-impl Face {
-    /// Whether the region covers this face.
-    pub fn covered_by(&self, region: u32) -> bool {
-        self.cover.binary_search_by_key(&region, |c| c.0).is_ok()
-    }
-}
-
 /// The planar map.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct PlanMap {
@@ -126,18 +119,4 @@ pub struct PlanMap {
     pub edges: Vec<Edge>,
     /// The bounded faces, in the order their first edge comes.
     pub faces: Vec<Face>,
-}
-
-impl PlanMap {
-    /// The face cut into triangles (counter-clockwise, vertex ids), using every vertex of its boundary.
-    pub fn triangulate(&self, face: usize) -> Result<Vec<[u32; 3]>, PlanError> {
-        triangulate::triangulate(self, face)
-    }
-
-    /// The face cut into four-cornered convex cells where two triangles make one and triangles where not.
-    pub fn cells(&self, face: usize) -> Result<Vec<Cell>, PlanError> {
-        let mut triangles = self.triangulate(face)?;
-        triangulate::improve(&self.vertices, &mut triangles);
-        Ok(triangulate::pair(&self.vertices, &triangles))
-    }
 }

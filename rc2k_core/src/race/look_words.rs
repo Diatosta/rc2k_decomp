@@ -158,8 +158,12 @@ mod tests {
         prefs
     }
 
+    /// Where a look keeps whether the cars drive with their lights on (its lowest bit).
+    const CARS_LIGHTS_AT: usize = 0x6A0;
+
     fn lights_on(prefs: &mut [u8]) {
-        crate::stage_edit::sections::set_cars_lights(prefs, true);
+        let flags = dword(prefs, CARS_LIGHTS_AT);
+        set_dword(prefs, CARS_LIGHTS_AT, flags | 1);
     }
 
     #[test]

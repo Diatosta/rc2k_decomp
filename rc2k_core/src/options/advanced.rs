@@ -319,17 +319,6 @@ pub fn shorten_words_to_width(text: &str, most: i32, mut width: impl FnMut(&str)
     shorten_to_width(text, most, width)
 }
 
-/// `text` as it fits `most` pixels: whole when it does, else without its first label ("Joins: "
-/// of "Joins: Wales, forwards", when the rest still fits), else cut between words as
-/// `shorten_words_to_width` does.
-pub fn fit_label(text: &str, most: i32, mut width: impl FnMut(&str) -> i32) -> String {
-    if width(text) <= most {
-        return text.to_owned();
-    }
-    let rest = text.split_once(": ").map_or(text, |(_, rest)| rest);
-    shorten_words_to_width(rest, most, width)
-}
-
 /// The mod menu page's rows. A row's text starts at `settings_pages::SPLIT_LEFT_X`; the caret of
 /// the highlighted row sits at the right end of the row, `MENU_CARET_X` (the page's right margin
 /// less the caret's width), and the text keeps `MENU_CARET_GAP` pixels clear of it.
@@ -681,24 +670,6 @@ mod tests {
         assert_eq!(shorten_words_to_width("Short one", 90, wide), "Short one");
         // One long word is cut inside it, as the plain rule does.
         assert_eq!(shorten_words_to_width("abcdefghij", 60, wide), "abcd..");
-    }
-
-    #[test]
-    fn a_label_drops_its_first_word_before_it_is_cut() {
-        let wide = |text: &str| 10 * text.chars().count() as i32;
-        assert_eq!(
-            fit_label("Joins: Wales, forwards", 220, wide),
-            "Joins: Wales, forwards"
-        );
-        assert_eq!(
-            fit_label("Joins: Wales, forwards", 160, wide),
-            "Wales, forwards"
-        );
-        assert_eq!(
-            fit_label("Joins: Isle of Man, backwards", 150, wide),
-            "Isle of Man.."
-        );
-        assert_eq!(fit_label("No label here", 130, wide), "No label here");
     }
 
     #[test]

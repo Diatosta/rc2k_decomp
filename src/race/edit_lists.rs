@@ -11,7 +11,7 @@ const NOT_APPLIED: Recover =
     Recover("The edit list of the stage does not fit its course file (see rc2k.log).");
 
 fn refuse(what: &str, why: &str) -> Refused {
-    crate::program_log::log(&format!("race::edit_lists: the edit list {what}: {why}"));
+    crate::program_log::log(&format!("edit lists: the edit list {what}: {why}"));
     NOT_APPLIED.into()
 }
 
@@ -111,7 +111,7 @@ pub fn apply(course_path: &[u8], file: &mut Vec<u8>, length: usize) -> Result<us
     let edited = edit(stage, &list, &file[..length]).map_err(|why| refuse(&what, &why))?;
     let length = put(file, &edited, &what)?;
     crate::program_log::log(&format!(
-        "race::edit_lists: stage {stage}: by the mods' edit lists {} face(s) deleted, {} point(s) moved, \
+        "edit lists: stage {stage}: by the mods' edit lists {} face(s) deleted, {} point(s) moved, \
          {} face(s) and {} point(s) added, {} face(s) changed",
         list.removed.len(),
         list.moved.len(),

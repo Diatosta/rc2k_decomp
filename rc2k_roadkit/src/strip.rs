@@ -884,12 +884,6 @@ impl Strip {
             })
     }
 
-    /// The style of the stage's ground `left` metres left of the route in row `row`
-    /// (`style_over` of that one place).
-    pub fn style_at(&self, row: usize, left: f64, want: Want) -> Option<Style> {
-        self.style_over(row, (left, left), want)
-    }
-
     /// The style of the stage's ground between `across.0` and `across.1` metres left of the route
     /// in row `row` (the rows go round), of the kind `want`: the face of that kind that covers the
     /// most of it (a narrow face's picture is not stretched over a wide one where a wider face
@@ -1623,14 +1617,6 @@ impl Rows {
         }
     }
 
-    /// Each row in the order driven: its metres from the end, the sine of its bend and its fault.
-    fn faults(&self) -> Vec<(f64, f64, Option<&'static str>)> {
-        self.judged
-            .iter()
-            .map(|(_, j)| (j.from_end, j.bend, self.fault(j)))
-            .collect()
-    }
-
     fn strip(&self, end: End) -> Strip {
         let (judged, land_tells) = (&self.judged, self.land_tells);
         // A stage walled in at its road's edges all along has no row with land beside the road:
@@ -1771,17 +1757,6 @@ impl Rows {
     }
 }
 
-/// Why each row near `end` is or is not part of a clean stretch (a measuring tool's view of
-/// `measure`): its metres from the end, the sine of its bend, its fault.
-pub fn faults(
-    image: &CourseImage,
-    chain: &[usize],
-    end: End,
-    surfaces: &Surfaces,
-) -> Vec<(f64, f64, Option<&'static str>)> {
-    Rows::judge(image, chain, end, surfaces).map_or_else(Vec::new, |rows| rows.faults())
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::profile::tests::lined;
@@ -1798,29 +1773,6 @@ mod tests {
         Surfaces::new(by_entry)
     }
 
-    #[test]
-    fn a_plain_road_gives_its_rows_from_the_end_and_they_go_round() {
-        let image = lined(150);
-        let chain = image.chain().unwrap();
-        for end in [End::Start, End::Finish] {
-            let strip = measure(&image, &chain, end, &surfaces());
-            assert!(strip.len() >= LEAST_LOOP, "{}", strip.describe());
-            assert!(strip.seamless);
-            assert!(strip.from_end < 2.0 * ROW, "{}", strip.from_end);
-            for row in 0..2 * strip.len() {
-                let at = |left, want| strip.style_at(row, left, want).map(|s| s.texture);
-                assert_eq!(at(0.0, Want::Road), Some(3));
-                assert_eq!(at(5.5, Want::Any), Some(5));
-                assert_eq!(at(-5.5, Want::Any), Some(5));
-                // The road wanted beside the road is still the road; land wanted on it is the
-                // land of that side.
-                assert_eq!(at(6.0, Want::Road), Some(3));
-                assert_eq!(at(1.0, Want::Land), Some(5));
-                assert_eq!(at(-1.0, Want::Land), Some(5));
-            }
-        }
-    }
-
     /// A plain style in picture `texture` of kind `kind`.
     fn plain(texture: u8, kind: u8) -> Style {
         Style {
@@ -1831,31 +1783,6 @@ mod tests {
             template: [0; FACE],
             pattern: 0,
         }
-    }
-
-    #[test]
-    fn the_edge_beside_the_road_is_the_verge_driven_or_not_and_never_the_road_again() {
-        let cell = |across, ground, driven, texture| Cell {
-            across,
-            ground,
-            driven,
-            style: plain(texture, 0),
-        };
-        // A road 4 m wide with a verge the car is kept off on its left, and nothing but the
-        // road on its right.
-        let row = vec![
-            cell((2.0, 6.0), Ground::Land, false, 5),
-            cell((-2.0, 2.0), Ground::Road, true, 3),
-        ];
-        let strip = Strip::of_rows(vec![row.clone(); 12]).with_end_row(row);
-        let at = |left: f64| strip.style_at(0, left, Want::Any).map(|s| s.texture);
-        assert_eq!(at(3.0), Some(5));
-        assert_eq!(at(0.0), Some(3));
-        // Beside the road where the stage has no face: not the road's picture a second time.
-        assert_eq!(at(-3.0), None);
-        let end = |a: (f64, f64)| strip.end_style(a, Want::Any).map(|s| s.texture);
-        assert_eq!(end((2.5, 3.5)), Some(5));
-        assert_eq!(end((-3.5, -2.5)), None);
     }
 
     #[test]
@@ -1898,83 +1825,6 @@ mod tests {
         assert_eq!(strip.walls(2, true), hedge.as_slice());
         assert_eq!(strip.walls(3, true), backed.as_slice());
         assert_eq!(strip.end_walls(false), pines.as_slice());
-    }
-
-    #[test]
-    fn a_look_few_rows_have_at_a_place_is_not_replayed_and_a_cycle_is() {
-        let cell = |across, ground, texture, over: u8| {
-            let mut template = [0; FACE];
-            template[SECOND_PICTURE] = over;
-            Cell {
-                across,
-                ground,
-                driven: true,
-                style: Style {
-                    kind: 0,
-                    texture,
-                    switches: 0,
-                    light: 0x80,
-                    template,
-                    pattern: 0,
-                },
-            }
-        };
-        // Twelve rows: the road in two pictures in turn, with a puddle laid over it in one row;
-        // the verge in one picture, another in one row.
-        let rows = (0..12u8)
-            .map(|r| {
-                vec![
-                    cell((4.0, 8.0), Ground::Land, if r == 7 { 6 } else { 5 }, 0),
-                    cell(
-                        (-4.0, 4.0),
-                        Ground::Road,
-                        3 + r % 2,
-                        if r == 2 { 20 } else { 0 },
-                    ),
-                ]
-            })
-            .collect();
-        let strip = Strip::of_rows(rows);
-        for row in 0..12 {
-            let road = strip.style_at(row, 0.0, Want::Road).unwrap();
-            // The row with the puddle takes its picture with no puddle, from the nearest row.
-            assert_eq!(road.texture, 3 + row as u8 % 2, "row {row}");
-            assert_eq!(road.template[SECOND_PICTURE], 0, "row {row}");
-            let verge = strip.style_at(row, 6.0, Want::Land).unwrap();
-            assert_eq!(verge.texture, 5, "row {row}");
-        }
-    }
-
-    #[test]
-    fn a_one_off_takes_the_look_most_of_the_stages_rows_hold_not_the_stretchs_commonest() {
-        let cell = |texture| Cell {
-            across: (-4.0, 4.0),
-            ground: Ground::Road,
-            driven: true,
-            style: Style {
-                kind: 0,
-                texture,
-                switches: 0,
-                light: 0x80,
-                template: [0; FACE],
-                pattern: 0,
-            },
-        };
-        // Twelve rows of a stretch: the plain road (3) in three, a puddle's picture (4) in four,
-        // five other pictures once each. Over the stage the plain road is by far the commonest.
-        let pictures = [3, 4, 10, 4, 11, 3, 4, 12, 13, 4, 14, 3];
-        let strip = Strip {
-            rows: pictures.iter().map(|&p| vec![cell(p)]).collect(),
-            held: vec![(0, 0, 100), (1, 0, 10)],
-            land_tells: true,
-            seamless: true,
-            ..Strip::default()
-        };
-        for (row, &own) in pictures.iter().enumerate() {
-            let road = strip.style_at(row, 0.0, Want::Road).unwrap().texture;
-            let wanted = if own == 3 || own == 4 { own } else { 3 };
-            assert_eq!(road, wanted, "row {row}");
-        }
     }
 
     #[test]
@@ -2235,41 +2085,6 @@ mod tests {
         assert_eq!(over((-9.0, -5.0), Want::Road), Some(3));
     }
 
-    #[test]
-    fn rows_where_the_road_is_wider_than_usual_are_not_in_the_stretch() {
-        let mut image = lined(150);
-        // A lay-by over the last 30 rows: the left verge in the road's picture.
-        for i in 120..150 {
-            image.faces[5 * i + 1][1] = 3;
-        }
-        let chain = image.chain().unwrap();
-        let strip = measure(&image, &chain, End::Finish, &surfaces());
-        assert!(strip.from_end >= 30.0 * ROW - ROW, "{}", strip.from_end);
-        for row in 0..strip.len() {
-            assert_eq!(
-                strip.style_at(row, 5.5, Want::Any).map(|s| s.texture),
-                Some(5)
-            );
-        }
-        // (The route's last point ends the last row but one.)
-        let wider = strip.faults["the road wider or narrower than usual"];
-        assert!((29..=30).contains(&wider), "{wider}");
-    }
-
-    fn standing(distance: f64, lowest: f64, highest: f64, texture: u8) -> Standing {
-        let style = Strip::default()
-            .open_land(true)
-            .unwrap_or_else(|| measure_lined().style_at(0, 0.0, Want::Road).unwrap());
-        Standing {
-            left: true,
-            distance,
-            lowest,
-            highest,
-            back: false,
-            style: Style { texture, ..style },
-        }
-    }
-
     fn measure_lined() -> Strip {
         let image = lined(150);
         measure(&image, &image.chain().unwrap(), End::Finish, &surfaces())
@@ -2356,264 +2171,5 @@ mod tests {
         // As long as a wall's faces are, it is one wherever it stands.
         let long = measure_with_end_wall_face(1.0, 7.0);
         assert_eq!(long.end_walls(walled).len(), 1);
-    }
-
-    #[test]
-    fn of_a_walls_two_faces_back_to_back_the_one_seen_from_the_road_is_the_wall() {
-        let back = Standing {
-            back: true,
-            ..standing(6.0, 0.0, 10.0, 20)
-        };
-        let walls = stacks(&[back, standing(6.1, 0.1, 10.0, 21)], &[], true);
-        assert_eq!(walls.len(), 1);
-        assert_eq!(walls[0].tiers.len(), 1);
-        assert_eq!(walls[0].tiers[0].style.texture, 21);
-        // With no front to it the back is what stands there (the far side of a cutting).
-        let walls = stacks(&[back, standing(6.1, 10.0, 14.0, 21)], &[], true);
-        assert_eq!(walls[0].tiers[0].style.texture, 20);
-    }
-
-    #[test]
-    fn faces_one_over_another_are_one_wall_and_a_wall_behind_is_the_next() {
-        let faces = [
-            // A hedge with its cap, the same hedge drawn again in the first's height, a fence
-            // 5 m behind them, and something floating well above the hedge.
-            standing(6.0, 0.0, 2.0, 10),
-            standing(6.2, 2.0, 2.5, 11),
-            standing(6.1, 0.5, 2.2, 12),
-            standing(6.0, 6.0, 7.0, 13),
-            standing(11.0, 0.0, 1.5, 14),
-        ];
-        let found = stacks(&faces, &[], true);
-        let textures = |s: &Stack| s.tiers.iter().map(|t| t.style.texture).collect::<Vec<_>>();
-        assert_eq!(found.len(), 2);
-        assert_eq!(textures(&found[0]), [10, 11]);
-        assert!((found[0].height() - 2.5).abs() < 1e-9);
-        assert!((found[0].distance - 6.0).abs() < 1e-9);
-        assert_eq!(textures(&found[1]), [14]);
-        assert!(stacks(&faces, &[], false).is_empty());
-    }
-
-    #[test]
-    fn a_face_lying_from_a_walls_top_to_the_top_of_the_wall_behind_is_its_cap() {
-        let lying = |across, height| Lying {
-            left: true,
-            across,
-            height,
-            style: standing(0.0, 0.0, 1.0, 9).style,
-        };
-        // A hedge: its near side at 6 m, its far side at 8 m, both 2 m tall.
-        let sides = [standing(6.0, 0.0, 2.0, 7), standing(8.0, 0.0, 2.0, 8)];
-        let cap = |faces: &[Lying]| stacks(&sides, faces, true)[0].cap.map(|s| s.texture);
-        assert_eq!(cap(&[lying((6.0, 8.0), 2.0)]), Some(9));
-        // Not a face at the hedge's foot, one that reaches further than the far side, nor one
-        // of the other side of the road.
-        assert_eq!(cap(&[lying((6.0, 8.0), 0.2)]), None);
-        assert_eq!(cap(&[lying((6.0, 14.0), 2.0)]), None);
-        let other = Lying {
-            left: false,
-            ..lying((6.0, 8.0), 2.0)
-        };
-        assert_eq!(cap(&[other]), None);
-        // The far side has none, and a wall with nothing behind it has none.
-        assert_eq!(stacks(&sides, &[lying((6.0, 8.0), 2.0)], true)[1].cap, None);
-        assert_eq!(
-            stacks(&sides[..1], &[lying((6.0, 8.0), 2.0)], true)[0].cap,
-            None
-        );
-    }
-
-    #[test]
-    fn a_row_with_other_walls_than_most_takes_the_nearest_rows() {
-        let wall = |texture: u8| stacks(&[standing(6.0, 0.0, 2.0, texture)], &[], true);
-        // A gate in the third row; the walls go round.
-        let rows = vec![wall(1), wall(2), Vec::new(), wall(4), wall(5)];
-        let alike = walls_alike(rows);
-        let textures: Vec<u8> = alike.iter().map(|r| r[0].tiers[0].style.texture).collect();
-        assert_eq!(textures, [1, 2, 2, 4, 5]);
-        // A row whose wall stands far from where most do, or far taller, takes its neighbour's.
-        let at = |distance: f64, height: f64, texture: u8| {
-            stacks(&[standing(distance, 0.0, height, texture)], &[], true)
-        };
-        let rows = vec![
-            at(6.0, 2.0, 1),
-            at(20.0, 2.0, 2),
-            at(8.9, 2.2, 3),
-            at(6.0, 9.0, 4),
-        ];
-        let alike = walls_alike(rows);
-        let textures: Vec<u8> = alike.iter().map(|r| r[0].tiers[0].style.texture).collect();
-        assert_eq!(textures, [1, 1, 3, 1]);
-        // And its place changes by no more than a wall turns in a row.
-        let distances: Vec<f64> = alike.iter().map(|r| r[0].distance).collect();
-        for k in 0..4 {
-            let step = (distances[k] - distances[(k + 3) % 4]).abs();
-            assert!(step <= WALL_TURN + 1e-9, "{distances:?}");
-        }
-        // The faces of a picture are all lit as most of them are.
-        let lit = |light: u8| {
-            let mut face = standing(6.0, 0.0, 2.0, 1);
-            face.style.light = light;
-            stacks(&[face], &[], true)
-        };
-        let alike = walls_alike(vec![lit(10), lit(200), lit(12)]);
-        let lights: Vec<u8> = alike.iter().map(|r| r[0].tiers[0].style.light).collect();
-        assert_eq!(lights, [12, 12, 12]);
-        // A side open in most rows is open.
-        let open = walls_alike(vec![Vec::new(), wall(1), Vec::new()]);
-        assert!(open.iter().all(Vec::is_empty));
-    }
-
-    #[test]
-    fn a_wall_keeps_its_cycle_of_pictures_in_the_rows_that_have_it_not() {
-        let hedge = |texture: u8| standing(6.0, 0.0, 2.0, texture);
-        let trees = |distance: f64, texture: u8| standing(distance, 0.0, 10.0, texture);
-        let row = |faces: &[Standing]| stacks(faces, &[], true);
-        // A hedge in two pictures by turns in every row; behind it a line of trees in two
-        // pictures by turns that wanders from the road and is not seen beside two rows.
-        let rows = vec![
-            row(&[hedge(1), trees(20.0, 11)]),
-            row(&[hedge(2), trees(20.0, 12)]),
-            row(&[hedge(1)]),
-            row(&[hedge(2)]),
-            row(&[hedge(1), trees(29.0, 11)]),
-            row(&[hedge(2), trees(29.0, 12)]),
-            row(&[hedge(1), trees(20.0, 11)]),
-            row(&[hedge(2), trees(20.0, 12)]),
-        ];
-        let alike = walls_alike(rows);
-        let pictures = |wall: usize| -> Vec<u8> {
-            (alike.iter())
-                .map(|r| r[wall].tiers[0].style.texture)
-                .collect()
-        };
-        assert_eq!(pictures(0), [1, 2, 1, 2, 1, 2, 1, 2]);
-        assert_eq!(pictures(1), [11, 12, 11, 12, 11, 12, 11, 12]);
-        // Each wall's place changes by no more than a wall turns in a row, the trees' too.
-        for wall in 0..2 {
-            for k in 0..8 {
-                let step = (alike[k][wall].distance - alike[(k + 7) % 8][wall].distance).abs();
-                assert!(step <= WALL_TURN + 1e-9, "wall {wall} row {k}: {step}");
-            }
-        }
-        // The rows that have the wall hold no order that comes round: the nearest row's.
-        let lone = |texture: u8| Some(vec![texture]);
-        assert_eq!(
-            cycle_of(&[lone(1), lone(2), None, lone(1), lone(2)]),
-            Some(3)
-        );
-        assert_eq!(cycle_of(&[lone(1), lone(1), None, lone(1)]), None);
-        assert_eq!(
-            cycle_of(&[
-                lone(1),
-                lone(2),
-                lone(3),
-                lone(4),
-                lone(5),
-                lone(6),
-                lone(7),
-                lone(8),
-                lone(9),
-                lone(10),
-                lone(11),
-                lone(12),
-                lone(13),
-                lone(14),
-                lone(15),
-                lone(16),
-                lone(17),
-                lone(18)
-            ]),
-            None
-        );
-    }
-
-    #[test]
-    fn a_transition_between_two_pictures_is_never_laid_face_beside_face() {
-        // Corner k of the pattern: along high for k = 1 and 3, across high for k = 2 and 3.
-        const PATTERN: u8 = 0b11_10_01_00;
-        let cell = |across, ground, texture, over: u8, opacity: [u8; 4]| {
-            let mut template = [0; FACE];
-            template[SECOND_PICTURE] = over;
-            set_second_opacity(&mut template, opacity);
-            Cell {
-                across,
-                ground,
-                driven: true,
-                style: Style {
-                    kind: 0,
-                    texture,
-                    switches: 0,
-                    light: 0x80,
-                    template,
-                    pattern: PATTERN,
-                },
-            }
-        };
-        const ALONG: [u8; 4] = [0, 255, 0, 255];
-        const ACROSS: [u8; 4] = [0, 0, 255, 255];
-        // Twelve rows. The verge is grass (5) that turns to mud (7) over rows 3 and 4 and is
-        // mud after; beyond it a narrow strip (6), and in most rows a wide field's edge, grass
-        // (8) graded across into ploughed earth (9).
-        let rows: Vec<Vec<Cell>> = (0..12u8)
-            .map(|r| {
-                let verge = match r {
-                    0..=2 => cell((4.0, 8.0), Ground::Land, 5, 0, [0; 4]),
-                    3 | 4 => cell((4.0, 8.0), Ground::Land, 5, 7, ALONG),
-                    _ => cell((4.0, 8.0), Ground::Land, 7, 0, [0; 4]),
-                };
-                let far = if r < 9 {
-                    cell((10.0, 40.0), Ground::Land, 8, 9, ACROSS)
-                } else {
-                    cell((10.0, 14.0), Ground::Land, 6, 0, [0; 4])
-                };
-                vec![
-                    cell((-4.0, 4.0), Ground::Road, 3, 0, [0; 4]),
-                    verge,
-                    cell((8.0, 10.0), Ground::Land, 6, 0, [0; 4]),
-                    far,
-                ]
-            })
-            .collect();
-        let strip = Strip::of_rows(rows);
-        // The rows of the transition along the road take a look that lasts (their own picture
-        // with nothing over it, from the nearest row that has it), though two rows of twelve
-        // hold the transition.
-        let verge = |row: usize| {
-            let style = strip.style_at(row, 6.0, Want::Land).unwrap();
-            (style.texture, style.template[SECOND_PICTURE])
-        };
-        assert_eq!(
-            [verge(2), verge(3), verge(4), verge(5)],
-            [(5, 0), (5, 0), (5, 0), (7, 0)]
-        );
-        // A blend across the road stays in its own place in its row.
-        let edge = strip.style_at(0, 25.0, Want::Land).unwrap();
-        assert_eq!((edge.texture, edge.template[SECOND_PICTURE]), (8, 9));
-        // The open land is no transition: the land laid widest that is none (the strip, over
-        // all the rows; the field's edge is wider), and the field's edge alone gives the
-        // field's own picture with nothing over it.
-        let open = strip.open_land(true).unwrap();
-        assert_eq!((open.texture, open.template[SECOND_PICTURE]), (6, 0));
-        let edges = Strip::of_rows(vec![vec![
-            cell((-4.0, 4.0), Ground::Road, 3, 0, [0; 4]),
-            cell((10.0, 40.0), Ground::Land, 8, 9, ACROSS),
-        ]]);
-        let open = edges.open_land(true).unwrap();
-        assert_eq!((open.texture, open.template[SECOND_PICTURE]), (8, 0));
-        assert_eq!(open.template[SECOND_OPACITY], [0; 4]);
-        // And the usual look of a place takes no transition either.
-        let usual = strip.usual_land((12.0, 38.0), 4.0).unwrap();
-        assert_eq!((usual.texture, usual.template[SECOND_PICTURE]), (8, 0));
-    }
-
-    #[test]
-    fn a_stage_whose_surfaces_are_not_known_gives_no_strip() {
-        let image = lined(40);
-        let chain = image.chain().unwrap();
-        let strip = measure(&image, &chain, End::Start, &Surfaces::default());
-        assert!(strip.is_empty());
-        assert_eq!(strip.style_at(0, 0.0, Want::Road), None);
-        assert!(strip.describe().starts_with("no strip"));
     }
 }

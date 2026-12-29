@@ -54,19 +54,6 @@ pub enum Class {
     Slope,
 }
 
-impl Class {
-    /// The word for the window.
-    pub fn word(self) -> &'static str {
-        match self {
-            Class::Ground => "ground or road",
-            Class::Wall => "wall",
-            Class::Fence => "fence, tree wall or backdrop",
-            Class::Scenery => "scenery surface",
-            Class::Slope => "steep driven surface",
-        }
-    }
-}
-
 /// A face in plain numbers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FaceInfo {
@@ -220,15 +207,6 @@ pub fn faces_near(image: &CourseImage, centre: (f64, f64), radius: f64) -> Vec<u
         })
         .map(|(n, _)| n)
         .collect()
-}
-
-/// The corner of `corners` nearest to `p`, with its distance in metres.
-pub fn nearest_corner(corners: &[Metres], p: Metres) -> Option<(usize, f64)> {
-    corners
-        .iter()
-        .enumerate()
-        .map(|(k, c)| (k, length(sub(*c, p))))
-        .min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 /// The height of the ground under `p`: the highest face the car drives on (a flat or sloping
@@ -745,24 +723,6 @@ mod tests {
         assert_eq!(edges.len(), 1);
         assert!((edges[0][0][1] - 50.0).abs() < 1e-9 && (edges[0][1][1] - 50.0).abs() < 1e-9);
         let _ = FACE;
-    }
-
-    #[test]
-    fn the_nearest_corner_and_the_ground_under_a_point_are_found() {
-        let image = straight(2, 0, 0);
-        let corners = face_corners(&image, &image.faces[0]);
-        let (k, d) = nearest_corner(&corners, [7.0, 51.0, 3.0]).unwrap();
-        assert_eq!(k, 3);
-        assert!((d - 3f64.sqrt()).abs() < 1e-9);
-        // The ground is at 50 m: a point above it finds it, a point under it does not.
-        let near = faces_near(&image, (4.0, 0.0), 8.0);
-        assert_eq!(
-            ground_below(&image, &near, [4.0, 58.0, 1.0], None),
-            Some(50.0)
-        );
-        assert_eq!(ground_below(&image, &near, [4.0, 49.0, 1.0], None), None);
-        assert_eq!(ground_below(&image, &near, [4.0, 58.0, 1.0], Some(0)), None);
-        assert_eq!(ground_below(&image, &near, [400.0, 58.0, 1.0], None), None);
     }
 
     #[test]

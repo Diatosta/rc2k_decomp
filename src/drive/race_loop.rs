@@ -136,10 +136,6 @@ pub(crate) fn step_while_paused(
     Ok(())
 }
 
-/// Whether Escape leaves the race at once, without the quit question: a race the stage editor's
-/// test drive runs, which goes back to the editor.
-static LEAVE_ON_ESCAPE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 /// Whether the race pauses because the controller a player drives with has gone (its cable, its
 /// battery): once for each time it goes, so that the player can go on with the keyboard. A
 /// network race does not stop for one player, nor does a race nobody here drives (the credits',
@@ -253,9 +249,6 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                 .is_down(usize::from(rc2k_core::input::scan_codes::ESCAPE))
                 || binding_pressed
             {
-                if LEAVE_ON_ESCAPE.load(std::sync::atomic::Ordering::Relaxed) {
-                    return Ok(());
-                }
                 let answer = { crate::drive::quit_question::quit_question(race, o) }?;
                 if answer == 0 {
                     pause_binding.answered();

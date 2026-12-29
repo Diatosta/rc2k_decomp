@@ -12,9 +12,6 @@ use toml::Value;
 /// The surface kinds a picture may name: 0 (none) to 12 (snow gravel), the kinds the game's
 /// textures have (13 to 15 are no surface the game uses).
 pub const NAMED_KINDS: std::ops::RangeInclusive<u8> = 0..=12;
-/// Where a texture record keeps its four quarters' surface bytes.
-pub const CELLS: std::ops::Range<usize> = 0x20..0x24;
-
 /// The four quarters' surface kinds of a texture, in the order of its record's corners: the quarter
 /// at the first corner, the second, the third and the fourth (a picture laid on a face unturned:
 /// top left, top right, bottom left, bottom right).
@@ -90,9 +87,6 @@ pub enum Draw {
     Added,
 }
 
-/// Where a texture record keeps how it is drawn as a second texture.
-pub const DRAW_AT: usize = 0x24;
-
 impl Draw {
     /// Every way a picture may name, with the names.
     pub const ALL: [(&'static str, Draw); 3] = [
@@ -100,15 +94,6 @@ impl Draw {
         ("shadow", Draw::Shadow),
         ("added", Draw::Added),
     ];
-
-    /// The record's byte.
-    pub const fn byte(self) -> u8 {
-        match self {
-            Draw::Blended => 0,
-            Draw::Shadow => 1,
-            Draw::Added => 2,
-        }
-    }
 
     /// The way a name stands for (capitals do not matter). The record's fourth byte value, which
     /// hides the second picture altogether, is not offered.
@@ -140,51 +125,6 @@ impl Says {
             surface: surface.map(parse).transpose()?,
             draw: draw.map(Draw::named).transpose()?,
         })
-    }
-
-    /// `record` (a texture's, `0x80` bytes) with what is said laid over it; the rest of it as it
-    /// was.
-    pub fn lay_over(&self, record: &mut [u8]) {
-        if let Some(quarters) = &self.surface {
-            lay_over(record, quarters);
-        }
-        if let (Some(draw), Some(byte)) = (self.draw, record.get_mut(DRAW_AT)) {
-            *byte = draw.byte();
-        }
-    }
-
-    /// The words for the editor's message.
-    pub fn describe(&self) -> String {
-        let mut parts = Vec::new();
-        if let Some(q) = &self.surface {
-            parts.push(format!("the surface {}", describe(q)));
-        }
-        if let Some(d) = self.draw {
-            let name = Draw::ALL
-                .iter()
-                .find(|(_, x)| *x == d)
-                .map_or("", |(n, _)| n);
-            parts.push(format!("drawn {name}"));
-        }
-        parts.join(" and ")
-    }
-}
-
-/// The text of the quarters, for the one name or the list of four (what `parse` reads).
-pub fn describe(quarters: &Quarters) -> String {
-    let name = |k: u8| SURFACE_NAMES[usize::from(k & 0xF)];
-    if quarters.iter().all(|&k| k == quarters[0]) {
-        name(quarters[0]).to_owned()
-    } else {
-        quarters.map(name).join(", ")
-    }
-}
-
-/// `record` (a texture's, `0x80` bytes) with its four quarters' surfaces set to `quarters`. The rest
-/// of the record is as it was. Nothing changes in a record too short to hold them.
-pub fn lay_over(record: &mut [u8], quarters: &Quarters) {
-    if let Some(cells) = record.get_mut(CELLS) {
-        cells.copy_from_slice(quarters);
     }
 }
 
@@ -259,73 +199,5 @@ mod tests {
         let why = kind_named(&long).unwrap_err();
         assert!(why.len() < 600, "{}", why.len());
         assert!(!kind_named("a\u{0}b\n").unwrap_err().contains('\n'));
-    }
-
-    #[test]
-    fn the_quarters_go_into_the_record_and_nothing_else() {
-        let mut record = [0xAA; 0x80];
-        lay_over(&mut record, &[1, 2, 3, 7]);
-        assert_eq!(&record[0x20..0x24], &[1, 2, 3, 7]);
-        assert_eq!(record[0x1F], 0xAA);
-        assert_eq!(record[0x24], 0xAA);
-        let mut short = [0xAA; 0x22];
-        lay_over(&mut short, &[1; 4]);
-        assert_eq!(short, [0xAA; 0x22]);
-    }
-
-    #[test]
-    fn the_quarters_read_back_through_the_editors_reading() {
-        let mut record = [0; 0x80];
-        lay_over(&mut record, &[1, 1, 7, 7]);
-        assert_eq!(
-            crate::stage_edit::default_lists::surfaces_of(&record),
-            vec![1, 7]
-        );
-    }
-
-    #[test]
-    fn draw_names_are_the_records_bytes() {
-        assert_eq!(Draw::named("Added").map(Draw::byte), Ok(2));
-        assert_eq!(Draw::named("shadow").map(Draw::byte), Ok(1));
-        assert_eq!(Draw::named("blended").map(Draw::byte), Ok(0));
-        for bad in ["", "plain", "3", "additive"] {
-            assert!(Draw::named(bad).is_err(), "{bad}");
-        }
-        assert!(
-            Draw::named("x")
-                .unwrap_err()
-                .contains("blended, shadow, added")
-        );
-    }
-
-    #[test]
-    fn what_is_said_is_laid_over_and_the_rest_stays() {
-        let mut record = [0xAA; 0x80];
-        Says::default().lay_over(&mut record);
-        assert_eq!(record, [0xAA; 0x80]);
-        let says = Says::parse(Some(&value("\"mud\"")), Some("added")).unwrap();
-        says.lay_over(&mut record);
-        assert_eq!(&record[0x20..0x25], &[3, 3, 3, 3, 2]);
-        assert_eq!(record[0x25], 0xAA);
-        let only_draw = Says::parse(None, Some("shadow")).unwrap();
-        only_draw.lay_over(&mut record);
-        assert_eq!(&record[0x20..0x25], &[3, 3, 3, 3, 1]);
-        assert!(Says::parse(Some(&value("\"lava\"")), None).is_err());
-        assert!(Says::parse(None, Some("lava")).is_err());
-        assert_eq!(says.describe(), "the surface mud and drawn added");
-    }
-
-    #[test]
-    fn describing_gives_what_parse_reads() {
-        for q in [[2; 4], [1, 1, 7, 7], [0, 12, 11, 10]] {
-            let text = describe(&q);
-            let v = if text.contains(',') {
-                let names: Vec<String> = text.split(", ").map(|n| format!("\"{n}\"")).collect();
-                value(&format!("[{}]", names.join(", ")))
-            } else {
-                value(&format!("\"{text}\""))
-            };
-            assert_eq!(parse(&v), Ok(q));
-        }
     }
 }

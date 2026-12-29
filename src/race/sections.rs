@@ -54,13 +54,6 @@ pub fn read_edit_file(stage: u32, file: &str) -> Result<Vec<u8>, String> {
 struct State {
     /// The sections a course program offered for the next race.
     offered: Option<Vec<Section>>,
-    /// What the stage editor makes the table of: nothing (`None`: the editor leaves the table to
-    /// the course), no table (`Some(None)`) or this one.
-    editing: Option<Option<Vec<Section>>>,
-    /// The stage's own preferences as the race set them up, before any look was written (what the
-    /// stage editor needs).
-    #[cfg(debug_ui)]
-    own: Option<Vec<u8>>,
     /// The table of the race.
     table: Option<Arc<Sections>>,
     ledger: Ledger,
@@ -72,9 +65,6 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State {
     offered: None,
-    editing: None,
-    #[cfg(debug_ui)]
-    own: None,
     table: None,
     ledger: Ledger::new(),
     applied: None,
@@ -127,18 +117,10 @@ pub fn clear() {
 pub fn set_up(race: &Race) -> Result<(), Refused> {
     clear();
     let finish = race.shared.vars().last_checkpoint;
-    let (offered, editing) = {
-        #[cfg(debug_ui)]
-        {
-            state().own = Some(race.course.stage_prefs.borrow().to_le_bytes());
-        }
-        let kept = state();
-        (kept.offered.clone(), kept.editing.clone())
-    };
-    let made = match (editing, offered) {
-        (Some(editing), _) => editing.map(|sections| Sections::new(sections, finish)),
-        (None, Some(sections)) => Some(Sections::new(sections, finish)),
-        (None, None) => match crate::mods::stage_redirect::current() {
+    let offered = state().offered.clone();
+    let made = match offered {
+        Some(sections) => Some(Sections::new(sections, finish)),
+        None => match crate::mods::stage_redirect::current() {
             Some(stage) => stage
                 .has_sections()
                 .then(|| from_stage(race, &stage, finish)),

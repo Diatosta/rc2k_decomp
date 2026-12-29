@@ -135,20 +135,6 @@ pub fn repeated_over_land(record: &Record, metres: f64) -> Result<Record, NotRep
     Ok(laid)
 }
 
-/// The metres of ground one copy of the picture of `record` covers along each axis (None: the
-/// record lays its picture by the face's corners, or has no place to repeat in).
-pub fn metres_per_picture(record: &Record) -> Option<[f64; 2]> {
-    let mapping = record[MAPPING_AT] as i8;
-    if mapping <= 0 {
-        return None;
-    }
-    let per_metre = f64::from(1u32 << ((u32::from(mapping as u8) & 3) + 2));
-    let place = own_place(record)?;
-    Some(std::array::from_fn(|axis| {
-        (i64::from(place[1][axis]) - i64::from(place[0][axis]) + 1) as f64 / 256.0 / per_metre
-    }))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,51 +154,6 @@ mod tests {
             record[4 * c + 2..4 * c + 4].copy_from_slice(&v.to_le_bytes());
         }
         record
-    }
-
-    #[test]
-    fn a_picture_of_128_pixels_covers_8_metres_at_16_pixels_a_metre() {
-        let record = repeated_over_land(&picture(128, 0, 128), LAND_PICTURE_METRES).unwrap();
-        assert_eq!(record[MAPPING_AT], 2);
-        assert_eq!(metres_per_picture(&record), Some([8.0, 8.0]));
-        assert_eq!(record[MIRROR_AT], MIRROR_BOTH_AXES);
-        // The place is the picture's own.
-        assert_eq!(
-            own_place(&record),
-            Some([[128 * 256, 0], [255 * 256 + 255, 128 * 256 - 1]])
-        );
-    }
-
-    #[test]
-    fn the_scale_is_the_nearest_the_game_has() {
-        // 64 pixels over 8 m is 8 pixels a metre, 32 over 8 m is 4, 256 over 8 m is 32.
-        for (size, mapping) in [(64, 1), (32, 4), (256, 3)] {
-            let record = repeated_over_land(&picture(0, 0, size), LAND_PICTURE_METRES).unwrap();
-            assert_eq!(record[MAPPING_AT], mapping, "{size}");
-            assert_eq!(metres_per_picture(&record), Some([8.0, 8.0]), "{size}");
-        }
-        // 128 pixels over 10 m wants 12.8 pixels a metre: 16 is nearer than 8, and the picture
-        // then covers 8 m.
-        let record = repeated_over_land(&picture(0, 0, 128), 10.0).unwrap();
-        assert_eq!(metres_per_picture(&record), Some([8.0, 8.0]));
-        // Over 40 m the picture wants 3.2 pixels a metre: 4 is the least the game has, 32 m.
-        let record = repeated_over_land(&picture(0, 0, 128), 40.0).unwrap();
-        assert_eq!(metres_per_picture(&record), Some([32.0, 32.0]));
-    }
-
-    #[test]
-    fn a_picture_that_ends_on_the_edge_repeats_as_one_that_ends_on_its_last_unit() {
-        let mut edge = picture(0, 128, 128);
-        // The corners at 128.0 and 256.0, not 127.996 and 255.996.
-        for c in [1, 3] {
-            edge[4 * c..4 * c + 2].copy_from_slice(&0x8000u16.to_le_bytes());
-        }
-        for c in [2, 3] {
-            edge[4 * c + 2..4 * c + 4].copy_from_slice(&0xFFFFu16.to_le_bytes());
-        }
-        let record = repeated_over_land(&edge, LAND_PICTURE_METRES).unwrap();
-        assert_eq!(metres_per_picture(&record), Some([8.0, 8.0]));
-        assert_eq!(own_place(&record), Some([[0, 0x8000], [0x7FFF, 0xFFFF]]));
     }
 
     #[test]

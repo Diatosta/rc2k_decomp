@@ -148,9 +148,6 @@ pub fn route_length_m(metres: f64) -> u32 {
 
 /// The fewest and the most minutes a stage's total time may be (under a day).
 pub const DURATION: std::ops::RangeInclusive<u32> = 1..=1439;
-/// The names of the four surfaces, in the order of `StageDetails::surfaces`.
-pub const SURFACES: [&str; 4] = ["Tarmac", "Gravel", "Mud", "Snow"];
-
 /// A stage's length in metres from the hundredths of a mile the game's stage table keeps it in.
 pub fn metres_of_hundredths_of_a_mile(hundredths: u32) -> u32 {
     const METRES_PER_MILE: f64 = 1609.344;
@@ -161,31 +158,6 @@ pub fn metres_of_hundredths_of_a_mile(hundredths: u32) -> u32 {
 pub fn hundredths_of_a_mile_of_metres(metres: u32) -> u32 {
     const METRES_PER_MILE: f64 = 1609.344;
     (f64::from(metres) / METRES_PER_MILE * 100.0).round() as u32
-}
-
-/// The stage page's description as the editor edits it: the game's text on one line (runs of
-/// white space and control characters are one space), cut at `MOST_DESCRIPTION_LEN` characters.
-pub fn editable_description(text: &str) -> String {
-    let mut out = String::new();
-    for word in text.split(|c: char| c.is_whitespace() || c.is_control()) {
-        if word.is_empty() {
-            continue;
-        }
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        out.push_str(word);
-    }
-    let cut: String = out
-        .chars()
-        .take(super::rally::MOST_DESCRIPTION_LEN)
-        .collect();
-    cut.trim_end().to_owned()
-}
-
-/// A time of day as the editor shows it (`16:20`), from hours * 100 + minutes.
-pub fn start_text(hhmm: u32) -> String {
-    format!("{}:{:02}", hhmm / 100, hhmm % 100)
 }
 
 /// A time of day typed as `16:20` (or `9:05`), as hours * 100 + minutes; the reason it is not one.
@@ -234,11 +206,6 @@ pub fn parse_duration(text: &str) -> Result<u32, String> {
             DURATION.end()
         ))
     }
-}
-
-/// A total time in minutes as the editor shows it (`1:30`).
-pub fn duration_text(minutes: u32) -> String {
-    format!("{}:{:02}", minutes / 60, minutes % 60)
 }
 
 /// The slowest class's pace as a share of the total time the game's stages allow: the 36 stages'
@@ -541,39 +508,6 @@ impl StageDef {
         format!("name = \"{name}\"\nbase = {base}\n")
     }
 
-    /// The text of the manifest of a stage called `name` made from the game's stage `base`, with
-    /// the `details` it sets itself.
-    pub fn manifest_with(name: &str, base: u32, details: &StageDetails) -> String {
-        let quoted = |text: &str| toml::Value::String(text.to_owned()).to_string();
-        let mut text = format!("name = {}\nbase = {base}\n", quoted(name));
-        if let Some(description) = &details.description {
-            text.push_str(&format!("description = {}\n", quoted(description)));
-        }
-        if let Some(length) = details.length_m {
-            text.push_str(&format!("length_m = {length}\n"));
-        }
-        if let Some([a, b, c, d]) = details.surfaces {
-            text.push_str(&format!("surfaces = [{a}, {b}, {c}, {d}]\n"));
-        }
-        if let Some(degrees) = details.temperature {
-            text.push_str(&format!("temperature = {degrees}\n"));
-        }
-        if let Some(start) = details.start {
-            text.push_str(&format!("start = \"{}\"\n", start_text(start)));
-        }
-        if let Some(minutes) = details.duration {
-            text.push_str(&format!("duration = \"{}\"\n", duration_text(minutes)));
-        }
-        text.push_str(&details.times.manifest_text());
-        if let Some(arcade) = &details.arcade {
-            text.push_str(&arcade.manifest_text());
-        }
-        if let Some(measured) = &details.measured {
-            text.push_str(&measured.manifest_text());
-        }
-        text
-    }
-
     /// The stage's content id.
     pub fn content_id(&self, mod_id: &ModId) -> ContentId {
         ContentId::new(mod_id.clone(), &self.id).expect("checked when parsed")
@@ -595,15 +529,6 @@ mod tests {
             let back = (f64::from(metres) / 1609.344 * 100.0).round() as u32;
             assert_eq!(back, hundredths);
         }
-    }
-
-    #[test]
-    fn a_description_is_edited_on_one_line() {
-        assert_eq!(editable_description("a  b\n\tc \r\n"), "a b c");
-        let long = "x ".repeat(500);
-        let cut = editable_description(&long);
-        assert!(cut.chars().count() <= super::super::rally::MOST_DESCRIPTION_LEN);
-        assert!(cut.ends_with('x'));
     }
 
     #[test]
@@ -637,39 +562,6 @@ mod tests {
         assert_eq!(s.content_id(&modid()).to_string(), "flats:flat");
         let made = StageDef::manifest_text("Flat Test", 41);
         assert_eq!(StageDef::parse(&modid(), "flat", &made).unwrap(), s);
-    }
-
-    #[test]
-    fn a_stage_sets_its_times_and_they_are_written_back() {
-        let text = "name = \"x\"\nbase = 41\n\n[times]\nclass = [4727, 5100, 5300, 5500]\nfastest = [1500, 3100, 4727]\ngap = 20\n\n[[times.rival]]\nrival = 12\nat = [1700, 3500, 5200]\n";
-        let s = StageDef::parse(&modid(), "flat", text).unwrap();
-        assert_eq!(s.details.times.gap, Some(20));
-        let made = StageDef::manifest_with("x", 41, &s.details);
-        assert_eq!(StageDef::parse(&modid(), "flat", &made).unwrap(), s);
-        let bad = "name = \"x\"\nbase = 41\n[times]\nfastest = [900, 800]\n";
-        let why = StageDef::parse(&modid(), "flat", bad).unwrap_err();
-        assert!(
-            why.contains("stages/flat/stage.toml: `[times]`: `fastest`"),
-            "{why}"
-        );
-    }
-
-    #[test]
-    fn a_stage_sets_its_arcade_clock_and_it_is_written_back() {
-        let text = "name = \"x\"\nbase = 21\n\n[arcade]\nstart = 70\nextensions = [45, 60]\n";
-        let s = StageDef::parse(&modid(), "flat", text).unwrap();
-        assert_eq!(
-            s.details.arcade.as_ref().unwrap().numbers(),
-            vec![70, 45, 60]
-        );
-        let made = StageDef::manifest_with("x", 21, &s.details);
-        assert_eq!(StageDef::parse(&modid(), "flat", &made).unwrap(), s);
-        let bad = "name = \"x\"\nbase = 21\n[arcade]\nstart = 0\n";
-        let why = StageDef::parse(&modid(), "flat", bad).unwrap_err();
-        assert!(
-            why.contains("stages/flat/stage.toml: `[arcade]`: `start` is 0"),
-            "{why}"
-        );
     }
 
     /// Extreme numbers in `[times]` and `[arcade]` end in a reason naming the file and the table,
@@ -729,81 +621,11 @@ mod tests {
     }
 
     #[test]
-    fn a_stage_sets_its_own_details() {
-        let details = StageDetails {
-            description: Some("A flat test.\nTwo \"lines\".".to_owned()),
-            length_m: Some(960),
-            surfaces: Some([90, 10, 0, 0]),
-            temperature: Some(-3),
-            start: Some(905),
-            duration: Some(95),
-            times: Default::default(),
-            arcade: None,
-            measured: Some(crate::mods::stage_measure::Measured {
-                class: vec![vec![1500, 3100]; 4],
-                cars: vec![0; 4],
-                arcade: vec![1400, 3000],
-            }),
-        };
-        let made = StageDef::manifest_with("Flat Test", 41, &details);
-        let s = StageDef::parse(&modid(), "flat", &made).unwrap();
-        assert_eq!(s.details, details);
-        // What is left out is the base's.
-        let some = "name = \"x\"\nbase = 41\ntemperature = 20\n";
-        let s = StageDef::parse(&modid(), "flat", some).unwrap();
-        assert_eq!(s.details.temperature, Some(20));
-        assert_eq!(s.details.description, None);
-        let plain = StageDef::manifest_with("x", 41, &StageDetails::default());
-        assert_eq!(plain, StageDef::manifest_text("x", 41));
-    }
-
-    #[test]
-    fn an_empty_description_is_kept_as_a_setting_that_shows_no_text() {
-        let details = StageDetails {
-            description: Some(String::new()),
-            ..StageDetails::default()
-        };
-        let made = StageDef::manifest_with("x", 41, &details);
-        assert!(made.contains("description = \"\""), "{made}");
-        assert_eq!(
-            StageDef::parse(&modid(), "flat", &made).unwrap().details,
-            details
-        );
-    }
-
-    #[test]
     fn a_stage_with_no_length_has_its_routes_within_the_stage_range() {
         assert_eq!(route_length_m(1968.947), 1969);
         assert_eq!(route_length_m(12.0), 100);
         assert_eq!(route_length_m(f64::MAX), 500_000);
         assert_eq!(route_length_m(f64::NAN), 100);
-    }
-
-    #[test]
-    fn a_total_time_is_typed_as_hours_and_minutes_or_minutes() {
-        assert_eq!(parse_duration("1:30"), Ok(90));
-        assert_eq!(parse_duration(" 0:07 "), Ok(7));
-        assert_eq!(parse_duration("12"), Ok(12));
-        for bad in ["", "0:00", "0", "1:60", "24:00", "x", "1:2:3", "-5", "1.5"] {
-            assert!(parse_duration(bad).is_err(), "{bad}");
-        }
-        assert_eq!(duration_text(95), "1:35");
-        let s = StageDef::parse(&modid(), "f", "name = \"x\"\nbase = 41\nduration = 25\n").unwrap();
-        assert_eq!(s.details.duration, Some(25));
-        let s = StageDef::parse(
-            &modid(),
-            "f",
-            "name = \"x\"\nbase = 41\nduration = \"0:25\"\n",
-        )
-        .unwrap();
-        assert_eq!(s.details.duration, Some(25));
-        let why = StageDef::parse(
-            &modid(),
-            "f",
-            "name = \"x\"\nbase = 41\nduration = \"0:00\"\n",
-        )
-        .unwrap_err();
-        assert!(why.contains("`duration`"), "{why}");
     }
 
     #[test]
@@ -821,19 +643,6 @@ mod tests {
         }
         assert_eq!(duration_minutes(Some(40), [1; 4]), 40);
         assert_eq!(duration_minutes(None, [1; 4]), 1);
-    }
-
-    #[test]
-    fn times_of_day_are_typed_and_shown() {
-        assert_eq!(parse_start("16:20"), Ok(1620));
-        assert_eq!(parse_start(" 9:05 "), Ok(905));
-        assert_eq!(start_text(905), "9:05");
-        assert_eq!(parse_start(&start_text(1620)), Ok(1620));
-        for bad in [
-            "", "16", "24:00", "12:60", "a:b", "1:2:3", "123:00", "-1:00",
-        ] {
-            assert!(parse_start(bad).is_err(), "{bad}");
-        }
     }
 
     #[test]

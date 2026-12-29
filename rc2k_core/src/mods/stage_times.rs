@@ -225,53 +225,6 @@ impl StageTimes {
         Ok(self)
     }
 
-    /// Why the times cannot follow the stage's race direction being reversed, if they cannot: the
-    /// fastest times and the rivals' own are times at timed places counted from the start, and the
-    /// places of the reversed road are not those of the road (the spacing starts at the other end),
-    /// so they cannot be mapped. The class times and the gap are for the whole stage and stay.
-    pub fn why_not_reversed(fastest_set: bool, rivals_set: bool) -> Option<String> {
-        let what = match (fastest_set, rivals_set) {
-            (false, false) => return None,
-            (true, false) => "the fastest times",
-            (false, true) => "the times set by hand for single rivals",
-            (true, true) => "the fastest times and the times set by hand for single rivals",
-        };
-        Some(format!(
-            "the stage's computer drivers' times include {what}, per timed place from the start, which cannot be mapped onto the reversed road's places: clear them in Stage details first (and type them again after)"
-        ))
-    }
-
-    /// Whether nothing is set.
-    pub fn is_empty(&self) -> bool {
-        *self == StageTimes::default()
-    }
-
-    /// The `[times]` table as text (empty when nothing is set), for a manifest.
-    pub fn manifest_text(&self) -> String {
-        if self.is_empty() {
-            return String::new();
-        }
-        let list = |v: &[u32]| v.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
-        let mut text = String::from("\n[times]\n");
-        if let Some(c) = self.class {
-            text.push_str(&format!("class = [{}]\n", list(&c)));
-        }
-        if let Some(f) = &self.fastest {
-            text.push_str(&format!("fastest = [{}]\n", list(f)));
-        }
-        if let Some(g) = self.gap {
-            text.push_str(&format!("gap = {g}\n"));
-        }
-        for r in &self.rivals {
-            text.push_str(&format!(
-                "\n[[times.rival]]\nrival = {}\nat = [{}]\n",
-                r.rival,
-                list(&r.at)
-            ));
-        }
-        text
-    }
-
     /// The number of timed places the times are for (the splits and the finish); none when the
     /// stage sets no rivals' times.
     pub fn places(&self) -> Option<usize> {
@@ -280,47 +233,6 @@ impl StageTimes {
             .map(Vec::len)
             .or_else(|| self.rivals.first().map(|r| r.at.len()))
     }
-}
-
-/// A time as the editor reads it, in hundredths of a second: a whole number of hundredths
-/// (`8345`), or minutes and seconds as written (`1:23.45`, `1:23`, `83.45`). `None` when it is
-/// none of them.
-pub fn parse_time(text: &str) -> Option<u32> {
-    let text = text.trim();
-    if text.is_empty() {
-        return None;
-    }
-    if text.bytes().all(|b| b.is_ascii_digit()) {
-        return text.parse().ok();
-    }
-    let (minutes, seconds) = match text.split_once(':') {
-        Some((m, s)) => (m.parse::<u32>().ok()?, s),
-        None => (0, text),
-    };
-    let (whole, fraction) = seconds.split_once('.').unwrap_or((seconds, ""));
-    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    if whole.is_empty() || !digits(whole) || !digits(fraction) || fraction.len() > 2 {
-        return None;
-    }
-    let hundredths = match fraction.len() {
-        0 => 0,
-        1 => fraction.parse::<u32>().ok()? * 10,
-        _ => fraction.parse::<u32>().ok()?,
-    };
-    minutes
-        .checked_mul(6000)?
-        .checked_add(whole.parse::<u32>().ok()?.checked_mul(100)?)?
-        .checked_add(hundredths)
-}
-
-/// A time of hundredths of a second as it is shown: `m:ss.cc`.
-pub fn clock(hundredths: u32) -> String {
-    format!(
-        "{}:{:02}.{:02}",
-        hundredths / 6000,
-        hundredths / 100 % 60,
-        hundredths % 100
-    )
 }
 
 /// A time scaled to a stage of `length_m` metres from one of `base_hundredths` hundredths of a
@@ -384,26 +296,6 @@ pub fn class_times(
         }
         out
     })
-}
-
-/// The fastest rival's time at each timed place of a stage whose fastest finish is `finish`: the
-/// share of the finish time that the place's way along the route (`ways`, in metres, the finish
-/// last) is of the route. Rising, so long as the ways do and `finish` is at least `ways.len()` x
-/// 2 hundredths; the last is `finish`.
-pub fn default_fastest(finish: u32, ways: &[f64]) -> Vec<u32> {
-    let total = ways.last().copied().unwrap_or(0.0);
-    if total <= 0.0 {
-        return vec![finish; ways.len().min(1)];
-    }
-    let mut out: Vec<u32> = ways
-        .iter()
-        .map(|&w| (f64::from(finish) * w / total).round() as u32)
-        .collect();
-    // Never two the same (a place a hundredth after the one before at the least).
-    for k in 1..out.len() {
-        out[k] = out[k].max(out[k - 1] + 1);
-    }
-    out
 }
 
 /// The step between two rivals when none is set: the game's own proportion of its rivals' step
@@ -559,23 +451,6 @@ mod tests {
         assert!(class_paced_drives(&[], class).is_empty());
     }
 
-    #[test]
-    fn times_are_read_as_hundredths_or_as_minutes_and_seconds() {
-        assert_eq!(parse_time("8345"), Some(8345));
-        assert_eq!(parse_time(" 1:23.45 "), Some(8345));
-        assert_eq!(parse_time("1:23"), Some(8300));
-        assert_eq!(parse_time("83.4"), Some(8340));
-        assert_eq!(parse_time("0:05.07"), Some(507));
-        assert_eq!(parse_time("1:23.456"), None);
-        assert_eq!(parse_time("a"), None);
-        assert_eq!(parse_time(""), None);
-        assert_eq!(parse_time("1:"), None);
-        assert_eq!(parse_time("99999999999"), None);
-        assert_eq!(clock(8345), "1:23.45");
-        assert_eq!(clock(507), "0:05.07");
-        assert_eq!(parse_time(&clock(123_456)), Some(123_456));
-    }
-
     fn parse(text: &str) -> Result<StageTimes, String> {
         let raw: Raw = toml::from_str(text).map_err(|e| e.to_string())?;
         StageTimes::of(raw)
@@ -647,23 +522,6 @@ mod tests {
     }
 
     #[test]
-    fn times_are_read_and_written_back() {
-        let text = "class = [4727, 5100, 5300, 5500]\nfastest = [1500, 3100, 4727]\ngap = 20\n\n[[rival]]\nrival = 12\nat = [1700, 3500, 5200]\n";
-        let times = parse(text).unwrap();
-        assert_eq!(times.class, Some([4727, 5100, 5300, 5500]));
-        assert_eq!(times.fastest, Some(vec![1500, 3100, 4727]));
-        assert_eq!(times.gap, Some(20));
-        assert_eq!(times.rivals[0].rival, 12);
-        assert_eq!(times.places(), Some(3));
-        let written = times
-            .manifest_text()
-            .replace("[times]\n", "")
-            .replace("times.rival", "rival");
-        assert_eq!(parse(&written).unwrap(), times);
-        assert_eq!(StageTimes::default().manifest_text(), "");
-    }
-
-    #[test]
     fn times_that_are_not_a_stages_are_refused_with_the_reason() {
         let why = |t: &str| parse(t).unwrap_err();
         assert!(why("class = [1, 2, 3, 4]").contains("100 to"));
@@ -680,18 +538,6 @@ mod tests {
             why("fastest = [500, 900]\n[[rival]]\nrival = 1\nat = [500]").contains("every row")
         );
         assert!(why("speed = 3").contains("unknown field"));
-    }
-
-    #[test]
-    fn the_fastest_times_follow_the_ways_and_end_at_the_finish() {
-        let at = default_fastest(4727, &[500.0, 1000.0, 1657.0]);
-        assert_eq!(at.len(), 3);
-        assert_eq!(*at.last().unwrap(), 4727);
-        assert!(at.windows(2).all(|w| w[0] < w[1]));
-        assert_eq!(at[0], 1426);
-        // Places a hair apart still rise.
-        let close = default_fastest(1000, &[0.0, 0.0, 100.0]);
-        assert!(close.windows(2).all(|w| w[0] < w[1]));
     }
 
     #[test]

@@ -121,16 +121,6 @@ fn wiki_pages() -> Vec<PathBuf> {
     pages
 }
 
-/// The page named `name` (`Stage-editor.md`), in whichever folder of the wiki it is.
-fn wiki_page(name: &str) -> PathBuf {
-    let found: Vec<PathBuf> = wiki_pages()
-        .into_iter()
-        .filter(|path| path.file_name().is_some_and(|n| n == name))
-        .collect();
-    assert_eq!(found.len(), 1, "the wiki has one page {name}: {found:?}");
-    found.into_iter().next().unwrap()
-}
-
 /// The marked examples of `text`, the page `page`, and the lines of the `toml` fences that have no
 /// mark.
 fn examples_of(page: &str, text: &str) -> (Vec<Example>, Vec<usize>) {

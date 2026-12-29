@@ -175,8 +175,7 @@ fn test_course(o: Owners<'static>) -> Result<(), Refused> {
 }
 
 /// A race on `course` as the test race is made, with `play` in the place of the race's play.
-/// The stage editor's way in.
-pub(crate) fn run_stage(
+fn run_stage(
     o: Owners<'static>,
     course: u32,
     play: &dyn Fn(&'static Race, Owners<'static>) -> Result<(), Refused>,

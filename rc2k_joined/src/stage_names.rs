@@ -10,7 +10,7 @@
 //! stage the course does not have, or a mod stage's number, is refused, never read as another
 //! stage.
 
-use crate::course_joins::{self, REPEAT_STEP, identity_of};
+use crate::course_joins::{REPEAT_STEP, identity_of};
 use std::cell::RefCell;
 
 /// The first number a stage of a mod has in a route's documents: its place in the course (from 1)
@@ -91,36 +91,12 @@ impl StageNames {
         self.mods.iter().find(|(_, i)| i == id).map(|(n, _)| *n)
     }
 
-    /// Puts this table in force for the thread, for good (until another is put): a program that
-    /// learns of its course call by call (the editor's) keeps the course's latest.
-    pub fn put_in_force(self) {
-        IN_FORCE.with(|t| *t.borrow_mut() = self);
-    }
-
     /// Runs `f` with this table in force for the thread, and puts the previous one back after.
     pub fn in_force<R>(self, f: impl FnOnce() -> R) -> R {
         let before = IN_FORCE.with(|t| std::mem::replace(&mut *t.borrow_mut(), self));
         let result = f();
         IN_FORCE.with(|t| *t.borrow_mut() = before);
         result
-    }
-
-    /// The table of the mod stages the sources' labels name (`course_joins::stage_label`): what an
-    /// editor program learns of the course it edits.
-    pub fn of_labels<'a>(labels: impl IntoIterator<Item = &'a str>) -> Result<Self, String> {
-        let mut mods: Vec<(u32, String)> = Vec::new();
-        for label in labels {
-            if let (Some((tag, _)), Some(id)) = (
-                course_joins::parse_label(label),
-                course_joins::label_id(label),
-            ) {
-                let number = identity_of(tag);
-                if !mods.iter().any(|(n, _)| *n == number) {
-                    mods.push((number, id.to_owned()));
-                }
-            }
-        }
-        Self::new(mods)
     }
 
     /// The text a stage is named by in a document: the number of a stage of the game, the id of a

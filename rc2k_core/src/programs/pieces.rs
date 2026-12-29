@@ -12,9 +12,8 @@
 
 use crate::programs::interface::calls::Outcome;
 use rc2k_program::limits::{
-    EDITOR_FAILURE_WINDOW_CALLS, EDITOR_FAILURES_TO_STOP, HUD_FAILURE_WINDOW_CALLS,
-    HUD_FAILURES_TO_STOP, HUD_FUEL_PER_CALL, HUD_FUEL_RESERVE, HUD_FUEL_RESERVE_AFTER_RESTART,
-    HUD_RESERVE_RUNS_DRY_TO_STOP,
+    HUD_FAILURE_WINDOW_CALLS, HUD_FAILURES_TO_STOP, HUD_FUEL_PER_CALL, HUD_FUEL_RESERVE,
+    HUD_FUEL_RESERVE_AFTER_RESTART, HUD_RESERVE_RUNS_DRY_TO_STOP,
 };
 use std::collections::VecDeque;
 use std::fmt;
@@ -35,11 +34,6 @@ impl FailureWindow {
             size: size as usize,
             to_stop: to_stop as usize,
         }
-    }
-
-    /// The window of a handler of an editor mode.
-    pub fn editor() -> Self {
-        Self::new(EDITOR_FAILURE_WINDOW_CALLS, EDITOR_FAILURES_TO_STOP)
     }
 
     /// The window of a HUD piece.
@@ -369,18 +363,18 @@ mod tests {
 
     #[test]
     fn three_failures_in_a_window_switch_a_piece_off_and_spread_out_ones_do_not() {
-        let mut w = FailureWindow::editor();
+        let mut w = FailureWindow::new(20, 3);
         assert!(!w.record(true));
         assert!(!w.record(true));
         assert!(w.record(true));
         // One failure in every ten calls never adds up to three in a window of twenty.
-        let mut w = FailureWindow::editor();
+        let mut w = FailureWindow::new(20, 3);
         for n in 0..400 {
             assert!(!w.record(n % 10 == 0), "call {n}");
         }
         // Two failures, then good calls until they leave the window, then two more: fine.
         for (mut w, size) in [
-            (FailureWindow::editor(), EDITOR_FAILURE_WINDOW_CALLS),
+            (FailureWindow::new(20, 3), 20),
             (FailureWindow::hud(), HUD_FAILURE_WINDOW_CALLS),
         ] {
             w.record(true);

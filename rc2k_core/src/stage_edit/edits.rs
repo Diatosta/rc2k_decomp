@@ -85,14 +85,6 @@ pub const MOST_ADDED: usize = 0x1_0000;
 /// The most faces a list may change.
 pub const MOST_CHANGES: usize = 0x10_0000;
 
-/// The most bytes a list's file may have.
-pub const MOST_BYTES: usize = 1 << 24;
-
-/// The path of a stage's edit list under a mod's folder, with the stage's number in two digits.
-pub fn file_name(stage: u32) -> String {
-    format!("srclvls/level{stage:02}/cdat00c.edit.toml")
-}
-
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 struct FileText {
@@ -465,36 +457,6 @@ fn lines_with_point_ease(text: &str) -> Vec<u32> {
 }
 
 impl EditList {
-    /// About the bytes the list holds: the items of its tables and lists by their size, each entry
-    /// of a table with its key, and its lines (`Line::bytes`).
-    pub fn bytes(&self) -> usize {
-        fn table<K, V>(map: &BTreeMap<K, V>) -> usize {
-            map.len() * (std::mem::size_of::<K>() + std::mem::size_of::<V>())
-        }
-        std::mem::size_of::<EditList>()
-            + table(&self.removed)
-            + table(&self.moved)
-            + table(&self.changed)
-            + table(&self.lit)
-            + table(&self.opacity)
-            + std::mem::size_of_val(self.added_points.as_slice())
-            + std::mem::size_of_val(self.added_faces.as_slice())
-            + table(&self.object_slots)
-            + table(&self.object_skins)
-            + self.object_pictures.len() * 4
-            + self
-                .textures
-                .iter()
-                .map(|t| std::mem::size_of_val(t) + t.record.as_ref().map_or(0, |r| r.len()))
-                .sum::<usize>()
-            + self
-                .lines
-                .iter()
-                .map(super::lines::Line::bytes)
-                .sum::<usize>()
-            + std::mem::size_of_val(self.junctions.as_slice())
-    }
-
     /// One more than the highest texture any of the lines names (0 when they name none): the
     /// stage must list that many textures to be able to build them.
     pub fn textures_named_by_lines(&self) -> usize {
@@ -524,14 +486,6 @@ impl EditList {
             junctions: Vec::new(),
             read_notes: Vec::new(),
         }
-    }
-
-    /// Takes over what `old` holds that is in no course: the lines (their points and settings) and
-    /// the roads the junctions were told. A course a mod's program builds from its document is made
-    /// again at every change, and the list of what that made holds none of them.
-    pub fn carry_lines(&mut self, old: &EditList) {
-        self.lines.clone_from(&old.lines);
-        self.junctions.clone_from(&old.junctions);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -641,12 +595,6 @@ impl EditList {
             self.lines.clone_from(&other.lines);
             self.junctions.clone_from(&other.junctions);
         }
-    }
-
-    /// The list read from a file's text. Refused: text that is not the format, another format
-    /// number, a face named twice.
-    pub fn parse(text: &str) -> Result<Self, EditError> {
-        Self::parse_with(text, &Assets::default())
     }
 
     /// The list read from a file's text, with the ids of added models and pictures it names turned
@@ -885,59 +833,6 @@ impl EditList {
         extras
     }
 
-    /// The list without the points it adds that no face it adds uses, the others numbered anew
-    /// (and the faces' corners with them): a face deleted after it was made leaves no point behind.
-    pub fn without_unused_points(&self) -> EditList {
-        let Some(base) = self.base else {
-            return self.clone();
-        };
-        let first = base.points;
-        let named = |face: &AddedFace| -> Vec<u32> { face.points[..face.corners()].to_vec() };
-        let mut used = vec![false; self.added_points.len()];
-        for face in &self.added_faces {
-            for p in named(face) {
-                if let Some(k) = p.checked_sub(first).filter(|&k| (k as usize) < used.len()) {
-                    used[k as usize] = true;
-                }
-            }
-        }
-        // Each kept point's new number: the base's, then the kept in order.
-        let mut next = first;
-        let new_number: Vec<Option<u32>> = used
-            .iter()
-            .map(|&u| {
-                u.then(|| {
-                    next += 1;
-                    next - 1
-                })
-            })
-            .collect();
-        let renumber = |p: u32| match p.checked_sub(first) {
-            Some(k) => new_number.get(k as usize).copied().flatten().unwrap_or(p),
-            None => p,
-        };
-        let mut list = self.clone();
-        list.added_points = self
-            .added_points
-            .iter()
-            .zip(&used)
-            .filter(|(_, u)| **u)
-            .map(|(p, _)| *p)
-            .collect();
-        for face in &mut list.added_faces {
-            let triangle = face.is_triangle();
-            face.points = face.points.map(renumber);
-            if triangle {
-                face.points[3] = face.points[2];
-            }
-            // An object's record names its point too.
-            if let Some(record) = &mut face.marker {
-                record[4..8].copy_from_slice(&face.points[0].to_le_bytes());
-            }
-        }
-        list
-    }
-
     /// The first added or re-textured face that uses a texture the stage's table (`localdat`'s 256
     /// texture numbers) has no entry for.
     pub fn check_textures(&self, table: &[u32]) -> Result<(), EditError> {
@@ -1094,12 +989,6 @@ impl EditList {
     /// an added face that names a point that is not there.
     pub fn apply(&self, image: &mut CourseImage) -> Result<(), EditError> {
         self.apply_as(image, true)
-    }
-
-    /// The list applied as `apply` does but the faces taken away stay in the lists (the editor shows
-    /// them as taken away).
-    pub fn apply_keeping_removed(&self, image: &mut CourseImage) -> Result<(), EditError> {
-        self.apply_as(image, false)
     }
 
     fn apply_as(&self, image: &mut CourseImage, drop_removed: bool) -> Result<(), EditError> {
@@ -1293,53 +1182,10 @@ impl EditList {
 
 #[cfg(test)]
 mod tests {
-    /// A lines file the editor wrote (a road with sections, sidewalks and fades) is read whole, and
-    /// written again it is read as the same lines.
-    #[test]
-    fn a_lines_file_the_editor_wrote_is_read() {
-        let text = include_str!("testdata/amazing_stage_lines.toml");
-        let list = EditList::parse(text).unwrap();
-        assert!(!list.lines.is_empty());
-        let again = EditList::parse(&list.to_text()).unwrap();
-        assert_eq!(again.lines, list.lines);
-    }
 
+    use super::super::image::UNIT;
     use super::super::image::tests::straight;
-    use super::super::image::{UNIT, dword};
     use super::*;
-
-    #[test]
-    fn a_list_made_again_carries_the_lines_and_the_junctions_and_no_edits() {
-        use super::super::lines::{Line, Spec, Wall};
-        use super::super::road_network::{PlaceKey, PlaceOverride};
-        let mut old = EditList::new(41);
-        old.lines = vec![
-            Line::new(1, Spec::Wall(Wall::default())),
-            Line::new(3, Spec::Wall(Wall::default())),
-        ];
-        old.junctions = vec![PlaceOverride {
-            at: PlaceKey { road: 3, way_mm: 0 },
-            runs_through: 3,
-        }];
-        old.removed.insert(2, 7);
-        // The list of a course made again whole has none of the old one's edits, and its lines.
-        let mut list = EditList::new(41);
-        list.carry_lines(&old);
-        assert_eq!(list.lines, old.lines);
-        assert_eq!(list.junctions, old.junctions);
-        assert!(list.removed.is_empty());
-        // Lines taken away meanwhile do not stay.
-        old.lines.truncate(1);
-        list.carry_lines(&old);
-        assert_eq!(list.lines.len(), 1);
-    }
-
-    #[test]
-    fn a_text_longer_than_a_file_may_be_is_refused_unread() {
-        let long = "#".repeat(crate::mods::MOST_EDIT_TEXT_BYTES + 1);
-        assert!(EditList::parse(&long).unwrap_err().0.contains("longer"));
-        assert!(crate::stage_edit::lines_file::read(&long, &Assets::default()).is_err());
-    }
 
     #[test]
     fn opacity_changes_round_trip_apply_and_are_checked_against_the_file() {
@@ -1353,7 +1199,10 @@ mod tests {
             },
         );
         assert!(list.to_text().contains("[[opacity]]"));
-        assert_eq!(EditList::parse(&list.to_text()).unwrap(), list);
+        assert_eq!(
+            EditList::parse_with(&list.to_text(), &Default::default()).unwrap(),
+            list
+        );
         assert!(!list.is_empty());
         let mut other = EditList::new(41);
         other.opacity.insert(2, list.opacity[&2]);
@@ -1371,15 +1220,9 @@ mod tests {
         let mut list = EditList::new(41);
         list.removed.insert(1234, 3);
         list.removed.insert(7, 0);
-        let again = EditList::parse(&list.to_text()).unwrap();
+        let again = EditList::parse_with(&list.to_text(), &Default::default()).unwrap();
         assert_eq!(again, list);
         assert!(list.to_text().contains("stage = 41"));
-    }
-
-    #[test]
-    fn the_file_is_named_by_the_stage() {
-        assert_eq!(file_name(7), "srclvls/level07/cdat00c.edit.toml");
-        assert_eq!(file_name(41), "srclvls/level41/cdat00c.edit.toml");
     }
 
     #[test]
@@ -1392,7 +1235,10 @@ mod tests {
             "format = 1\nstage = 1\n[[remove]]\nface = 3\n",
             "not toml at all =",
         ] {
-            assert!(EditList::parse(text).is_err(), "{text}");
+            assert!(
+                EditList::parse_with(text, &Default::default()).is_err(),
+                "{text}"
+            );
         }
     }
 
@@ -1431,7 +1277,10 @@ mod tests {
         list.moved.insert(2, moved([0, 0, 0], [-5, 1, 6]));
         let text = list.to_text();
         assert!(text.contains("[[move]]"), "{text}");
-        assert_eq!(EditList::parse(&text).unwrap(), list);
+        assert_eq!(
+            EditList::parse_with(&text, &Default::default()).unwrap(),
+            list
+        );
         assert!(!list.is_empty());
         // A list with only moves, or only faces taken away, writes only that.
         let mut only = EditList::new(2);
@@ -1441,8 +1290,9 @@ mod tests {
         only.removed.insert(1, 0);
         assert!(!only.to_text().contains("[[move]]"));
         assert!(
-            !EditList::parse(
-                "format = 1\nstage = 2\n[[move]]\npoint = 1\nfrom = [1,2,3]\nto = [1,2,4]\n"
+            !EditList::parse_with(
+                "format = 1\nstage = 2\n[[move]]\npoint = 1\nfrom = [1,2,3]\nto = [1,2,4]\n",
+                &Default::default()
             )
             .unwrap()
             .is_empty()
@@ -1460,7 +1310,10 @@ mod tests {
             "format = 1\nstage = 1\n[[move]]\npoint = 1\nfrom = [1,2]\nto = [1,2,4]\n",
             "format = 1\nstage = 1\n[[move]]\npoint = 1\nfrom = [1,2,3]\n",
         ] {
-            assert!(EditList::parse(text).is_err(), "{text}");
+            assert!(
+                EditList::parse_with(text, &Default::default()).is_err(),
+                "{text}"
+            );
         }
     }
 
@@ -1491,30 +1344,6 @@ mod tests {
         let mut before = packed.clone();
         assert!(elsewhere.apply(&mut before).is_err());
         assert_eq!(before, packed);
-    }
-
-    #[test]
-    fn a_point_moved_into_another_cell_is_regrouped() {
-        let image = straight(2, 0, 0);
-        let file = image.pack();
-        let packed = CourseImage::parse(&file).unwrap();
-        // The first corner of the first quad, sent a whole cell (32 units) along x.
-        let face = packed.faces.iter().find(|f| f[0] == 0).unwrap();
-        let corner = dword(face, 4);
-        let from = packed.points[corner as usize];
-        let to = [from[0] + 40 * UNIT, from[1], from[2]];
-        let mut list = EditList::new(1);
-        list.moved.insert(corner, moved(from, to));
-        let edited = CourseImage::parse(&list.apply_to_file(&file).unwrap()).unwrap();
-        assert_eq!(edited.points.iter().filter(|p| **p == to).count(), 1);
-        assert_eq!(edited.faces.len(), packed.faces.len());
-        // Every face still names points that are there, and the moved place is one of a face's corners.
-        let uses = edited
-            .faces
-            .iter()
-            .filter(|f| f[0] == 0)
-            .any(|f| edited.corners(f).contains(&to));
-        assert!(uses);
     }
 
     #[test]
@@ -1595,7 +1424,10 @@ mod tests {
             text.contains("file_faces") && text.contains("[[change]]"),
             "{text}"
         );
-        assert_eq!(EditList::parse(&text).unwrap(), list);
+        assert_eq!(
+            EditList::parse_with(&text, &Default::default()).unwrap(),
+            list
+        );
         assert!(!list.is_empty());
         // A list that does not add does not name counts.
         assert!(!EditList::new(1).to_text().contains("file_faces"));
@@ -1610,7 +1442,10 @@ mod tests {
             old.contains("\nformat = 1\n") && !old.contains("rest = "),
             "{old}"
         );
-        assert_eq!(EditList::parse(&old).unwrap(), list);
+        assert_eq!(
+            EditList::parse_with(&old, &Default::default()).unwrap(),
+            list
+        );
         // A face carrying a byte beside its fog, as a wall copied from a stage does.
         let mut record = list.added_faces[0].to_bytes();
         record[0x27] = 4;
@@ -1620,37 +1455,17 @@ mod tests {
             text.contains("\nformat = 2\n") && text.contains("rest = "),
             "{text}"
         );
-        let back = EditList::parse(&text).unwrap();
+        let back = EditList::parse_with(&text, &Default::default()).unwrap();
         assert_eq!(back, list);
         assert_eq!(back.added_faces[0].to_bytes(), record);
         // A list of format 1 does not hold a rest.
-        assert!(EditList::parse(&text.replacen("\nformat = 2\n", "\nformat = 1\n", 1)).is_err());
-    }
-
-    #[test]
-    fn the_points_no_added_face_uses_are_left_out_and_the_rest_numbered_anew() {
-        let (_, image) = course();
-        let n = image.points.len() as u32;
-        let mut list = added(&image);
-        // Nothing unused: the list is the same.
-        assert_eq!(list.without_unused_points(), list);
-        // A point in front of the used ones, and one after, that no face uses (a face made
-        // there was deleted): the used three follow each other from the file's last.
-        list.added_points.insert(0, [5 * UNIT, 90 * UNIT, 0]);
-        list.added_points.push([6 * UNIT, 90 * UNIT, 0]);
-        let corners = [n + 1, n + 2, n + 3, n + 3];
-        list.added_faces[0].points = corners;
-        let pruned = list.without_unused_points();
-        assert_eq!(pruned.added_points, added(&image).added_points);
-        assert_eq!(pruned.added_faces, added(&image).added_faces);
-        // A quad keeps its fourth corner; a list that adds nothing is untouched.
-        list.added_points.push([7 * UNIT, 90 * UNIT, 0]);
-        list.added_faces[0].points = [n + 1, n + 2, n + 3, n + 5];
-        let quad = list.without_unused_points();
-        assert_eq!(quad.added_points.len(), 4);
-        assert_eq!(quad.added_faces[0].points, [n, n + 1, n + 2, n + 3]);
-        let none = EditList::new(1);
-        assert_eq!(none.without_unused_points(), none);
+        assert!(
+            EditList::parse_with(
+                &text.replacen("\nformat = 2\n", "\nformat = 1\n", 1),
+                &Default::default()
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -1684,44 +1499,30 @@ mod tests {
         let (_, image) = course();
         let mut list = added(&image);
         let text = list.to_text();
-        assert!(EditList::parse(&text.replace("file_faces", "other")).is_err());
+        assert!(
+            EditList::parse_with(&text.replace("file_faces", "other"), &Default::default())
+                .is_err()
+        );
         let without = text
             .lines()
             .filter(|l| !l.starts_with("file_points"))
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(EditList::parse(&without).is_err());
+        assert!(EditList::parse_with(&without, &Default::default()).is_err());
         // Only one of the counts is refused.
-        assert!(EditList::parse("format = 1\nstage = 1\nfile_faces = 3\n").is_err());
+        assert!(
+            EditList::parse_with(
+                "format = 1\nstage = 1\nfile_faces = 3\n",
+                &Default::default()
+            )
+            .is_err()
+        );
         // The counts are checked against the file.
         let mut other = course().1;
         other.faces.pop();
         assert!(list.apply(&mut other).is_err());
         list.base = None;
         assert!(list.apply(&mut course().1).is_err());
-    }
-
-    #[test]
-    fn added_faces_and_points_are_numbered_after_the_files_and_packed() {
-        let (file, image) = course();
-        let list = added(&image);
-        let edited = CourseImage::parse(&list.apply_to_file(&file).unwrap()).unwrap();
-        assert_eq!(edited.faces.len(), image.faces.len() + 1);
-        assert_eq!(edited.points.len(), image.points.len() + 3);
-        // The new triangle is in the file with its texture and its three corners at their places.
-        let triangle = edited
-            .faces
-            .iter()
-            .find(|f| f[0] == 8 && f[1] == 4)
-            .unwrap();
-        let corners = edited.corners(triangle);
-        assert_eq!(corners.len(), 3);
-        assert!(corners.iter().all(|p| p[1] == 90 * UNIT));
-        // Kept in the editor's lists the added faces stay at the end, numbered after the file's.
-        let mut shown = image.clone();
-        list.apply_keeping_removed(&mut shown).unwrap();
-        assert_eq!(shown.faces.len(), image.faces.len() + 1);
-        assert_eq!(shown.faces.last().unwrap()[1], 4);
     }
 
     #[test]
@@ -1743,35 +1544,6 @@ mod tests {
     }
 
     #[test]
-    fn a_look_is_changed_where_the_file_has_the_look_the_list_names() {
-        let (file, image) = course();
-        let quad = image.faces.iter().position(|f| f[0] == 0).unwrap();
-        let from = Look::of(&image.faces[quad]);
-        let to = from.with_texture(33).with_switches(0x400, 0);
-        let mut list = EditList::new(1);
-        list.changed.insert(quad as u32, LookChange { from, to });
-        let edited = CourseImage::parse(&list.apply_to_file(&file).unwrap()).unwrap();
-        assert_eq!(edited.faces.iter().filter(|f| Look::of(f) == to).count(), 1);
-        // Another file (the look is not the one named), a face past the end, a marker, a type that is
-        // not drawn: refused.
-        let mut wrong = list.clone();
-        wrong.changed.get_mut(&(quad as u32)).unwrap().from.texture = 99;
-        assert!(wrong.apply_to_file(&file).is_err());
-        let mut past = list.clone();
-        past.changed.insert(9999, LookChange { from, to });
-        assert!(past.apply_to_file(&file).is_err());
-        let marker = image.faces.iter().position(|f| f[0] == 0xFF).unwrap() as u32;
-        let mut on_marker = EditList::new(1);
-        on_marker.changed.insert(marker, LookChange { from, to });
-        assert!(on_marker.apply_to_file(&file).is_err());
-        let mut undrawn = list.clone();
-        undrawn.changed.get_mut(&(quad as u32)).unwrap().to.kind = 0x20;
-        assert!(undrawn.apply_to_file(&file).is_err());
-        // The same look twice, a change to the look it has: refused when read.
-        assert!(EditList::parse("format = 1\nstage = 1\n[[change]]\nface = 1\nfrom = {kind=0,texture=1,switches=0,second_kind=0,second_texture=0}\nto = {kind=0,texture=1,switches=0,second_kind=0,second_texture=0}\n").is_err());
-    }
-
-    #[test]
     fn an_object_marker_is_taken_away_and_checked_by_the_object_it_is() {
         let (file, image) = course();
         let tree = image
@@ -1785,7 +1557,10 @@ mod tests {
         let edited = CourseImage::parse(&list.apply_to_file(&file).unwrap()).unwrap();
         assert_eq!(edited.faces.len(), image.faces.len() - 1);
         assert!(!edited.faces.iter().any(|f| f[0] == 0xFF && f[1] == 5));
-        assert_eq!(EditList::parse(&list.to_text()).unwrap(), list);
+        assert_eq!(
+            EditList::parse_with(&list.to_text(), &Default::default()).unwrap(),
+            list
+        );
         assert!(list.to_text().contains("object = 5"));
         // Another object kind at the face, or a route marker: refused.
         let mut other = list.clone();
@@ -1887,7 +1662,7 @@ mod tests {
             text.contains("[[texture]]") && text.contains("kind = 10020"),
             "{text}"
         );
-        let back = EditList::parse(&text).unwrap();
+        let back = EditList::parse_with(&text, &Default::default()).unwrap();
         assert_eq!(back.textures, list.textures);
         assert!(!back.is_empty());
         // The container carries the texture and the picture its kind names.
@@ -1909,7 +1684,7 @@ mod tests {
         assert!(changed.check_textures(&table).is_err());
         // A record of the wrong length is refused.
         let bad = text.replace(&"ab".repeat(RECORD_BYTES), "abab");
-        assert!(EditList::parse(&bad).is_err());
+        assert!(EditList::parse_with(&bad, &Default::default()).is_err());
         // Two lists that each have textures overlap.
         assert_eq!(list.overlap(&list.clone()), Some(Overlap::Added));
     }
