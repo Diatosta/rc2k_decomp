@@ -784,9 +784,9 @@ impl MenuLists {
         }
     }
 
-    /// The cars the mods in the menus add to `list`, as places among them: the A8 ones to the A8
-    /// championship's, none to the lists that are not a choice of the player's car (the cars shown,
-    /// the cars won), all to the others.
+    /// The cars the mods in the menus add to `list`, as places among them: the A8 ones and those of
+    /// a category of their own to the A8 championship's, none to the lists that are not a choice of
+    /// the player's car (the cars shown, the cars won), all to the others.
     fn added_cars(list: CarList) -> Vec<usize> {
         match list {
             CarList::First
@@ -796,7 +796,7 @@ impl MenuLists {
             | CarList::Cheat
             | CarList::NetFirst
             | CarList::NetWithClio => (0..crate::mods::menu_new_car_count()).collect(),
-            CarList::A8 => crate::mods::menu_new_cars_of_class(rc2k_core::race::car_class::A8),
+            CarList::A8 => crate::mods::menu_new_cars_for_a8(),
             CarList::Shown | CarList::Picked => Vec::new(),
         }
     }

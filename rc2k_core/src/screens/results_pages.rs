@@ -59,6 +59,8 @@ pub enum Heading {
 
 /// Where the record heading's stage line stands: under the stage's name.
 const SECOND_LINE_Y: i32 = 0x91;
+/// The line under that one.
+const THIRD_LINE_Y: i32 = 0xAB;
 
 /// A row: an entry of the ranked times.
 #[derive(Clone, Copy, Debug)]
@@ -87,6 +89,9 @@ pub struct Row<T> {
 #[derive(Clone, Debug)]
 pub struct ResultsView<T> {
     pub heading: Heading,
+    /// The name of the category whose class page this is, under the heading (the game's bytes, no
+    /// NUL); none on the pages of the game's classes, which do not say theirs.
+    pub category: Option<Vec<u8>>,
     pub first: u32,
     pub first_row: u32,
     pub rows: Vec<Row<T>>,
@@ -176,6 +181,7 @@ impl<T> ResultsView<T> {
             .as_ref()
             .map(|head| fit(head, Font::Place, POINTS_HEAD_ROOM));
         Ok(ResultsView {
+            category: None,
             heading,
             first,
             first_row,
@@ -203,6 +209,13 @@ pub fn results_page<S: Screen<Font = Font, Work = Work>>(
                 s.line(Font::StageName, second, 0x2EB, SECOND_LINE_Y)?;
             }
         }
+    }
+    if let Some(category) = &view.category {
+        let y = match view.heading {
+            Heading::Titles { .. } => SECOND_LINE_Y,
+            Heading::Drawn | Heading::Own { .. } => THIRD_LINE_Y,
+        };
+        s.line(Font::StageName, category, 0x2EB, y)?;
     }
     let (first, first_row) = (view.first, view.first_row);
     s.string(Font::Place, 0x484, 0xC8, 0xDC)?;
@@ -533,6 +546,7 @@ mod tests {
             first: 1000,
             first_row: 3,
             rows: rows.to_vec(),
+            category: None,
             points_head: None,
         };
         results_page(&mut s, &view, false).unwrap();
@@ -667,6 +681,7 @@ mod tests {
         );
         // Without a head the page is the game's: gaps, no points.
         let view = ResultsView {
+            category: None,
             points_head: None,
             ..view
         };

@@ -38,7 +38,7 @@ pub fn enter_record_entry(
         nationality: p.get().nationality,
         name_id,
         car: p.get().car_number,
-        group: p.get().class,
+        group: crate::menu::categories::record_class(p.get().class, p.get().car_number)?,
         name: name_of(&data.slots, &p.get())?,
         entered: Some(p.get().entry_word),
         seal: Some(bests::Seal { cheats, sealed }),

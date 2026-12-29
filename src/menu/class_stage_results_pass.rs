@@ -32,7 +32,7 @@ pub(super) fn class_stage_results_pass(
 ) -> Result<(), Refused> {
     crate::menu::sort_standings_by_time::sort_standings_by_time(screens, slots, tables)?;
     let first = first_class(screens);
-    let classes = class_pages::classes(first, crate::menu::event_store::CLASSES)?;
+    let classes = class_pages::classes(first, crate::menu::categories::class_count())?;
     let all: Vec<(u32, u32)> = walked_entries_a(tables)?
         .iter()
         .map(|e| (e.head.group, e.head.player))

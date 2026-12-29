@@ -6,6 +6,7 @@ pub mod bests;
 pub mod blink;
 pub mod car_lists;
 pub mod cars;
+pub mod categories;
 pub mod championship;
 pub mod cheat_names;
 pub mod class_pages;

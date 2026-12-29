@@ -52,7 +52,7 @@ WIPER_LENGTH, WIPER_RISE = 0.47, 0.02
 
 MOD_TOML = """id = "rc2k_test_car"
 name = "Box Racer"
-version = "1.6.0"
+version = "1.7.0"
 author = "rc2k"
 description = "text:description"
 game = ">= 0.1"
@@ -185,8 +185,10 @@ picture of broken glass (its lower half: keep the UVs there), and the image here
 in Blender.
 
 THE COLLECTION'S CUSTOM PROPERTIES (Properties editor > Collection > Custom Properties):
-  rc2k_name               "Box Racer"  the name in the menus (up to 21 characters)
+  rc2k_name               "Box Racer"  the name in the menus (up to 32 characters)
   rc2k_base               3            the game's car whose sounds and pages it takes
+  rc2k_category           "BR7"        what it races in: a category of its own (up to 10 characters)
+  rc2k_rev_display        1000         the revs from one look of the rev display to the next
   rc2k_driver_eye         the driver's eye (x sideways, y up, z forward, metres)
   rc2k_interior_eye       the interior view's eye
   rc2k_icon, rc2k_icon_mask              the HUD icon's pictures (in assets.toml)
@@ -690,6 +692,8 @@ def main():
     objects["hull"].display_type = "WIRE"
     collection["rc2k_name"] = "Box Racer"
     collection["rc2k_base"] = 3
+    collection["rc2k_category"] = "BR7"
+    collection["rc2k_rev_display"] = 1000
     # The HUD icon and the car's own sounds and menu pictures: files made by make_car_icon.py and make_car_media.py,
     # named by the collection's properties for the exporter.
     run_script("make_car_media.py", folder)

@@ -11,7 +11,7 @@
 use crate::errors::{BadInput, Refused};
 use crate::owners::Owners;
 use rc2k_core::menu::car_lists::{self, CarList};
-use rc2k_core::race::opponents::{Rules, Which, any_candidates};
+use rc2k_core::race::opponents::{Candidate, Rules, Which, any_candidates};
 use rc2k_core::race::replay_v2::RaceRules;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -36,9 +36,9 @@ pub fn set_chosen(rules: Rules) {
 /// What the race being set up or played draws its opponents by.
 struct InForce {
     rules: Rules,
-    /// The cars "any" may draw, the first car's among them (`any_candidates` takes it out).
+    /// The cars the choice may draw, the first car's among them (`any_candidates` takes it out).
     listed: Vec<u32>,
-    /// What an arcade race's "any" draws from the listed cars by.
+    /// What an arcade race's choice draws from the listed cars by.
     seed: u32,
 }
 
@@ -54,8 +54,9 @@ static IN_FORCE: Mutex<InForce> = Mutex::new(InForce {
 /// The number of a level's first stage.
 const FIRST_STAGE: u32 = 1;
 
-/// The seed of the arcade level being played, kept from its first stage to its last so that
-/// its rivals stay the same cars. None before the program's first level with "any" in force.
+/// The seed of the arcade level being played, kept from its first stage to its last so that its
+/// rivals stay the same cars. None before the program's first level with a choice other than the
+/// original's in force.
 static LEVEL_SEED: Mutex<Option<u32>> = Mutex::new(None);
 
 /// The seed for the stage about to be raced: a new one at a level's first stage (each go at a
@@ -86,14 +87,49 @@ pub fn in_force() -> Rules {
     lock().rules
 }
 
-/// The cars "any" draws from for a first car `first`, the same on every machine that has the
-/// same cars: those listed for the race without the first car's own.
-pub fn any_cars(first: u32) -> Vec<u32> {
+/// The cars the race's choice draws from for a first car `first`, the same on every machine that
+/// has the same cars: those listed for the race without the first car's own.
+fn listed_beside(first: u32) -> Vec<u32> {
     any_candidates(lock().listed.iter().copied(), first)
 }
 
-/// The seed an arcade race's "any" draws by.
-pub fn any_seed() -> u32 {
+/// How many cars the race's choice draws from for a first car `first`.
+pub fn listed_count(first: u32) -> usize {
+    listed_beside(first).len()
+}
+
+fn candidate(car: u32) -> Result<Candidate, BadInput> {
+    Ok(Candidate {
+        car,
+        group: crate::game_data::cars_store::group_of_car(car)
+            .ok_or(BadInput("an opponent's car without a class"))?,
+        index: crate::race::active_cars::index_of(car)
+            .ok_or(BadInput("an opponent's car that is not in force"))?,
+    })
+}
+
+/// The `count` different cars the race's choice draws by `seed` for a first car `first`
+/// (`rc2k_core::race::opponents::kinds`); none by the original's choice.
+pub fn drawn(first: u32, seed: u32, count: u32) -> Result<Option<Vec<u32>>, BadInput> {
+    let which = in_force().which;
+    if which == Which::Original {
+        return Ok(None);
+    }
+    let listed: Vec<Candidate> = listed_beside(first)
+        .into_iter()
+        .map(candidate)
+        .collect::<Result<_, _>>()?;
+    Ok(rc2k_core::race::opponents::kinds(
+        which,
+        seed,
+        &candidate(first)?,
+        &listed,
+        count,
+    ))
+}
+
+/// The seed an arcade race's choice other than the original's draws by.
+pub fn seed() -> u32 {
     lock().seed
 }
 
@@ -135,34 +171,35 @@ fn listed_cars(o: Owners<'_>, list: CarList) -> Result<Vec<u32>, BadInput> {
     Ok(cars)
 }
 
-/// A race of this machine is about to be set up: the player's settings, and no ghost mode
-/// (but in a test that asks for it: only a network session's host sets it for players). "Any"
-/// draws from the cars the player may choose for the arcade: the game's, a cheat's car while
-/// its cheat is on, and the cars of the mods.
+/// A race of this machine is about to be set up: the player's settings, and no ghost mode (but in a
+/// test that asks for it: only a network session's host sets it for players). A choice other than
+/// the original's draws from the cars the player may choose for the arcade: the game's, a cheat's
+/// car while its cheat is on, and the cars of the mods.
 pub fn begin_local_race(o: Owners<'_>) -> Result<(), Refused> {
     let rules = chosen();
     let listed = match rules.which {
         Which::Original => Vec::new(),
-        Which::Any => listed_cars(
+        Which::Category | Which::Pace | Which::Any => listed_cars(
             o,
             crate::menu::cheat_car_list::cheat_car_list(o.data).unwrap_or(CarList::Second),
         )?,
     };
     put_in_force(o.race, rules, listed, crate::remote::local_ghost());
-    if rules.which == Which::Any {
+    if rules.which != Which::Original {
         let seed = level_seed(o);
         lock().seed = seed;
     }
     Ok(())
 }
 
-/// A network race is about to be set up: the host's settings `rules` and ghost mode `ghost`.
-/// "Any" draws from the game's own cars and the cars of the session's mods, which every
-/// machine of the session has; a cheat's car is one machine's alone and is not drawn.
+/// A network race is about to be set up: the host's settings `rules` and ghost mode `ghost`. A
+/// choice other than the original's draws from the game's own cars and the cars of the session's
+/// mods, which every machine of the session has; a cheat's car is one machine's alone and is not
+/// drawn.
 pub fn begin_network_race(o: Owners<'_>, rules: Rules, ghost: bool) -> Result<(), Refused> {
     let listed = match rules.which {
         Which::Original => Vec::new(),
-        Which::Any => listed_cars(o, CarList::Cheat)?,
+        Which::Category | Which::Pace | Which::Any => listed_cars(o, CarList::Cheat)?,
     };
     put_in_force(o.race, rules, listed, ghost);
     Ok(())

@@ -67,20 +67,14 @@ pub fn compare_split_times(
         }
     }
     if by_class && !course {
-        let class_of = |car: u32| {
-            crate::game_data::cars_store::description(
-                &o.data.cars.table,
-                crate::game_data::cars_store::car_handle(car as usize),
-            )
-            .ok()
-            .map(|d| d.class)
-        };
+        let class_of = crate::game_data::cars_store::group_of_car;
         let own = class_of(car.car_kind)
             .ok_or(BadInput("a racing car with no description of its class"))?;
-        rc2k_core::physics::splits::keep_class(&mut kept, own, |k| class_of(league.names[k]));
+        rc2k_core::physics::splits::keep_class(&mut kept, &own, |k| class_of(league.names[k]));
         crate::program_log::log(&format!(
-            "physics::compare_split_times: split {} at {time} against the class {own} drives {:?}",
+            "physics::compare_split_times: split {} at {time} against the class {} drives {:?}",
             car.splits_recorded + 1,
+            own.name().unwrap_or_default(),
             kept.iter().flatten().collect::<Vec<_>>()
         ));
     }

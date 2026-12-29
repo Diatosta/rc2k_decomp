@@ -57,6 +57,7 @@ pub(crate) mod car_picker;
 mod car_specification_loop;
 mod car_specs_display_loop;
 pub(crate) mod carousel_store;
+pub mod categories;
 pub(crate) mod champ_store;
 mod championship_end_review_loop;
 mod championship_finish;

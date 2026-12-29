@@ -240,6 +240,8 @@ ghost_off = "fantasma: não"
 ghost_on = "fantasma: sim"
 ghost_notice = "modo fantasma: os carros atravessam-se"
 bots_any_car = "bots: qualquer carro"
+bots_category = "bots: mesma categoria"
+bots_pace = "bots: ritmo parecido"
 
 # A página avançada: o que cada linha muda, e quando (no nome, ou "próximo início" ao lado do valor).
 [advanced]
@@ -262,6 +264,8 @@ opponent_kinds = "carros adversários diferentes"
 opponents = "adversários"
 opponents_original = "como no original"
 opponents_any = "qualquer carro"
+opponents_category = "mesma categoria"
+opponents_pace = "ritmo parecido"
 more = "mais"
 first = "primeira página"
 gpu = "GPU"

@@ -250,6 +250,8 @@ ghost_off = "ghost: off"
 ghost_on = "ghost: on"
 ghost_notice = "ghost mode: cars pass through each other"
 bots_any_car = "bots: any car"
+bots_category = "bots: same category"
+bots_pace = "bots: similar pace"
 
 # The advanced page: what the rows change, and when (in the name, or "next start" beside a value).
 [advanced]
@@ -272,6 +274,8 @@ opponent_kinds = "different opponent cars"
 opponents = "opponents"
 opponents_original = "as the original"
 opponents_any = "any car"
+opponents_category = "same category"
+opponents_pace = "similar pace"
 more = "more"
 first = "first page"
 gpu = "GPU"

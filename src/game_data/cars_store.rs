@@ -3,6 +3,7 @@
 
 use crate::errors::BadInput;
 use crate::memory::session::GameThread;
+use rc2k_core::race::car_class::Group;
 use rc2k_core::screens::car_pages::CarDescription;
 use std::cell::{Ref, RefCell, RefMut};
 
@@ -431,6 +432,7 @@ pub fn description(table: &CarTable, handle: u32) -> Result<CarDescription, BadI
         .ok_or(BadInput("a new car's description that is not there"))?;
     let mut description = held.descriptions[car.car.model];
     description.car = n as u32;
+    description.class = car.car.class(description.class);
     use rc2k_core::strings::own::ModCarText;
     let id = |text| crate::mods::car_text_id(n as u32, text);
     description.name = id(ModCarText::Name);
@@ -448,6 +450,24 @@ pub fn description(table: &CarTable, handle: u32) -> Result<CarDescription, BadI
 /// game's cars.
 pub fn class_of(number: usize) -> Option<u32> {
     DESCRIPTIONS.get(number).map(|words| words[2])
+}
+
+/// What car `number` of those in force races in: its class, or the category its file gives it; none
+/// for a number that is no car's.
+pub fn group_of_car(number: u32) -> Option<Group> {
+    let class = class_of(crate::race::active_cars::model_of(number) as usize)?;
+    Some(match crate::race::active_cars::active().added_car(number) {
+        Some(added) => added.car.group(class),
+        None => Group::Class(class),
+    })
+}
+
+/// The class of the game car `number` of those in force counts as wherever only those are known;
+/// none for a number that is no car's.
+pub fn game_class_of_car(number: u32) -> Option<u32> {
+    let class = class_of(crate::race::active_cars::model_of(number) as usize)?;
+    let added = crate::race::active_cars::active().added_car(number);
+    Some(added.map_or(class, |added| added.car.class(class)))
 }
 
 /// `description` set to `value`; only the game's own cars' descriptions are written.

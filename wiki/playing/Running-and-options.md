@@ -108,7 +108,7 @@ game itself runs in. Names are compared without regard to capitals, spaces or pu
   `--car "evo v"`, `--stage hamiltons`.
 - Cars go by name only. A number given to `--car` is taken as a part of a name (`106`),
   because a car's place in the list changes with what is unlocked.
-- A mod's car goes by its name with or without its class: `"Box Racer"` or `"Box Racer (A7)"`.
+- A mod's car goes by its name with or without its class or category: `"Box Racer"` or `"Box Racer (BR7)"`.
 - A car that is not unlocked yet can still be named: it is taken from the list of every car,
   as the game's "Unlock Cars" cheat shows it.
 
@@ -320,7 +320,7 @@ re-encoding the picture (AAC sound, Opus in a `.webm`) and the two parts are rem
 fails the video is kept without sound and the log says so. A render never changes the replay:
 the sound is only read from the mixer.
 
-![The stopped replay viewer's two rows of buttons under the time bar, with the two cars' view lines between the bar and the buttons](images/replay-viewer-controls.png)
+![The stopped replay viewer: the time bar, the two cars' view lines, two rows of buttons, and under them the render button (a camera) and the mods button](images/replay-viewer-controls.png)
 
 *The picture is of the game in Portuguese; the pages look the same in every language.*
 
@@ -330,8 +330,9 @@ button's name for a second under the render button (and the render button's, whe
 
 #### From the replay viewer
 
-Under the two rows of buttons the stopped viewer has a third row with one button, the snapshot button's camera
-picture.
+Under the two rows of buttons the stopped viewer has a third row with two buttons: the render button (the
+snapshot button's camera picture) and, after it, **mods**, which lists the mods the replay was made with
+([Testing a mod](Testing-a-mod#3-race-replay-saved-game)). What follows is the render button.
 
 - **Reaching it**: the down arrow from any lower-row button, and from an upper-row button whose way down is greyed
   (the play button too). Up or left goes back to the button it came from. The viewer's shortcut keys, such as S to
@@ -465,12 +466,14 @@ race drive. Both start as the original game has them, and a change counts from t
 | Row | Values | What it does |
 | --- | --- | --- |
 | different opponent cars | 3 (the original's), 4, 5 | How many different cars the arcade's opponents drive (the bots of a network race are all different). When fewer cars can be drawn, the race has as many as there are. |
-| opponents | as the original, any car | "As the original": the game's own cars near yours in its order of cars, drawn as the original draws them. "Any car": any car you could choose yourself for the arcade, the mods' cars and a cheat's car while its cheat is on. In the arcade each new go at a level draws other cars, and they stay your rivals for all the level's stages. |
+| opponents | as the original, same category, similar pace, any car | "As the original": the game's own cars near yours in its order of cars, drawn as the original draws them. "Same category": cars of your car's class (A8 to A5) or of its mod's category; when there are too few, those nearest to yours in speed fill up. "Similar pace": cars about as fast as yours, whatever their class. "Any car": any car you could choose yourself for the arcade, the mods' cars and a cheat's car while its cheat is on. In the arcade each new go at a level draws other cars, and they stay your rivals for all the level's stages. |
 
 - With 3 and "as the original" an arcade race has exactly the original's opponents.
+- "Same category" and "similar pace" draw from the same cars as "any car". Three of the cheats' cars are never drawn for
+  their pace, as their figures say nothing of how fast they go.
 - A network race takes the host's "opponents" row ([Network play](Network-play)).
 - A replay keeps what its race had, whatever the rows say when it is watched.
-- In `var/rc2k.toml`: `opponent_kinds` (3 to 5) and `opponents` (0 as the original, 3 any car) in `[display]`, left out while they are the original's.
+- In `var/rc2k.toml`: `opponent_kinds` (3 to 5) and `opponents` (0 as the original, 1 same category, 2 similar pace, 3 any car) in `[display]`, left out while they are the original's.
 
 The options menu's **Save code** page shows the player's saved games, car set-ups and best times as text and as QR codes, copies it,
 and takes one in from the clipboard or a camera: [Save code](Save-code).

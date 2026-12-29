@@ -14,9 +14,9 @@ A mod with a night texture behind a switch, a slider no file goes with, and a ch
 ```
 mods/wales-night/
   mod.toml
-  files/a/TX0001.PCX                       the mod's own texture
-  variants/moon/files/a/TX0001.PCX         used instead while "moon" is on
-  variants/cloud/files/a/TX0002.PCX        used while "sky" is "cloud"
+  files/a/TX0005.PCX                       the mod's own texture
+  variants/moon/files/a/TX0005.PCX         used instead while "moon" is on
+  variants/cloud/files/a/TX0006.PCX        used while "sky" is "cloud"
 ```
 
 <!-- example: manifest -->
@@ -84,8 +84,8 @@ A table names a folder of the mod whose files stand in while a setting has a val
 | `value` | yes | A value of that setting, written as its kind is: `true` / `false` with no quotes, a number of the slider, a choice's id in quotes. |
 | `folder` | yes | A folder of the mod: lower case, `/` between the parts. Not the same as, and not inside, the folder of another table. |
 
-- The folder holds files laid out **as the mod's own tree**: `variants/moon/files/a/TX0001.PCX` stands for
-  `files/a/TX0001.PCX`.
+- The folder holds files laid out **as the mod's own tree**: `variants/moon/files/a/TX0005.PCX` stands for
+  `files/a/TX0005.PCX`.
 - A file of it may stand for a file under `files/` or `srclvls/`, or for a picture of one of the mod's
   stages (`variants/blue/stages/flat/tx0902.pcx`). A file that stands for anything else refuses the mod.
 - While the value holds, the variant's file is used before the mod's own file of that path and before the
@@ -121,8 +121,8 @@ for each setting that was changed. This is `var/mods/wales-night/settings.toml`:
 format = 1
 
 [values]
-moon = true
 grip = 6
+moon = true
 sky = "cloud"
 ```
 

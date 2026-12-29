@@ -45,6 +45,7 @@ use rc2k_core::mods::switch::{Reloads, changed_areas, room_for_cars, room_for_ra
 use rc2k_core::mods::var_files::ModFile;
 use rc2k_core::programs::edits::StageEdits;
 use rc2k_core::programs::key::Digest;
+use rc2k_core::race::car_class::{self, Group};
 use rc2k_core::stage_edit::edits::EditList;
 use rc2k_core::stage_edit::merge::{ModLists, merge_with};
 use rc2k_core::strings::letters;
@@ -2270,9 +2271,9 @@ pub fn menu_new_car_count() -> usize {
     })
 }
 
-/// The cars the mods in force in the menus add that are of the class `class` (their model's), as
-/// their places among all those (`menu_new_car`).
-pub fn menu_new_cars_of_class(class: u32) -> Vec<usize> {
+/// The cars the mods in force in the menus add that the A8 championship takes, as their places among
+/// all those (`menu_new_car`): the A8 ones, and those of a category of their own.
+pub fn menu_new_cars_for_a8() -> Vec<usize> {
     let guard = state();
     let Some(s) = guard.as_ref() else {
         return Vec::new();
@@ -2282,7 +2283,12 @@ pub fn menu_new_cars_of_class(class: u32) -> Vec<usize> {
         .filter_map(|id| accepted_of(&s.folders, id))
         .flat_map(|m| &m.new_cars)
         .enumerate()
-        .filter(|(_, car)| crate::game_data::cars_store::class_of(car.model) == Some(class))
+        .filter(|(_, car)| {
+            let group = crate::game_data::cars_store::class_of(car.model).map(|c| car.group(c));
+            group.is_some_and(|group| {
+                group == Group::Class(car_class::A8) || group.category().is_some()
+            })
+        })
         .map(|(place, _)| place)
         .collect()
 }
@@ -2292,6 +2298,42 @@ pub fn menu_new_cars_of_class(class: u32) -> Vec<usize> {
 pub fn menu_new_car(place: usize) -> Option<rc2k_core::race::car_def::ModCar> {
     let cars = state().as_mut()?.menu_cars();
     cars.get(place).cloned()
+}
+
+/// The car of each player as a switch of the mods keeps it: the id of one a mod adds (its number is
+/// another's when the mods before it are others), none for a car of the game.
+pub struct PlayerCars(Vec<Option<ContentId>>);
+
+/// The players' cars among those in force now.
+pub fn player_cars(o: Owners<'static>) -> PlayerCars {
+    let active = crate::race::active_cars::active();
+    let id_of = |number: u32| {
+        let place = (number as usize).checked_sub(rc2k_core::race::car_def::CARS)?;
+        Some(active.added.get(place)?.id.clone())
+    };
+    PlayerCars(
+        o.data
+            .slots
+            .records
+            .iter()
+            .map(|record| id_of(record.get().car_number))
+            .collect(),
+    )
+}
+
+/// The players' cars, `kept` before the mods in force were switched, by the numbers they have now;
+/// a car that is gone is the game's first, with its class.
+pub fn give_cars_back(o: Owners<'static>, kept: &PlayerCars) -> Result<(), Refused> {
+    for (record, id) in o.data.slots.records.iter().zip(&kept.0) {
+        let Some(id) = id else { continue };
+        let number = crate::race::active_cars::active()
+            .number_of(id)
+            .unwrap_or_default();
+        let entry = crate::game_data::cars_store::car_entry(&o.data.cars.table, number)?;
+        let car = crate::game_data::cars_store::description(&o.data.cars.table, entry)?;
+        record.update(|p| p.take_car(car.car, car.class));
+    }
+    reset_stale_cars(o)
 }
 
 /// A player whose car is one a mod added that is not in force (the mod is switched off or gone,
@@ -2387,7 +2429,6 @@ fn level_name() -> Vec<u8> {
 /// Windows-1252; a name is ASCII, as `Rally::parse` and `NewCar::parse` demand); nothing for an id
 /// no mod gives.
 pub fn text(id: u32) -> Vec<u8> {
-    use rc2k_core::race::car_class::with_mark;
     use rc2k_core::strings::own::{
         MOD_FIRST, ModCarText, PROGRAM_SCREEN_FIRST, PROGRAM_SCREEN_LAST, mod_car_text_of,
     };
@@ -2399,10 +2440,12 @@ pub fn text(id: u32) -> Vec<u8> {
         let car = menu_new_car(place);
         let ansi = |text: Option<String>| text.map_or_else(Vec::new, |t| letters::bytes_of(&t));
         return match text {
-            // The class after the name, as the game's cars have it in theirs.
+            // The class or the category after the name, as the game's cars have it in theirs.
             ModCarText::Name => car.map_or_else(Vec::new, |c| {
                 crate::game_data::cars_store::class_of(c.car.model)
-                    .map_or(c.car.name.clone(), |class| with_mark(&c.car.name, class))
+                    .map_or(c.car.name.clone(), |class| {
+                        c.car.group(class).mark(&c.car.name)
+                    })
                     .into_bytes()
             }),
             // Each line ends its row, as the text of the game's lines do when they are put together.
@@ -3041,6 +3084,7 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
     {
         crate::saves::mod_records::save(o)?;
     }
+    let cars = menus.map(|o| (o, player_cars(o)));
     let specs = {
         let mut guard = state();
         let Some(s) = guard.as_mut() else {
@@ -3079,7 +3123,8 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
     };
     // The programs of the mods now in force: those of a mod that is gone are dropped with it.
     crate::programs::session::reload(specs);
-    if let Some(o) = menus {
+    if let Some((o, cars)) = cars {
+        give_cars_back(o, &cars)?;
         reload::run(o, reloads, records_differ)?;
     }
     Ok(())

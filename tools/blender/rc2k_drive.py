@@ -64,11 +64,11 @@ FORM = (
     )),
 )
 
-NAME, BASE = "rc2k_name", "rc2k_base"
+NAME, BASE, CATEGORY = "rc2k_name", "rc2k_base", "rc2k_category"
 REV_DISPLAY = "rc2k_rev_display"
 # The revs from one look of the rev display to the next that the game takes.
 REV_STEPS = (250, 5000)
-USUAL_BASE, MOST_NAME = 3, 32
+USUAL_BASE, MOST_NAME, MOST_CATEGORY = 3, 32, 10
 CLASS_MARK = re.compile(r" *\([Aa][5-8]\)$")
 
 
@@ -97,9 +97,32 @@ def class_of(base):
     return "A%d" % (8 - cars_in("rc2k_car_pages.toml")[base]["class"])
 
 
-def plain_name(name):
-    """A name without the class at its end: the menus write that themselves."""
-    return CLASS_MARK.sub("", name.strip())
+def category_of(props):
+    """The category the car's file names, "" when it races in its base car's class."""
+    return str(props.get(CATEGORY, "")).strip()
+
+
+def shown_class(props):
+    """What the menus write after the car's name."""
+    category = category_of(props)
+    return category.upper() if re.fullmatch("[Aa][5-8]", category) else category or class_of(base_of(props))
+
+
+def plain_name(name, category=""):
+    """A name without the class or the `category` at its end: the menus write that themselves."""
+    name = name.strip()
+    mark = " (%s)" % category
+    if category and name.lower().endswith(mark.lower()):
+        return name[:-len(mark)].rstrip()
+    return CLASS_MARK.sub("", name)
+
+
+def category_problem(category):
+    """What the game refuses of a car's category, or None."""
+    if len(category) > MOST_CATEGORY:
+        return "%d characters, at most %d" % (len(category), MOST_CATEGORY)
+    right = all(" " <= c <= "~" and c not in "()" for c in category)
+    return None if right else "plain letters, digits and signs only: no accents, no brackets"
 
 
 def name_problem(name):
@@ -155,7 +178,7 @@ def register():
     import bpy
 
     def put_name(collection, name):
-        name = plain_name(name)
+        name = plain_name(name, category_of(collection))
         if name:
             collection[NAME] = name
         else:  # No name of its own: the exporter gives the file's. The base car then marks the collection as the car's.
@@ -164,6 +187,12 @@ def register():
 
     def put_base_car(collection, number):
         collection[BASE] = number
+
+    def put_category(collection, category):
+        if category.strip():
+            collection[CATEGORY] = category.strip()
+        else:
+            collection.pop(CATEGORY, None)
 
     def put_rev_display(collection, step):
         if step:
@@ -184,6 +213,10 @@ def register():
         get=base_of, set=put_base_car,
         description="The game's car this one is made from: it gives the class, and whatever this car has none of its own of, "
                     "as its sounds, its pages' pictures and how it drives")
+    bpy.types.Collection.rc2k_car_category = bpy.props.StringProperty(
+        name="Category", get=category_of, set=put_category,
+        description="What the car races in: A8, A7, A6 or A5, or a category of your own (\"N2000\"), up to %d characters. Cars "
+                    "with the same one race together, whichever mods they are of. Left empty, it is the base car's class" % MOST_CATEGORY)
 
     def access(name, place):
         return (lambda collection: value(collection, name, place),
@@ -207,6 +240,7 @@ def unregister():
     import bpy
     del bpy.types.Collection.rc2k_car_name
     del bpy.types.Collection.rc2k_car_base
+    del bpy.types.Collection.rc2k_car_category
     del bpy.types.Collection.rc2k_car_rev_display
     delattr(bpy.types.Collection, property_of(DRIVE, None))
     for _, fields in FORM:
@@ -221,6 +255,10 @@ def self_test():
     assert plain_name(" Box Racer (a7) ") == "Box Racer" and plain_name("Box (II)") == "Box (II)"
     assert name_problem("n" * MOST_NAME) is None and name_problem("n" * MOST_NAME + "n")
     assert name_problem("Box Racer") is None and name_problem("Caf\u00e9")
+    assert plain_name("Box Racer (n2000)", "N2000") == "Box Racer" and plain_name("Box (N2000)", "") == "Box (N2000)"
+    assert category_problem("Super 1600") is None and category_problem("Super 16000")
+    assert category_problem("N(4)") and category_problem("Caf\u00e9")
+    assert [shown_class({"rc2k_base": 3, CATEGORY: c}) for c in ("", "a5", " N2000 ")] == ["A7", "A5", "N2000"]
     assert len(cars()) == 34 and all(names <= set(car) for car in cars())
     for _, fields in FORM:
         for name, place, _, least, most, low, high, _ in fields:

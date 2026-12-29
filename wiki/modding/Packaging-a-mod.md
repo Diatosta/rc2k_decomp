@@ -27,7 +27,7 @@ mod's id: `wales-night.zip` for `id = "wales-night"`.
 ```
 wales-night.zip
   mod.toml
-  files/a/TX0001.PCX
+  files/a/TX0005.PCX
   rallies/night.toml
 ```
 

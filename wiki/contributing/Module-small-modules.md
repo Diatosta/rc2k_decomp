@@ -131,6 +131,8 @@ reads it.
 | `src/first_run.rs` | The first run: when the program's folder holds no game data, a page asks for the folder or zip it is in (or `--game-data` names it), then goes on in it as an installed game, the installer's source, or an unpacked zip. |
 | `src/single_copy.rs` | One copy of the program per game folder (a lock on `rc2k.lock`), unless `--allow-another`. |
 | `src/error_dialog.rs`, `src/error_dialog/` | The error dialog: a panel with the message and the ways on, in the game's fonts, where the program would otherwise end with only a log line. |
+| `src/notices.rs` | The notices service: what the game tells the player of a trouble it has recovered from. Any layer posts a notice; it is logged at once and shown by the error dialog, at once on the game's thread or at the next menu frame. |
+| `src/measure.rs` | A stage measured with the game's computer driver (`--measure-stage`): the game's own race with nothing drawn or heard, on a clock of one tick a frame, so the times are the same every run. |
 | `src/video.rs`, `src/video/` | A replay rendered to a video (`--render-replay`), on a clock of its own, and the encoder. |
 | `src/remote/` | The test driver's door, always compiled (`mod.rs`): with the `remote` feature `driver.rs` lets `tools/remote.py` drive the game (keys, pad, screenshots, held races) for automated runs; without it `off.rs` holds constants and no-ops with the same signatures. |
 | `src/test_support/` | Only in tests: owners for a test thread, snapshots of the game's state, recorded vectors to compare against (the parts that need no owner, the frozen results and the vectors' files, are in `rc2k_base/src/test_support/`). |

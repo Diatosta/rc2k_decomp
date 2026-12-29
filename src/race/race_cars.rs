@@ -836,31 +836,30 @@ pub fn opponent_kinds(shared: &RaceShared, first: u32) -> Result<Vec<u32>, BadIn
 /// until one is usable, within 5 places of the first's and not taken: the second, third and fourth
 /// cars' (`RaceVars.race_car_kinds[1]`, `60`, `64`), each logged with its place; with more
 /// different opponents in force (`race::opponents`), the cars after them the same way. With
-/// "any" in force the cars are drawn from the level's own seed (`race::opponents::any_seed`)
-/// among the cars listed for the race (`rc2k_core::race::opponents::any_kinds`), and no random
-/// number is taken. Returns how many cars were drawn: as many as are in force while there are
+/// another choice than the original's in force the cars are drawn from the level's own seed
+/// (`race::opponents::seed`) among the cars listed for the race (`race::opponents::drawn`), and no
+/// random number is taken. Returns how many cars were drawn: as many as are in force while there are
 /// that many to draw. Refuses, before anything, a first kind with fewer than three cars to draw.
 fn choose_arcade_opponents(shared: &RaceShared) -> Result<u32, Refused> {
     use crate::race::race_shell::{index_of_kind, kind_unusable};
-    use rc2k_core::race::opponents::{Which, any_kinds, kinds_drawn};
+    use rc2k_core::race::opponents::{Which, kinds_drawn};
     let first: u32 = shared.vars().race_car_kinds[0];
     let rules = crate::race::opponents::in_force();
-    let any = match rules.which {
-        Which::Original => None,
-        Which::Any => Some(crate::race::opponents::any_cars(first)),
-    };
-    let candidates = match &any {
-        Some(cars) => cars.len(),
-        None => opponent_kinds(shared, first)?.len(),
+    let original = rules.which == Which::Original;
+    let candidates = if original {
+        opponent_kinds(shared, first)?.len()
+    } else {
+        crate::race::opponents::listed_count(first)
     };
     let Some(count) = kinds_drawn(rules.kinds, candidates) else {
         return Err(BadInput("fewer than three opponents can be drawn").into());
     };
     let first_place = index_of_kind(shared, first)?;
     text(SEED_WORD, false);
-    let seed = match any {
-        Some(_) => crate::race::opponents::any_seed(),
-        None => shared.tables().noise_seed,
+    let seed = if original {
+        shared.tables().noise_seed
+    } else {
+        crate::race::opponents::seed()
     };
     number(seed, true);
     text(OPPONENT_WORDS[0], false);
@@ -874,8 +873,10 @@ fn choose_arcade_opponents(shared: &RaceShared) -> Result<u32, Refused> {
         text(OPPONENT_WORDS[2 * n + 3], false);
         number(place, true);
     };
-    if let Some(cars) = any {
-        let drawn = any_kinds(seed, &cars, count);
+    if let Some(drawn) = crate::race::opponents::drawn(first, seed, count)? {
+        if drawn.len() != count as usize {
+            return Err(BadInput("fewer cars drawn for the opponents than the race has").into());
+        }
         for (n, kind) in drawn.into_iter().enumerate() {
             shared.vars_mut().race_car_kinds[n + 1] = kind;
             log(n, kind, index_of_kind(shared, kind)?);

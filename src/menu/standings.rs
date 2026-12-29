@@ -364,7 +364,7 @@ pub fn enter_best(
         score: score(&p.get()),
         nation: p.get().nationality,
         car: p.get().car_number,
-        group: p.get().class,
+        group: crate::menu::categories::record_class(p.get().class, p.get().car_number)?,
         name_id,
         name: name_of(slots, &p.get())?,
     };

@@ -3,7 +3,7 @@
 *Category: Module reference*
 
 The game's source is the folder `src/`, one folder per area of the game. This page lists them
-all, with one line each and a link to a short page per module. Four smaller crates sit beside it:
+all, with one line each and a link to a short page per module. Smaller crates sit beside it (all are in the table at the end of this page), four of them the game's own base:
 `rc2k_core/` (the game's rules without state or platform), `rc2k_base/` (the foundation: typed cells,
 exact arithmetic, texts, errors, the log), `rc2k_platform/` (everything between the game and the
 system) and `rc2k_derive/` (derive macros). The game uses `rc2k_base`'s modules as `crate::memory`,
@@ -66,7 +66,7 @@ For how the modules work together, start at [How the game runs](How-the-game-run
 | [`system`](Module-system) | The main loop, the command line, clocks, facts about the machine. |
 | [`memory`](Module-memory) | The typed cells and containers the game's data lives in (the crate `rc2k_base`). |
 | [`mods`, `programs`](Module-mods) | Mods and their sandboxed programs: the folders, and the code behind each modding page. |
-| [Small modules](Module-small-modules) | `errors` and `math` (in `rc2k_base`), `fatal`, `logfile`, `records`, `settings`, `threading`, `language`, `save_code`, `game_data`, `owners.rs`, `standalone.rs`, `platform_link.rs`, `remote/`, `first_run.rs`, `single_copy.rs`, `error_dialog`, `video`, `lib.rs`, `bin/`, `test_support`. |
+| [Small modules](Module-small-modules) | `errors` and `math` (in `rc2k_base`), `fatal`, `logfile`, `records`, `settings`, `threading`, `language`, `save_code`, `game_data`, `owners.rs`, `standalone.rs`, `platform_link.rs`, `remote/`, `first_run.rs`, `single_copy.rs`, `error_dialog`, `notices.rs`, `measure.rs`, `video`, `lib.rs`, `bin/`, `test_support`. |
 
 ## The other crates
 

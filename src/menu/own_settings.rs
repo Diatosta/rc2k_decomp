@@ -41,7 +41,7 @@ pub fn around_championship(
     data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let kept = keep(data);
-    let result = championship();
+    let result = crate::menu::categories::around_championship(championship, data);
     put_back(&kept, data);
     result
 }

@@ -25,6 +25,7 @@
 //! file. Every figure is held to a range the game's own code can use; the reason names the file,
 //! the field and the range.
 
+use super::car_class::Group;
 use super::car_data::{KIND_ROWS, SPEC_ROWS};
 use super::car_media::{CarMedia, RawPictures, RawSounds, Slot};
 use super::car_model::{ModelSpec, OwnModel, RawModel};
@@ -519,7 +520,8 @@ const ID_LENGTH: usize = 32;
 /// ```toml
 /// # cars/my_rally_car.toml
 /// [car]
-/// name = "My Rally Car"   # up to 21 printable ASCII characters
+/// name = "My Rally Car"   # up to 32 printable ASCII characters
+/// category = "N2000"      # the class or category it races in; left out: the class of car 7
 /// model = 7               # the original car whose model, pictures, lights and sounds it uses
 ///
 /// [spec]                  # the spec of car 7 with these figures written over
@@ -536,6 +538,8 @@ pub struct NewCar {
     pub name: String,
     /// The original car (0 ..= 33) it is made from.
     pub model: usize,
+    /// The class or the category the car says it races in (`category`); none: its model's class.
+    pub category: Option<Group>,
     /// The lines of the car's description on its spec page (`DESCRIPTION_LINES` at most); none:
     /// the model's own.
     pub description: Vec<String>,
@@ -577,6 +581,7 @@ struct RawNew {
 struct RawCar {
     name: String,
     model: i64,
+    category: Option<String>,
     #[serde(default)]
     description: Vec<String>,
     icon: Option<String>,
@@ -659,6 +664,20 @@ impl NewCar {
         self.media.aliases(&self.media_home(mod_id))
     }
 
+    /// What the car races in, its model being of the class `model_class`.
+    pub fn group(&self, model_class: u32) -> Group {
+        self.category.clone().unwrap_or(Group::Class(model_class))
+    }
+
+    /// The class of the game the car counts as wherever only those are known: the one it says,
+    /// else its model's (`model_class`).
+    pub fn class(&self, model_class: u32) -> u32 {
+        match self.category {
+            Some(Group::Class(class)) => class,
+            _ => model_class,
+        }
+    }
+
     fn media_home(&self, mod_id: &ModId) -> String {
         format!("{mod_id}/{}", self.id)
     }
@@ -721,6 +740,12 @@ impl NewCar {
                 )));
             }
         };
+        let category = raw
+            .car
+            .category
+            .map(|name| Group::parse(&name))
+            .transpose()
+            .map_err(|why| fail(format!("car.category: {why}")))?;
         let description = raw.car.description;
         if description.len() > DESCRIPTION_LINES
             || !description.iter().all(|l| fits_page(l, DESCRIPTION_WIDTH))
@@ -739,6 +764,7 @@ impl NewCar {
             id: stem.to_owned(),
             name,
             model,
+            category,
             description,
             own,
             icon,

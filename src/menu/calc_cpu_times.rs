@@ -9,7 +9,7 @@
 //!
 //! The random numbers are `Randoms::random_below`'s. Fatal error 0x80701010 for a hundredfold of 0
 //! or a half time of 0 (before anything); refuses a record past the table, a class count of 0
-//! or past 4, a class's driver count of 0, and a drivers table without its end.
+//! or past the event's classes, a class's driver count of 0, and a drivers table without its end.
 use crate::errors::{BadInput, FatalError, Refused};
 use crate::game_data::drivers_store::{Driver, IN_EVENT};
 use crate::game_data::owner::Cars;
@@ -18,26 +18,21 @@ use crate::menu::standings::*;
 use crate::race::owner::Race;
 use crate::records::stages_store::RecordRef;
 use crate::system::owner::System;
-use rc2k_core::saves::defaults::CLASS_DRIVER_COUNTS;
 
 use crate::menu::scale_stage_times::{held_section, scaled};
 
 const TEXTS: [&std::ffi::CStr; 2] = [c"CALCCPUTIMES:STARTED", c"CALCCPUTIMES:FINISHED"];
 
-/// The class time `c`, the class's entry of `class_times`.
+/// The time of class `c`: its entry of `class_times`, or a borrowed group's worked out from them.
 fn class_time_at(screens: &Screens, c: u32) -> Result<u32, BadInput> {
-    match screens.state.read().menus.class_times.get(c as usize) {
-        Some(time) => Ok(*time),
-        None => Err(BadInput("a class past the four (class_times)")),
-    }
+    crate::menu::categories::class_time(c, screens.state.read().menus.class_times)
+        .ok_or(BadInput("a class past the event's (class_times)"))
 }
 
 /// The drivers of class `c`, the same way.
 fn class_count_at(c: u32) -> Result<u32, BadInput> {
-    match CLASS_DRIVER_COUNTS.get(c as usize) {
-        Some(&count) => Ok(count),
-        None => Err(BadInput("a class past the four (class counts)")),
-    }
+    crate::menu::categories::driver_count(c)
+        .ok_or(BadInput("a class past the event's (class counts)"))
 }
 
 const DIVIDE_BY_ZERO: FatalError = FatalError {
@@ -78,7 +73,7 @@ pub fn check(
     race: &Race,
     rec: RecordRef,
 ) -> Result<(u32, usize, u32), Refused> {
-    let classes = crate::menu::event_store::CLASSES;
+    let classes = crate::menu::categories::class_count();
     let count = walked(cars)?;
     let times = rec.record(&system.records().stage_tables())?.class_times();
     let (times, _) = scaled(race, times, held_section(screens));
@@ -88,10 +83,8 @@ pub fn check(
         return Err(DIVIDE_BY_ZERO.into());
     }
     let class_time = |c: u32| -> Result<u32, BadInput> {
-        match times.get(c as usize) {
-            Some(&time) => Ok(time),
-            None => Err(BadInput("a class past the four (class_times)")),
-        }
+        crate::menu::categories::class_time(c, times)
+            .ok_or(BadInput("a class past the event's (class_times)"))
     };
     for c in 0..classes {
         if !any_in_class(&cars.drivers.read().drivers[..count], c) {

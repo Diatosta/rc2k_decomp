@@ -483,6 +483,10 @@ pub const CLASS_CARS: [&[usize]; CLASSES] = [
     &[13, 21],
 ];
 
+/// The game's cars that are slower than their figures say, by a good deal: their models hold them
+/// back (the Skip, the Turbotater, the Lambaaghini), which the index does not see.
+pub const MISJUDGED_CARS: [u32; 3] = [26, 27, 29];
+
 /// The index that stands for each class: the mean of its cars' (`CLASS_CARS`).
 pub const CLASS_INDEX: [u32; CLASSES] = [20043, 18966, 18839, 18798];
 

@@ -16,7 +16,7 @@ use crate::menu::standings::*;
 /// down (`player_to_standing_b`).
 fn players_by_group(
     menus: &Menus,
-    firsts: [usize; 4],
+    firsts: &[usize],
     tables: &crate::saves::best_times::BestTables,
     data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
@@ -67,7 +67,7 @@ pub fn standings_b_from_all(
     use rc2k_core::menu::standings::B_GROUP_FIRSTS;
     players_by_group(
         menus,
-        crate::programs::rally::player_places(B_GROUP_FIRSTS),
+        &crate::programs::rally::player_places(B_GROUP_FIRSTS),
         tables,
         data,
     )?;
