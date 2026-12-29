@@ -266,8 +266,12 @@ A key other than `name`, `start`, `start_km`, `look`, `sky`, `blend`, `blend_km`
 
 Some things are only known when the race loads, since they need the course's length: a last section that begins at or
 after the finish (`the last section starts at checkpoint 300, not before the finish (300)`), a `start_km` past the end of
-the route, and places in kilometres and in checkpoints that do not follow one another. The race then shows
-"The stage's sections cannot be used (see rc2k.log for the reason)." and the reason is in `rc2k.log`.
+the route, and places in kilometres and in checkpoints that do not follow one another. What happens to a file that is not right when a race loads depends on the race:
+
+- A **single rally or free play** tells you what is wrong and then runs with the stage's own look. Put the file right and
+  save it, and the race takes it up at once.
+- A **replay** plays with the stage's own look; the reason is in `rc2k.log`.
+- Any **other race** ends with "The stage's sections cannot be used (see rc2k.log for the reason)."
 
 A complete stage with a sections file and a look is the example on [Stages of a mod](Mod-stages#sections).
 

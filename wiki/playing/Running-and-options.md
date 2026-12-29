@@ -453,11 +453,11 @@ race drive. Both start as the original game has them, and a change counts from t
 
 | Row | Values | What it does |
 | --- | --- | --- |
-| different opponent cars | 3 (the original's), 4, 5 | How many different cars the opponents drive. When fewer cars can be drawn, the race has as many as there are. |
+| different opponent cars | 3 (the original's), 4, 5 | How many different cars the arcade's opponents drive (the bots of a network race are all different). When fewer cars can be drawn, the race has as many as there are. |
 | opponents | as the original, any car | "As the original": the game's own cars near yours in its order of cars, drawn as the original draws them. "Any car": any car you could choose yourself for the arcade, the mods' cars and a cheat's car while its cheat is on. In the arcade each new go at a level draws other cars, and they stay your rivals for all the level's stages. |
 
 - With 3 and "as the original" an arcade race has exactly the original's opponents.
-- A network race takes the host's two rows ([Network play](Network-play)).
+- A network race takes the host's "opponents" row ([Network play](Network-play)).
 - A replay keeps what its race had, whatever the rows say when it is watched.
 - In `var/rc2k.toml`: `opponent_kinds` (3 to 5) and `opponents` (0 as the original, 3 any car) in `[display]`, left out while they are the original's.
 

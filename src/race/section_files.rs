@@ -369,17 +369,41 @@ pub(super) fn take(race: &Race, files: Files, own: &[u8]) -> Result<Sections, St
     let (def, table) = files.table(race, own);
     let mut kept = state();
     kept.seen = files.seen(def.as_ref(), &before);
-    kept.watch = Watch::Watched { again: 0 };
+    kept.watch = match &table {
+        Ok(_) => Watch::Watched { again: 0 },
+        Err(why) => Watch::Wrong(why.clone()),
+    };
     kept.files = Some(files);
     table
+}
+
+/// Whether the race goes on without its sections, whose files are not right as it loads (`why`):
+/// a test drive, whose player is told, and which takes the files up once they are saved right; and
+/// any replay, as a look never moves a car.
+pub(super) fn does_without(race: &Race, networked: bool, why: &str) -> bool {
+    if plays_a_replay(race) {
+        crate::program_log::log(&format!(
+            "race::sections: the replay plays with the stage's own look: {why}"
+        ));
+        return true;
+    }
+    let test_drive = kept_because(race, networked).is_none();
+    if test_drive {
+        super::dialogs::notice(rc2k_core::strings::own::id::SECTIONS_LEFT_OUT, why);
+    }
+    test_drive
+}
+
+fn plays_a_replay(race: &Race) -> bool {
+    use rc2k_core::drive::replay_frames::{PLAYING, plays_inputs};
+    let mode = race.course.replay_mode();
+    plays_inputs(mode) || mode == PLAYING
 }
 
 /// Why the files of the race that runs are not read again; none in a test drive.
 fn kept_because(race: &Race, networked: bool) -> Option<&'static str> {
     let mode = race.shared.vars().run_kind;
-    if rc2k_core::drive::replay_frames::plays_inputs(race.course.replay_mode())
-        || race.course.replay_mode() == rc2k_core::drive::replay_frames::PLAYING
-    {
+    if plays_a_replay(race) {
         Some("a replay plays")
     } else if networked {
         Some("the race is online")

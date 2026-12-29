@@ -275,8 +275,8 @@ const STAGE_AT: (i32, i32) = (0xA8, 0x6F);
 /// Where the bots' label is drawn (centred): on the same line, between the stage's name and the headings.
 const BOTS_AT: (i32, i32) = (0x178, 0x6F);
 
-/// Where the ghost mode's label is drawn: over the bots' label, left of the mods' label.
-const GHOST_AT: (i32, i32) = (0x110, 0x57);
+/// Where the line about the race's rules starts: over the stage's name, left of the mods' label.
+const RULES_AT: (i32, i32) = (0x18, 0x57);
 
 /// The stage the host has chosen, by its name, over the table (nothing while no host is listed
 /// or the stage is none of the loaded pack's).
@@ -356,9 +356,10 @@ fn draw_mods_label(
     Ok(())
 }
 
-/// The computer drivers the race will have ("bots: 3", "bots: off") and, on the line above
-/// when the host has it on, ghost mode ("ghost: on"), for every player to read: the players'
-/// table lists the players only, and the host's buttons are the host's alone.
+/// The computer drivers the race will have ("bots: 3", "bots: off") and, on the line above, what
+/// the host has set otherwise than the original ("ghost: on, bots: any car"), for every player to
+/// read: the players' table lists the players only, and the host's buttons and advanced page are
+/// the host's alone.
 fn draw_bots_label(
     o: crate::owners::Owners<'static>,
     canvas: &mut GameCanvas,
@@ -368,11 +369,27 @@ fn draw_bots_label(
     push_id(o, &mut text, rc2k_core::strings::own::id::BOTS + count)?;
     let text = store_text(o.strings, text)?;
     crate::text::draw_text::draw_text_at(HEADING_FONT, &text, BOTS_AT.0, BOTS_AT.1, canvas)?;
-    if crate::net::bots::host_ghost(o.net) {
-        let mut text = Vec::new();
-        push_id(o, &mut text, rc2k_core::strings::own::id::GHOST + 1)?;
-        let text = store_text(o.strings, text)?;
-        crate::text::draw_text::draw_text_at(HEADING_FONT, &text, GHOST_AT.0, GHOST_AT.1, canvas)?;
+    let any_car = count != 0
+        && crate::net::bots::host_opponents(o.net).which == rc2k_core::race::opponents::Which::Any;
+    let mut rules = Vec::new();
+    for (said, id) in [
+        (
+            crate::net::bots::host_ghost(o.net),
+            rc2k_core::strings::own::id::GHOST + 1,
+        ),
+        (any_car, rc2k_core::strings::own::id::BOTS_ANY_CAR),
+    ] {
+        if !said {
+            continue;
+        }
+        if !rules.is_empty() {
+            rules.extend_from_slice(b", ");
+        }
+        push_id(o, &mut rules, id)?;
+    }
+    if !rules.is_empty() {
+        let rules = store_text(o.strings, rules)?;
+        crate::text::draw_text::draw_text_at(CHAT_FONT, &rules, RULES_AT.0, RULES_AT.1, canvas)?;
     }
     Ok(())
 }
