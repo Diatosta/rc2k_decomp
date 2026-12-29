@@ -88,7 +88,8 @@ from a PC) is the case that has been tried.
 2. Open the Files app: Browse, On My iPhone, Rally Championship.
 3. Copy the game's folder there, or a zip of it (from iCloud Drive, AirDrop, a USB stick, or a
    computer's file sharing: Finder or iTunes show the same folder). The game's folder may be up to
-   three folders inside the zip. A zip larger than 4 GB, or an encrypted one, is not read.
+   three folders inside the zip. A zip of 4 GB or more, or an encrypted one, is not read
+   ([the zip's rules](Android#the-zip)).
 4. Start the app again. A zip is unpacked first, which takes a moment.
 
 Mods go in the same folder, in a `mods` folder of its own (a mod's zip or folder): iOS has no file dialog, so the

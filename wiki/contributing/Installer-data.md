@@ -16,10 +16,10 @@ Numbers are little-endian.
 | --- | --- | --- |
 | `files/d/gfx/BACKDROP.PCX` | an 800 × 600 PCX | The background of every installer page. An ordinary picture: see [Textures and pictures (PCX)](Textures-PCX). |
 | `files/d/gfx/INSTALL.PAL` | `0x300` (768) bytes | A palette for the progress bar. |
-| `files/d/gfx/INSTALL.BUN` | under `0x3000` (12,288) bytes | The progress bar's picture, as a glyph table. |
+| `files/d/gfx/INSTALL.BUN` | its first `0x3000` (12,288) bytes are read | The progress bar's picture, as a glyph table. |
 
-All three must be present in the folder the installer runs from; a missing one stops it with
-an error.
+`INSTALL.BUN` and `INSTALL.PAL` must be present in the folder the installer runs from: a missing
+one stops it with an error. A missing `BACKDROP.PCX` is passed over: the pages are drawn without it.
 
 ### `INSTALL.PAL`
 
@@ -42,9 +42,9 @@ two halves.
 
 The installer draws the two glyphs side by side at a fixed place on the 800 × 600 screen and
 cuts them off on the right at the progress made so far: 4 pixels of bar for each percent. The
-percentage is written beside it with the game's own font.
+percentage is written on the bar, from its middle, with the game's own font.
 
-The file must be smaller than `0x3000` bytes; only that much is read.
+Only the first `0x3000` bytes are read: the table must fit in them.
 
 ## What the installer copies
 
@@ -57,7 +57,7 @@ What is copied is decided by a short list built into the program, not by a file.
 
 | From the source folder | Copied |
 | --- | --- |
-| Top level | The original program file, and every `*.txt` and `*.pdf` (the readme and the manual). |
+| Top level | Every `*.txt` and `*.pdf` (the readme and the manual); none on macOS. The original program file `ral.exe` is listed and not copied: this program replaces it. |
 | `files/a`, `files/b`, `files/d`, `files/m`, `files/maps`, `files/levels`, `files/replay`, `files/s` | Whole, with everything under them. |
 | `files/g` | `frnt`, `graphics` and `slides`, whole. |
 | `files/fmv`, `files/music` | Whole. |
@@ -100,4 +100,4 @@ alone when asked to keep them.
 (the progress bar), `rc2k_core/src/install/script.rs` (the lists of folders and files),
 `src/install/plan.rs` (the plan), `src/install/install_files.rs`
 (copying), `src/install/record.rs` (recognising a source folder), `src/install/vars.rs`
-(the built-in lists and file names, in `vars::fixed`).
+(the file names, in `vars::fixed`).
