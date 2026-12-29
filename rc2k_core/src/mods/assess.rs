@@ -11,8 +11,8 @@ use super::looks;
 use super::manifest::Manifest;
 use super::overlay::{ARCHIVE_ENDING, FOLDER, checked_key};
 use super::rally::{CourseProgram, Place, Rally, id_of_key};
-use super::repair::{self, Fault, Place as RepairPlace, Told};
 use super::stage::{self, StageDef};
+use super::stage_faults;
 use super::texts::{self, Texts};
 use crate::programs::key::{Digest, ModuleHash};
 use crate::programs::limits::MAX_MODULE_BYTES;
@@ -333,17 +333,17 @@ pub fn assess_in(
     game_language: &str,
     read: &mut Read<'_>,
 ) -> Result<Accepted, String> {
-    judge(found, base_len, game_language, read, &mut Told::default())
+    judge(found, base_len, game_language, read, &mut Vec::new())
 }
 
-/// `assess_in` for a mod to be put right: the verdict, with every fault of its stages and rallies
-/// put in `told` rather than the first alone.
-pub fn judge(
+/// `assess_in`, with every fault of the mod's stages and rallies put in `faults`: the first is the
+/// refusal's reason.
+pub(super) fn judge(
     found: &Found<'_>,
     base_len: usize,
     game_language: &str,
     read: &mut Read<'_>,
-    told: &mut Told,
+    faults: &mut Vec<String>,
 ) -> Result<Accepted, String> {
     let text = found
         .manifest
@@ -439,13 +439,13 @@ pub fn judge(
             .map(|(k, b)| (k.as_str(), b.as_slice())),
     );
     if let Some(why) = stage::files_problem(own.iter().map(|(_, k)| k.as_str())) {
-        told.faults.push(Fault::elsewhere(why));
+        faults.push(why);
     }
     let own_keyed: Vec<(&String, String)> = own.iter().map(|(p, k)| (*p, (*k).clone())).collect();
     let mut left_out = Vec::new();
-    let stages = stages_of(&manifest.id, &behaviour, &own_keyed, told, &mut left_out);
+    let stages = stages_of(&manifest.id, &behaviour, &own_keyed, faults, &mut left_out);
     if let Err(why) = edit_sections_problem(&behaviour) {
-        told.faults.push(Fault::elsewhere(why));
+        faults.push(why);
     }
     let base_race = race_fingerprint(
         behaviour
@@ -453,11 +453,17 @@ pub fn judge(
             .filter(|(k, _)| !interface(k))
             .map(|(k, b)| (k.as_str(), b.as_slice())),
     );
-    let rallies = rallies_of(&manifest.id, &behaviour, &manifest.settings, &resolve, told);
+    let rallies = rallies_of(
+        &manifest.id,
+        &behaviour,
+        &manifest.settings,
+        &resolve,
+        faults,
+    );
     // The checks from here on are of the mod as a whole: they are for one whose stages and
     // rallies are right.
-    if let Some(first) = told.faults.first() {
-        return Err(first.why.clone());
+    if let Some(first) = faults.first() {
+        return Err(first.clone());
     }
     // A setting a rally reads reaches its races: it changes play (the variants' files may mark
     // more below).
@@ -647,14 +653,14 @@ fn with_variants(
     Ok((fold(base, false), fold(base_race, true)))
 }
 
-/// The stages among the mod's data files, each checked (`repair::check`): what is wrong with them
-/// is put in `told`. The stages the game can run; a stage's clocks and pace notes made for a road
+/// The stages among the mod's data files, each checked (`stage_faults::check`): what is wrong with
+/// them is put in `faults`. The stages the game can run; a stage's clocks and pace notes made for a road
 /// it no longer has are left out, each told in `left`.
 fn stages_of(
     mod_id: &super::id::ModId,
     behaviour: &[(String, Vec<u8>)],
     keyed: &[(&String, String)],
-    told: &mut Told,
+    faults: &mut Vec<String>,
     left: &mut Vec<String>,
 ) -> Vec<StageDef> {
     let mut found: Vec<(&str, &[u8])> = behaviour
@@ -676,14 +682,14 @@ fn stages_of(
                 let key = stage::key(id, file);
                 keyed.iter().any(|(_, k)| *k == key)
             };
-            let files = repair::Files {
+            let files = stage_faults::Files {
                 manifest,
                 course: bytes(stage::COURSE),
                 holds: &holds,
                 bytes: &bytes,
                 of_mod: &of_mod,
             };
-            repair::check(mod_id, id, &files, told, left)
+            stage_faults::check(mod_id, id, &files, faults, left)
         })
         .collect()
 }
@@ -697,13 +703,12 @@ fn edit_sections_problem(behaviour: &[(String, Vec<u8>)]) -> Result<(), String> 
             continue;
         };
         let look_key = |file: &str| super::sections::edit_key(stage, file);
-        let faults =
-            super::sections::file_faults(&format!("stage {stage}"), key, look_key, bytes, |key| {
-                behaviour
-                    .iter()
-                    .find(|(k, _)| k == key)
-                    .map(|(_, bytes)| bytes.as_slice())
-            })?;
+        let faults = super::sections::file_faults(key, look_key, bytes, |key| {
+            behaviour
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, bytes)| bytes.as_slice())
+        })?;
         if let Some(why) = faults.into_iter().next() {
             return Err(why);
         }
@@ -712,13 +717,13 @@ fn edit_sections_problem(behaviour: &[(String, Vec<u8>)]) -> Result<(), String> 
 }
 
 /// The rallies among the mod's data files the game can run; the reason another is not one is put in
-/// `told`, after the stages there.
+/// `faults`, after the stages' there.
 fn rallies_of(
     mod_id: &super::id::ModId,
     behaviour: &[(String, Vec<u8>)],
     settings: &[super::setting_def::Def],
     resolve: &dyn Fn(&str) -> Result<String, String>,
-    told: &mut Told,
+    faults: &mut Vec<String>,
 ) -> Vec<Rally> {
     let mut found: Vec<(&str, &[u8])> = behaviour
         .iter()
@@ -727,21 +732,9 @@ fn rallies_of(
     found.sort_unstable_by_key(|(id, _)| *id);
     let mut rallies = Vec::new();
     for (id, bytes) in found {
-        match rally_of(
-            mod_id,
-            id,
-            bytes,
-            behaviour,
-            &told.stages,
-            settings,
-            resolve,
-        ) {
+        match rally_of(mod_id, id, bytes, behaviour, settings, resolve) {
             Ok(rally) => rallies.push(rally),
-            Err((place, why)) => told.faults.push(Fault {
-                stage: None,
-                place,
-                why,
-            }),
+            Err(why) => faults.push(why),
         }
     }
     rallies
@@ -755,14 +748,12 @@ fn rally_of(
     id: &str,
     bytes: &[u8],
     behaviour: &[(String, Vec<u8>)],
-    stages: &[repair::Stage],
     settings: &[super::setting_def::Def],
     resolve: &dyn Fn(&str) -> Result<String, String>,
-) -> Result<Rally, (RepairPlace, String)> {
-    let elsewhere = |why: String| (RepairPlace::Elsewhere, why);
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| elsewhere(format!("rallies/{id}.toml is not UTF-8 text")))?;
-    let mut rally = Rally::parse_with(mod_id, id, text, resolve).map_err(elsewhere)?;
+) -> Result<Rally, String> {
+    let text =
+        std::str::from_utf8(bytes).map_err(|_| format!("rallies/{id}.toml is not UTF-8 text"))?;
+    let mut rally = Rally::parse_with(mod_id, id, text, resolve)?;
     // The settings a rally's rules and arguments are bound to are the rally's own mod's.
     let programs = rally
         .course
@@ -772,10 +763,10 @@ fn rally_of(
         program
             .rules
             .check_settings(settings)
-            .map_err(|e| elsewhere(format!("rallies/{id}.toml: {e}")))?;
+            .map_err(|e| format!("rallies/{id}.toml: {e}"))?;
         program
             .bind_args(settings)
-            .map_err(|e| elsewhere(format!("rallies/{id}.toml: {e}")))?;
+            .map_err(|e| format!("rallies/{id}.toml: {e}"))?;
     }
     // A stage of this mod must be one it has; another mod's is looked for when the mods
     // are put together. A look file a stage is given must be one of the mod's, of a
@@ -796,22 +787,24 @@ fn rally_of(
                     )),
                 };
                 if let Some(problem) = problem {
-                    return Err(elsewhere(format!(
+                    return Err(format!(
                         "rallies/{id}.toml: {scope}stage {}: the look {path}: {problem}",
                         n + 1
-                    )));
+                    ));
                 }
             }
             if let Place::Mod(named) = &s.place
                 && named.mod_id == *mod_id
-                && !stages.iter().any(|d| d.id == named.name())
+                && !behaviour
+                    .iter()
+                    .any(|(key, _)| stage::id_of_manifest_key(key) == Some(named.name()))
             {
                 let why = format!(
                     "rallies/{id}.toml: {scope}stage {}: the mod has no stage `{}`",
                     n + 1,
                     named.name()
                 );
-                return Err((RepairPlace::Rally(id.to_owned()), why));
+                return Err(why);
             }
         }
     }
@@ -1820,6 +1813,13 @@ mod tests {
         ])
         .unwrap_err();
         assert!(e.contains("no dusk.look"), "{e}");
+        // A table that is not right is told with the file's own name.
+        let e = with_stage(&[(
+            "srclvls/level41/sections.toml",
+            b"[[section]]\nstart = 0\nwhen = 3\n".to_vec(),
+        )])
+        .unwrap_err();
+        assert!(e.starts_with("srclvls/level41/sections.toml: "), "{e}");
     }
 
     #[test]

@@ -406,11 +406,14 @@ impl SectionsDef {
         }
     }
 
-    /// The sections as the file has them, with everything that is not right told: what the stage
-    /// editor opens a refused stage's sections with. An error when the text cannot be read as a
-    /// table of sections at all.
+    /// The sections as the file has them, with everything that is not right told. An error when
+    /// the text cannot be read as a table of sections at all.
     pub fn read(stage: &str, text: &str) -> Result<(SectionsDef, Vec<String>), String> {
-        let file = format!("stages/{stage}/{FILE}");
+        Self::read_file(&format!("stages/{stage}/{FILE}"), text)
+    }
+
+    /// `read` of the file named `file` in the reasons.
+    fn read_file(file: &str, text: &str) -> Result<(SectionsDef, Vec<String>), String> {
         let fail = |why: String| format!("{file}: {why}");
         super::check_text_size(text, super::MOST_TEXT_BYTES, "the file").map_err(fail)?;
         let raw: Raw =
@@ -563,19 +566,18 @@ pub fn level_key(level: u32) -> String {
     edit_key(level, super::stage::PREFS)
 }
 
-/// What is wrong with the sections' file `key` (of the stage `label`, its text in `bytes`): the
+/// What is wrong with the sections' file `key` (its text in `bytes`): the
 /// table's own faults, and each look it names that the mod does not hold as one (`look_key` gives
 /// the key of a look's file beside it, `held` the bytes of a file of the mod by its key). An error
 /// when the file is no table of sections at all.
 pub(super) fn file_faults<'a>(
-    label: &str,
     key: &str,
     look_key: impl Fn(&str) -> String,
     bytes: &[u8],
     held: impl Fn(&str) -> Option<&'a [u8]>,
 ) -> Result<Vec<String>, String> {
     let text = std::str::from_utf8(bytes).map_err(|_| format!("{key} is not UTF-8 text"))?;
-    let (def, mut faults) = SectionsDef::read(label, text)?;
+    let (def, mut faults) = SectionsDef::read_file(key, text)?;
     for from in def.looks_from() {
         match from {
             LookFrom::Own | LookFrom::GameStage(_) => {}

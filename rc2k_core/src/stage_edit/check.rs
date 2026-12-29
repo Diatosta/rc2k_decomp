@@ -183,17 +183,6 @@ fn shape_problem(image: &CourseImage) -> Option<String> {
     None
 }
 
-/// Where the timed places of the forward route are (the start line, the splits and the finish, in
-/// the order driven).
-pub fn timed_points(image: &CourseImage) -> Vec<super::image::Point> {
-    route(image, CHAIN)
-        .into_iter()
-        .map(|n| &image.faces[n as usize])
-        .filter(|face| face[CHECK] == TIMED)
-        .filter_map(|face| image.points.get(dword(face, 4) as usize).copied())
-        .collect()
-}
-
 /// What the course's route says of its timing: the timed places after the start (the splits and
 /// the finish, in the order driven) with their way along the route in metres, and the route's
 /// length from the start line to the finish. None for a course with no forward route.

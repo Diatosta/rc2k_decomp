@@ -293,11 +293,24 @@ impl InterfaceHost {
         }
     }
 
-    /// Every program that was stopped is made again at its next call.
+    /// Every program that was stopped is made again at its next call, and every piece that was
+    /// switched off is called again, its record begun anew.
     pub(crate) fn retry_stopped(&mut self) {
         for program in &mut self.programs {
-            if matches!(program.state, State::Stopped(_)) {
-                program.state = State::Waiting;
+            let kept = match (&mut program.state, &mut program.carry) {
+                (State::Stopped(_), _) => {
+                    program.state = State::Waiting;
+                    continue;
+                }
+                (State::Running(live), _) => Some((&mut live.off, &mut live.hud_pieces)),
+                (State::Waiting, Some(carry)) => Some((&mut carry.off, &mut carry.hud_pieces)),
+                (State::Waiting, None) => None,
+            };
+            if let Some((off, hud_pieces)) = kept {
+                for gone in off.drain(..) {
+                    let PieceId::Hud(id) = gone.piece;
+                    hud_pieces.retain(|(piece, _)| *piece != id);
+                }
             }
         }
     }

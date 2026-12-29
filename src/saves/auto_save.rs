@@ -257,8 +257,8 @@ fn save_name(o: Owners<'static>, stamp: u32) -> Result<[u8; SLOT_NAME_LEN], Refu
 }
 
 /// The championship saved as the next auto saved game, when the switch is on; called where
-/// the game offers saving. A file that cannot be written is logged and the game
-/// goes on. Refuses what the manual save refuses.
+/// the game offers saving. A file that cannot be written is told to the player
+/// and the game goes on. Refuses what the manual save refuses.
 pub fn save_progress(o: Owners<'static>) -> Result<(), Refused> {
     // A program's series is not saved into the game's files: its state goes to the program.
     if crate::programs::series::runs() {
@@ -274,9 +274,10 @@ pub fn save_progress(o: Owners<'static>) -> Result<(), Refused> {
     crate::saves::write_savegame_slot::build_file(o.menus, saves, &name, stamp, o.data)?;
     let path = Kind::Savegame.path(file);
     if crate::saves::write_savegame_slot::write_built(saves, &path)? == Written::Failed {
-        crate::program_log::log(&format!(
-            "saves: the auto saved game {file} was not written"
-        ));
+        crate::saves::not_saved::tell(
+            &crate::files::ansi_text(&path),
+            "the auto saved game was not written",
+        );
     }
     // The load page's preview holds a slot's file in the buffer this has just used.
     saves.savegame_preview.shown_slot.set(None);
@@ -285,7 +286,7 @@ pub fn save_progress(o: Owners<'static>) -> Result<(), Refused> {
 
 /// The last race's replay saved as the next auto replay, when the switch is on, the race
 /// recorded a replay and its car finished; called when a race is over. A replay that cannot be
-/// written is logged and the game goes on.
+/// written is told to the player and the game goes on.
 pub fn save_replay(o: Owners<'static>) -> Result<(), Refused> {
     if !replays_on() || !recorded(o) {
         return Ok(());
@@ -318,7 +319,10 @@ fn save_recorded(o: Owners<'static>) -> Result<(), Refused> {
     let file = auto_slots::next_file(&stamps(&heads(Kind::Replay)?));
     let name = save_name(o, crate::clock::packed_local_time::packed_local_time())?;
     if !crate::race::save_last_replay::save_last_replay_auto(o.race, o.system, file, &name)? {
-        crate::program_log::log(&format!("saves: the auto replay {file} was not written"));
+        crate::saves::not_saved::tell(
+            &crate::files::ansi_text(&Kind::Replay.path(file)),
+            "the auto replay was not written",
+        );
     }
     refresh_replays(o)
 }

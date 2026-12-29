@@ -661,6 +661,15 @@ fn a_trap_switches_a_hud_piece_off_at_once_and_the_rest_of_the_program_goes_on()
         notices.len() == 1 && notices[0].contains("the rest of the mod goes on"),
         "{notices:?}"
     );
+    // Reading the mods again, as the notice says, has the piece called once more: it traps again.
+    host.retry_stopped();
+    assert!(host.pieces_off("trap").is_empty());
+    assert_eq!(
+        host.call("trap", &hud_call(), &mut sources),
+        CallResult::Off
+    );
+    assert_eq!(host.pieces_off("trap").len(), 1);
+    assert_eq!(host.take_notices().len(), 1);
 }
 
 #[test]
