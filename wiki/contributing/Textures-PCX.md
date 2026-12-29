@@ -11,6 +11,18 @@ Numbers are little-endian. "Word" means an unsigned 16-bit number.
 
 ## Where the files are
 
+A texture's picture is read from a folder chosen by the picture's number:
+
+| Picture number | Folder |
+| --- | --- |
+| 0 .. 899, 902 .. 999 | `files/a/` |
+| 900, 901 | `files/m/` |
+| 1000 .. 1999 | `files/b/` |
+| 2000 .. 2999 | `files/g/frnt/` |
+| 3000 and up | `files/s/extr/` |
+
+All the pictures the game reads as PCX:
+
 | Files | What they are |
 | --- | --- |
 | `files/a/TXnnnn.PCX`, `files/b/...`, `files/s/extr/...`, `files/g/frnt/...` | Textures of scenery, cars, extras and front-end models. Which object uses which is on [Object and texture tables](Object-and-texture-tables). |

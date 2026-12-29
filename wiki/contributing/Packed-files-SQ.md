@@ -89,6 +89,15 @@ that applies:
 Then pad the last dword of the stream with zero bits and write the header with the dword
 count. Data whose length is not a multiple of 4 must be padded first.
 
+The game unpacks a file in the buffer it was read into: the packed file lies at the buffer's
+end and the output is written from its start, with no test that the output stays behind the
+part of the stream not yet read. So at every moment the bytes written must be no more than
+the buffer's size less the packed bytes still unread; a file that breaks this unpacks wrong
+with no message. A course's buffer is `0xF00000` bytes.
+
+A stream the unpacker refuses stops the load with "A packed data file of the game is damaged
+(see rc2k.log)."
+
 ## How the game reads one
 
 The game reads the whole file into the start of a large buffer, moves it to the buffer's end,

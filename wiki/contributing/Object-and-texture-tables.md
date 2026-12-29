@@ -68,12 +68,23 @@ game it is all zeros: cars take their texture coordinates from their object file
 | `0x24` | u8 | How the picture is drawn when it is a face's **second texture** (the picture over the face's own): 0 "blended": blended over the picture beneath by its opacity (the usual), 1 "shadow": what lies beneath is multiplied by one minus the picture's grey, darkening it (every shadow map has 1; a car on a face whose second texture has 1 is darkened by that texture's opacity at the car), 2 "added": its light added to what lies beneath (the game's light shafts, TX0736, and the water), 3 "not drawn": the second picture is not drawn at all, the face shows its own picture alone (drawn plain; no game texture has 3 in a stage). A byte past 3 refuses the stage when a checkpoint's face has that second texture. The byte only acts when the texture is laid over another, never on a face's first picture. (The driving surface is not this byte but the four cells at `0x20` .. `0x23`.) |
 | `0x25` | i8 | Mapping. 0: the corners above are used. Above 0: the texture is laid over the ground by position instead, repeating; the coordinates are the corner points' x and z shifted left by (value & 3) + 2 bits. Values below 0 also occur in the game's files; the corners are used as for 0. |
 | `0x26` | u8 | Copied into the game's texture table; not known. |
+| `0x30` | 4 × u16 | The picture's own place on its page: least u, least v, most u, most v, in 1/256ths of a pixel; the coordinates repeat inside it. All 0 (the game's records): the whole page repeats. Not used unless the most is above the least on both axes. |
+| `0x38` | u32 | Bit 0: the repeat is mirrored along u; bit 1: along v. Acts only with a place at `0x30`. |
 | `0x40` | `0x40` bytes | In a few records, a name as text padded with spaces. Not read. |
 
 When a stage loads, the game looks up the record of each of the stage's 256 textures (listed
 by texture number in `LOCALDAT`, see [Course files](Course-files)) and keeps a short copy.
 A face's texture coordinates are then the record's corner pairs, doubled for pictures
 400 .. 799.
+
+The game changes the table after it has read the files, so a tool that reads `TEXTINFO` sees
+neither change:
+
+- Bytes `0x21` .. `0x23` of texture 2938's record become `0x0A`.
+- The records of textures 12240 .. 12255 are copied over those of 12256 .. 12271.
+
+Of a longer file only the first `0x1F4000` bytes (`TEXTINFO`) or `0x8000` bytes (`MARKINFO`)
+are read.
 
 ## Effect textures: MARKINFO
 

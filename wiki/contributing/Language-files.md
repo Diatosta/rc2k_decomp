@@ -73,11 +73,16 @@ blanks at the edges, use `\s` or braces.
 | --- | --- |
 | Messages | exactly `0x757` |
 | A word (a run of letters and digits, or one group) | at most `0x7F` (127) bytes as written |
-| A message | fewer than `0x80` (128) pieces, counting each word, each punctuation mark and each space between them |
+| A message | at most `0x80` (128) pieces, counting each word, each punctuation mark and each space between them |
 | The compiled table | `0xFFD0` (65,488) bytes |
+| The `.txt` file | the first `0x40000` (262,144) bytes are read |
 
 The compiled table stores each different word once and each message as a list of word
 numbers, so a long file with much repeated wording still fits.
+
+A mistake in the file stops the game with "Error(s) in lexicon.txt - lexicon not created"; the
+reason is in `var/logfile.txt` on a line that begins `LC:ERROR:`. A wrong number of messages
+gives "Too many or too few tokens defined in lexicon.txt".
 
 ### Messages the code reads for itself
 
@@ -96,7 +101,7 @@ A few messages are not shown but used as data. Two matter to a translator:
 | --- | --- | --- |
 | `0x00` | 4 | `LOCL`. Anything else stops the game with an error. |
 | `0x04` | 4 | Not read. |
-| `0x08` | 1 | The version's kind, which chooses the notice shown at start-up. `7` marks the Japanese version: it gets a larger memory for its fonts, and on a system set to Japanese only a kind 7 file is accepted. The other values' meanings are not known in detail. |
+| `0x08` | 1 | The version's kind. `2`: the main menu shows a notice, and network play takes four players at most and leaves out two service providers. `3`: one text of the Clio's description is another. `7`: the Japanese version; it gets a larger memory for its fonts, and on a system set to Japanese only a kind 7 file is accepted. Other values change nothing. The byte is also written into every replay's header. |
 | `0x09` | 6 | Not read by the game. The last three appear to be the date, decimal and thousands separators as characters. |
 | `0x0F` | 1 | Units: `0` imperial (miles), `1` metric (kilometres). The game starts with these units; the options screen can change them. |
 | `0x10` | `0x20` | The language's name as text, padded with zero bytes. Not read by the game. |
@@ -117,7 +122,7 @@ The file is read into a block of `0x400` bytes; a shorter file simply ends early
 | Offset | Size | Meaning |
 | --- | --- | --- |
 | `0x00` | 4 | `KEYB`. Anything else stops the game with an error. |
-| `0x08` | 1 | The keyboard's kind. Only `0x0C` has an effect: three entries of the key names table are then replaced by fixed message numbers. |
+| `0x08` | 1 | The keyboard's kind. Only `0x0C` has an effect: the names of keys `0x1A`, `0x1B` and `0x29` are then replaced by three texts the game makes itself (numbers `0x1034` .. `0x1036`, which are not lines of the `.txt`). |
 | `0x0A` | 1 | Layout mode. `2`: the file has two layouts and the player switches between them with Alt and a Shift key (left Shift the first, right Shift the second). |
 | `0x0B` | 1 | Which layout is in use at the start: `0` or `1`. |
 | `0x10` | `0x20` | The layout's name as text. Not read. |
