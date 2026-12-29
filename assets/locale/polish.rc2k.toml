@@ -255,6 +255,8 @@ opponents_original = "jak w oryginale"
 opponents_any = "każde auto"
 more = "więcej"
 first = "pierwsza strona"
+# A mod's page of several screens: the screen shown and how many there are.
+page_of = "Strona {} z {}"
 gpu = "GPU"
 software = "programowo"
 gles = "OpenGL ES"
