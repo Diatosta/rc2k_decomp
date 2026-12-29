@@ -99,7 +99,7 @@ refused. A list is a TOML array with exactly the number of figures named.
 | `gear_count` | whole, 3 to 7 | the forward gears. Those between the first and the top one are evenly spaced |
 | `gearbox_figures` | four, whole, 0 to 100000 | the gears' top speeds, in **miles per hour**, by the gearing set in the service area: the first gear's and the top gear's with the shortest gearing, then the first's and the top's with the longest. A lower speed pulls harder. The game takes each as 8 at least |
 | `over_top` | whole, 0 to 100000 | the car's power: how hard it pulls. The game's rally cars have some 150 to 275, about their horsepower |
-| `engine_top` | whole, 1000 to 20000 | the highest revs, where a gear's top speed is reached. It changes the sound, the rev display and when the gears change, not how hard the car pulls. A car a mod adds has the HUD's rev counter that reads to 8 when this is 7000 or less, else the one that reads to 9 |
+| `engine_top` | whole, 1000 to 20000 | the highest revs, where a gear's top speed is reached. It changes the sound, the rev display and when the gears change, not how hard the car pulls. A car a mod adds has the HUD's rev counter that reads to 7 when this is 7000 or less, else the one that reads to 9 |
 | `torque_curve` | nine, 0 to 4 | the engine's pull at 0, 1/8, 2/8 ... 8/8 of the highest revs, as a share of the power figure |
 | `shift_points` | three, 0 to 4 | the automatic gearbox's points, as shares of the highest revs: where it changes up; where it changes down; and where it changes down while the car brakes (the game adds a tenth to the last two) |
 | `grip_scale` | 0.1 to 4 | the grip in corners: how fast the car takes one before it runs wide |

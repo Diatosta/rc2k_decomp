@@ -215,7 +215,7 @@ pub fn start_state_value(limit: u32, value: impl FnOnce() -> u32) -> u32 {
     if limit > START_LIMIT { 0 } else { value() }
 }
 
-/// The start value of a car a mod adds, whose top revs are `limit`: the rev counter that reads to 8
+/// The start value of a car a mod adds, whose top revs are `limit`: the rev counter that reads to 7
 /// for one that does not rev past it, whatever wheels it drives (the game's own rule gives that dial
 /// to its four-wheel-drive cars alone, all its others revving higher).
 pub fn added_car_start_value(limit: u32) -> u32 {
