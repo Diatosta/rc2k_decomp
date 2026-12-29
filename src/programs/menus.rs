@@ -513,15 +513,21 @@ pub(super) fn run(
                     }
                 });
             // The look it asks for is read now, so that a file that is not there refuses the race
-            // before anything starts.
+            // before anything starts (the rally made for the race goes with it, as above).
             let started = started.and_then(|(launch, setup)| {
                 let look = setup
                     .conditions
                     .look
                     .as_ref()
                     .map(|look| crate::race::given_look::read_asked(look, mod_id))
-                    .transpose()?;
-                Ok((launch, setup, look))
+                    .transpose();
+                match look {
+                    Ok(look) => Ok((launch, setup, look)),
+                    Err(why) => {
+                        super::made_rally::remove(o);
+                        Err(why)
+                    }
+                }
             });
             // A series reads its pictures and checks its state to go on from now.
             let started = started.and_then(|(launch, setup, look)| {

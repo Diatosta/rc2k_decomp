@@ -41,7 +41,7 @@ drawn, 1 the darkest, 0 not darkened; 112 is what the `interior` has when it is 
 UV maps and the Image Texture of each face's material give the pictures (at most 8 images; one bigger than 256 x 256 is written at its own size too);
 a material whose custom property `rc2k_game_picture` is set (an imported game car's glass) gives its faces that
 picture of the game instead, and a face of an imported car with no picture keeps its file's (`rc2k_texture`).
-Custom properties of the active collection: `rc2k_name` (the car's name, up to 21 characters), `rc2k_base` (the
+Custom properties of the active collection: `rc2k_name` (the car's name, up to 32 characters, without its class), `rc2k_base` (the
 game's car 0 to 33 whose sounds, menu pages and, without its own, lights the car takes; default 3), `rc2k_driver_eye`,
 `rc2k_interior_eye`, `rc2k_bonnet_eye` and `rc2k_bumper_eye` (x, y, z in metres, the views' eyes, for a view without
 its camera; optional), `rc2k_icon` with
@@ -108,7 +108,6 @@ HULL_FLOOR = 0.14  # no hull point lower than this (metres)
 # alone (it is lifted then).
 HULL_LOWEST = math.ceil(HULL_FLOOR * assets.UNIT) / assets.UNIT
 HULL_ROUNDING = 1e-4
-MOST_NAME = 21
 # An empty of this name is where the exhaust ends.
 EXHAUST_NAME = "exhaust"
 # A mesh of this name is no part of the car: its corners are where the rain falls on the windscreen.
@@ -277,6 +276,11 @@ def car_target(path, stands_for="NEW", game_car=0, mod_car=""):
     return folder, stem
 
 
+def car_name(props, car_id):
+    """The name the car's file gets: its own without a class at the end, else the file's id."""
+    return drive.plain_name(str(props.get(drive.NAME, ""))) or car_id
+
+
 def is_new_car(stem):
     """Whether the file `cars/<stem>.toml` adds a car (else it changes one of the game's or another mod's)."""
     return "/" not in stem and not stem.isdigit()
@@ -409,9 +413,21 @@ def split_missing(folder, media, icons):
     return kept, [None] * len(icons) if gone else list(icons), missing + gone
 
 
-def assets_text(old, car_id, models, pictures, extra_pictures=()):
+def other_cars(folder, stem):
+    """The text of all the mod's files of cars but `cars/<stem>.toml`."""
+    mine, texts = os.path.join(folder, "cars", *(stem + ".toml").split("/")), []
+    for inside, _, files in os.walk(os.path.join(folder, "cars")):
+        for path in (os.path.join(inside, file) for file in sorted(files) if file.endswith(".toml")):
+            if path != mine:
+                with open(path, encoding="utf-8") as f:
+                    texts.append(f.read())
+    return "\n".join(texts)
+
+
+def assets_text(old, car_id, models, pictures, extra_pictures=(), others=""):
     """`assets.toml` with the blocks of this car's assets (names beginning `<car_id>_`) replaced by the new ones, in
-    the place of the first of them (at the end when there was none), the other blocks kept as they were."""
+    the place of the first of them (at the end when there was none), the other blocks kept as they were. Another car's
+    id may begin the same (`first`, `first_gt`): what the other cars' files (`others`) name is theirs."""
     ours = "".join('\n[[model]]\nname = "%s"\n' % name for name in models)
     ours += "".join('\n[[picture]]\nname = "%s"\n' % name for name in pictures)
     parts, placed = [], False
@@ -421,7 +437,8 @@ def assets_text(old, car_id, models, pictures, extra_pictures=()):
             if line.strip().startswith("name"):
                 name = line.split("=", 1)[1].strip().strip('"')
                 break
-        if not name.startswith(car_id + "_"):
+        is_ours = name in models or name in pictures or name.startswith(car_id + "_") and '"%s"' % name not in others
+        if not is_ours:
             parts.append("\n[[" + block.rstrip() + "\n")
         elif not placed:
             parts.append(ours)
@@ -796,6 +813,10 @@ def _self_test():
     assert '[sounds]\nrevs = "m/r.wav"' in text and 'pages = ["a", "b", "c", "d"]' in text and "throttle" not in text
     _self_test_targets(wheels)
     assert assets_text("", "x", [], [], ["ic"]).count('name = "ic"') == 1
+    # Another car's id may begin with this one's: its assets stay, this one's old ones go.
+    two = '[[model]]\nname = "x_body"\n\n[[model]]\nname = "x_gt_body"\n\n[[picture]]\nname = "x_old"\n'
+    kept = assets_text(two, "x", ["x_body"], ["x_new"], others='body = "x_gt_body"\n')
+    assert kept.count("x_gt_body") == kept.count("x_body") == kept.count("x_new") == 1 and "x_old" not in kept, kept
     # Shine, shade and a normal for each corner are written and read back; equal normals are written once.
     up, side = (0.0, 1.0, 0.0), (1.0, 0.0, 0.0)
     round_face = {"corners": [(0, 0, 0), (1, 0, 0), (2, 0, 0)], "place": 0, "group": 0, "normal": up,
@@ -1272,6 +1293,9 @@ if bpy:
             objects = [o for o in objects if not is_rain_windscreen(o)]
             if is_new_car(stem):
                 pages.check(car_collection(context, objects))
+                why = drive.name_problem(car_name(car_collection(context, objects), car_id))
+                if why:
+                    raise ValueError("the car's name: " + why)
             depsgraph = context.evaluated_depsgraph_get()
             collection = car_collection(context, objects)
             pieces, hull_obj = car_pieces(objects)
@@ -1317,7 +1341,6 @@ if bpy:
             hull = car_ro3(lifted_hull(hp), hf)
             lights = light_places(collection.all_objects)
             exhaust, windscreen = exhaust_place(collection.all_objects), windscreen_of(collection.all_objects)
-            name = str(collection.get("rc2k_name", car_id))[:MOST_NAME]
             eyes = view_eyes(collection)
             names = ["%s_%s" % (car_id, assets.clean_name(os.path.splitext(i)[0])) for i in images]
             for sub in ("cars", "models", "pictures"):
@@ -1363,19 +1386,20 @@ if bpy:
             brought = pages.write_texts(collection, folder, "\n".join([*description, figures]))
             description, figures, no_text = pages.without_missing_texts(folder, description, figures)
             with open(path, "w", encoding="utf-8") as f:
-                f.write(car_toml(name if is_new_car(stem) else None, int(collection.get("rc2k_base", 3)),
+                f.write(car_toml(car_name(collection, car_id) if is_new_car(stem) else None, int(collection.get("rc2k_base", 3)),
                                  "%s_body" % car_id, "%s_dent" % car_id if dent else None, "%s_hull" % car_id, used,
                                  wheels, eyes, icon, icon_mask, media, lights, description, figures, exhaust, windscreen))
             pages.exported(collection, is_new_car(stem))
             path = os.path.join(folder, "assets.toml")
             old = open(path).read() if os.path.exists(path) else ""
+            others = other_cars(folder, stem)
             with open(path, "w") as f:
-                f.write(assets_text(old, car_id, list(files), names, [n for n in (icon, icon_mask) if n]))
+                f.write(assets_text(old, car_id, list(files), names, [n for n in (icon, icon_mask) if n], others))
             manifest = os.path.join(folder, "mod.toml")
-            if not os.path.exists(manifest):
+            if not os.path.exists(manifest) or not os.path.getsize(manifest):
                 mod_id = assets.clean_name(os.path.basename(folder))
                 with open(manifest, "w") as f:
-                    f.write('id = "%s"\nname = "%s"\nversion = "1.0.0"\nauthor = "unknown"\n' % (mod_id, name))
+                    f.write('id = "%s"\nname = "%s"\nversion = "1.0.0"\nauthor = "unknown"\n' % (mod_id, car_name(collection, car_id)))
             self.report({"INFO"}, "cars/%s.toml written in %s" % (stem, folder))
             exported = {ROLES[group] for (group, variant, _, _), _, _ in pieces if not variant}
             missing = [part for part in ("interior", "windows", "bonnet", "front_bumper", "rear_bumper")

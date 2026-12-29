@@ -723,15 +723,18 @@ pub fn start() {
     for note in notes {
         log(&note);
     }
-    // A run made for one mod (`--only-mod`) has that one in force; the saved list stays as it was.
-    // A run that checks a mod (`--check-mod`) has it in force with the mods it needs.
-    let in_play = match crate::platform::os::program_switches().only_mod.as_deref() {
+    // A run made for one mod (`--only-mod`) or that checks one (`--check-mod`) has it in force
+    // with the mods it needs (alone, a mod with `depends` would be left out); the saved list
+    // stays as it was.
+    let switches = crate::platform::os::program_switches();
+    let one = match switches.only_mod.as_deref() {
+        Some(id) => Some(id),
+        None => check::active(),
+    };
+    let in_play = match one {
         _ if safe => ModList::default(),
-        Some(id) => list.only(id),
-        None => match check::active() {
-            Some(id) => list.with_only(&needed_with(&folders, id)),
-            None => list.clone(),
-        },
+        Some(id) => list.with_only(&needed_with(&folders, id)),
+        None => list.clone(),
     };
     let chosen = chosen_by(&folders, &in_play, &values);
     for row in rows_of(&folders, &in_play, &chosen.ids, &chosen.left_out) {
@@ -1245,7 +1248,13 @@ impl OwnPlace {
     /// too large, before it is read. Only a file that is in neither place is "not there".
     fn read(&self, key: &str) -> Result<Vec<u8>, OwnError> {
         if let Some(archive) = &self.archive {
-            let saved = store::read(&self.id, key).map_err(OwnError::Failed)?;
+            // The store holds only what the editor saves there: any other name (a picture, a
+            // sound, a model) has no saved copy and is the archive's.
+            let saved = if store::may_hold(key) {
+                store::read(&self.id, key).map_err(OwnError::Failed)?
+            } else {
+                None
+            };
             return match saved {
                 Some(saved) => Ok(saved),
                 None if archive.holds(key.as_bytes()) => {
@@ -2138,7 +2147,10 @@ pub fn play_set() -> PlaySet {
 }
 
 /// The rallies of the mods `ids`, in order. A rally keeps its records under its mod's race fingerprint,
-/// mixed with those of the other mods of `ids` that change the game's play.
+/// mixed with those of the other mods of `ids` that change the game's play. A rally one of whose
+/// stages is a stage of a mod that `ids` do not hold in `folders` is no rally here: the mods in
+/// force never have one (`choose` leaves such a mod out), but the folders are read again before
+/// the mods in force are chosen from them, and what is asked in between is these.
 fn rallies_of(folders: &[Folder], ids: &[String], values: &Values) -> Vec<ModRally> {
     let stages = stages_in(folders, ids, values);
     let set = race_set_of(folders, ids, values);
@@ -2146,45 +2158,45 @@ fn rallies_of(folders: &[Folder], ids: &[String], values: &Values) -> Vec<ModRal
         .filter_map(|id| accepted_of(folders, id))
         .flat_map(|accepted| {
             let (stages, set) = (&stages, &set);
-            accepted.rallies.iter().map(move |rally| {
+            accepted.rallies.iter().filter_map(move |rally| {
                 let resolve = |stage: &rc2k_core::mods::rally::Stage| {
                     let (track, mod_stage) = match &stage.place {
                         Place::Game { track, .. } => (*track, None),
                         Place::Mod(named) => {
-                            let found = stages
-                                .iter()
-                                .find(|m| m.content_id == *named)
-                                .expect("checked when the mods were put together");
+                            let found = stages.iter().find(|m| m.content_id == *named)?;
                             (found.def.base_track, Some(found.clone()))
                         }
                     };
-                    RallyStage {
+                    Some(RallyStage {
                         track,
                         direction: stage.direction,
                         mod_stage,
-                    }
+                    })
                 };
                 // The menus' six stages: a rally with a course program of fewer stages repeats
                 // its last (only its first is shown).
                 let last = rally.stages.len() - 1;
-                ModRally {
+                let own: Vec<RallyStage> =
+                    rally.stages.iter().map(&resolve).collect::<Option<_>>()?;
+                let course_stages = if rally.drives.is_empty() && rally.course.is_none() {
+                    Vec::new()
+                } else {
+                    rally
+                        .stage_lists()
+                        .into_iter()
+                        .map(|(_, list)| list.iter().map(&resolve).collect::<Option<Vec<_>>>())
+                        .collect::<Option<_>>()?
+                };
+                Some(ModRally {
                     id: rally.content_id(&accepted.manifest.id),
                     fingerprint: set.rally_fingerprint(
                         &accepted.manifest.id,
                         race_fingerprint_in(accepted, values),
                     ),
                     rally: rally.clone(),
-                    stages: std::array::from_fn(|n| resolve(&rally.stages[n.min(last)])),
-                    course_stages: if rally.drives.is_empty() && rally.course.is_none() {
-                        Vec::new()
-                    } else {
-                        rally
-                            .stage_lists()
-                            .into_iter()
-                            .map(|(_, list)| list.iter().map(&resolve).collect())
-                            .collect()
-                    },
-                }
+                    stages: std::array::from_fn(|n| own[n.min(last)].clone()),
+                    course_stages,
+                })
             })
         })
         .collect()
@@ -2434,18 +2446,13 @@ pub fn rally_name_id(place: usize) -> u32 {
     rc2k_core::strings::own::MOD_FIRST + place as u32
 }
 
-/// The first text id of the drives' names (the rallies' come before it).
-const FIRST_DRIVE_NAME: usize = 0x80;
-
 /// Where the names of the arcade's levels are among the mods' texts (`own::MOD_LEVEL_NAME`).
 const FIRST_LEVEL_NAME: usize =
     (rc2k_core::strings::own::MOD_LEVEL_NAME - rc2k_core::strings::own::MOD_FIRST) as usize;
 
-/// The text id of the name of stage `n` of the rally at `place` in `rallies()`, a rally of drives
-/// (the room holds the first 20 rallies' six; none past it).
+/// The text id of the name of stage `n` of the rally at `place` in `rallies()`, a rally of drives.
 pub fn drive_name_id(place: usize, n: usize) -> Option<u32> {
-    let offset = FIRST_DRIVE_NAME + place * rc2k_core::mods::rally::STAGES + n;
-    (offset < FIRST_LEVEL_NAME).then(|| rc2k_core::strings::own::MOD_FIRST + offset as u32)
+    rc2k_core::strings::own::mod_drive_name_id(place, n)
 }
 
 /// The name of the mods' level the arcade level choice's mods' item stands for: its rally's, and
@@ -2517,22 +2524,18 @@ pub fn text(id: u32) -> Vec<u8> {
         };
         return name.map_or_else(Vec::new, |name| crate::files::ansi_bytes(&name));
     }
+    if let Some((k, n)) = rc2k_core::strings::own::mod_drive_name_place(id) {
+        return rallies()
+            .get(k)
+            .and_then(|r| r.rally.drives.get(n)?.name.clone())
+            .map_or_else(Vec::new, String::into_bytes);
+    }
     let place = (id - MOD_FIRST) as usize;
     if place == FIRST_LEVEL_NAME {
         return level_name();
     }
     if place > FIRST_LEVEL_NAME {
         return Vec::new();
-    }
-    if place >= FIRST_DRIVE_NAME {
-        let (k, n) = (
-            (place - FIRST_DRIVE_NAME) / rc2k_core::mods::rally::STAGES,
-            (place - FIRST_DRIVE_NAME) % rc2k_core::mods::rally::STAGES,
-        );
-        return rallies()
-            .get(k)
-            .and_then(|r| r.rally.drives.get(n)?.name.clone())
-            .map_or_else(Vec::new, String::into_bytes);
     }
     rallies()
         .get(place)
@@ -3844,7 +3847,34 @@ pub(crate) mod tests {
         assert_eq!(chosen.ids, ["big"]);
         assert_eq!(chosen.left_out.len(), 1);
         assert_eq!(chosen.left_out[0].0, "small");
-        assert!(chosen.left_out[0].1.contains("256"));
+        let room = rc2k_core::mods::switch::MOST_RALLIES.to_string();
+        assert!(chosen.left_out[0].1.contains(&room));
+    }
+
+    /// A rally that names a stage of a mod the given mods do not hold is left out, not a panic:
+    /// the folders are read again before the mods in force are chosen from them.
+    #[test]
+    fn a_rally_whose_stage_is_not_among_the_mods_is_no_rally() {
+        use rc2k_core::mods::id::{ContentId, ModId};
+        use rc2k_core::mods::rally::Rally;
+        let id = ModId::new("a").unwrap();
+        let text = format!("name = \"R\"\n{}", "[[stage]]\ncourse = 75\n".repeat(6));
+        let whole = Rally::parse(&id, "whole", &text).unwrap();
+        let mut lacking = Rally::parse(&id, "lacking", &text).unwrap();
+        lacking.stages[2].place =
+            Place::Mod(ContentId::new(ModId::new("b").unwrap(), "gone").unwrap());
+        let mut a = accepted("a", &["files/x.pcx"]).unwrap();
+        a.rallies = vec![lacking, whole];
+        let folders = vec![Folder {
+            under: String::new(),
+            id: "a".into(),
+            result: Ok(a),
+            archive: None,
+            edit_lists: Vec::new(),
+        }];
+        let rallies = rallies_of(&folders, &["a".to_owned()], &Values::new());
+        let ids: Vec<String> = rallies.iter().map(|r| r.id.to_string()).collect();
+        assert_eq!(ids, ["a:whole"]);
     }
 
     /// A mod `id` with a switch `night` (and, with `play`, a slider `grip` that changes play: a

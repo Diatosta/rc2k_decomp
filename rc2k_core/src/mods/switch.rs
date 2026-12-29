@@ -72,10 +72,9 @@ pub fn changed_areas(before: &[(ModId, u32)], after: &[(ModId, u32)]) -> u32 {
     areas
 }
 
-/// The most rallies the mods in force may add: each has a text id of its own for its name
-/// (`strings::own::MOD_FIRST ..= MOD_LAST`).
-pub const MOST_RALLIES: usize =
-    (crate::strings::own::MOD_LAST - crate::strings::own::MOD_FIRST + 1) as usize;
+/// The most rallies the mods in force may add: each has a text id of its own for its name, and
+/// six for its drives' names (`strings::own::MOD_RALLIES`).
+pub const MOST_RALLIES: usize = crate::strings::own::MOD_RALLIES as usize;
 
 /// What a refusal says when the run was started with no mods (`--no-mods`).
 pub const SAFE_MODE: &str = "safe mode: started with --no-mods";
@@ -213,9 +212,10 @@ mod tests {
 
     #[test]
     fn the_rallies_have_room_for_their_text_ids() {
-        assert_eq!(MOST_RALLIES, 256);
-        assert!(room_for_rallies(250, 6).is_ok());
-        let why = room_for_rallies(250, 7).unwrap_err();
-        assert!(why.contains("256") && why.contains("250") && why.contains('7'));
+        // The ids after the rallies' names are the level names' and the made rally's.
+        assert_eq!(MOST_RALLIES, 248);
+        assert!(room_for_rallies(242, 6).is_ok());
+        let why = room_for_rallies(242, 7).unwrap_err();
+        assert!(why.contains("248") && why.contains("242") && why.contains('7'));
     }
 }

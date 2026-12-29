@@ -509,8 +509,8 @@ pub const FIRST_REPLACED_RECORD: u32 = CARS as u32 + 1;
 /// The first place of the light records of the models of their own the cars mods add have: one a
 /// car that has one, in the cars' order, as many as there are.
 pub const FIRST_OWN_RECORD: u32 = FIRST_REPLACED_RECORD + CARS as u32;
-/// The longest name of a new car (the title is "NN " and the name in 24 bytes).
-pub const NAME_LENGTH: usize = 21;
+/// The longest name of a new car, without its class's mark: what the menus' rows have room for.
+pub const NAME_LENGTH: usize = 32;
 /// The longest id of a new car.
 const ID_LENGTH: usize = 32;
 
@@ -762,11 +762,15 @@ impl NewCar {
         if let Some(own) = own {
             lay_model(&mut def, own);
         }
-        // The name is ASCII; a long one after a slot of three digits or more is cut at the title's end.
-        let title = format!("{slot:02} {}", self.name);
-        let title = &title.as_bytes()[..title.len().min(def.name.len())];
+        // The record's title, which no page shows, has the start of a long name.
         def.name = [b' '; 24];
-        def.name[..title.len()].copy_from_slice(title);
+        for (kept, byte) in def
+            .name
+            .iter_mut()
+            .zip(format!("{slot:02} {}", self.name).bytes())
+        {
+            *kept = byte;
+        }
         write_figures(&mut def, &self.media, &self.edits);
         def
     }
@@ -956,10 +960,13 @@ fn word_of(range: Range, value: &toml::Value) -> Result<u32, String> {
                 toml::Value::Integer(i) => *i as f64,
                 _ => return Err("a number is expected".into()),
             };
-            if n.is_nan() || n < f64::from(low) || n > f64::from(high) {
+            // Compared as the figure the car keeps: a bound written in a file (0.1) is the
+            // bound itself, not a hair under it.
+            let kept = n as f32;
+            if n.is_nan() || kept < low || kept > high {
                 return Err(format!("{n} is not between {low} and {high}"));
             }
-            Ok((n as f32).to_bits())
+            Ok(kept.to_bits())
         }
     }
 }
@@ -1317,6 +1324,10 @@ mod tests {
                 .contains("spec.grip_scale: 9 is not between")
         );
         assert!(reason("07", "[spec]\ngrip_scale = nan\n").contains("not between"));
+        // The bounds themselves are taken, as they are written in a file.
+        assert!(CarPatch::parse("07", "[spec]\ngrip_scale = 0.1\n").is_ok());
+        assert!(CarPatch::parse("07", "[spec]\ngrip_scale = 4.0\n").is_ok());
+        assert!(reason("07", "[spec]\ngrip_scale = 0.09\n").contains("not between"));
         assert!(reason("07", "[spec]\ngear_count = 5.5\n").contains("whole number"));
         assert!(reason("07", "[spec]\nsurface = [1.0, 1.0]\n").contains("3 numbers"));
         assert!(reason("07", "[spec]\ndrive_kind = [1]\n").contains("not a list"));
@@ -1338,6 +1349,11 @@ mod tests {
         assert_eq!(cars.len(), CARS + 1);
         let new = cars[CARS];
         assert_eq!(&new.name, b"34 My Rally Car         ");
+        let long = "n".repeat(NAME_LENGTH);
+        let named = NewCar::parse("x", &NEW.replace("My Rally Car", &long)).unwrap();
+        assert_eq!(named.name, long);
+        let cars = cars_with_new(&[], &[mod_car("m", named)]).unwrap();
+        assert_eq!(&cars[CARS].name, b"34 nnnnnnnnnnnnnnnnnnnnn");
         assert_eq!(new.model, 7);
         assert_eq!(new.kinds, old[7].kinds);
         assert_eq!(new.spec[23], 9000);

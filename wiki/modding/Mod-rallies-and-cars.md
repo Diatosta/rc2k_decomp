@@ -305,10 +305,10 @@ A file with other than six drives is refused:
 | stages of a rally | 1 to 6 (2 to 64 for a rally with a `[course]`) |
 | drives of a rally | exactly 6, each with 2 to 64 stages |
 | `course.args` | at most 16; names 1 to 64 characters of `a-z 0-9 _`; numbers, switches and `"@setting"`s |
-| rallies of all mods in force | 256 |
+| rallies of all mods in force | 248 |
 
-The 256 is the room for the rallies' names: a mod whose rallies do not fit after the mods before it is left out with
-`its N rallies do not fit: the mods before it add M and the game has room for 256 in all`.
+The 248 is the room for the rallies' names: a mod whose rallies do not fit after the mods before it is left out with
+`its N rallies do not fit: the mods before it add M and the game has room for 248 in all`.
 
 ### Where a rally shows
 
@@ -737,7 +737,7 @@ course = 76
 
 All change play. Any number of new cars can be in force over all mods
 ([Car files](Car-files#many-cars-at-once)). A new car's name and description lines have text ids of their own, apart
-from the rallies' 256. Every key, range and message is on [Car files](Car-files). One complete file of each:
+from the rallies' 248. Every key, range and message is on [Car files](Car-files). One complete file of each:
 
 <!-- example: car name=07 -->
 

@@ -536,6 +536,34 @@ mod tests {
         assert!(car_of(0x756568).is_err() && car_of(u32::MAX).is_err());
     }
 
+    /// The Blender add-on's forms show a base car's class and its pages' figures from a list of its own.
+    #[test]
+    fn the_blender_add_ons_list_of_the_cars_pages_is_the_games() {
+        let mut list = "# The class (0 A8 to 3 A5) and the pages' figures of the game's 34 cars, in their order, for the car's forms\n\
+                        # (rc2k_drive.py). A test of the game (cars_store) writes this file when RC2K_WRITE_CARS is set, and else compares it.\n"
+            .to_owned();
+        for words in &DESCRIPTIONS {
+            let car = description_of(words);
+            list += &format!("\n[[car]]\nclass = {}\n", car.class);
+            for (key, figure) in rc2k_core::race::car_sheet::Sheet::figures_of(car) {
+                list += &format!("{key} = {figure}\n");
+            }
+        }
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tools/blender/rc2k_car_pages.toml"
+        );
+        if std::env::var_os("RC2K_WRITE_CARS").is_some() {
+            std::fs::write(path, &list).unwrap();
+        }
+        // A checkout on Windows may have the lines ended its way.
+        let kept = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+        assert!(
+            kept == list,
+            "{path} differs: run this test with RC2K_WRITE_CARS=1"
+        );
+    }
+
     /// The table's whole record as bytes.
     fn dump(table: &CarTable) -> Vec<u8> {
         let table = table.read();

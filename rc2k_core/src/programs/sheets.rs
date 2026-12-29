@@ -138,10 +138,12 @@ pub fn render<'a>(
         };
         let (a, b) = (&part.first, &part.second);
         let (width, height) = size(a);
-        let (at_x, at_y) = (part.at[0] as usize, part.at[1] as usize);
-        if at_x + width > CANVAS || at_y + height > CANVAS {
+        // In 64 bits: a place near the top of 32 bits must not wrap round into the sheet.
+        let outside = |at: u32, len: usize| u64::from(at) + len as u64 > CANVAS as u64;
+        if outside(part.at[0], width) || outside(part.at[1], height) {
             return Err(Refusal::new("has a fade row outside its sheet"));
         }
+        let (at_x, at_y) = (part.at[0] as usize, part.at[1] as usize);
         let along = |n: usize, len: usize, d: i32| if d < 0 { len - 1 - n } else { n };
         let (gx, gy) = (gutter(width), gutter(height));
         let (inner_w, inner_h) = ((width - 2 * gx) as i64, (height - 2 * gy) as i64);

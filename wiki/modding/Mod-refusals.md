@@ -343,7 +343,7 @@ Cars are `cars/<name>.toml` ([Car files](Car-files)). A file named by two digits
 | `` flags.gets_mud: a car with a model of its own gathers mud where its `[pictures] mud` says, and it names none (the game's mud maps fit the game's pictures) `` | Name a mud picture, or take `gets_mud = true` out of the file. |
 | `pictures.mud: <file>: a mud picture that is not 256 x 256` | The four maps are one picture of that size. |
 | `a new car's file is named by an id of lower-case letters, digits, _ and - (at most 32, not only digits: those name the game's cars), e.g. cars/my_rally_car.toml` | A new car's file name is not a valid id. |
-| `car.name: 1 to 21 printable ASCII characters, none of them a space at either end` | The name is empty, over 21 characters, not ASCII, or has a space at an end. |
+| `car.name: 1 to 32 printable ASCII characters, none of them a space at either end` | The name is empty, over 32 characters, not ASCII, or has a space at an end. |
 | `car.model: <n> is not an original car's number, 0 to 33` | The model of the new car is one of the game's. |
 | `car.description: at most 7 lines of at most 48 characters, letters with accents (Latin-1) among them` | The description has more lines, a longer one, or a character the game's fonts have not. With its words in `lang/`, it is the player's language's text that is wrong. |
 | `sheet.<key>: 0 to <n>` | A figure of the car's `[sheet]` is below 0, or more than its page shows ([Car files](Car-files#what-its-pages-say-sheet)). |
@@ -579,9 +579,7 @@ order is.
 | `it is not a zip file that can be read (<reason>)` | The file is not a zip, or one of the zip messages above. |
 | `it is not a mod: the zip file has no readable mod.toml at its top (<reason>)` | Also `the folder has no readable mod.toml at its top`. The zip holds a folder that holds the mod, or none. |
 | `mod.toml is not right: <manifest message>` | The manifest is refused. |
-| `it holds more than 2048 files` | A mod added from the page holds at most 2048 files. |
-| `it holds more than 32 MB` | And at most 32 MB (unpacked). A mod put in `mods` by hand has no total size limit (texture packs are large), only the bounds below. |
-| `it holds more than 65536 files` | A mod in `mods` holds at most 65536 files, a bound far above any real pack. |
+| `it holds more than 65536 files` | A mod holds at most 65536 files, a bound far above any real pack. It has no total size limit (texture packs are large), only this and the bound below, whether it is added from the page or put in `mods` by hand. |
 | `its files that decide play hold more than 256 MB` (also with `(reached at <file>)`) | The files that decide play (not pictures, sounds or films) are held in memory to fingerprint the mod: at most 256 MB of them, those in the variants' folders included (counted by the file each stands for). |
 | `<file> is longer than <n> bytes` | A text file over its size: 64 KB for `mod.toml`, 32 MB for a stage's edit list and its lines file, 1 MB for other text files of a mod. |
 | `it is longer than the <n> bytes the game reads of it` | The player's own files in `var` are read with a cap too: 1 MB (1048576 bytes) for the settings and list files (`rc2k.toml`, a mod's `settings.toml` and `hud.toml` under `var/mods/<id>/`, `rc2k_texture_sets.toml`), 16 MB (16777216 bytes) for the record file `var/mods/records.toml`. A file past its cap is refused with this reason in the log (the options and the records say it in their refusals; the others go on with their defaults, as for a file that is not valid) and is never read whole. Cut the file down or remove it. |
@@ -597,7 +595,8 @@ If a mod with the same id is installed, the game asks first: `A mod with this id
 game or a replay is played with its own mods, the page says `Mods cannot be added or removed while a game or a replay is
 played with its own mods. Finish or leave it first.`
 
-The 2048 files and 32 MB are also what a host sends over the network ([Mods in play](Mods-in-play)).
+A host sends a mod of at most 2048 files and 32 MB over the network ([Mods in play](Mods-in-play)); a bigger one
+each player adds on their own machine.
 
 ## Limits when several mods are on
 
@@ -606,7 +605,7 @@ count first.
 
 | Message | Cause and fix |
 | --- | --- |
-| `its <n> rallies do not fit: the mods before it add <m> and the game has room for 256 in all` | The mods in force add at most 256 rallies together. |
+| `its <n> rallies do not fit: the mods before it add <m> and the game has room for 248 in all` | The mods in force add at most 248 rallies together. |
 | `its <n> cars do not fit: the mods before it add <m> and the game has ids for the texts of 524288 in all` | The only count of cars there is: the ids of their names and pages. |
 | `its edit list of stage <n> and the mod <other>'s <overlap>: two mods cannot change the same thing, so the later one is refused` | Two edit lists change the same face or point. |
 | `` its HUD piece `<id>` replaces the game's `<piece>`, which the mod <other> replaces already: only one mod can replace a piece of the game's HUD, so the later mod is refused (switch one of the two off) `` | Two mods in force have a HUD piece that replaces the same piece of the game's HUD with `races = "all"`. The later mod is refused: switch one of the two off, or give the piece of one of them `races = "own"`. |

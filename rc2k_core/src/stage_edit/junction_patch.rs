@@ -1581,38 +1581,6 @@ pub(super) fn assemble(input: &Input, work: &RoadWork) -> Result<(Resolved, Repo
         }
     }
     let nodes = stretches(input, &hit);
-    if std::env::var("P1_PATCHES").is_ok() {
-        for (road, list) in input.mitres.iter().enumerate() {
-            for (m, at) in list {
-                eprintln!(
-                    "  corner road {road} way {:.1} at {at:?} turn {:.2} cap {:?}",
-                    m.way,
-                    m.turn,
-                    cap_cut(&input.laid[road], m)
-                );
-            }
-        }
-        for nd in &nodes {
-            let along = &input.laid[nd.road].along;
-            let p = |c: usize| {
-                let f = input.laid[nd.road].face_cut.partition_point(|&x| x < c);
-                input.laid[nd.road]
-                    .faces
-                    .get(f)
-                    .map(|face| metres(input.laid[nd.road].points[face.corners[0] as usize]))
-            };
-            eprintln!(
-                "  node road {} cuts {}..{} ways {:.1}..{:.1} from {:?} to {:?}",
-                nd.road,
-                nd.lo,
-                nd.hi,
-                along[nd.lo],
-                along[nd.hi + 1],
-                p(nd.lo),
-                p(nd.hi)
-            );
-        }
-    }
     let node_of = |road: usize, cut: usize| -> Option<usize> {
         nodes
             .iter()
