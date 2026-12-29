@@ -206,7 +206,7 @@ fn numbered_document(bytes: Vec<u8>) -> Vec<u8> {
     numbered.map_or(bytes, String::into_bytes)
 }
 
-/// Where the reads of a race's build name a document of the mod's stage editor modes, which the game
+/// Where the reads of a race's build name a document of the mod's editor modes, which the game
 /// reads for the race's plan (`mode_document_entries`): the kept build is checked against it as
 /// against the files the program read. No program may read a key of this form.
 const MODE_DOCUMENT: &str = "mode-document:";
@@ -763,10 +763,9 @@ pub fn build_for_page(
 /// million, so a program that does not know the plan and builds the whole course is stopped.
 const PLAN_FUEL: u64 = 2_000_000_000;
 
-/// The input of a course's first phase, whoever asks for it (a race of the rally, or the editor
-/// opened on the rally's target): the stages, the target and the entries that shape the build, with
+/// The input of a course's first phase, for a race of the rally: the stages, the target and the entries that shape the build, with
 /// nothing that does not (the rally's numbers and the entries' ids are not read by the first
-/// phase), so that both ask for the same kept build.
+/// phase), so that the same build is kept and found again.
 fn first_phase_input(
     stages: &[StageInput],
     target: &str,
@@ -794,7 +793,7 @@ fn first_phase_input(
     )
 }
 
-/// A race's course built in the editor's two phases: the first phase (the heavy build, kept on the
+/// A race's course built in two phases: the first phase (the heavy build, kept on the
 /// disk by the entries that shape it and the files it reads) and the second (the entries that
 /// change the finished course, applied to the first phase's course in a moment). The course is the
 /// same as the program's one build of it makes.
@@ -815,7 +814,7 @@ enum Plan {
     /// In one call. `reads`: the documents the game read for the plan, which the kept build is
     /// checked against beside the files the program reads.
     OneCall { reads: Vec<ReadFile> },
-    /// In the editor's two phases.
+    /// In two phases.
     Phases(Split),
 }
 
@@ -837,7 +836,7 @@ fn modes_running(mod_id: &str) -> Result<Vec<ModeSpec>, String> {
 }
 
 /// How the race's course `chosen` is built: the program is asked which document its build reads
-/// (its plan), and the course is built in the editor's two phases when the document has entries,
+/// (its plan), and the course is built in two phases when the document has entries,
 /// else in one call, the program's call waited for by `wait`. Inner Err: the program failed to give
 /// its plan, gave one the game refuses, or its documents cannot be read, in words: the course is
 /// not built. Outer Err: `wait`'s (the player stopped it).
@@ -957,8 +956,8 @@ fn plan_from(
     }))
 }
 
-/// The entries of the documents of `target` of the mod's modes on a built course (as the editor
-/// opened on the target reads them, numbered on across the modes), with the reads that tell when
+/// The entries of the documents of `target` of the mod's modes on a built course (numbered on
+/// across the modes), with the reads that tell when
 /// they change. Refused: a document the mode does not read.
 fn mode_document_entries(
     mod_id: &str,

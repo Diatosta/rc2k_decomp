@@ -51,7 +51,72 @@ pub fn replacement_for(
 ) -> Result<Option<Replaced>, Refused> {
     crate::gfx::hires_cache::start_warming();
     let record = Record::of(texture, gfx)?;
-    let texture_size = (record.get().width, record.get().height);
+    let needs = TextureNeeds::of(&record);
+    let planned = match plan(original, second, needs)? {
+        None => return Ok(None),
+        Some(Ok(planned)) => planned,
+        Some(Err((path, why))) => return damaged(&path, &why),
+    };
+    let replacement = planned.replacement;
+    let bigger = is_bigger(replacement.width, replacement.height, needs.size);
+    if bigger {
+        crate::program_log::log(&format!(
+            "gfx: texture {texture:#x} has a big picture {} x {}",
+            replacement.width, replacement.height
+        ));
+    }
+    let game = put_game_copy(planned.copy.pixels, planned.picture_size, texture, gfx)?;
+    Ok(Some(Replaced {
+        game,
+        big: (bigger && crate::render::hires::wanted()).then(|| Arc::new(replacement)),
+    }))
+}
+
+/// What a replacement is made for: the texture's size, and whether its transparency is a second
+/// picture's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextureNeeds {
+    pub size: (u32, u32),
+    pub keeps_alpha: bool,
+}
+
+impl TextureNeeds {
+    pub fn of(record: &Record) -> Self {
+        TextureNeeds {
+            size: (record.get().width, record.get().height),
+            keeps_alpha: record.keeps_alpha(),
+        }
+    }
+}
+
+/// A replacement found and its game's copy made, not yet put into the texture.
+struct Planned {
+    copy: rc2k_core::gfx::picture_cache::Copy,
+    picture_size: (u32, u32),
+    replacement: Replacement,
+}
+
+/// The replacement picture of the files `original` and `second` made ready ahead of the game's
+/// load (on any thread): its copy at the texture's size is made and kept in the cache of copies, so
+/// `replacement_for` finds it there. Nothing is said of a file that cannot be used: the game's own load
+/// says it.
+pub fn make_ready(original: &[u8], second: &[u8], needs: TextureNeeds) {
+    let _ = plan(original, second, needs);
+}
+
+/// The replacement for a texture of `needs` and its copy, with nothing of the game's drawing touched;
+/// `None` when the game's usual load is to be made; the file's path and the reason when the file
+/// cannot be used.
+#[allow(
+    clippy::type_complexity,
+    reason = "three outcomes of one look at a file, read by the two callers beside it"
+)]
+fn plan(
+    original: &[u8],
+    second: &[u8],
+    needs: TextureNeeds,
+) -> Result<Option<Result<Planned, (Vec<u8>, String)>>, Refused> {
+    let texture_size = needs.size;
     // The game's own picture: the original file's size when it is smaller than the texture (it
     // sits in the texture's corner, as the HUD's dials do), else the texture's.
     let original_size = original_picture_size(original)?;
@@ -80,10 +145,10 @@ pub fn replacement_for(
         },
     };
     let Some(located) = locate(&path)? else {
-        return damaged(&path, "the file cannot be read");
+        return Ok(Some(Err((path, "the file cannot be read".to_owned()))));
     };
     // The alpha a second picture gives, for a file with none of its own.
-    let (mask, mask_file) = if record.keeps_alpha() && !has_own_alpha(&located) {
+    let (mask, mask_file) = if needs.keeps_alpha && !has_own_alpha(&located) {
         second_picture_mask(second)?
     } else {
         (None, None)
@@ -101,7 +166,7 @@ pub fn replacement_for(
     });
     let copy = match copy {
         Ok(copy) => copy,
-        Err(why) => return damaged(&path, why.0),
+        Err(why) => return Ok(Some(Err((path, why.0.to_owned())))),
     };
     let replacement = match located.place {
         Place::Disk(host) => {
@@ -111,21 +176,13 @@ pub fn replacement_for(
             Replacement::in_memory(bytes, copy.size, picture_size, texture_size, mask)
         }
     };
-    let replacement = match replacement {
-        Ok(replacement) => replacement.named(mod_label(&path)),
-        Err(why) => return damaged(&path, why.0),
-    };
-    let bigger = is_bigger(replacement.width, replacement.height, texture_size);
-    if bigger {
-        crate::program_log::log(&format!(
-            "gfx: texture {texture:#x} has a big picture {} x {}",
-            replacement.width, replacement.height
-        ));
-    }
-    let game = put_game_copy(copy.pixels, picture_size, texture, gfx)?;
-    Ok(Some(Replaced {
-        game,
-        big: (bigger && crate::render::hires::wanted()).then(|| Arc::new(replacement)),
+    Ok(Some(match replacement {
+        Ok(replacement) => Ok(Planned {
+            copy,
+            picture_size,
+            replacement: replacement.named(mod_label(&path)),
+        }),
+        Err(why) => Err((path, why.0.to_owned())),
     }))
 }
 
@@ -175,7 +232,7 @@ fn locate(path: &[u8]) -> Result<Option<Located>, Refused> {
             }),
         );
     }
-    let Some(Ok(bytes)) = crate::mods::read_archived(&resolved) else {
+    let Some(Ok(bytes)) = crate::files::read_ahead::archived(&resolved) else {
         return Ok(None);
     };
     // The archive's own time of last change stands for its files'.

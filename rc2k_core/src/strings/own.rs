@@ -27,9 +27,13 @@ pub(crate) fn is_own(id: u32) -> bool {
 }
 
 /// The first and last id of a text a mod gives (the name of a rally it adds): the program makes
-/// them at start from the mods in force, so they have no file.
+/// them at start from the mods in force, so they have no file. The rally at place `k` of the
+/// rallies in force has its name at `MOD_FIRST + k`, up to `MOD_RALLIES` of them; the ids after
+/// those are the level names' and the made rally's.
 pub const MOD_FIRST: u32 = 0x2200;
 pub const MOD_LAST: u32 = 0x22FF;
+/// The rallies whose names have an id: the most the mods in force may add.
+pub const MOD_RALLIES: u32 = MOD_LEVEL_NAME - MOD_FIRST;
 /// The id of the name of the mods' arcade level the level choice's mods' item stands for (after the
 /// room for the rallies' and their drives' names): a rally's own name, or a rally of drives' name
 /// and the drive's number.
@@ -38,13 +42,67 @@ pub const MOD_LEVEL_NAME: u32 = MOD_FIRST + 0xF8;
 /// six level names): the name of the program's mod, while the race lasts.
 pub const MOD_MADE_RALLY_NAME: u32 = MOD_FIRST + 0xFE;
 
-/// The first and last id of a text a mod's new car has: the car in slot `34 + k` of the cars in
-/// force has its name at `MOD_CAR_FIRST + k`.
-pub const MOD_CAR_FIRST: u32 = 0x2300;
-/// The first id of the seven lines of the description of the new car in slot `34 + k`:
-/// `MOD_CAR_DESCRIPTION + 7 * k` and the six after it (after the room for the names).
-pub const MOD_CAR_DESCRIPTION: u32 = MOD_CAR_FIRST + 0x20;
-pub const MOD_CAR_LAST: u32 = 0x23FF;
+/// The first and last id of the texts of the cars mods add, far past every other text's: each car
+/// has `MOD_CAR_IDS` ids in a row, the car in slot `34 + k` of the cars in force the `k`th row
+/// (`mod_car_text_id`).
+pub const MOD_CAR_FIRST: u32 = 0x0100_0000;
+pub const MOD_CAR_LAST: u32 = 0x01FF_FFFF;
+/// The ids one car's texts take: its name, the lines of its description, the words of its sheet.
+pub const MOD_CAR_IDS: u32 = 0x20;
+/// Where, in a car's ids, the lines of its description and the words of its sheet begin.
+const MOD_CAR_DESCRIPTION_AT: u32 = 1;
+const MOD_CAR_SHEET_AT: u32 = 0x10;
+/// The most cars mods can add: each has ids for its texts.
+pub const MOST_MOD_CARS: usize = ((MOD_CAR_LAST - MOD_CAR_FIRST + 1) / MOD_CAR_IDS) as usize;
+
+/// One of the texts of a car a mod adds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModCarText {
+    Name,
+    /// A line of its description (from 0).
+    DescriptionLine(usize),
+    /// A word of its sheet (from 0).
+    SheetWord(usize),
+}
+
+/// The id of the text `text` of the new car in slot `34 + car`. The lines of a description have ids
+/// in a row, and so have the words of a sheet. None past the room, or for a line or word a car has not.
+pub fn mod_car_text_id(car: usize, text: ModCarText) -> Option<u32> {
+    use crate::race::{car_def::DESCRIPTION_LINES, car_sheet::TEXTS};
+    let within = match text {
+        ModCarText::Name => 0,
+        ModCarText::DescriptionLine(line) if line < DESCRIPTION_LINES => {
+            MOD_CAR_DESCRIPTION_AT + line as u32
+        }
+        ModCarText::SheetWord(word) if word < TEXTS => MOD_CAR_SHEET_AT + word as u32,
+        _ => return None,
+    };
+    (car < MOST_MOD_CARS).then(|| MOD_CAR_FIRST + car as u32 * MOD_CAR_IDS + within)
+}
+
+/// The car (its place among the new cars) and the text an id of `mod_car_text_id` names.
+pub fn mod_car_text_of(id: u32) -> Option<(usize, ModCarText)> {
+    use crate::race::{car_def::DESCRIPTION_LINES, car_sheet::TEXTS};
+    if !(MOD_CAR_FIRST..=MOD_CAR_LAST).contains(&id) {
+        return None;
+    }
+    let (car, within) = (
+        ((id - MOD_CAR_FIRST) / MOD_CAR_IDS) as usize,
+        (id - MOD_CAR_FIRST) % MOD_CAR_IDS,
+    );
+    let line = within.wrapping_sub(MOD_CAR_DESCRIPTION_AT) as usize;
+    let word = within.wrapping_sub(MOD_CAR_SHEET_AT) as usize;
+    let text = if within == 0 {
+        ModCarText::Name
+    } else if line < DESCRIPTION_LINES {
+        ModCarText::DescriptionLine(line)
+    } else if word < TEXTS {
+        ModCarText::SheetWord(word)
+    } else {
+        return None;
+    };
+    Some((car, text))
+}
 
 /// The first id of the names of the stages a mod adds, six to a rally (the rally at place `k` of
 /// the rallies in force has its stage `n`'s at `MOD_STAGE_NAME_FIRST + 6 * k + n`), room for every
@@ -61,14 +119,32 @@ pub const PROGRAM_SCREEN_LAST: u32 = PROGRAM_SCREEN_FIRST + 0xF;
 pub const PROGRAM_REVIEW_NEXT: u32 = PROGRAM_SCREEN_FIRST;
 /// The label of a program's review's last item, which leaves it.
 pub const PROGRAM_REVIEW_LEAVE: u32 = PROGRAM_SCREEN_FIRST + 1;
-/// The first and last id of the words of the mods' cars' sheets: the car in slot `34 + k` has its
-/// sheet's nine from `MOD_CAR_SHEET_FIRST + 9 * k` on.
-pub const MOD_CAR_SHEET_FIRST: u32 = PROGRAM_SCREEN_LAST + 1;
-pub const MOD_CAR_SHEET_LAST: u32 = MOD_CAR_SHEET_FIRST
-    + (crate::race::car_def::MOST_NEW_CARS * crate::race::car_sheet::TEXTS) as u32
-    - 1;
+/// The first and last id of the names of the drives of the mods' rallies of drives, six to a
+/// rally as the stages' names are: room for every rally the mods may add. Apart from the other
+/// mods' texts, so that the room for those can grow.
+pub const MOD_DRIVE_NAME_FIRST: u32 = 0x4000;
+pub const MOD_DRIVE_NAME_LAST: u32 = MOD_DRIVE_NAME_FIRST + STAGE_NAMES_A_RALLY * MOD_RALLIES - 1;
+const _: () = assert!(MOD_DRIVE_NAME_LAST < MOD_CAR_FIRST);
+const _: () = assert!(MOD_MADE_RALLY_NAME <= MOD_LAST);
 /// The stages a rally lists: the names' ids of one rally are this many.
 const STAGE_NAMES_A_RALLY: u32 = 6;
+
+/// The id of the name of drive `drive` (from 0) of the rally at `rally` of the rallies in force,
+/// a rally of drives. None past the room.
+pub fn mod_drive_name_id(rally: usize, drive: usize) -> Option<u32> {
+    let (rally, drive) = (u32::try_from(rally).ok()?, u32::try_from(drive).ok()?);
+    (drive < STAGE_NAMES_A_RALLY && rally < MOD_RALLIES)
+        .then(|| MOD_DRIVE_NAME_FIRST + rally * STAGE_NAMES_A_RALLY + drive)
+}
+
+/// The rally and the drive (both from 0) a drive name's id (`mod_drive_name_id`) is of.
+pub fn mod_drive_name_place(id: u32) -> Option<(usize, usize)> {
+    let offset = id.checked_sub(MOD_DRIVE_NAME_FIRST)?;
+    (id <= MOD_DRIVE_NAME_LAST).then_some((
+        (offset / STAGE_NAMES_A_RALLY) as usize,
+        (offset % STAGE_NAMES_A_RALLY) as usize,
+    ))
+}
 
 /// The id of the name of stage `stage` (from 0) of the rally at `rally` of the rallies in force:
 /// the name its mod's stage gives it. None past the room.
@@ -93,7 +169,7 @@ pub fn is_mod_text(id: u32) -> bool {
         || (MOD_CAR_FIRST..=MOD_CAR_LAST).contains(&id)
         || (MOD_STAGE_NAME_FIRST..=MOD_STAGE_NAME_LAST).contains(&id)
         || (PROGRAM_SCREEN_FIRST..=PROGRAM_SCREEN_LAST).contains(&id)
-        || (MOD_CAR_SHEET_FIRST..=MOD_CAR_SHEET_LAST).contains(&id)
+        || (MOD_DRIVE_NAME_FIRST..=MOD_DRIVE_NAME_LAST).contains(&id)
 }
 
 /// A page's text ids.
@@ -242,9 +318,16 @@ pub mod id {
     /// The network lobby's computer drivers button, with the number of bots: off, then 1 .. 7
     /// (8 ids).
     pub const BOTS: u32 = FIRST + 0x78;
-    /// The network lobby's button for the way the bots start: on the grid, then like the
-    /// arcade's opponents (2 ids).
-    pub const BOT_START: u32 = FIRST + 0xF6;
+    /// The network lobby's ghost mode button: off, then on (2 ids).
+    pub const GHOST: u32 = FIRST + 0xF6;
+    /// The line a network race in ghost mode shows every player as it starts.
+    pub const GHOST_NOTICE: u32 = FIRST + 0x159;
+    /// The advanced page's rows of the opponents: how many different cars they drive, and
+    /// which cars; then the names of the choices of which (as the original, any).
+    pub const OPPONENT_KINDS: u32 = FIRST + 0x15A;
+    pub const OPPONENTS: u32 = FIRST + 0x15B;
+    pub const OPPONENTS_ORIGINAL: u32 = FIRST + 0x15C;
+    pub const OPPONENTS_ANY: u32 = FIRST + 0x15D;
     /// The message shown when a replay could not be saved.
     pub const REPLAY_NOT_SAVED: u32 = FIRST + 0xD9;
     /// The tag the replays list puts after the name of a slot that holds only the base game's
@@ -673,8 +756,13 @@ pub const KEYS: &[(&str, u32)] = &[
     ("lobby.bots_5", id::BOTS + 5),
     ("lobby.bots_6", id::BOTS + 6),
     ("lobby.bots_7", id::BOTS + 7),
-    ("lobby.bot_start_grid", id::BOT_START),
-    ("lobby.bot_start_arcade", id::BOT_START + 1),
+    ("lobby.ghost_off", id::GHOST),
+    ("lobby.ghost_on", id::GHOST + 1),
+    ("lobby.ghost_notice", id::GHOST_NOTICE),
+    ("advanced.opponent_kinds", id::OPPONENT_KINDS),
+    ("advanced.opponents", id::OPPONENTS),
+    ("advanced.opponents_original", id::OPPONENTS_ORIGINAL),
+    ("advanced.opponents_any", id::OPPONENTS_ANY),
     ("lobby.not_ready", id::NOT_READY),
     ("viewer.render_title", id::RENDER_TITLE),
     ("viewer.render_size", id::RENDER_SIZE),
@@ -1141,6 +1229,67 @@ pub fn text(id: u32, language: Option<&File>) -> Option<&[u8]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every rally the mods may add has a name id and six drive name ids of its own, none the
+    /// level names' or the made rally's.
+    #[test]
+    fn every_rally_has_its_name_and_its_drives_names() {
+        let last = MOD_RALLIES as usize - 1;
+        assert!(MOD_FIRST + (last as u32) < MOD_LEVEL_NAME);
+        for rally in [0, 1, 20, 128, last] {
+            for drive in 0..6 {
+                let id = mod_drive_name_id(rally, drive).unwrap();
+                assert_eq!(mod_drive_name_place(id), Some((rally, drive)));
+                assert!(is_mod_text(id) && !(MOD_FIRST..=MOD_LAST).contains(&id));
+            }
+            assert_eq!(mod_drive_name_id(rally, 6), None);
+        }
+        assert_eq!(mod_drive_name_id(last + 1, 0), None);
+        assert_eq!(mod_drive_name_place(MOD_DRIVE_NAME_LAST + 1), None);
+        assert_eq!(mod_drive_name_place(MOD_DRIVE_NAME_FIRST - 1), None);
+    }
+
+    #[test]
+    fn each_new_car_has_ids_of_its_own_for_its_texts() {
+        use crate::race::{car_def::DESCRIPTION_LINES, car_sheet::TEXTS};
+        let texts = |car: usize| {
+            let lines = (0..DESCRIPTION_LINES).map(ModCarText::DescriptionLine);
+            let words = (0..TEXTS).map(ModCarText::SheetWord);
+            std::iter::once(ModCarText::Name)
+                .chain(lines)
+                .chain(words)
+                .map(move |text| (car, text))
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        for (car, text) in [0, 1, 299, 70_000, MOST_MOD_CARS - 1]
+            .into_iter()
+            .flat_map(texts)
+        {
+            let id = mod_car_text_id(car, text).unwrap();
+            assert!(is_mod_text(id) && seen.insert(id), "{car} {text:?}");
+            assert_eq!(mod_car_text_of(id), Some((car, text)));
+        }
+        // The lines of a description and the words of a sheet are read as ids in a row.
+        let id = |text| mod_car_text_id(5, text).unwrap();
+        assert_eq!(
+            id(ModCarText::DescriptionLine(6)),
+            id(ModCarText::DescriptionLine(0)) + 6
+        );
+        assert_eq!(
+            id(ModCarText::SheetWord(8)),
+            id(ModCarText::SheetWord(0)) + 8
+        );
+        // Past the room, a line or a word a car has not, an id between a car's texts: none.
+        assert_eq!(mod_car_text_id(MOST_MOD_CARS, ModCarText::Name), None);
+        assert_eq!(
+            mod_car_text_id(0, ModCarText::DescriptionLine(DESCRIPTION_LINES)),
+            None
+        );
+        assert_eq!(mod_car_text_id(0, ModCarText::SheetWord(TEXTS)), None);
+        assert_eq!(mod_car_text_of(MOD_CAR_FIRST + MOD_CAR_IDS - 1), None);
+        assert_eq!(mod_car_text_of(MOD_CAR_FIRST - 1), None);
+        assert_eq!(mod_car_text_of(MOD_CAR_LAST + 1), None);
+    }
 
     #[test]
     fn ids_and_keys_are_unique_and_inside_the_range() {

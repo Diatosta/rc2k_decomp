@@ -124,7 +124,7 @@ parts with left and right (or Enter).
 What "add" does:
 
 1. The mod picked is **checked as a mod of the folder would be**: a readable `mod.toml` at its top, its
-   files, at most 32 MB and 2048 files, the version of the game it asks for. Every mod it depends on must
+   files, the sizes a mod in `mods` may have ([The mod folder](Mod-folder#sizes)), the version of the game it asks for. Every mod it depends on must
    be installed already; a missing or too old one is named.
 2. If it passes, an archive is copied as it is to `mods/<id>.zip` and a folder to `mods/<id>`. The id is
    the manifest's, whatever the picked file is called.

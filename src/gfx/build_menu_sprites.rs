@@ -53,6 +53,25 @@ fn glyph_count(table: u32, gfx: &crate::gfx::owner::Gfx) -> Result<u32, Refused>
     Ok(records.u32_le(0).unwrap_or(0) / 4)
 }
 
+/// The bytes a car's results picture may take of a list without being counted: far more than a
+/// picture of a results row's size needs.
+const RESULTS_PICTURE_ROOM: u32 = 0x1_0000;
+
+/// Runs `build` with `room` bytes more left on `list`, which are not left on it afterwards: what the
+/// pictures of the mods' cars take is not counted against the room the game's own tables have, so any
+/// number of cars may bring one. (The lists only count; the bytes are Rust's.)
+fn uncounted<R>(list: &crate::memory::PlainList, room: u32, build: impl FnOnce() -> R) -> R {
+    let before = list.get().remaining;
+    let mut more = list.get();
+    more.remaining = before.saturating_add(room);
+    list.set(more);
+    let built = build();
+    let mut after = list.get();
+    after.remaining = after.remaining.min(before);
+    list.set(after);
+    built
+}
+
 /// The small pictures the cars of the mods in force gave for the results rows (`[pictures] results`) added
 /// to the table, each a sheet of its own with the one glyph; a picture that is not exactly one glyph is
 /// left out (the car's row shows its model's), with a line in the log.
@@ -75,7 +94,12 @@ fn append_results_pictures(
             .decoder
             .builder_flags
             .set(RUN_LENGTHS | crate::gfx::glyph_builder::ONE_FILE);
-        build_glyphs(vars, &path, list, gfx, system, strings)?;
+        let work = &strings.lexicon.memory.memory;
+        uncounted(work, RESULTS_PICTURE_ROOM, || {
+            uncounted(list, RESULTS_PICTURE_ROOM, || {
+                build_glyphs(vars, &path, list, gfx, system, strings)
+            })
+        })?;
         let after = glyph_count(vars.table.get(), gfx)?;
         if after == before + 1 {
             found.push((car, before));

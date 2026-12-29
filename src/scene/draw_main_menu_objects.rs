@@ -35,6 +35,7 @@ pub fn prepare(o: crate::owners::Owners<'static>) -> Result<u32, crate::errors::
         o.scene.scratch.game_scratch(),
         &scratch.polygon,
     );
+    crate::menu::car_bodies::frame(o, crate::menu::car_bodies::Ring::Carousel)?;
     assign_kind_textures(scene)?;
     choose_carousel_pictures(menus, scene, data)?;
     crate::menu::rally_mode_ring::choose_car_pictures(menus, scene)?;

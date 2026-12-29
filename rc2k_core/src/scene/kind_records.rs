@@ -6,6 +6,22 @@ use crate::Invalid;
 pub const RECORD_LEN: usize = 0x80;
 /// How many kinds there are.
 pub const KINDS: usize = 1200;
+/// The record every model that is a part of a car a mod adds reads as its kind's
+/// (`mods::added::CAR_MODEL_KINDS`): one after the kinds' own, which no file fills, so such a model
+/// is drawn and met as a kind with no record of its own is.
+pub const CAR_PART_RECORD: u32 = KINDS as u32;
+/// How many records the tables hold: the kinds' and the cars' parts' one.
+pub const RECORDS: usize = KINDS + 1;
+
+/// The record object kind `kind` reads: its own, or the cars' parts' one.
+pub fn record_of(kind: u32) -> u32 {
+    if crate::mods::added::CAR_MODEL_KINDS.contains(&kind) {
+        CAR_PART_RECORD
+    } else {
+        kind
+    }
+}
+
 /// The kinds one file holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KindRange {

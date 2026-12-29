@@ -1,7 +1,7 @@
 //! A stage's times measured with the game's computer driver, and the times filled from them.
 //!
-//! The stage editor's "Time the stage" drives a stage with the game's own computer driver (off
-//! screen, on a clock of its own, so the same stage always gives the same times), once in a car of
+//! The times were written by the stage editor the game once had: it drove a stage with the
+//! game's own computer driver (off screen, on a clock of its own, so the same stage always gives the same times), once in a car of
 //! each of the four classes as a single rally drives it and once as the arcade drives it, and keeps
 //! what each run took: the stage time at each split and at the finish, in hundredths of a second.
 //! The stage's manifest keeps them so that the runs are not made again:

@@ -16,7 +16,9 @@ kind 800, pictures from picture 3000: kinds and pictures the game's own files ne
 numbers on every machine. A mod cannot pick a number, and no number is written to a file.
 
 At most 400 models (object kinds 800 to 1199, the kinds the game has records for) and 1000 pictures can be in force together; a mod that would go past that is left out, with the
-mods that add some named.
+mods that add some named. The models and pictures a car's file names as its own (its body, dented body, hull, eight
+pictures, icon) do not count among them and are not a stage's to use: they are numbered apart
+([Car files](Car-files#many-cars-at-once)).
 
 ## An asset pack
 

@@ -181,12 +181,10 @@ pub fn parts_left(bits: u32) -> PartsLeft {
     }
 }
 
-/// The car kinds with a hit-sound table.
-pub(crate) const SOUND_KINDS: u32 = crate::race::car_def::MAX_CARS as u32;
-
-/// Whether a car kind has sounds for its hit parts: a car of the tables and its entry not 0.
-pub fn has_hit_sounds(kind: u32, entry: impl FnOnce(u32) -> u32) -> bool {
-    kind < SOUND_KINDS && entry(kind) != 0
+/// Whether a car kind has sounds for its hit parts: a car of the tables (its `entry`, none
+/// past them) and its entry not 0.
+pub fn has_hit_sounds(entry: Option<u32>) -> bool {
+    entry.is_some_and(|entry| entry != 0)
 }
 
 #[cfg(test)]
@@ -251,7 +249,8 @@ mod tests {
         ] {
             assert_eq!(PartsLeft::from_word(state.word()), state);
         }
-        assert!(has_hit_sounds(3, |_| 1));
-        assert!(!has_hit_sounds(SOUND_KINDS, |_| unreachable!()));
+        assert!(has_hit_sounds(Some(1)));
+        assert!(!has_hit_sounds(Some(0)));
+        assert!(!has_hit_sounds(None));
     }
 }

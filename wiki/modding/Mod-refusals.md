@@ -354,7 +354,7 @@ Cars are `cars/<name>.toml` ([Car files](Car-files)). A file named by two digits
 | `flags.lights: a car's number is expected` or `flags.lights: <n> is not a car's number, 0 to 33` | `lights` is the number of one of the game's cars. |
 | `<TOML message>` | Not valid TOML, a missing key or an unknown one. |
 
-Also `cars/<name>.toml is not UTF-8 text`. At most 14 new cars can be in force together (see the limits below).
+Also `cars/<name>.toml is not UTF-8 text`. Any number of new cars can be in force together ([Car files](Car-files#many-cars-at-once)).
 
 ## assets.toml and asset packs
 
@@ -381,7 +381,10 @@ When the mods are put in force, the added assets are numbered together:
 
 | Message | Cause and fix |
 | --- | --- |
-| `adds <models|pictures> past the <400|1000> the game has numbers for (the mods in force that add some: <ids>)` | All mods in force together may add 400 models and 1000 pictures. Switch a pack off. |
+| `adds <models|pictures> past the <400|1000> the game has numbers for (the mods in force that add some: <ids>)` | All mods in force together may add 400 models and 1000 pictures for stages. Switch a pack off. |
+| `adds <models of cars|pictures of cars> past the <31568|28768> the game has numbers for (the mods in force that add some: <ids>)` | The models and pictures cars name as their parts are numbered apart ([Car files](Car-files#many-cars-at-once)): some 3000 cars with all of their own fit. |
+| `the model <id> is drawn with the picture <id>, which is a part of a car: only that car is drawn with it` | A stage's model names a picture that a car's file names as one of its own. List the picture's file again under another name for the stage's model. |
+| `the <model|picture> <id> is a part of a car: a stage cannot use it (list the file again under another name)` | An edit list, a stage or a program names an asset a car's file names as its body, dented body, hull, picture or icon. |
 | `holds <mod>/<name>, which <other> holds too` | Two mods in force hold the same asset id. |
 | `the model <id> is drawn with the picture <id>, which no mod in force holds` | A model uses a picture from a pack that is off or missing. Add the pack to `depends`. |
 
@@ -575,9 +578,7 @@ order is.
 | `it is not a zip file that can be read (<reason>)` | The file is not a zip, or one of the zip messages above. |
 | `it is not a mod: the zip file has no readable mod.toml at its top (<reason>)` | Also `the folder has no readable mod.toml at its top`. The zip holds a folder that holds the mod, or none. |
 | `mod.toml is not right: <manifest message>` | The manifest is refused. |
-| `it holds more than 2048 files` | A mod added from the page holds at most 2048 files. |
-| `it holds more than 32 MB` | And at most 32 MB (unpacked). A mod put in `mods` by hand has no total size limit (texture packs are large), only the bounds below. |
-| `it holds more than 65536 files` | A mod in `mods` holds at most 65536 files, a bound far above any real pack. |
+| `it holds more than 65536 files` | A mod holds at most 65536 files, a bound far above any real pack. It has no total size limit (texture packs are large), only this and the bound below, whether it is added from the page or put in `mods` by hand. |
 | `its files that decide play hold more than 256 MB` (also with `(reached at <file>)`) | The files that decide play (not pictures, sounds or films) are held in memory to fingerprint the mod: at most 256 MB of them, those in the variants' folders included (counted by the file each stands for). |
 | `<file> is longer than <n> bytes` | A text file over its size: 64 KB for `mod.toml`, 32 MB for a stage's edit list and its lines file, 1 MB for other text files of a mod. |
 | `it is longer than the <n> bytes the game reads of it` | The player's own files in `var` are read with a cap too: 1 MB (1048576 bytes) for the settings and list files (`rc2k.toml`, a mod's `settings.toml` and `hud.toml` under `var/mods/<id>/`, `rc2k_texture_sets.toml`), 16 MB (16777216 bytes) for the record file `var/mods/records.toml`. A file past its cap is refused with this reason in the log (the options and the records say it in their refusals; the others go on with their defaults, as for a file that is not valid) and is never read whole. Cut the file down or remove it. |
@@ -593,7 +594,8 @@ If a mod with the same id is installed, the game asks first: `A mod with this id
 game or a replay is played with its own mods, the page says `Mods cannot be added or removed while a game or a replay is
 played with its own mods. Finish or leave it first.`
 
-The 2048 files and 32 MB are also what a host sends over the network ([Mods in play](Mods-in-play)).
+A host sends a mod of at most 2048 files and 32 MB over the network ([Mods in play](Mods-in-play)); a bigger one
+each player adds on their own machine.
 
 ## Limits when several mods are on
 
@@ -602,9 +604,8 @@ count first.
 
 | Message | Cause and fix |
 | --- | --- |
-| `its <n> rallies do not fit: the mods before it add <m> and the game has room for 256 in all` | The mods in force add at most 256 rallies together. |
-| `its <n> cars with a model of their own do not fit: the mods before it have <m> and the menus have room for 6 in all` | At most 6 added cars with a model of their own together, those a mod gives another mod's car among them. The game's own cars with another model do not count. |
-| `its <n> new cars do not fit: the mods before it add <m> and the game has room for 14 in all` | At most 14 new cars together. |
+| `its <n> rallies do not fit: the mods before it add <m> and the game has room for 248 in all` | The mods in force add at most 248 rallies together. |
+| `its <n> cars do not fit: the mods before it add <m> and the game has ids for the texts of 524288 in all` | The only count of cars there is: the ids of their names and pages. |
 | `its edit list of stage <n> and the mod <other>'s <overlap>: two mods cannot change the same thing, so the later one is refused` | Two edit lists change the same face or point. |
 | `` its HUD piece `<id>` replaces the game's `<piece>`, which the mod <other> replaces already: only one mod can replace a piece of the game's HUD, so the later mod is refused (switch one of the two off) `` | Two mods in force have a HUD piece that replaces the same piece of the game's HUD with `races = "all"`. The later mod is refused: switch one of the two off, or give the piece of one of them `races = "own"`. |
 | `its sections of stage <n> and the mod <other>'s: a stage has one set of sections, so the later mod is refused` | Two mods give sections to one stage of the game. |

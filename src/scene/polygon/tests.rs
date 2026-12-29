@@ -4,8 +4,9 @@ use core::mem::size_of_val;
 
 /// The bytes of the textures' records.
 const INFOS_LEN: usize = 256 * 0x40;
-/// The bytes of the textures' records and the materials after them.
-const TABLES_LEN: usize = INFOS_LEN + 1200 * 0x80;
+/// The bytes of the textures' records and the materials after them: the kinds' records, then the
+/// one every part of a car reads.
+const TABLES_LEN: usize = INFOS_LEN + rc2k_core::scene::kind_records::RECORDS * 0x80;
 
 /// The tables with dword `k` (the records' dwords in order) set to `k` times a constant.
 fn filled() -> Box<PolygonTables> {
@@ -90,4 +91,10 @@ fn material_runs_read_as_the_byte_read() {
             }
         }
     }
+    // A part of a car reads the record after the kinds', whatever its number.
+    let (mut part, mut shared) = ([0u8; 4], [0u8; 4]);
+    let last = *rc2k_core::mods::added::CAR_MODEL_KINDS.end();
+    material_run(PolygonTablesRef::Copy(&t), last, 0x20, &mut part).unwrap();
+    loaded(INFOS_LEN + 1200 * 0x80 + 0x20, &mut shared).unwrap();
+    assert_eq!(part, shared);
 }

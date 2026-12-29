@@ -758,10 +758,9 @@ fn check_sheets(parts: &built::Parts) -> Result<(), Refusal> {
             let mut turn = row.turn;
             turn.sort_unstable();
             let (w, h) = (sheet_extent(row.first.du), sheet_extent(row.first.dv));
-            if turn != [0, 1, 2, 3]
-                || row.at[0] as usize + w > SHEET_SIDE
-                || row.at[1] as usize + h > SHEET_SIDE
-            {
+            // In 64 bits: a place near the top of 32 bits must not wrap round into the sheet.
+            let outside = |at: u32, len: usize| u64::from(at) + len as u64 > SHEET_SIDE as u64;
+            if turn != [0, 1, 2, 3] || outside(row.at[0], w) || outside(row.at[1], h) {
                 return Err(bad(format!(
                     "has a row of sheet {n} that is turned wrong or outside the sheet"
                 )));
@@ -1267,7 +1266,7 @@ mod tests {
     #[test]
     fn a_part_that_does_not_fit_the_course_is_refused_with_its_reason() {
         type Change = fn(&mut built::Parts);
-        let cases: [(&str, Change); 23] = [
+        let cases: [(&str, Change); 25] = [
             ("preferences of 5 bytes", |p| p.prefs = Some(vec![0; 5])),
             ("table of no textures", |p| p.textures = Some(Vec::new())),
             ("not the empty one", |p| {
@@ -1303,6 +1302,13 @@ mod tests {
             }),
             ("turned wrong or outside", |p| {
                 p.sheets[0].parts[0].at = [200, 0];
+            }),
+            // A place that would wrap round into the sheet where a size has 32 bits.
+            ("turned wrong or outside", |p| {
+                p.sheets[0].parts[0].at = [u32::MAX, 0];
+            }),
+            ("turned wrong or outside", |p| {
+                p.sheets[0].parts[0].at = [0, u32::MAX - 1];
             }),
             ("info record for texture kind 299", |p| {
                 p.info_records[0].texture = 299;

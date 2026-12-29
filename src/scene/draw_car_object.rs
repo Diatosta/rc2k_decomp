@@ -19,7 +19,7 @@ use crate::race::owner_shared::RaceShared;
 use crate::scene::assign_kind_textures::assign_kind_textures;
 use crate::scene::carousel_pictures::update;
 use crate::scene::clear_depth_buffer::clear_depth_buffer;
-use crate::scene::draw_carousel_entry::{ENTRIES, find_object_of_kind};
+use crate::scene::draw_carousel_entry::{entries, find_object_of_kind};
 use crate::scene::draw_menu_object::draw_menu_object_with_steps;
 use crate::scene::load_slot_textures::load_slot_textures;
 use crate::scene::map_texture_places::map_texture_places;
@@ -70,7 +70,7 @@ pub fn draw_shown_car(
     scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
     let car: u32 = screens.event.read().shown.car;
-    if car >= ENTRIES {
+    if car >= entries() {
         return Err(BadInput("a car shown past the carousel's kinds").into());
     }
     let clock: u32 = shared.run().scene_clock;
@@ -79,6 +79,10 @@ pub fn draw_shown_car(
     let kind = screens.carousel.read().kinds[car as usize];
     screens.carousel.write().kind = kind;
     let object = find_object_of_kind(kind, scene);
+    // A car whose body is not there yet is not drawn.
+    if crate::menu::car_bodies::body_is_missing(kind, object) {
+        return Ok(());
+    }
     cars.borrow_mut().object_number = object;
     draw()
 }
@@ -97,6 +101,7 @@ pub fn run(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refus
         o.scene.scratch.game_scratch(),
         &scratch.polygon,
     );
+    crate::menu::car_bodies::frame(o, crate::menu::car_bodies::Ring::ShownCar)?;
     assign_kind_textures(scene)?;
     pick_pictures(menus, scene, data)?;
     map_texture_places(scene);

@@ -167,9 +167,9 @@ impl OutsideView {
 }
 
 /// Whether the light record keeps its first figure rather than the second: a car of the tables
-/// that `marked` approves (asked only then).
-pub fn keeps_light_figure(car: u32, marked: impl FnOnce() -> u32) -> bool {
-    car < crate::race::car_def::MAX_CARS as u32 && marked() != 0
+/// (its `mark`, none past them) whose mark is not 0.
+pub fn keeps_light_figure(mark: Option<u32>) -> bool {
+    mark.is_some_and(|mark| mark != 0)
 }
 
 /// Whether the camera shakes: modes 1 ..= 3 with a wheel on the ground.
@@ -190,9 +190,9 @@ mod tests {
         assert!(switch_over(10, 2, 8) && !switch_over(10, 2, 9));
         assert_eq!(mode_after_switch(7), 0);
         assert_eq!(mode_after_switch(6), 6);
-        assert!(!keeps_light_figure(0x30, || panic!()));
-        assert!(keeps_light_figure(0x22, || 1));
-        assert!(keeps_light_figure(3, || 1));
+        assert!(!keeps_light_figure(None));
+        assert!(!keeps_light_figure(Some(0)));
+        assert!(keeps_light_figure(Some(1)));
         assert!(shakes(2, false) && !shakes(2, true) && !shakes(4, false));
     }
 

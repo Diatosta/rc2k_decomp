@@ -17,7 +17,7 @@
 //! times are the base stage's, and only the course (and, when the mod has one, the settings laid
 //! over the base's) are the mod's. The co-driver's calls are the stage's own: those its
 //! `pacenotes.toml` gives a direction it lists, otherwise the pace-note codes of the course's route
-//! markers (none on a road the editor laid, so its co-driver is silent; a copy of a game stage
+//! markers (none on a road laid without them, so its co-driver is silent; a copy of a game stage
 //! keeps the copy's). The files are the mod's data files, so they are
 //! part of its fingerprint: a replay or a saved game made on the stage is played back only with
 //! the same stage.
@@ -40,14 +40,13 @@ pub const PREFS: &str = "localdat";
 /// (NN the base stage's number) while the stage is selected.
 pub const MAP: &str = "map.sq";
 
-/// The stage's own menu picture inside its folder: a 401 x 502 PNG with alpha (the stage editor's
-/// "Make the menu picture" writes it) that the stage page lays over its picture of the country in
+/// The stage's own menu picture inside its folder: a 401 x 502 PNG with alpha that the stage page lays over its picture of the country in
 /// place of the base stage's overlay while the stage is chosen.
 pub const MENU_PICTURE: &str = "menu.png";
 
-/// The reference pictures the stage editor kept for a stage inside its folder (the game never read
+/// The reference pictures the stage editor the game once had kept for a stage inside its folder (the game never read
 /// it). They are no longer kept in a mod (`stage_edit::reference_store`): a mod that holds the file
-/// is refused, and the editor moves it out.
+/// is refused.
 pub const VIEWS: &str = "views.toml";
 
 /// The files a stage's folder may hold besides its pictures (`picture_number`) and its sections'
@@ -102,7 +101,7 @@ pub struct StageDef {
     /// and are left out: the stage is driven with its course's own there.
     pub pace_notes_left_out: Vec<String>,
     /// Why the stage's times made for each timed place were left out (made for other splits):
-    /// the stage is driven with its fitted times, and the stage editor says so.
+    /// the stage is driven with its fitted times, and the log says so.
     pub times_left_out: Option<String>,
 }
 
@@ -266,8 +265,7 @@ pub enum Part {
     Details,
 }
 
-/// A stage's manifest read with everything that is wrong in it told: what the stage editor opens a
-/// refused stage with. The game takes only a manifest with no fault (`StageDef::parse`).
+/// A stage's manifest read with everything that is wrong in it told. The game takes only a manifest with no fault (`StageDef::parse`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Written {
     /// The stage as the manifest has it. What a fault is about is as it is written (a start or a

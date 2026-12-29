@@ -65,6 +65,12 @@ pub fn set_up_race(
             v.direction = direction;
         }
     }
+    // The host's rules, on every machine alike: its settings of the opponents and ghost mode.
+    crate::race::opponents::begin_network_race(
+        o,
+        crate::net::bots::host_opponents(o.net),
+        crate::net::bots::host_ghost(o.net),
+    )?;
     let kinds = crate::net::bots::kinds(race, o.net, bots)?;
     let host_kind = race.shared.vars().race_car_kinds[0];
     for k in 0..bots {

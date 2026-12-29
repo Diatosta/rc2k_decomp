@@ -3,8 +3,9 @@
 //!
 //! The setting (0 = off, 1 ..= 7) is kept in bits 1 ..= 3 of the host's record's direction byte
 //! (bit 0 is the stage's direction), so it reaches every machine with the other lobby settings.
-//! Bit 4 holds the way the bots start: on the grid with the players (clear), or spread on the
-//! course ahead of and behind them as the arcade's opponents are (set, `arcade_places`).
+//! Bit 4 holds the host's ghost mode: the race's cars pass through each other (set).
+//! The bots start spread on the course ahead of and behind the players, as the arcade's
+//! opponents are (`arcade_places`).
 //! The bots take the car places after the players': with `players` players, bot `k` is car
 //! `players + k`. Every machine drives them with the game's own computer driver, from the same
 //! start; the host's position and extra messages for them (`Message::BotRace`) keep the
@@ -17,7 +18,7 @@ pub const MOST_CARS: u32 = 8;
 
 const SHIFT: u32 = 1;
 const MASK: u8 = 0b1110;
-const ARCADE_BIT: u8 = 0b1_0000;
+const GHOST_BIT: u8 = 0b1_0000;
 
 /// The bots' setting held in a record's direction byte.
 pub fn setting(direction: u8) -> u32 {
@@ -35,15 +36,15 @@ pub fn with_direction(held: u8, reversed: bool) -> u8 {
     (held & !1) | u8::from(reversed)
 }
 
-/// Whether the bots start spread on the course like the arcade's opponents (bit 4 of the
-/// host's direction byte), not on the grid.
-pub fn arcade_start(direction: u8) -> bool {
-    direction & ARCADE_BIT != 0
+/// Whether the race is in ghost mode, its cars passing through each other (bit 4 of the host's
+/// direction byte).
+pub fn ghost(direction: u8) -> bool {
+    direction & GHOST_BIT != 0
 }
 
-/// The direction byte `direction` with the way the bots start set to `arcade`.
-pub fn with_arcade_start(direction: u8, arcade: bool) -> u8 {
-    (direction & !ARCADE_BIT) | if arcade { ARCADE_BIT } else { 0 }
+/// The direction byte `direction` with ghost mode set to `ghost`.
+pub fn with_ghost(direction: u8, ghost: bool) -> u8 {
+    (direction & !GHOST_BIT) | if ghost { GHOST_BIT } else { 0 }
 }
 
 /// Players whose checkpoints lie within this many of the group's lowest share their bots.
@@ -130,17 +131,25 @@ pub fn is_bot(car: u32, players: u32, bots: u32) -> bool {
     car >= players && car < players + bots
 }
 
-/// The kinds of the bots' cars: `candidates` (the kinds a bot may drive, in a fixed order the
-/// same on every machine) taken one after another from a place that depends on the host's own
-/// car kind, round again when there are fewer than `bots`.
-pub fn kinds(candidates: &[u32], host_kind: u32, bots: u32) -> Vec<u32> {
-    if candidates.is_empty() {
+/// The kinds of the bots' cars: `different` of the `candidates` (the kinds a bot may drive, in
+/// a fixed order the same on every machine; all of them when there are fewer), taken one after
+/// another from a place that depends on the host's own car kind, and round again for the bots
+/// past them.
+pub fn kinds(candidates: &[u32], host_kind: u32, bots: u32, different: u32) -> Vec<u32> {
+    let different = (different as usize).min(candidates.len());
+    if different == 0 {
         return Vec::new();
     }
     let start = host_kind as usize % candidates.len();
     (0..bots as usize)
-        .map(|k| candidates[(start + k) % candidates.len()])
+        .map(|k| candidates[(start + k % different) % candidates.len()])
         .collect()
+}
+
+/// The seed the bots' cars are drawn from when any car may be drawn, from the host's record's
+/// random byte, its stage byte and its car: each in bits of its own.
+pub fn any_seed(random: u8, stage: u8, car: u32) -> u32 {
+    (u32::from(random) << 24) | (u32::from(stage) << 16) | (car & 0xFFFF)
 }
 
 /// The share of the computer driver's pace bot `k` has (see `start_blend`): the first bot the
@@ -200,15 +209,16 @@ mod tests {
     }
 
     #[test]
-    fn the_way_to_start_rides_beside_the_setting() {
-        let d = with_arcade_start(with_setting(1, 5), true);
-        assert!(arcade_start(d));
+    fn ghost_mode_rides_beside_the_setting() {
+        let d = with_ghost(with_setting(1, 5), true);
+        assert!(ghost(d));
         assert_eq!((setting(d), d & 1), (5, 1));
         assert_eq!(with_direction(d, false) & 1, 0);
-        assert!(arcade_start(with_direction(d, false)));
-        assert_eq!(setting(with_arcade_start(d, false)), 5);
-        assert!(!arcade_start(with_arcade_start(d, false)));
-        assert!(!arcade_start(with_setting(0xF, 7) & !ARCADE_BIT));
+        assert!(ghost(with_direction(d, false)));
+        assert_eq!(setting(with_ghost(d, false)), 5);
+        assert!(!ghost(with_ghost(d, false)));
+        assert!(!ghost(with_setting(0xF, 7) & !GHOST_BIT));
+        assert!(!ghost(0));
     }
 
     #[test]
@@ -260,9 +270,18 @@ mod tests {
     #[test]
     fn the_kinds_are_the_same_everywhere() {
         let candidates = [4, 9, 12];
-        assert_eq!(kinds(&candidates, 0, 2), vec![4, 9]);
-        assert_eq!(kinds(&candidates, 7, 4), vec![9, 12, 4, 9]);
-        assert!(kinds(&[], 3, 2).is_empty());
+        assert_eq!(kinds(&candidates, 0, 2, 3), vec![4, 9]);
+        assert_eq!(kinds(&candidates, 7, 4, 3), vec![9, 12, 4, 9]);
+        assert!(kinds(&[], 3, 2, 3).is_empty());
+        // Seven bots drive as many different cars as the host asks for, round again.
+        let many = [1, 2, 3, 4, 5, 7, 8, 9];
+        assert_eq!(kinds(&many, 0, 7, 3), vec![1, 2, 3, 1, 2, 3, 1]);
+        assert_eq!(kinds(&many, 0, 7, 5), vec![1, 2, 3, 4, 5, 1, 2]);
+        assert_eq!(kinds(&many, 6, 4, 3), vec![8, 9, 1, 8]);
+        assert_eq!(any_seed(0xAB, 0x29, 0x0001_0203), 0xAB29_0203);
+        assert_ne!(any_seed(1, 2, 3), any_seed(1, 3, 3));
+        // Fewer candidates than asked for: all of them.
+        assert_eq!(kinds(&candidates, 0, 5, 5), vec![4, 9, 12, 4, 9]);
         assert!(pace_share(0) > pace_share(1) && pace_share(7) >= 0.6);
     }
 

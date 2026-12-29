@@ -430,6 +430,23 @@ fn cfg_path() -> std::path::PathBuf {
     crate::files::host_path(b"var\\ral.cfg")
 }
 
+/// The text of `var\ral.cfg` to change and write back: empty when there is no file yet. A file
+/// that is there and cannot be read is the reason, so that it is never written over with only
+/// the keys of this page.
+fn cfg_text_to_change() -> Result<Vec<u8>, String> {
+    cfg_text_of(std::fs::read(cfg_path()))
+}
+
+fn cfg_text_of(read: std::io::Result<Vec<u8>>) -> Result<Vec<u8>, String> {
+    match read {
+        Ok(text) => Ok(text),
+        Err(e) if crate::files::is_no_such_file(&e) => Ok(Vec::new()),
+        Err(e) => Err(format!(
+            "var\\ral.cfg could not be read, so it is not written: {e}"
+        )),
+    }
+}
+
 /// The values as the game and its files have them now: the live variables, except for the rows
 /// that take effect at the next start, which show what the file says.
 fn current(o: Owners<'static>) -> Values {
@@ -454,6 +471,7 @@ fn current(o: Owners<'static>) -> Values {
         smooth_frames: crate::race::blend::smooth_on(),
         auto_save_replays: crate::saves::auto_save::replays_on(),
         auto_save_progress: crate::saves::auto_save::progress_on(),
+        opponents: crate::race::opponents::chosen(),
         flags,
     }
 }
@@ -874,9 +892,11 @@ pub fn set_rain_and_snow(o: Owners<'static>, on: bool) -> Result<(), Refused> {
 /// reads it uses it) and the key is written as the game reads it.
 pub fn set_cfg_flag(o: Owners<'static>, key: &str, number: u32) {
     crate::settings::read_settings::set_value(o, key, number);
-    let path = cfg_path();
-    let file = set_key(&std::fs::read(&path).unwrap_or_default(), key, number);
-    if let Err(e) = crate::files::write_file::write_whole_atomic(&path, &file) {
+    let file = match cfg_text_to_change() {
+        Ok(text) => set_key(&text, key, number),
+        Err(why) => return crate::program_log::log(&format!("settings: {why}")),
+    };
+    if let Err(e) = crate::files::write_file::write_whole_atomic(&cfg_path(), &file) {
         crate::program_log::log(&format!("settings: var\\ral.cfg could not be written: {e}"));
     }
 }
@@ -918,7 +938,7 @@ pub fn apply(o: Owners<'static>) -> Result<(), Refused> {
         return Ok(());
     };
     let (new, old) = (state.shown, state.applied);
-    let mut text: Option<Vec<u8>> = None;
+    let mut text: Option<Result<Vec<u8>, String>> = None;
     for (n, row) in ROWS.iter().enumerate() {
         match row.kind {
             Kind::Threads if new.threads != old.threads => {
@@ -944,23 +964,33 @@ pub fn apply(o: Owners<'static>) -> Result<(), Refused> {
             Kind::AutoSaveProgress if new.auto_save_progress != old.auto_save_progress => {
                 crate::saves::auto_save::set_progress_on(new.auto_save_progress);
             }
+            // Both rows are one setting: the first of them sets it.
+            Kind::OpponentKinds if new.opponents != old.opponents => {
+                crate::race::opponents::set_chosen(new.opponents);
+            }
             Kind::Flag { key, inverted } if new.flags[n] != old.flags[n] => {
                 let number = flag_number(inverted, new.flags[n]);
                 if row.when != When::NextStart {
                     crate::settings::read_settings::set_value(o, key, number);
                 }
-                let file =
-                    text.get_or_insert_with(|| std::fs::read(cfg_path()).unwrap_or_default());
-                *file = set_key(file, key, number);
+                let file = text.get_or_insert_with(cfg_text_to_change);
+                if let Ok(file) = file {
+                    *file = set_key(file, key, number);
+                }
             }
             _ => {}
         }
     }
-    if let Some(file) = text {
-        let path = cfg_path();
-        if let Err(e) = crate::files::write_file::write_whole_atomic(&path, &file) {
-            crate::program_log::log(&format!("advanced: var\\ral.cfg could not be written: {e}"));
+    match text {
+        Some(Ok(file)) => {
+            if let Err(e) = crate::files::write_file::write_whole_atomic(&cfg_path(), &file) {
+                crate::program_log::log(&format!(
+                    "advanced: var\\ral.cfg could not be written: {e}"
+                ));
+            }
         }
+        Some(Err(why)) => crate::program_log::log(&format!("advanced: {why}")),
+        None => {}
     }
     crate::program_log::log(&format!(
         "advanced: applied {new:?} (running renderer: {:?})",
@@ -973,6 +1003,20 @@ pub fn apply(o: Owners<'static>) -> Result<(), Refused> {
 #[cfg(test)]
 mod hand_over_tests {
     use super::*;
+
+    /// No options file yet is an empty one to add keys to; one that is there and cannot be read
+    /// is a reason not to write, never an empty text that would replace every other setting.
+    #[test]
+    fn an_options_file_that_cannot_be_read_is_not_taken_for_an_empty_one() {
+        use std::io::{Error, ErrorKind};
+        assert_eq!(cfg_text_of(Ok(b"a = 1".to_vec())), Ok(b"a = 1".to_vec()));
+        assert_eq!(
+            cfg_text_of(Err(Error::from(ErrorKind::NotFound))),
+            Ok(Vec::new())
+        );
+        let why = cfg_text_of(Err(Error::from(ErrorKind::PermissionDenied))).unwrap_err();
+        assert!(why.contains("not written"), "{why}");
+    }
 
     #[test]
     fn the_keys_are_the_flows_while_a_page_has_handed_over_to_one() {

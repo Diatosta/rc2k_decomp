@@ -392,6 +392,8 @@ pub(super) fn run_race(o: crate::owners::Owners<'static>) -> Result<(), Refused>
     race.shared.switches.borrow_mut().editor_mode = false;
     race.course.set_replay_mode(1u32);
     crate::race::settings_copy::copy_settings_in(race, o.gfx, &o.saves.best_tables)?;
+    // The player's settings of the opponents, and no ghost mode: a race of this machine.
+    crate::race::opponents::begin_local_race(o)?;
     crate::race::race_cars::set_up_arcade_cars(race)?;
     race.shared.vars_mut().graphics.reflections = 1u32;
     crate::race::race_shell::set_start_states(race, &o.net.race_slot)?;

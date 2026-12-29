@@ -67,6 +67,7 @@ pub fn set_up_done(scene: &crate::scene::owner::Scene, race: &crate::race::owner
     };
     *lock(&BASE) = Some((used, room));
     lock(&STANDING).clear();
+    crate::menu::car_bodies::scene_set_up(scene, room);
 }
 
 /// The id of a model an entry of the mod `mod_id` named: a bare name is the mod's own.
@@ -232,6 +233,8 @@ pub fn load(o: Owners<'static>, ids: &[String]) -> Result<(), Refused> {
     }
     crate::scene::reload_system_textures::reload_kinds(o, rules::RESERVED_KINDS)?;
     forget_held_pictures(o);
+    // The cars held near the front of a ring stand after the models.
+    crate::menu::car_bodies::models_changed(o)?;
     *lock(&STANDING) = models
         .into_iter()
         .map(|checked| Standing { checked })

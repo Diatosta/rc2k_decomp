@@ -615,11 +615,13 @@ const ARCADE_WORDS: [&std::ffi::CStr; 8] = [
 
 /// Sets up the arcade race. From the rally's tables it logs the cars' count (`arcade_cars`),
 /// `start_share_last`, `start_share_first`, the start place (the count with `arcade_kind` 2 or the
-/// rally's first stage) and the best place. With one player and four cars it runs
-/// `reset_car_blocks` and `drop_absent_player`, sets cars 1 .. 3 `steering_sensitivity` 0x80 and
-/// `driver_kind` 0, runs `set_player_car_kinds`; from the noise seed `noise_seed` gives each car a
-/// type 1 .. 3 (never twice running) and a number (skipping the players' `start_slot_value`), then
-/// shuffles the numbers; runs `clear_race_tables` and four `auto_set_up_car`s; sets the player's
+/// rally's first stage) and the best place. With one player and a block for each of the
+/// opponents' different cars (three, or as many as `race::opponents` has in force) it runs
+/// `reset_car_blocks` and `drop_absent_player`, sets the opponents' blocks' `steering_sensitivity`
+/// 0x80 and `driver_kind` 0, runs `set_player_car_kinds`; from the noise seed `noise_seed` gives
+/// each car a type among those blocks (never twice running) and a number (skipping the players'
+/// `start_slot_value`), then shuffles the numbers; runs `clear_race_tables` and an
+/// `auto_set_up_car` for each block; sets the player's
 /// `steering_sensitivity` (`brake_value`), `pace_placed`, `pace_cars` and the next dword 0 and
 /// `mode2_behind` the cars behind; logs the types. Refuses a count below 3 or above 89 (the
 /// tables would be read past), before anything.
@@ -691,13 +693,17 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
     number(race.shared.tables().start_place, true);
     race.shared.view_mut().views = 1u32;
     race.shared.view_mut().players = 1u32;
-    race.shared.view_mut().race_cars = 4u32;
+    // The opponents' different cars (the original's three) have a block each after the
+    // player's.
+    let kinds = crate::race::opponents::in_force().kinds;
+    let blocks = kinds + 1;
+    race.shared.view_mut().race_cars = blocks;
     reset_car_blocks(race)?;
     drop_absent_player(race);
-    for n in 1..4 {
+    for n in 1..blocks {
         race.car_blocks_mut().cars[n as usize].steering_sensitivity = 0x80u32;
     }
-    for n in 1..4 {
+    for n in 1..blocks {
         race.car_blocks_mut().cars[n as usize].driver_kind = DriverKind::Empty;
     }
     set_player_car_kinds(race);
@@ -711,7 +717,7 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
             let second = (race.shared.view().players != 1)
                 .then(|| race.car_blocks().cars[1].start_slot_value);
             number_next = arcade_number(number_next, first, second);
-            let (_, kind) = arcade_type_draw(next_noise(&race.shared), car);
+            let (_, kind) = arcade_type_draw(next_noise(&race.shared), car, kinds);
             if Some(kind) != last_type {
                 break kind;
             }
@@ -730,7 +736,7 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
         race.shared.tables_mut().arcade_car_numbers[other_car as usize] = mine;
     }
     clear_race_tables(&race.shared);
-    for n in 0..4 {
+    for n in 0..blocks {
         auto_set_up_car(race, &mut race.car_blocks_mut().cars[n as usize])?;
     }
     race.car_blocks_mut().cars[0].steering_sensitivity = brake_value(race, 0);
@@ -797,9 +803,11 @@ pub fn set_up_cars(
 // ---- the arcade's opponents ----
 
 const SEED_WORD: &std::ffi::CStr = c"seed";
-/// "p1", "power", "p2", "power", "p3", "power", "p4", "power".
-const OPPONENT_WORDS: [&std::ffi::CStr; 8] = [
-    c"p1", c"power", c"p2", c"power", c"p3", c"power", c"p4", c"power",
+/// "p1", "power", "p2", "power", "p3", "power", "p4", "power", and the same for the fifth and
+/// sixth car a race of more than three different opponents has.
+const OPPONENT_WORDS: [&std::ffi::CStr; 12] = [
+    c"p1", c"power", c"p2", c"power", c"p3", c"power", c"p4", c"power", c"p5", c"power", c"p6",
+    c"power",
 ];
 const SETUP_ARCADE_WORD: &std::ffi::CStr = c"SETUPARCADECARS";
 
@@ -826,27 +834,56 @@ pub fn opponent_kinds(shared: &RaceShared, first: u32) -> Result<Vec<u32>, BadIn
 /// With `run_kind` 2, logs the first car's kind's place (`index_of_kind`) ("seed", "p1", "power");
 /// then, from the noise seed (`noise_seed`, then `math::next_random`), draws kinds (x 0x22 >> 32)
 /// until one is usable, within 5 places of the first's and not taken: the second, third and fourth
-/// cars' (`RaceVars.race_car_kinds[1]`, `60`, `64`), each logged with its place. Refuses, before
-/// anything, a first kind with fewer than three such kinds.
-fn choose_arcade_opponents(shared: &RaceShared) -> Result<(), Refused> {
+/// cars' (`RaceVars.race_car_kinds[1]`, `60`, `64`), each logged with its place; with more
+/// different opponents in force (`race::opponents`), the cars after them the same way. With
+/// "any" in force the cars are drawn from the level's own seed (`race::opponents::any_seed`)
+/// among the cars listed for the race (`rc2k_core::race::opponents::any_kinds`), and no random
+/// number is taken. Returns how many cars were drawn: as many as are in force while there are
+/// that many to draw. Refuses, before anything, a first kind with fewer than three cars to draw.
+fn choose_arcade_opponents(shared: &RaceShared) -> Result<u32, Refused> {
     use crate::race::race_shell::{index_of_kind, kind_unusable};
-    if shared.vars().run_kind != 2 {
-        return Ok(());
-    }
+    use rc2k_core::race::opponents::{Which, any_kinds, kinds_drawn};
     let first: u32 = shared.vars().race_car_kinds[0];
-    if opponent_kinds(shared, first)?.len() < 3 {
+    let rules = crate::race::opponents::in_force();
+    let any = match rules.which {
+        Which::Original => None,
+        Which::Any => Some(crate::race::opponents::any_cars(first)),
+    };
+    let candidates = match &any {
+        Some(cars) => cars.len(),
+        None => opponent_kinds(shared, first)?.len(),
+    };
+    let Some(count) = kinds_drawn(rules.kinds, candidates) else {
         return Err(BadInput("fewer than three opponents can be drawn").into());
-    }
+    };
     let first_place = index_of_kind(shared, first)?;
     text(SEED_WORD, false);
-    number(shared.tables().noise_seed, true);
+    let seed = match any {
+        Some(_) => crate::race::opponents::any_seed(),
+        None => shared.tables().noise_seed,
+    };
+    number(seed, true);
     text(OPPONENT_WORDS[0], false);
     number(first, false);
     text(OPPONENT_WORDS[1], false);
     number(first_place, true);
     shared.run_mut().noise_state = shared.tables().noise_seed;
+    let log = |n: usize, kind: u32, place: u32| {
+        text(OPPONENT_WORDS[2 * n + 2], false);
+        number(kind, false);
+        text(OPPONENT_WORDS[2 * n + 3], false);
+        number(place, true);
+    };
+    if let Some(cars) = any {
+        let drawn = any_kinds(seed, &cars, count);
+        for (n, kind) in drawn.into_iter().enumerate() {
+            shared.vars_mut().race_car_kinds[n + 1] = kind;
+            log(n, kind, index_of_kind(shared, kind)?);
+        }
+        return Ok(count);
+    }
     let mut taken = vec![first];
-    for n in 0..3 {
+    for n in 0..count as usize {
         let (kind, place) = loop {
             let random = if n == 0 {
                 crate::scene::next_noise::next_noise(shared)
@@ -867,26 +904,25 @@ fn choose_arcade_opponents(shared: &RaceShared) -> Result<(), Refused> {
         };
         taken.push(kind);
         shared.vars_mut().race_car_kinds[n + 1] = kind;
-        text(OPPONENT_WORDS[2 * n + 2], false);
-        number(kind, false);
-        text(OPPONENT_WORDS[2 * n + 3], false);
-        number(place, true);
+        log(n, kind, place);
     }
-    Ok(())
+    Ok(count)
 }
 
 /// With `run_kind` 2, logs "SETUPARCADECARS", runs `choose_arcade_opponents` (the log indented
-/// round it) and sets `race_cars` to 4; then sets each block's `car_kind` (`race_car_kinds` and the
-/// seven after).
+/// round it) and sets `race_cars` to the player's car and the opponents' different cars (4 with
+/// the original's three), which `race::opponents` then has in force; then sets each block's
+/// `car_kind` (`race_car_kinds` and the seven after).
 pub fn set_up_arcade_cars(race: &Race) -> Result<(), Refused> {
     let shared = &race.shared;
     if shared.vars().run_kind == 2 {
         text(SETUP_ARCADE_WORD, true);
         let indent = &crate::logfile::write_line::state::INDENT;
         indent.fetch_add(3, std::sync::atomic::Ordering::Relaxed);
-        choose_arcade_opponents(shared)?;
+        let kinds = choose_arcade_opponents(shared)?;
         indent.fetch_sub(3, std::sync::atomic::Ordering::Relaxed);
-        shared.view_mut().race_cars = 4u32;
+        crate::race::opponents::set_drawn(kinds);
+        shared.view_mut().race_cars = kinds + 1;
     }
     for n in 0..8 {
         race.car_blocks_mut().cars[n].car_kind = shared.vars().race_car_kinds[n];

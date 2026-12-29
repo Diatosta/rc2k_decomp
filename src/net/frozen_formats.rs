@@ -223,23 +223,30 @@ fn a_received_message_is_put_into_the_senders_car() {
     restore(&saved);
 }
 
-/// Guards the player record's 16 bytes (DirectPlay's player data): the head's eight bytes, the
-/// race time and the total, little-endian; and that `set_bytes` reads them back (a shorter
+/// Guards the player record's 20 bytes (the player's data): the head's eight bytes, the race
+/// time, the total and the car, little-endian; and that `set_bytes` reads them back (a shorter
 /// slice sets only its part).
 #[test]
-fn the_player_record_is_sixteen_bytes() {
+fn the_player_record_is_twenty_bytes() {
     let mut record = PlayerRecord::zero();
-    let bytes: [u8; 16] = [
-        0x10, 0x0B, 0x22, 0x33, 0x14, 1, 0x0C, 0x5A, 0x78, 0x56, 0x34, 0x12, 0xEF, 0xCD, 0xAB, 0x90,
+    let bytes: [u8; 20] = [
+        0x10, 0, 0x22, 0x33, 0x14, 1, 0x0C, 0x5A, 0x78, 0x56, 0x34, 0x12, 0xEF, 0xCD, 0xAB, 0x90,
+        0x4C, 0x01, 0, 0,
     ];
     record.set_bytes(&bytes);
     assert_eq!(record.bytes(), bytes);
     assert_eq!(record.state(), 0x10);
     assert_eq!(record.race_time(), 0x1234_5678);
     assert_eq!(record.total(), 0x90AB_CDEF);
+    // A car past the 255 a byte holds.
+    assert_eq!(record.car(), 0x14C);
+    record.set_car(0x0001_0000);
+    assert_eq!(record.bytes()[16..], [0, 0, 1, 0]);
+    record.set_car(0x14C);
     record.set_bytes(&[0, 0xFF]);
     assert_eq!(record.bytes()[..3], [0, 0xFF, 0x22]);
     assert_eq!(record.bytes()[8..], bytes[8..]);
+    assert_eq!(rc2k_core::net::protocol::MAGIC, b"RC2KNETA");
 }
 
 /// Guards the options file's network fields in their places: the machine's name (0x40 bytes),

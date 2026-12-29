@@ -181,7 +181,7 @@ pub struct PolygonTables {
     pub wide_infos: Vec<TextureInfo>,
     /// By object kind, 0x80 bytes each, 1200 of them (`scene::set_object_material`,
     /// `scene::draw_described_object`, `physics::face_contact`, `drive::animate_lit_faces`).
-    pub object_materials: [ObjectMaterial; 1200],
+    pub object_materials: [ObjectMaterial; rc2k_core::scene::kind_records::RECORDS],
 }
 
 impl PolygonWork {
@@ -218,7 +218,8 @@ impl PolygonTables {
         Self {
             texture_infos: [const { TextureInfo::new() }; 256],
             wide_infos: Vec::new(),
-            object_materials: [const { ObjectMaterial::new() }; 1200],
+            object_materials: [const { ObjectMaterial::new() };
+                rc2k_core::scene::kind_records::RECORDS],
         }
     }
 }

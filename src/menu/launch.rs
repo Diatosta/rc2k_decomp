@@ -40,7 +40,6 @@ use rc2k_core::menu::launch::{
     REPLAY_SLOTS, Replay, ReplayLaunch, Stage, Then,
 };
 use rc2k_core::menu::starters::{Championship, Seats};
-use rc2k_core::scene::carousel::LIST_ENTRIES;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -683,7 +682,7 @@ impl GameAnswers<'_> {
     ) -> Result<Vec<(u32, Vec<u8>)>, Refused> {
         let menus = self.o.menus;
         let mut cars = Vec::new();
-        for n in 0..LIST_ENTRIES as u32 {
+        for n in 0..crate::menu::lists_store::most_list_entries() {
             let e = menus
                 .lists
                 .car_entry(CarListParts::of(menus, data), list, n)?;

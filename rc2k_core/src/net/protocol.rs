@@ -312,8 +312,10 @@ pub const COURSE_ORDER_MOST: usize = crate::net::course::ORDER_MOST;
 /// 5 the round trips measured (`PING`, `PONG`, `PINGS`), 6 the host's messages for the bots'
 /// cars (`messages::BOT_RACE`), 7 the host's mods and their sending (`MODS`, `MOD_WANT`,
 /// `MOD_DATA`, `MOD_UNAVAILABLE`), 8 the stage of a mod the host races on (`STAGE`), 9 the course a mod's program builds (in `STAGE`; its hash in
-/// `messages::COURSE_BUILT`, the race called off by `messages::COURSE_REFUSED`). A frame of a kind a machine does not know is passed over.
-pub const MAGIC: &[u8; 8] = b"RC2KNET9";
+/// `messages::COURSE_BUILT`, the race called off by `messages::COURSE_REFUSED`), A (the tenth) a player's
+/// car as a dword in its record (`record::CAR`), for the cars past 255 that mods add. A frame of a kind
+/// a machine does not know is passed over.
+pub const MAGIC: &[u8; 8] = b"RC2KNETA";
 /// The first seven characters of every version's mark: a JOIN that starts so but is not this
 /// version's is answered with a refusal for its version, not dropped.
 pub const MAGIC_FAMILY: &[u8; 7] = b"RC2KNET";

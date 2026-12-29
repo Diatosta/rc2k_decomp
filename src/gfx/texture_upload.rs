@@ -11,9 +11,11 @@ use crate::gfx::texture_pixels::{
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
-/// The most textures a pool holds: the original's 0x140 and room for the eight pictures of each of
-/// the six cars with a model of their own.
-pub const TEXTURES: u32 = 0x140 + 8 * 6;
+/// The most textures a pool holds: the original's 0x140 and room for what the menus hold beside the
+/// game's own pictures, eight pictures each: the cars with a model of their own near the front of a
+/// ring, and the models of the rally modes menu's ring (with the empty place before them).
+pub const TEXTURES: u32 =
+    0x140 + 8 * (rc2k_core::scene::car_pool::PLACES + rc2k_program::menu::MODEL_ROOM + 1) as u32;
 
 /// A pixel kind's description (see `Textures::descriptions`).
 #[repr(C)]

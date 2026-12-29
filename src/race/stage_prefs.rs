@@ -123,8 +123,9 @@ pub fn copy_lights_data(race: &Race) -> Result<(), BadInput> {
 }
 
 /// The records of the cars with a model of their own, made from their base cars' (as the lights'
-/// data left them) and the model's figures.
+/// data left them) and the model's figures; those of cars no longer in force go.
 pub fn lay_own_records(records: &mut crate::race::light_records_store::LightRecords) {
+    records.own.clear();
     for car in &crate::race::active_cars::active().cars {
         if let Some(own) = &car.own {
             records.lay_own(car.model, own);

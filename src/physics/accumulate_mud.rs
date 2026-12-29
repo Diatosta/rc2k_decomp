@@ -40,8 +40,10 @@ fn add_mud(speed: Option<u32>, f1: f32, f2: f32, to: &mut [f32; 4]) {
 /// The exact version, for `physics::car_physics_step`.
 pub fn accumulate_mud(car: &Car, vars: &mut RaceVars, kinds: &KindTables) {
     let kind = car.car_kind;
-    if kind as usize >= rc2k_core::race::car_def::MAX_CARS
-        || kinds.kind_gets_mud[kind as usize] == 0
+    if kinds
+        .kind_gets_mud
+        .get(kind as usize)
+        .is_none_or(|&gets| gets == 0)
     {
         return;
     }

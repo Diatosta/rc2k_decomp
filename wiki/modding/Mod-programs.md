@@ -295,7 +295,7 @@ for what the game answers.
 
 ### Working faster: `--mod-dev`
 
-Start the game with `--mod-dev --only-mod speed_line` (that mod, and only it, in force for the run, whatever the mods
+Start the game with `--mod-dev --only-mod speed_line` (that mod and the mods it needs, and no other, in force for the run, whatever the mods
 page says) and leave it running. It watches the `.wasm` files of the interface programs of the mods in folders, about
 once a second. One that changes is read again: its instance is dropped and made again from the new file at the next
 call, in a menu or in a race. After a change, run the build script again and look at the game.

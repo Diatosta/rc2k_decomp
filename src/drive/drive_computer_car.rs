@@ -214,6 +214,9 @@ pub fn drive_computer_car(race: &Race, own_recovery: bool) -> Result<(), Refused
     if !near {
         w.driver_bend_noted[s as usize] = 0;
     }
+    // A measuring run of a test build may ask for another pace round the bends.
+    #[cfg(feature = "remote")]
+    let want = crate::measure::paced(want);
     w.driver_wanted_speed = want;
     if driver::eased(want) {
         w.driver_wanted_speed = int_toward_to_int(

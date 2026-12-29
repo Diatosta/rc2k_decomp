@@ -228,17 +228,17 @@ own store, `var/mods/<id>/documents/`, and is still read ([Editor modes](Program
 
 | Limit | Value |
 | --- | --- |
-| A mod added from the mods page, or sent to another player in a network game | 32 MB and 2048 files |
+| A mod sent to another player in a network game | 32 MB and 2048 files |
 | A file in a zip, unpacked | 256 MB |
-| A mod put into `mods` by hand | 65 536 files; 256 MB of the files that decide play (pictures, sounds and films do not count) |
+| A mod, added from the mods page or put into `mods` by hand | 65 536 files; 256 MB of the files that decide play (pictures, sounds and films do not count) |
 | `mod.toml` | 64 KB |
 | A stage's edit list, a mode's document | 32 MB |
 | Any other text file of a mod (`.toml`) | 1 MB |
 | A program's module | 64 MB |
 | An object file | 262144 bytes |
-| Rallies of all mods in force | 256 |
+| Rallies of all mods in force | 248 |
 | New cars of all mods in force | 14 |
 | Added models and pictures of all mods in force | 400 and 1000 |
 
-A mod copied into `mods` by hand may be bigger than 32 MB (a set of large textures is), within the bounds
-of the table; it then cannot be added from the page or sent by a host.
+A mod may be bigger than 32 MB (a set of large textures is), within the bounds of the table; it then cannot be
+sent by a host: each player of a network game adds it on their own machine.

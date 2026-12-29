@@ -17,7 +17,7 @@
 //! millimetres.
 
 use crate::memory::session::{ArcRead, DrawArc};
-use rc2k_core::race::car_def::{FIRST_OWN_RECORD, OWN_RECORDS};
+use rc2k_core::race::car_def::FIRST_REPLACED_RECORD;
 use rc2k_core::race::car_model::{GROUP_WORDS, GroupWord, NO_GROUP};
 
 /// One model's record.
@@ -90,7 +90,7 @@ impl Axles {
 
 impl LightRecord {
     /// A record of a car that is not there.
-    const EMPTY: Self = Self {
+    pub(crate) const EMPTY: Self = Self {
         eyes: Eyes {
             driver: [0; 3],
             driver_tilt: 0,
@@ -1115,13 +1115,14 @@ const FIRST_RECORDS: [ModelFigures; 34] = [
     },
 ];
 
-/// The models' records: the game's 34, then (from `FIRST_OWN_RECORD`, after the place a kind that is
-/// none of the known ones is read from) the records of the cars with a model of their own: those mods
-/// add, then those of the game with another model (`FIRST_REPLACED_RECORD`).
+/// The models' records: the game's 34, then (from `FIRST_REPLACED_RECORD`, after the place a kind that
+/// is none of the known ones is read from) the records of the cars with a model of their own: those of
+/// the game with another model, then those mods add (`FIRST_OWN_RECORD`), as many as there are.
 #[derive(Clone)]
 pub struct LightRecords {
     pub records: [LightRecord; 34],
-    pub own: [LightRecord; OWN_RECORDS],
+    /// The own records laid, up to the last one (those between that no car has are empty).
+    pub own: Vec<LightRecord>,
 }
 
 impl LightRecords {
@@ -1135,31 +1136,34 @@ impl LightRecords {
         }
         LightRecords {
             records,
-            own: [const { LightRecord::EMPTY }; OWN_RECORDS],
+            own: Vec::new(),
         }
     }
 
-    /// The record of model `place`: one of the game's 34, or a car's own (`FIRST_OWN_RECORD` on).
+    /// The record of model `place`: one of the game's 34, or a car's own (`FIRST_REPLACED_RECORD`
+    /// on); none past the last one laid.
     pub fn record(&self, place: u32) -> Option<&LightRecord> {
-        match place.checked_sub(FIRST_OWN_RECORD) {
+        match place.checked_sub(FIRST_REPLACED_RECORD) {
             None => self.records.get(place as usize),
             Some(own) => self.own.get(own as usize),
         }
     }
 
     /// The record of each car with a model of its own made from its base car's (the figures the model
-    /// does not name, the lights' places among them) and the model's figures. The record is not touched
-    /// when its place is not one of the own records'.
+    /// does not name, the lights' places among them) and the model's figures. The list of own
+    /// records grows to hold it. A place before the own records' is left alone.
     pub fn lay_own(&mut self, base: usize, own: &rc2k_core::race::car_model::OwnModel) {
-        let Some(at) = own.record.checked_sub(FIRST_OWN_RECORD) else {
+        let Some(at) = own.record.checked_sub(FIRST_REPLACED_RECORD) else {
             return;
         };
         let Some(base) = self.records.get(base).cloned() else {
             return;
         };
-        let Some(record) = self.own.get_mut(at as usize) else {
-            return;
-        };
+        let at = at as usize;
+        if self.own.len() <= at {
+            self.own.resize(at + 1, LightRecord::EMPTY);
+        }
+        let record = &mut self.own[at];
         *record = base;
         record.axles = Axles::from_words(own.axles);
         record.groups = rc2k_core::race::car_model::group_words();
@@ -1285,15 +1289,23 @@ mod tests {
             records.group_at(gear, 34, GroupWord::WheelFrontLeft).ok(),
             Some(gear.test_speeds[7].to_bits())
         );
+        // An own record is there once laid, however far, and none past the last.
+        let mut records = records;
+        let far = FIRST_REPLACED_RECORD + 500;
         assert!(
             records
-                .group_at(gear, 35, GroupWord::WheelFrontLeft)
+                .group_at(gear, far, GroupWord::WheelFrontLeft)
+                .is_err()
+        );
+        records.own.resize(501, LightRecord::EMPTY);
+        assert!(
+            records
+                .group_at(gear, far, GroupWord::WheelFrontLeft)
                 .is_ok()
         );
-        let past_the_own = FIRST_OWN_RECORD + OWN_RECORDS as u32;
         assert!(
             records
-                .group_at(gear, past_the_own, GroupWord::WheelFrontLeft)
+                .group_at(gear, far + 1, GroupWord::WheelFrontLeft)
                 .is_err()
         );
     }
