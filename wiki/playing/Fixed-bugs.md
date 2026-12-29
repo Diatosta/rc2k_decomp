@@ -151,6 +151,7 @@ how it was found and what the game does now.
 | [The menus took the last race's mipmapping](Fixed-bugs-in-detail#the-menus-took-the-last-races-mipmapping) | The menus could look slightly different after a race. |
 | [The course grid's edge and the last course record](Fixed-bugs-in-detail#the-course-grids-edge-and-the-last-course-record) | Nothing to see in ordinary play. |
 | [A far lamp flashed the whole scene bright for a few frames](Fixed-bugs-in-detail#a-far-lamp-flashed-the-whole-scene-bright-for-a-few-frames) | On Tholt-Y-Will the stage flashed lighter for a frame or two. |
+| [A big picture was drawn in other colours than the game's own size](Fixed-bugs-in-detail#a-big-picture-was-drawn-in-other-colours-than-the-games-own-size) | With high-resolution textures, or a mod car with pictures larger than 256 x 256, the stage and the cars were not brightened as the stage asks, so they looked darker and stronger in colour than they should. |
 
 ## Saves, files and the installer
 

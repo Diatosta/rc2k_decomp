@@ -1582,3 +1582,12 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **Seen or read**: read in `install::install_files` and `install::uninstall`.
 - **Fix**: before a byte is written the folder is looked at (`rc2k_core::install::destination`, tested), and one that holds anything but what the game's own installer or removal left there is refused on the folder page. The installer marks its folder at the start of the copy, so that a copy that was cancelled, failed or was cut off can be begun again. The mark was written into the folder installed from when that had a `var`, which then no longer opened the installer; it is no longer put there.
 - **Not changed**: a game installed earlier into a folder with other files. Move those files out before removing everything.
+
+## A big picture was drawn in other colours than the game's own size
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. A race's textures (the stage's and the cars') are graded as a race loads them: made brighter or duller, and more or less colourful, by two settings of the stage. The game's copy of a big picture was graded, the big picture itself was not.
+- **In game**: with big pictures on, the stage and the cars darker and stronger in colour than with them off: an orange of 255, 136, 27 drawn as 255, 118, 36.
+- **Seen or read**: seen on one car exported with its pictures at 256 x 256 and at 512 x 512.
+- **Fix**: a big picture remembers the grading its texture is read with and is graded as it is decoded (`rc2k_core::gfx::pixels::Grade`, tested against the game's copy).

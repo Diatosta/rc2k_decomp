@@ -6,7 +6,7 @@ use crate::gfx::owner::Gfx;
 use crate::gfx::pixel_format::PixelFormat;
 use crate::gfx::read_texture_picture::read_texture_picture;
 use crate::gfx::texture_pixels::{
-    KEPT, alpha_from_kept, grade_texture, grading, key_texture_colours, least_colour,
+    KEPT, alpha_from_kept, grade_texture, key_texture_colours, least_colour,
 };
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -474,20 +474,15 @@ pub fn ready_picture(
         } else {
             key_texture_colours(&gfx.pictures.buffers, pixels, count, key)?;
         }
-        let (reading, scale, saturation) = (
-            gfx_grading.reading.get(),
-            gfx_grading.scale.get(),
-            gfx_grading.saturation.get(),
-        );
-        if grading(reading, scale, saturation) {
+        if let Some(grade) = gfx_grading.in_use() {
             let mut table = [0u8; 0x100];
             grade_texture(
                 &gfx.pictures.buffers,
                 pixels,
                 count,
                 key,
-                scale,
-                saturation,
+                grade.scale,
+                grade.saturation,
                 &mut table,
             )?;
             gfx_grading.grades.write(&table);

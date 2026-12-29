@@ -68,7 +68,8 @@ pub fn replacement_for(
     let game = put_game_copy(planned.copy.pixels, planned.picture_size, texture, gfx)?;
     Ok(Some(Replaced {
         game,
-        big: (bigger && crate::render::hires::wanted()).then(|| Arc::new(replacement)),
+        big: (bigger && crate::render::hires::wanted())
+            .then(|| Arc::new(replacement.graded(gfx.grading.in_use()))),
     }))
 }
 
