@@ -484,7 +484,8 @@ pub struct CarRecord {
     /// [`PlayerSpec::car`](crate::action::PlayerSpec::car) and a
     /// [`CarPicker`](crate::picker::CarPicker) take.
     pub id: String,
-    /// The car's name, as the game's car choice shows it: with its class, "Box Racer (A7)".
+    /// The car's name, as the game's car choice shows it: with its class or its
+    /// category, "Box Racer (BR7)".
     pub name: String,
     /// The car's class: `class0`, `class1`, `class2` or `class3`.
     pub class: String,

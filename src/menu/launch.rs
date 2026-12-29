@@ -674,10 +674,11 @@ struct GameAnswers<'l> {
 
 impl GameAnswers<'_> {
     /// The cars of `list` (number, name), up to its end mark; a mod's car by the name its file
-    /// gives, without its class.
+    /// gives, or with its class or category when `wanted` writes that.
     fn cars_of(
         &self,
         list: CarList,
+        wanted: Option<&Choice>,
         data: &crate::game_data::owner::GameData,
     ) -> Result<Vec<(u32, Vec<u8>)>, Refused> {
         let menus = self.o.menus;
@@ -694,7 +695,17 @@ impl GameAnswers<'_> {
                 .checked_sub(rc2k_core::race::car_def::CARS)
                 .and_then(crate::mods::menu_new_car);
             let name = match added {
-                Some(added) => added.car.name.into_bytes(),
+                Some(added) => {
+                    let group = crate::game_data::cars_store::group_of_car(d.car)
+                        .ok_or(BadInput("a mod's car that is not in force"))?;
+                    let marked = group.mark(&added.car.name);
+                    wanted
+                        .map_or(added.car.name.as_str(), |wanted| {
+                            wanted.car_name(&added.car.name, &marked)
+                        })
+                        .as_bytes()
+                        .to_vec()
+                }
                 None => name(self.o, d.name)?,
             };
             cars.push((d.car, name));
@@ -717,8 +728,9 @@ impl GameAnswers<'_> {
         let current = menus.screens.event.read().current_player;
         let record =
             player(&data.slots, current).ok_or(BadInput("a current player past the four"))?;
-        let cars = self.cars_of(handed, data)?;
         let seat = (current as usize).min(rc2k_core::menu::launch::MOST_PLAYERS as usize - 1);
+        let wanted = self.launch.cars[seat].as_ref();
+        let cars = self.cars_of(handed, wanted, data)?;
         let labelled = |cars: &[(u32, Vec<u8>)]| -> Vec<(String, Option<Vec<u8>>)> {
             cars.iter()
                 .map(|(_, name)| (String::new(), Some(name.clone())))
@@ -744,7 +756,7 @@ impl GameAnswers<'_> {
                 let shown: Vec<Option<&[u8]>> = names.iter().map(|(_, n)| n.as_deref()).collect();
                 match (choice.pick(&shown), choice) {
                     (Pick::None, Choice::Name(_)) => {
-                        let all = labelled(&self.cars_of(CarList::Cheat, data)?);
+                        let all = labelled(&self.cars_of(CarList::Cheat, wanted, data)?);
                         let at = picked(choice, &what, &all) as u32;
                         crate::program_log::log(&format!(
                             "menu::launch: {what}: not in the list shown; taken from every car's (the Unlock Cars list)"

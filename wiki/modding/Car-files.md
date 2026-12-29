@@ -267,19 +267,19 @@ A new car's name and description lines are texts of their own, apart from the ra
 
 A new car races in the class of its `model` car, unless its file names another class or a category of its own:
 
-<!-- example: car name=sunrise -->
+<!-- example: car name=box_racer -->
 
 ```toml
-# cars/sunrise.toml
 [car]
-name = "Sunrise"
+name = "Box Racer"
 model = 3
-category = "N2000"    # the menus show "Sunrise (N2000)"
+category = "BR7"      # the menus show "Box Racer (BR7)"
 ```
 
 - **One of the game's classes** (`A8`, `A7`, `A6`, `A5`): the car is of that class wherever the game asks for one.
 - **Any other name is a category of its own.** Cars whose files write the same name are in the same category, whichever
-  mods they are of; the size of the letters does not matter (`n2000` is `N2000`).
+  mods they are of; the size of the letters does not matter (`br7` is `BR7`). The sample mod `rc2k_test_car` is the
+  example: its Box Racer is the only car of `BR7` until another mod's car joins it.
 
 What a category of its own does:
 

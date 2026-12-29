@@ -108,7 +108,7 @@ game itself runs in. Names are compared without regard to capitals, spaces or pu
   `--car "evo v"`, `--stage hamiltons`.
 - Cars go by name only. A number given to `--car` is taken as a part of a name (`106`),
   because a car's place in the list changes with what is unlocked.
-- A mod's car goes by its name with or without its class: `"Box Racer"` or `"Box Racer (A7)"`.
+- A mod's car goes by its name with or without its class or category: `"Box Racer"` or `"Box Racer (BR7)"`.
 - A car that is not unlocked yet can still be named: it is taken from the list of every car,
   as the game's "Unlock Cars" cheat shows it.
 

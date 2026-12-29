@@ -491,8 +491,8 @@ editor > Collection > Custom Properties, at the bottom), where you can write it 
   [Car files](Car-files#new-cars). (`tools/test_assets/make_car_media.py` makes the Box Racer's; `make_car_slides.py` beside it renders its slideshow in Blender.)
 - The icon, the pictures and the sounds are easier to give in [a form](#its-pictures-and-sounds), and what the pages of
   the car choice say has [another](#what-its-pages-say).
-- The menus show the car's **class** after its name, "Box Racer (A7)": the class of its base car, or the **Category** you
-  give it in the panel. Do not write it in the name. An A8 car, and one with a category of its own, can be driven in the
+- The menus show the car's **class** after its name, "Sunrise (A7)": the class of its base car, or the **Category** you
+  give it in the panel. The sample has one of its own, `BR7`: "Box Racer (BR7)". Do not write it in the name. An A8 car, and one with a category of its own, can be driven in the
   A8 championship too.
 - How the car drives has [a form](#how-it-drives). Its `[flags]` are written by hand in the car's file after the first
   export: the exporter keeps them ([below](#export)).
