@@ -355,7 +355,7 @@ Cars are `cars/<name>.toml` ([Car files](Car-files)). A file named by two digits
 | `flags.lights: a car's number is expected` or `flags.lights: <n> is not a car's number, 0 to 33` | `lights` is the number of one of the game's cars. |
 | `<TOML message>` | Not valid TOML, a missing key or an unknown one. |
 
-Also `cars/<name>.toml is not UTF-8 text`. At most 14 new cars can be in force together (see the limits below).
+Also `cars/<name>.toml is not UTF-8 text`. Any number of new cars can be in force together ([Car files](Car-files#many-cars-at-once)).
 
 ## assets.toml and asset packs
 
@@ -382,7 +382,10 @@ When the mods are put in force, the added assets are numbered together:
 
 | Message | Cause and fix |
 | --- | --- |
-| `adds <models|pictures> past the <400|1000> the game has numbers for (the mods in force that add some: <ids>)` | All mods in force together may add 400 models and 1000 pictures. Switch a pack off. |
+| `adds <models|pictures> past the <400|1000> the game has numbers for (the mods in force that add some: <ids>)` | All mods in force together may add 400 models and 1000 pictures for stages. Switch a pack off. |
+| `adds <models of cars|pictures of cars> past the <31568|28768> the game has numbers for (the mods in force that add some: <ids>)` | The models and pictures cars name as their parts are numbered apart ([Car files](Car-files#many-cars-at-once)): some 3000 cars with all of their own fit. |
+| `the model <id> is drawn with the picture <id>, which is a part of a car: only that car is drawn with it` | A stage's model names a picture that a car's file names as one of its own. List the picture's file again under another name for the stage's model. |
+| `the <model|picture> <id> is a part of a car: a stage cannot use it (list the file again under another name)` | An edit list, a stage or a program names an asset a car's file names as its body, dented body, hull, picture or icon. |
 | `holds <mod>/<name>, which <other> holds too` | Two mods in force hold the same asset id. |
 | `the model <id> is drawn with the picture <id>, which no mod in force holds` | A model uses a picture from a pack that is off or missing. Add the pack to `depends`. |
 
@@ -604,8 +607,7 @@ count first.
 | Message | Cause and fix |
 | --- | --- |
 | `its <n> rallies do not fit: the mods before it add <m> and the game has room for 256 in all` | The mods in force add at most 256 rallies together. |
-| `its <n> cars with a model of their own do not fit: the mods before it have <m> and the menus have room for 6 in all` | At most 6 added cars with a model of their own together, those a mod gives another mod's car among them. The game's own cars with another model do not count. |
-| `its <n> new cars do not fit: the mods before it add <m> and the game has room for 14 in all` | At most 14 new cars together. |
+| `its <n> cars do not fit: the mods before it add <m> and the game has ids for the texts of 524288 in all` | The only count of cars there is: the ids of their names and pages. |
 | `its edit list of stage <n> and the mod <other>'s <overlap>: two mods cannot change the same thing, so the later one is refused` | Two edit lists change the same face or point. |
 | `` its HUD piece `<id>` replaces the game's `<piece>`, which the mod <other> replaces already: only one mod can replace a piece of the game's HUD, so the later mod is refused (switch one of the two off) `` | Two mods in force have a HUD piece that replaces the same piece of the game's HUD with `races = "all"`. The later mod is refused: switch one of the two off, or give the piece of one of them `races = "own"`. |
 | `its sections of stage <n> and the mod <other>'s: a stage has one set of sections, so the later mod is refused` | Two mods give sections to one stage of the game. |

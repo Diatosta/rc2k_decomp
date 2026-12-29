@@ -8,6 +8,11 @@ the stage editor's own list is [Editor changes](Editor-changes).
 
 ## Changes
 
+- **No limit to the cars mods add**: any number of new cars can be in force together, with a model of their own or not (it was 14, and 6 with a model). The menus load a car's body and pictures in the background when it comes near the one shown, so a long list scrolls without a pause; the name and pages change at once. A file found damaged only then shows the car without its body, with a line in `rc2k.log` ([Car files](Car-files#many-cars-at-once)).
+- **A car's models and pictures are numbered apart from the stages'**: what a car's file names as its body, dented body, hull, pictures and icon no longer takes any of the 400 models and 1000 pictures stages share, is not in the editor's lists, and cannot be named by a stage or an edit list (list the file a second time under another name for that). A mod that used a car's picture on a stage's model is refused with the reason ([Mod refusals](Mod-refusals)).
+- **A stage may hold 65536 faces in its objects** (it was 49152): the menus' own objects left too little room for the cars shown ([Object files](Object-files)).
+- **The network protocol is `RC2KNETA`**: a player's record names the car in four bytes, so cars past number 255 can be raced; copies of the program with the older protocol are refused as any other version is.
+- **Remote testing: `remote.py pace start` / `pace`** tell the time between frames (how many, the slowest, how many over 33 ms).
 - **The Blender add-on has a form for a car's pictures and sounds**: pick each file from any folder, and a picture of another size or kind is made into what the game takes. It also counts the images on the car, saves one as a file to paint, and puts another in its place ([Making a car](Making-a-car#its-pictures-and-sounds)). A file changed beside the `.blend` now goes into the mod with the next export, where the mod's older one used to stay.
 - **A mod's car shows its class after its name**, "Box Racer (A7)", as the game's cars do: its base car's. A program's `CarRecord::name` has it too ([Car files](Car-files#new-cars)).
 - **A mod's A8 car can drive the A8 championship** ([Making a car](Making-a-car#the-cars-name-and-the-rest)).
