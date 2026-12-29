@@ -703,13 +703,12 @@ fn edit_sections_problem(behaviour: &[(String, Vec<u8>)]) -> Result<(), String> 
             continue;
         };
         let look_key = |file: &str| super::sections::edit_key(stage, file);
-        let faults =
-            super::sections::file_faults(&format!("stage {stage}"), key, look_key, bytes, |key| {
-                behaviour
-                    .iter()
-                    .find(|(k, _)| k == key)
-                    .map(|(_, bytes)| bytes.as_slice())
-            })?;
+        let faults = super::sections::file_faults(key, look_key, bytes, |key| {
+            behaviour
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, bytes)| bytes.as_slice())
+        })?;
         if let Some(why) = faults.into_iter().next() {
             return Err(why);
         }
@@ -1814,6 +1813,13 @@ mod tests {
         ])
         .unwrap_err();
         assert!(e.contains("no dusk.look"), "{e}");
+        // A table that is not right is told with the file's own name.
+        let e = with_stage(&[(
+            "srclvls/level41/sections.toml",
+            b"[[section]]\nstart = 0\nwhen = 3\n".to_vec(),
+        )])
+        .unwrap_err();
+        assert!(e.starts_with("srclvls/level41/sections.toml: "), "{e}");
     }
 
     #[test]

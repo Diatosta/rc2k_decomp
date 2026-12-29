@@ -179,7 +179,6 @@ fn check_sections(id: &str, files: &Files<'_>, found: &mut Vec<String>) {
         return;
     };
     match super::sections::file_faults(
-        id,
         &stage::key(id, file),
         |look| stage::key(id, look),
         bytes,
