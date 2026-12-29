@@ -47,7 +47,7 @@ mod tests {
         assert_eq!(see_through(FARTHEST), None);
         assert_eq!(see_through(100 * METRE), None);
         let just_inside = see_through(FARTHEST - 1).expect("see-through");
-        assert!(just_inside < SOLID && just_inside >= SOLID - 2);
+        assert!((SOLID - 2..SOLID).contains(&just_inside));
     }
 
     #[test]
