@@ -209,6 +209,37 @@ does not draw it from the seats, so it cannot be in the driver's way.
 **Limits.** At most 4096 points and 4096 faces in the body, faces of 3 to 64 corners (triangles and quads are the
 usual), and a model file of at most 262144 bytes.
 
+### Points and directions of light
+
+A car's model holds two lists, each with room for 4096:
+
+- its **points**, which are Blender's vertices. The `hull` is a file of its own and does not count.
+- its **directions of light**, Blender's *normals*: which way a surface faces, for the game to light it. Every face has
+  one, and a smooth face needs one more for each of its corners. The same direction is kept once, but a vertex can need
+  several, where the faces round it are lit differently (a sharp edge, flat faces beside smooth ones).
+
+**Blender's statistics count the vertices only**, so a car has more in it than they show. The panel **The car** (press
+**N** over the 3D view, tab **Rally**) counts all of it: click **Count** (add-on 1.11.0). It shows the points, the
+directions of light, the faces and the model file's size, each beside its limit and red over it; the export of a car over
+a limit is refused. The numbers are those of the click: click again after a change. An example, a car of 1291 faces:
+
+| | Count |
+| --- | --- |
+| vertices in Blender's statistics | 1974 |
+| of them the `hull`'s | 22 |
+| points of the car | 1952 |
+| directions of light | 3230 |
+| directions of light with the `interior` and the `outside` shaded flat | 2108 |
+
+To see the directions: Edit Mode, the overlays menu, the **Normals** buttons. To have fewer, shade flat what nobody sees
+the light on, such as the seats and the underside (select the mesh, right click > Shade Flat). With more than 4096 the
+exporter rounds them until they fit.
+
+Up to the version of 25 December 2026 the two lists shared one room of 4096, and a car with more in them **together** lost
+its body and its windows in the game ([Parts missing in the game](#parts-missing-in-the-game)). The car above, 5182 in
+all, did; shaded flat as in the last row, 4060 in all, it did not. The Blender add-on 1.11.0 does not check for
+this: the game to have is a newer one.
+
 ## Pictures
 
 - UV-unwrap each mesh and give each face a material whose **Image Texture node feeds Base Color**.
@@ -239,6 +270,11 @@ the wrong way: the game draws a face from its front only, and Blender draws both
 
 If all of it is blue, look at the picture: what is transparent or magenta in it is not drawn either
 ([See-through parts](#see-through-parts)).
+
+If whole parts are gone (all of the `body`, all of the `windows`) and their faces are blue, the car has more than 4096
+points and directions of light together, and the game is of 25 December 2026 or older
+([Points and directions of light](#points-and-directions-of-light)). A newer game draws the car whole. For the older one,
+shade parts such as the `interior` and the `outside` flat (right click > Shade Flat) and export again.
 
 ### See-through parts
 
@@ -833,7 +869,7 @@ The game reads the parts from the groups, so the model needs no table of its own
 | the file's id | 32 characters: lower-case letters, digits, `_`, `-`; not only digits |
 | pictures that take mud | 4 |
 | `rc2k_shine`, `rc2k_shade` | 0 to 255 |
-| different directions of light of smooth faces | 4096 (more are rounded until they fit) |
+| different [directions of light](#points-and-directions-of-light) | 4096 (more are rounded until they fit) |
 | added cars with a model of their own in force together | no limit ([Car files](Car-files#many-cars-at-once)) |
 
 ### What the exporter refuses

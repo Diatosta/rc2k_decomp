@@ -2,7 +2,7 @@
 //!
 //! The polygon's vertex count = the face's number of vertices. Then, for the triangles of the
 //! face's first point with each two that follow one another: the three points' places in the view
-//! (their records 0x1000 + (number & 0xFFF), the three view floats) kept in the work area; the two
+//! (their records `point_records::of_object_point`, the three view floats) kept in the work area; the two
 //! sides from the first point; their cross product to the work vector; and the first point's place
 //! times that. A product above 0 (or no number) says this triangle faces away; the first one that
 //! does not ends it with 0. The x87's arithmetic runs in `X` (plain Rust; the tests compare against

@@ -1,6 +1,7 @@
 """The car add-on's panel in the 3D view's sidebar (N, the tab "Rally"): the car seen through the game's four camera
 views, with only what the game draws in each, the shine and shade of its materials (`rc2k_surface`), and its mud
-(`rc2k_mud`): made, painted and shown. The panel "The car" has its name and base car. And the form "Car pages", there and in the Properties editor's Collection tab:
+(`rc2k_mud`): made, painted and shown. The panel "The car" has its name and base car, and
+counts its points and directions of light. And the form "Car pages", there and in the Properties editor's Collection tab:
 what the car choice's pages say of the car (`rc2k_pages`); and beside it "Pictures and sounds" (`rc2k_media`) and "How it drives" (`rc2k_drive`)."""
 
 import json
@@ -396,6 +397,61 @@ class MudPanel(bpy.types.Panel):
 
 # ---- the car itself ----
 
+# The cars' sizes as last counted, by their collections' names: how the car was then (`shape_of`) and `car.model_size`.
+COUNTED = {}
+
+
+def shape_of(collection):
+    """What tells that a car changed since it was counted, cheap enough for every drawing of the panel."""
+    return [(o.name, len(o.data.vertices), len(o.data.polygons), len(o.modifiers)) for o in meshes_of(collection)]
+
+
+class CountCar(bpy.types.Operator):
+    """Count the car's points, directions of light and faces as they would be exported. Blender's own statistics have
+    the vertices only"""
+    bl_idname = "rc2k.count_car"
+    bl_label = "Count"
+    bl_options = {"INTERNAL"}
+
+    @classmethod
+    def poll(cls, context):
+        return is_car(car_of(context))
+
+    def execute(self, context):
+        to_object_mode(context)
+        collection = car_of(context)
+        try:
+            size = car.counted(context, meshes_of(collection))
+        except ValueError as why:
+            self.report({"ERROR"}, str(why))
+            return {"CANCELLED"}
+        COUNTED[collection.name] = shape_of(collection), size
+        return {"FINISHED"}
+
+
+def draw_size(layout, collection):
+    """The car's size as last counted, each figure beside its limit and red over it."""
+    box = layout.box()
+    row = box.row()
+    row.label(text="Size", icon="MESH_DATA")
+    then, size = COUNTED.get(collection.name, (None, None))
+    row.operator(CountCar.bl_idname, text="Count again" if size else "Count")
+    if not size:
+        return
+    if then != shape_of(collection):
+        box.label(text="Changed since: count again", icon="INFO")
+    for label, figure, most in (("Points", size["points"], assets.MOST_PARTS),
+                                ("Directions of light", size["directions"], car.MOST_NORMALS),
+                                ("Faces", size["faces"], assets.MOST_PARTS),
+                                ("File, in KB", -(-size["bytes"] // 1024), car.FILE_BYTES // 1024)):
+        row = box.row()
+        row.alert = figure > most
+        row.label(text=label)
+        row.label(text="%d of %d" % (figure, most))
+    if size["directions"] > car.MOST_NORMALS:
+        box.label(text="The export rounds the directions", icon="INFO")
+
+
 def draw_car(layout, collection):
     """The car's name, base car and category, there also for a car that has neither yet."""
     name = str(collection.get(drive.NAME, ""))
@@ -427,6 +483,7 @@ class CarPanel(bpy.types.Panel):
     def draw(self, context):
         if is_car(car_of(context)):
             draw_car(self.layout, car_of(context))
+            draw_size(self.layout, car_of(context))
         else:
             self.layout.label(text="Import a car, or click one", icon="INFO")
             self.layout.label(text="(a car has a mesh named wheel_fl)")
@@ -899,7 +956,7 @@ class CollectionDrivePanel(bpy.types.Panel):
         draw_drive(self.layout, context.collection)
 
 
-CLASSES = (CarPanel, CollectionCarPanel, LookThrough, LookBack, ViewsPanel, ShowSurface, SurfacePanel, MakeMud, ClearMud, PaintMud, PaintingDone, MudPanel,
+CLASSES = (CountCar, CarPanel, CollectionCarPanel, LookThrough, LookBack, ViewsPanel, ShowSurface, SurfacePanel, MakeMud, ClearMud, PaintMud, PaintingDone, MudPanel,
            PagesInLanguages, PagesPanel, CollectionPagesPanel,
            PickFile, DropFile, SlideUp, PickPaint, PaintToFile, PaintAgain, MediaPanel, CollectionMediaPanel,
            DriveAsBase, DrivePanel, CollectionDrivePanel)

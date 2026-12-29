@@ -4,7 +4,7 @@
 //! The records are eight dwords each in the scene's point records: the point's number, the x
 //! on the screen (after three unused dwords), the point in the view (three floats), the y on the
 //! screen. A point n
-//! of the scene has record n & 0xFFF; a point -n of an object has record 0x1000 + (n & 0xFFF),
+//! of the scene has record `scene_record(n)`; a point -n of an object has record `object_record(n)`,
 //! which is made elsewhere and only found here. A record whose number is not the point's is made
 //! anew: the point's three whole numbers (12 bytes each in the course's point table) through the
 //! view matrix (`scene::rotate_point`: three rows of x, y, z factors and a fourth to add), the

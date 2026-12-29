@@ -159,6 +159,16 @@ def numbered_normals(faces):
     raise ValueError("the model's smooth faces have too many different directions of light (at most %d)" % MOST_NORMALS)
 
 
+def model_size(points, faces):
+    """How much of its limits a car model takes, before the exporter rounds anything (`car_ro3`'s points and faces): its
+    `points`, `directions` of light, `faces` and the `bytes` of its file."""
+    corners = [f.get("corner_normals") or () for f in faces]
+    directions = len({struct.pack("<3f", *n) for f, own in zip(faces, corners) for n in (f["normal"], *own)})
+    taken = (assets.HEADER_BYTES + 12 * len(points) + 12 * min(directions, MOST_NORMALS)
+             + sum(16 + 16 * len(f["corners"]) for f in faces))
+    return {"points": len(points), "directions": directions, "faces": len(faces), "bytes": taken}
+
+
 def car_ro3(points, faces):
     """The bytes of a car model file. `points`: (x, y, z) in the file's axes (metres, x towards the back, y up,
     z to the right). `faces`: dicts with `corners` (point number, u, v in pixels), `place` (0 to 7 or a game
@@ -884,6 +894,12 @@ def _self_test():
     data = car_ro3(points, [{"corners": [(0, 0, 0), (1, 256, 0), (2, 0, 256)], "place": 3, "group": 5, "normal": (0, 0, 1)}])
     word = struct.unpack_from("<I", data, assets.HEADER_BYTES + 36 + 4)[0]
     assert word == 3 | 5 << 24, hex(word)
+    flat = {"corners": [(0, 0, 0), (1, 0, 0), (2, 0, 0)], "place": 0, "group": 0, "normal": (0, 0, 1)}
+    smooth = dict(flat, corner_normals=[(0, 0, 1), (0, 1, 0), (1, 0, 0)])
+    # A flat face has its own direction, a smooth one those of its corners too, and the same one counts once.
+    for faces, directions in (([flat, flat], 1), ([flat, smooth], 3)):
+        size = model_size(points, faces)
+        assert size == {"points": 3, "directions": directions, "faces": 2, "bytes": len(car_ro3(points, faces))}, size
     assert role_of("Wheel_FL.001") == "wheel_fl" and role_of("Cube") == "body" and role_of("hull") == "hull"
     assert role_of("front_bumper") == "front_bumper"
     centres = {"wheel_fl": (0.8, -1.3, 0.3), "wheel_fr": (-0.8, -1.3, 0.3), "wheel_rl": (0.8, 1.2, 0.3), "wheel_rr": (-0.8, 1.2, 0.3)}
@@ -1283,6 +1299,14 @@ if bpy:
                 pieces.append(((ROLES.index(role_of(obj.name)), 0, 0, obj.name), obj, None))
         return sorted(pieces, key=lambda p: p[0]), hull
 
+    def counted(context, objects):
+        """The size (`model_size`) of the car these meshes make, as it would be exported."""
+        with in_sight(context, objects):
+            depsgraph = context.evaluated_depsgraph_get()
+            # The images are left out: they are counted by the pictures' form.
+            return model_size(*merged([mesh_faces(obj, depsgraph, part[0], [], 0.0, thing, part[2])
+                                       for part, obj, thing in car_pieces(objects)[0]]))
+
     def worn_images(obj):
         """The names of the pictures of the car a mesh's faces wear, in the order of its materials."""
         used = {poly.material_index for poly in obj.data.polygons}
@@ -1419,7 +1443,9 @@ if bpy:
             if len(images) > MOST_PICTURES:
                 raise ValueError("the car uses %d images (at most %d): %s" % (len(images), MOST_PICTURES, ", ".join(images)))
             wheels = wheel_places(centres)
-            body = car_ro3(*merged(body_parts))
+            whole = merged(body_parts)
+            size = model_size(*whole)
+            body = car_ro3(*whole)
             dent = car_ro3(*merged(dent_parts)) if has_dent else None
             if hull_obj is not None:
                 hp = [assets.blender_to_car_file(hull_obj.matrix_world @ v.co) for v in hull_obj.data.vertices]
@@ -1501,6 +1527,7 @@ if bpy:
                 with open(manifest, "w") as f:
                     f.write('id = "%s"\nname = "%s"\nversion = "1.0.0"\nauthor = "unknown"\n' % (mod_id, car_name(collection, car_id)))
             self.report({"INFO"}, "cars/%s.toml written in %s" % (stem, folder))
+            self.report({"INFO"}, "the car has %(points)d points, %(directions)d directions of light and %(faces)d faces" % size)
             exported = {ROLES[group] for (group, variant, _, _), _, _ in pieces if not variant}
             missing = [part for part in ("interior", "windows", "bonnet", "front_bumper", "rear_bumper")
                        if part not in exported] + (["hull (a box stands for it)"] if hull_obj is None else [])
