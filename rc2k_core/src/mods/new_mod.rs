@@ -1,5 +1,5 @@
 //! Making a new mod: the one rule that says which files a new mod folder holds, for every way of
-//! making one (the program's `--new-mod`, the Mods page's "new mod" row and the stage editor).
+//! making one (the program's `--new-mod` and the Mods page's "new mod" row).
 //!
 //! A mod is made of text files written from the templates of the repository's `templates/`
 //! folder. A data mod is its folder alone: the manifest and the notes (`README.md`). A program mod has the same

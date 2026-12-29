@@ -163,7 +163,7 @@ weather of the program's) counts in no best times.
   time means: course files and stages, edit lists and sections, the data tables (`files/a/textinfo`, car
   files, `rallies/`, `stages/` data), the car and scenery models, and the programs that build courses. A
   change to pictures, sounds, tunes, films, maps, language texts, menu models, the pictures a mod adds,
-  its interface programs or the stage editor's reference pictures (kept on the player's machine and not in a mod) keeps the records. (The network's "same mod" check and replays still use the
+  or its interface programs keeps the records. (The network's "same mod" check and replays still use the
   fingerprint of all the files that change play.)
 - A rally whose race files changed starts with fresh made-up records, as the game does at its first run.
   The log says so: `mods: no records of the rally sample_rally:mixed for this version of its mod (the
@@ -352,7 +352,7 @@ At the join, host and client compare:
   otherwise, everyone back in the lobby with the reason ([Network play](Network-play#a-course-a-mods-program-builds)).
 - The files a builder reads of its mod (its `programs/` files, such as a road builder's join corrections) are files
   that change play: they are in the mod's fingerprint and are sent with it, so a player whose copy differs takes the
-  host's for the session and keeps their own. What the editor saved over a mod that is an archive
+  host's for the session and keeps their own. A document kept in the player's store for a mod that is an archive
   (`var/mods/<id>/documents/`) counts as that mod's file in its place, as the game reads it: it is in the mod's
   fingerprint and sent with it. So the host races what it sees offline, and a joiner whose saved copy (or none)
   differs takes the host's mod for the session; the joiner's own saved files are left as they are.
@@ -374,7 +374,3 @@ order, past the size announced or for a mod not asked for end the transfer.
 
 So a mod that changes play and is meant for network games should stay under 32 MB.
 
-## Mods and the stage editor
-
-A mod saved into by the [stage editor](Stage-editor) is read again when the editor is closed: the saved
-stage is in the stage choice and can be raced from its rally at once.

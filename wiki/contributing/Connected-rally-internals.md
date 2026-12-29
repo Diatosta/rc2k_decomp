@@ -3,7 +3,7 @@
 *Category: [Modding](Modding)*
 
 How the largest mod program is made: the road builder of the connected rally (`mods/connected`, a course
-builder). Its join editor, a mode of the stage editor, is on [The connected rally's join editor](Connected-join-editor). This page is for those who work on that mod or
+builder). The documents of hand work it reads are on [The connected rally's joins documents](Connected-joins-documents). This page is for those who work on that mod or
 want to see what a big program does. Writing a program of your own starts at [Mod programs](Mod-programs);
 the interfaces this one uses are on [Course builders](Program-course-builders) and
 [Editor modes](Program-editor-modes).
@@ -61,8 +61,7 @@ land is at that distance. After the roads and the cut ends are made, a
 land corner of the builder's own that lies at the foot of a wall (the road's own, or the stage's wall or fence it
 meets) but up to a metre off its height is laid on the foot's line (`rc2k_joined::foot`; the wall never moves, the
 stages'
-own land is left as the original has it). Without that a thin strip showed between the land and the wall, and the
-editor's gaps view marked it in red.
+own land is left as the original has it). Without that a thin strip showed between the land and the wall.
 
 Where the stage's land goes on behind its fence up to a tree wall, the road's land behind its own fence is made in
 faces as wide as the stage's (8 m, up to five more stations between the wall and the backdrop), and the backdrop stands
@@ -127,9 +126,8 @@ and its edge was a step with the sky showing through at its ends. Last, a point 
 of another
 point of the course (a stage's, which never moves, else the builder's of the lowest number) is given up for it, except
 where a face
-would fold on itself, and the strips' ends within 2 cm of an end of the edge they lie on are that end: the editor
-takes points a
-millimetre apart as two places, so points a centimetre apart were several places on one spot.
+would fold on itself, and the strips' ends within 2 cm of an end of the edge they lie on are that end, so that
+points a centimetre apart are not several places on one spot.
 
 No two drawn faces of the builder's lie on each other (`rc2k_roadkit::twins`): a face with the same corner places as
 another (in any
@@ -362,7 +360,7 @@ face the car does not drive on is lit and drawn by other rules). The light is th
 not the row's (a row's own may be a tree's shade). The 400 m fade at the road's middle cross-fades the two stages'
 strips face by face as before, and the fades at the ends and the cycles of the older method are not used where a
 strip was given (they remain for a stage that gives none, which the build's report says: "no strip of its own
-ground", with the count of rows by fault). The road's geometry is as before, so the join editor's entries and the
+ground", with the count of rows by fault). The road's geometry is as before, so a joins document's entries and the
 corrections file, which name faces by their place, apply unchanged on top of the strips.
 
 A look that fewer than 15% of a strip's rows have at a place across (a face's picture together with the picture laid
@@ -706,8 +704,7 @@ most), whatever stands stacked on them.
 
 The builder reads each stage's `srclvls/level<NN>/cdat00c` through the host, which gives it the course with the edit
 lists of the mods in force applied (a Wales stage another mod edited is built with that edit), the same course a
-single-stage race of the stage would load. The stage page says so (`Built with the edits of: ...`), the join editor's
-Item panel and status line too. Another mod's edit list therefore changes the connected course and the keys of its
+single-stage race of the stage would load. The stage page says so (`Built with the edits of: ...`). Another mod's edit list therefore changes the connected course and the keys of its
 kept build; the connected goldens run with no other mod on and are unchanged
 ([Course builders](Program-course-builders#the-stages-as-they-will-be-raced)).
 
@@ -737,7 +734,7 @@ What the builder changes, by rule (no stage has a case of its own):
   road's third checkpoint to the next stage's start line. The joins file's `road_calls` chooses: `"shape"`, the
   default, or `"none"`, silent from a stage's finish to the next start. The default is `"shape"` because a road of
   a few hundred metres to a few kilometres driven blind at rally speed is where a call helps most, and the finder's
-  calls are the ones the stage editor offers for a new stage; most roads are gentle and get none (0 to 5 a drive).
+  calls are few; most roads are gentle and get none (0 to 5 a drive).
 - **Room.** The game's tables hold 4094 notes and 65536 bytes of their words for a course. The stages' own notes
   that do not fit refuse the build (`the stages' co-driver calls are <n> notes and up to <b> bytes of words along the joined route; the game's tables hold 4094 notes and 65536 bytes`); the roads' calls are laid only while
   they fit, and those left out are named in the report. The twelve drives have 358 to 1617 notes (Kielder

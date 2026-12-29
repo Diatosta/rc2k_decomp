@@ -48,7 +48,7 @@ In Rust (`rc2k_program::guest`):
 | `guest::log(Level::Info, "text")` | a log line |
 | `guest::progress(done, total) -> Result<(), Error>` | the loading bar; `Err(Error::Cancelled)` when the player cancelled |
 | `guest::query::<Record>(&args, room) -> Result<Vec<Record>, Error>` | a query: the records of the topic the record type names (`query::Answer`) |
-| `guest::editor_query(&query, room)` | a query of the stage editor, its answer read as the query's records (`EditorAnswer<T>`) |
+| `guest::editor_query(&query, room)` | a query of the stage editor the game used to have: kept for old programs, never answered now ([Editor modes](Program-editor-modes)) |
 | `guest::store_get(key) -> Result<Option<Vec<u8>>, Error>`, `guest::store_put(key, &value)`, `guest::store_delete(key)` | the store; `None` for a key that is not there |
 | `guest::read_picture(path)`, `guest::text_pixels(font, text, height)` | a PNG or a line of text as `Pixels` |
 | `guest::text_box(font, text) -> Result<TextBox, Error>` | a line of text measured: its width and the box round its letters ([Measuring a text](Program-hud#measuring-a-text)) |
@@ -102,7 +102,7 @@ looks up a file: a mod's file first, then the game's own.
 
 | Kind | May read |
 | --- | --- |
-| Every program | its own mod's `programs/` folder: `programs/data.bin`. Never another mod's. For a mod whose editor document is kept in the player's store, the store's copy is what it reads. |
+| Every program | its own mod's `programs/` folder: `programs/data.bin`. Never another mod's. For a mod with a document in the player's store, the store's copy is what it reads ([Editor modes](Program-editor-modes#documents-on-disk)). |
 | Course builder | `srclvls/levelNN/cdat00c` and `localdat` (the game's packed course is unpacked for it when no raw one is there); `files/levels/levelNN/localdat`; `files/maps/mapNN.sq`; the texture info files `files/a/textinfo`, `files/b/textinfo`, `files/m/markinfo`; the models `objNNNN.ro3` in `files/a`, `files/b`, `files/g/frnt`, `files/s/extr`; the stages of mods, `stages/<name>/cdat00c` and `localdat`. |
 | Interface program | nothing else. |
 
@@ -193,9 +193,6 @@ The game counts and enforces every limit; a program cannot ask for more. Each nu
 | An interface program's `rc2k_init` | 200 million | 5 s | 256 KB |
 | A menu or page call | 20 million | 0.5 s | 256 KB |
 | A HUD frame | 400 000 | 0.1 s | 16 KB |
-| An editor overlay | 40 million | 20 ms | 256 KB |
-| Another editor event | 100 million | 1 s | 256 KB |
-| An editor document read or written | 400 million | 2 s | |
 
 The instructions are counted, so a call is the same on every machine of a kind; the clock is a stop for a call that
 has run away. The game has two engines that count in different units: the 64-bit desktop builds (Windows, Linux,
@@ -224,7 +221,7 @@ megabyte of it takes less than 2 million).
 | Queries of a call, and bytes of their answers | 8, and 256 KB |
 | Queries of `rc2k_init` | 64, and 4 MB |
 | A query's arguments | 8 ids and 8 numbers, 1024 bytes in all |
-| An input block | 1 MB (an editor's second phase: with the first phase's output) |
+| An input block | 1 MB (a second phase: with the first phase's output) |
 
 ### A course result
 
@@ -240,7 +237,7 @@ megabyte of it takes less than 2 million).
 | Map tiles along a side | 1023 |
 
 The limits of what an interface program answers (entries, pages, drawing commands) are on
-[Interface programs](Program-interface), and an editor mode's on [Editor modes](Program-editor-modes).
+[Interface programs](Program-interface).
 
 ## What stops a program
 

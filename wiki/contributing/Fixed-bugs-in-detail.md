@@ -47,7 +47,7 @@ A new entry goes at the top here, with one row in its group on [Fixed bugs](Fixe
 *Fixed*: 2026-12-20.
 
 - **What**: a two-sided face's back is drawn with its two triangles' facings flipped. A triangle has no second triangle, which counts as facing away; flipped, it counted as facing the view, so when the triangle's back faced the eye both "triangles" seemed to face it and the face was drawn as one quad whose fourth corner is no point. The record that corner read was another thing's projected point, most often a corner of the car.
-- **In game**: a thin face in the triangle's picture (a hedge's, a tree wall's) stretched from the triangle to the car, swinging with the car as it moved, seen from hundreds of metres; never in the stage editor, which draws faces without the race's facing tests. The connected rally's built courses have many such triangles.
+- **In game**: a thin face in the triangle's picture (a hedge's, a tree wall's) stretched from the triangle to the car, swinging with the car as it moved, seen from hundreds of metres. The connected rally's built courses have many such triangles.
 - **Seen or read**: seen in play (the connected rally's arcade levels, Isle of Man and Ireland backwards), then traced to the face drawn.
 - **Fix**: a triangle's missing second keeps facing away on its back (`rc2k_core::race::face_drawing::back_facings`), so its back is drawn as the one triangle it is.
 
@@ -1391,9 +1391,9 @@ has the same fixed addresses, but its network mode could not be run here to see 
 
 *Original*: `race::init_pace_notes`. *Fixed*: 2026-12-08.
 
-- **What**: the pace notes start at the first checkpoint whose face is of kind 2, and read the tables an earlier stage left when a stage has no note. The original's stages all have the face and a note; a stage the editor makes has neither, so the walk ran past the checkpoints and read faces that are not in the course.
+- **What**: the pace notes start at the first checkpoint whose face is of kind 2, and read the tables an earlier stage left when a stage has no note. The original's stages all have the face and a note; a stage of a mod may have neither, so the walk ran past the checkpoints and read faces that are not in the course.
 - **In game**: loading a stage made with a road line or New stage ended the game with "a pace note face outside the course memory" (some roads and looks happened to load).
-- **Seen or read**: seen in the stage editor (a short road on three looks); read in the walk.
+- **Seen or read**: seen on a short stage of a mod with three looks; read in the walk.
 - **Fix**: a course with no kind-2 face, or with only the start and no note, has no pace notes (`rc2k_core::race::pace_notes::Notes::init`); the stages of the game are as before.
 
 ## A long course's co-driver called wrong after its 1024th note
@@ -1404,15 +1404,6 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: in those connected rallies the groups of the first few hundred notes were called at the wrong checkpoints (the starts of the notes after the 1024th, far down the course, where two groups at one checkpoint are called as one), and the notes after the 1024th were given distances and "into" from the groups' checkpoints written over their gaps.
 - **Seen or read**: read in the walk, then measured over every connected rally's joined course (`race::pace_notes_check`).
 - **Fix**: the tables have room for 4096 notes and 0x10000 bytes of calls (`rc2k_core::race::pace_notes::ROOM`), more than any course can hold at the game's own density of notes (a course of the most checkpoints there is room for would have about 2460); a course with more notes or calls than that is refused with the reason, never written past the room. Every stage of the game loads the same notes, groups and calls as before.
-
-## Objects put in a stage changed kind when the editor made the stage again
-
-*Fixed*: 2026-12-08.
-
-- **What**: the editor forgot the object slots (which kind a slot of the stage's table holds) that the player's objects needed once it remade the stage (Save, Apply of a road line, Undo of it): they went back to the kinds the base stage gives those slots.
-- **In game**: a tree put in a stage showed as another, tiny object after Save, and the same in the saved stage.
-- **Seen or read**: seen in the stage editor.
-- **Fix**: the editor goes on with the tables the course it has just made carries (`editor::run::rebase`).
 
 ## A network race's debug log told a finished player silent
 

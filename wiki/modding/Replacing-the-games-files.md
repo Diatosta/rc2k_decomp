@@ -47,9 +47,6 @@ the file to replace, and use its path. Names are matched whatever their case.
 | which tune plays when | [Music](Music) |
 | every other file | [Data formats](Data-formats) |
 
-In the [stage editor](Stage-editor), the texture browser shows every texture of a stage with its number,
-and a picked face names its texture: the quickest way to find the file of something seen on a stage.
-
 ## A texture, as a PCX
 
 - **Where:** the texture's own file, `files/a/TXnnnn.PCX` (scenery), `files/b/...` (cars), `files/s/extr/...`
@@ -151,8 +148,8 @@ only, and several mods can change different cars.
 - **Counts as:** **behaviour**.
 
 To change a stage of the game's, an **edit list** is better than a whole course: it holds only the
-changes, holds nothing of the original, and the lists of several mods are applied together. The
-[stage editor](Stage-editor) writes it ([the edit list](Mod-stages#the-edit-list)).
+changes, holds nothing of the original, and the lists of several mods are applied together. Its
+format is on [the edit list](Mod-stages#the-edit-list).
 
 ## A map of a race
 

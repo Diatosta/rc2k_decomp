@@ -7,16 +7,16 @@ Three small mods show the three kinds of content a mod can add, and how they fit
 brings them in its own `mods` folder (`./build.sh <target>`: `dist/<target>/mods/`); a release has them in `sample_mods.zip`. The repository's
 `mods/README.md` lists them and the other samples.
 
-The track is made with the stage editor, the other two by writing the files shown below. A first mod, with one changed picture, is on [Your first mod](Your-first-mod); every key of every file
+The track's course file is drawn in a track editor ([Making a stage](Making-a-stage)); everything else is written as the files shown below. A first mod, with one changed picture, is on [Your first mod](Your-first-mod); every key of every file
 is on the reference pages listed on [Modding](Modding#every-page).
 
 A mod is used by having its folder in the game's `mods` folder, starting the game and switching it on at
-options, **mods**. The samples hold nothing of the original game: the track's course is made from nothing by
-the editor and only names textures of the base stage by number.
+options, **mods**. The samples hold nothing of the original game: the track's course was made from nothing
+(with the editor the game used to have) and only names textures of the base stage by number.
 
 ```
 mods/
-  sample_track/                 a stage, made with the stage editor
+  sample_track/                 a stage
     mod.toml
     stages/flat/stage.toml
     stages/flat/cdat00c         its course
@@ -35,13 +35,12 @@ mods/
 ## Starting a new mod
 
 The game makes the folder and the manifest of a new mod, so that no file has to be written from nothing. There
-are three ways, which make the same thing:
+are two ways, which make the same thing:
 
 | Where | How |
 | --- | --- |
 | The mods page | **add or remove**, then the row **new mod**: type the id and the name, choose "make the mod" ([Mods](Mods#adding-and-removing-a-mod-from-the-page)). |
 | The command line | `rc2k --new-mod <id>` in the game's folder ([Running and options](Running-and-options#how-the-program-runs-here)). |
-| The stage editor | The shelf's **New mod...** button, under the Mod field. A save into a mod that is not there makes it too. |
 
 ```text
 rc2k --new-mod night_hud --mod-name "Night HUD" --mod-author "Your name"
@@ -55,16 +54,15 @@ mods/night_hud/
   README.md       your notes on the mod; the game does not look at it
 ```
 
-The game also notes, in its own `var/mods/own.toml`, that the mod was made on this machine, so the stage
-editor saves into it without asking. Nothing in the mod's folder says so: a copy you give away is not the
-other player's own.
+The game also notes, in its own `var/mods/own.toml`, that the mod was made on this machine. Nothing in the mod's
+folder says so: a copy you give away is not the other player's own.
 
 The mod is taken as it is (`on: no files` on the mods page): put its files in, then choose "look in the mods folder
 again". The id is lower-case letters, digits, `_` and `-`, and nothing that is there is written over.
 
 ### A mod with a program
 
-With `--program` (or the form's "with a program", or the editor window's box) the mod has a
+With `--program` (or the form's "with a program") the mod has a
 [program](Mod-programs), and the game also makes the Rust project that builds it:
 
 ```text
@@ -109,17 +107,16 @@ be written, `--project-dir` names another folder for it.
 A mod's stage is a folder `stages/<name>/` with the stage's course, a `stage.toml` that names it and says which of
 the game's stages it is driven as, and any pictures of its own ([Stages of a mod](Mod-stages)).
 
-Made with the [stage editor](Stage-editor):
+The sample's stage is a flat ground with a straight road and one texture of its own:
 
-1. Open the stage editor's list of stages ([Stage editor](Stage-editor#opening-it)) and choose "new stage". The
-   editor opens with the form to make a stage in.
-2. Name the mod (`sample_track`), the stage (`flat`) and the game stage it is shown as (21), and create it: a flat
-   ground with a straight road, in the mod's `stages/flat/`. A mod that is not there is made, off.
-3. Open the textures, choose a texture in the list for the new one to be like (its surface), type the name of a PNG or a
-   PCX (64 x 64 here) in "Picture file" and press "Add it as a texture": the editor writes it as `tx0902.pcx` in the
-   stage's folder (a number from 902, even, the game has no picture for) and gives the stage a texture of it. Click
-   faces and put the texture on some of them.
-4. Save. Close the editor, switch the mod on at options, mods.
+1. Draw the stage in RC2KEdit and save it ([Making a stage](Making-a-stage)); the course file it saves is the
+   stage's `cdat00c`. (The sample's own was made with the editor the game used to have.)
+2. Make the folder `mods/sample_track/stages/flat/`, put the course file there as `cdat00c` and write the
+   `stage.toml` below: the stage's name and the game stage it is shown as (21).
+3. A picture of the stage's own is a PCX or PNG in the stage's folder, named `tx<number>.pcx` with a number from
+   902, even, that the game has no picture for (`tx0902.pcx` here), which the course's texture table names
+   ([Stages of a mod](Mod-stages)).
+4. Switch the mod on at options, mods.
 
 The mod's manifest, with the switch described below:
 
@@ -279,13 +276,12 @@ each section, and the log names each section a car finishes.
   `README.md` walks through the program; its labels are keys of the mod's `lang/` files, in six languages, see [Mod texts](Mod-texts)). See [Interface programs](Program-interface).
 - **`dash_hud`**: pieces that replace the game's rev counter, gear and map (source `tools/programs/dash_hud`, with a `README.md` that walks through it): a PNG and a
   font of the mod, a dial the program paints for the car in use, the game's own pictures. See [Interface programs](Program-hud#pictures).
-- **`markers`** and **`rebuild_test`**: the two small samples of a stage-editor mode and of a course builder (source
-  `tools/programs/markers`, `tools/programs/rebuild_test`). Each has a rally of one drive on a course its builder
-  makes, raced as any stage, and an entry on the mods page that opens the stage editor on that course: `markers` puts
-  named markers there, `rebuild_test` hides, retextures and lifts faces. See [Editor modes](Program-editor-modes#a-walk-through-the-smallest-example).
-- **`connected`**: the connected rally, a course builder and a stage-editor mode, both programs
-  (`tools/programs/connected_builder`, `tools/programs/connected_editor`): [Course builders](Program-course-builders),
-  [Editor modes](Program-editor-modes).
+- **`markers`** and **`rebuild_test`**: two small samples of a course builder that reads a document of entries
+  (source `tools/programs/markers`, `tools/programs/rebuild_test`). Each has a rally of one drive on a course its
+  builder makes, raced as any stage: `markers` stands a pole at each marker of its document, `rebuild_test` hides,
+  retextures and lifts faces. See [Editor modes](Program-editor-modes#documents-in-a-race).
+- **`connected`**: the connected rally, a course builder and a HUD piece, two programs
+  (`tools/programs/connected_builder`, `tools/programs/connected_hud`): [Course builders](Program-course-builders).
 - **`rc2k_test_pack`**: an asset pack of three models and three pictures ([Asset packs](Adding-models-and-pictures)).
 - **`hires_sample`**: one picture of 2048 x 2048, a test card ("2048", a fine grid and rings), in place of the texture
   of the start banner. A replacement may be any size ([Replacement textures](Replacement-textures)); the

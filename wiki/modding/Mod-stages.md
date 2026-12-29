@@ -4,8 +4,9 @@
 
 A mod can add whole **stages** (a folder `stages/<id>/`) and can **edit the game's own stages** (an edit list under
 `srclvls/`). This page is the reference of the files of both: what each file is, every key, every limit and the
-words the game uses to refuse a wrong one. The editor that writes most of them is the [stage editor](Stage-editor);
-every file here can also be written by hand. The sample mod `mods/sample_track` has one small stage.
+words the game uses to refuse a wrong one. The course file is drawn in a track editor ([Making a stage](Making-a-stage));
+every other file here is written by hand. Some keys and files were written by the stage editor the game used to
+have: they are marked, and the game still reads them. The sample mod `mods/sample_track` has one small stage.
 
 ## The two kinds of stage content
 
@@ -14,7 +15,7 @@ every file here can also be written by hand. The sample mod `mods/sample_track` 
 | A stage of the mod: a new course driven as one of the game's 36 stages (its base) | `stages/<id>/` |
 | An edit of a game stage: faces deleted, points moved, faces added | `srclvls/level<NN>/cdat00c.edit.toml` |
 | Sections for a game stage | `srclvls/level<NN>/sections.toml`, `<name>.look` |
-| The editor's lines of a stage of the mod | `stage_lines/<id>/lines.base`, `lines.toml`, `lines.laid` |
+| The removed editor's lines of a stage of the mod (the game reads none of them) | `stage_lines/<id>/lines.base`, `lines.toml`, `lines.laid` |
 
 `<NN>` is the game stage's course number in two digits (`21` .. `26`, `31` .. `36`, `41` .. `46`, `51` .. `56`,
 `61` .. `66`, `71` .. `76`). All of these files belong to the mod's data files, so they are part of its fingerprint: a
@@ -42,7 +43,7 @@ mods/my_stages/
 The folder's name is the stage's **id**. It is 1 to 48 characters of lower-case letters, digits, `_` and `-`
 (the same rule as any content name inside a mod). The game names the stage `my_stages:flat` (the mod's id, a colon,
 the id); a rally of the mod names it as `stage = "flat"`, a rally of another mod as `stage = "my_stages:flat"`
-([Rallies and cars of a mod](Mod-rallies-and-cars)). The editor lists it as `flat (my_stages)`: the stage's name, then the mod's id.
+([Rallies and cars of a mod](Mod-rallies-and-cars)).
 
 The stage is **driven as its base stage**: its texts, route map (unless it has its own `map.sq`), pictures,
 settings (`localdat`: textures, objects, light, fog and sky) and class times are the base stage's. Only the course
@@ -90,8 +91,8 @@ refuses the stage (TOML's own words, for example `unknown field ...`), as does a
 | --- | --- | --- | --- |
 | `name` | text | 1 to 28 characters, plain ASCII, no control characters | What the stage is called: the stage choice and the stage page's heading ("es 1/1: Flat Test"), the itinerary, the results, the best times and records pages and a launch's `--stage "Flat Test"` ([Running and options](Running-and-options)) all use it, not the base stage's name. Two stages (a game's and a mod's, or two mods') with one name make `--stage` refuse by name, listing their numbers, and `--stage 7-1` (rally and stage) picks one. |
 | `base` | number | one of the 36 course numbers above | The game stage it is driven as. |
-| `description` | text | 0 to 400 characters; `\n` is a line break | The stage page's text. Left out, the base stage's text; `""` (empty) shows no text, which is how the editor starts a new stage. |
-| `length_m` | number | 100 to 500000 | The page's length, in metres (the page shows the player's units). Left out, it is the stage's own route, measured from the start line to the finish (the figure the editor's "Use the route's length" gives), never the base stage's; a stage whose course has no timed route, or that a program builds, has the base's. Everything that follows the length follows it: the page's extension, the fitted class times, the total, the rivals' times and the arcade's clock. |
+| `description` | text | 0 to 400 characters; `\n` is a line break | The stage page's text. Left out, the base stage's text; `""` (empty) shows no text,  |
+| `length_m` | number | 100 to 500000 | The page's length, in metres (the page shows the player's units). Left out, it is the stage's own route, measured from the start line to the finish , never the base stage's; a stage whose course has no timed route, or that a program builds, has the base's. Everything that follows the length follows it: the page's extension, the fitted class times, the total, the rivals' times and the arcade's clock. |
 | `surfaces` | four numbers | each 0 to 100, adding up to 100 | Per cent of tarmac, gravel, mud and snow. Left out, the page shows the shares of the stage's own route (below), not the base stage's. |
 | `temperature` | number | -40 to 60 | The page's temperature, degrees Celsius. |
 | `start` | text | `"H:MM"`, hours 0-23, minutes 0-59 | The time of day it starts at (the page's times follow). |
@@ -129,8 +130,9 @@ The class times make the stage's ten made-up best times (the lists of the single
 plus a slack of 4 minutes that is scaled by the length the same way) and are the computer drivers' stage times where a championship uses them. A stage that sets no `length_m` is as long as its route, so its times are fitted to that. The optional table `[times]` sets them by hand: the rivals by timed place, whose first ten rows make the stage's ten best
 times (the finish time of a row and, in a time trial, the car's time against it at each timed place). **All times are in
 hundredths of a second** (a car's stage time: a 1657 m stage takes about 5400), each 100 to 8640000, and a row of times rises from
-one timed place to the next. The stage editor's "Time the stage" fills the whole table from runs of the game's own
-computer driver ([below](#what-the-stage-editor-timed-measured)).
+one timed place to the next. The times of the game's own computer driver on the stage are what `--measure-stage` gives
+([Running and options](Running-and-options)); the removed editor's "Time the stage" filled the whole table from such
+runs ([below](#what-the-stage-editor-timed-measured)).
 
 | Key | Value | Meaning |
 | --- | --- | --- |
@@ -148,7 +150,7 @@ drives 1 to 10 are of the classes A8, A7, A6, A5, A8, A7, A6, A5, A8, A7, each i
 drivers of that class), and the n-th drive of a class drives as the table's n-th rival does at that class's pace (its
 row's times scaled by the class's time over the first class's); the ten are then listed by their finishes. So in an A7
 car you meet the A7 drives, the fastest of them at the A7 class time. The number of times must be the number of timed places
-the course has (its splits and its finish). A row of rival times without `fastest` is refused. The stage editor's "Stage details" window shows and edits all of these.
+the course has (its splits and its finish). A row of rival times without `fastest` is refused.
 A stage's best times are kept once made (in `var/mods/records.toml`): a list made before the stage's times changed keeps
 its drives until a file of the mod's stages changes (its course, its `stage.toml`: timing it again is such a change).
 
@@ -184,13 +186,12 @@ has now (the splits were changed after the stage was timed), that one is left ou
 times there, as a stage that sets none, the mod stays on, and the player is told by a notice naming the mod; the mod's
 page in the mods menu and the log give the file and the reason:
 `` my_mod left out: stages/my-stage/stage.toml: the rivals' times (`fastest`, `gap`, `[[times.rival]]`), the measured runs (`[measured]`) left out: they are for 14 timed places and the stage has 6 (the splits changed); the stage has its fitted times instead: time the stage again (Stage details) ``.
-The class times stay (they are for the whole stage). The stage editor does not write such a stage: its save leaves
-them out itself ([Stage details](Stage-editor-stages#stage-details)). A table that is wrong whatever the splits (times
+The class times stay (they are for the whole stage). A table that is wrong whatever the splits (times
 that do not rise, a rival's finish before the one above it) still refuses the mod.
 
 ### What the stage editor timed (`[measured]`)
 
-The stage editor's "Time the stage" (Stage details) drives the stage with the game's own computer driver, once in a car of each of the four classes as a single rally drives it and once as the arcade drives it (in an A8 car), and keeps what each run took, so the runs are not made again. A run in which the driver did not drive every stretch (it got stuck for good, or took one stretch far longer than its pace elsewhere) is made again in the class's next car: A8 Seat Cordoba WRC, Subaru Impreza WRC, Mitsubishi Lancer Evo V; A7 Renault Mégane, Skoda Octavia, Vauxhall Astra; A6 Peugeot 106 Maxi, Skoda Felicia, Citroën Saxo; A5 Nissan Micra Maxi, Ford Puma. When a class's run comes out slower than the next, slower class's (the driver lost time in the faster car that it did not lose in the slower one), nothing is filled: the window says how much slower and between which timed places the time was lost ("the A8 run is 10.7 s slower than the A7 run: the computer driver lost 20.6 s between split 2 and split 3"), with **Keep these times** to take them as they are and **Leave them** to keep the times as they were; ease that stretch and time the stage again. The table is written by the editor; the game reads it only to check it, and a stage works the same without it.
+The stage editor the game used to have timed a stage ("Time the stage"): it drove the stage with the game's own computer driver, once in a car of each of the four classes as a single rally drives it and once as the arcade drives it (in an A8 car), and kept what each run took in this table. The cars of a class, in the order `cars` counts them: A8 Seat Cordoba WRC, Subaru Impreza WRC, Mitsubishi Lancer Evo V; A7 Renault Mégane, Skoda Octavia, Vauxhall Astra; A6 Peugeot 106 Maxi, Skoda Felicia, Citroën Saxo; A5 Nissan Micra Maxi, Ford Puma. The game reads the table only to check it, and a stage works the same without it. The same runs are made from the command line with `--measure-stage` ([Running and options](Running-and-options)).
 
 | Key | Value | Meaning |
 | --- | --- | --- |
@@ -235,7 +236,7 @@ start = 70
 extensions = [45, 60]
 ```
 
-This stage has two splits (four timed places: the start line, the two splits and the finish line). The numbers' count is checked when the mod is read, against the splits the stage's course has: a clock made for other splits is left out, as the rows by timed place are (above), and the stage has its base's pace over its own legs; when the arcade race starts the count is checked again, and a clock that does not fit is refused, naming the numbers and the splits (`the arcade clock gives 2 extension(s) but the stage has 3 split(s): give the start time and one extension for each split`). Only the arcade reads the clock; the game's own stages are unchanged. A rally's arcade level may scale whatever clock its stages have (`clock` in the rally's `[arcade]`, [Rallies and cars](Mod-rallies-and-cars#arcade-the-rivals-and-the-clock-of-the-arcade-level)). The stage editor's Stage details window shows and sets it ([Stage editor](Stage-editor-stages#stage-details)).
+This stage has two splits (four timed places: the start line, the two splits and the finish line). The numbers' count is checked when the mod is read, against the splits the stage's course has: a clock made for other splits is left out, as the rows by timed place are (above), and the stage has its base's pace over its own legs; when the arcade race starts the count is checked again, and a clock that does not fit is refused, naming the numbers and the splits (`the arcade clock gives 2 extension(s) but the stage has 3 split(s): give the start time and one extension for each split`). Only the arcade reads the clock; the game's own stages are unchanged. A rally's arcade level may scale whatever clock its stages have (`clock` in the rally's `[arcade]`, [Rallies and cars](Mod-rallies-and-cars#arcade-the-rivals-and-the-clock-of-the-arcade-level)).
 
 - A number out of range: `` `[arcade]`: `start` is 0: a time is 1 to 999 seconds ``
 - More than 14 extensions: `` `[arcade]`: `extensions` has 15 numbers: a stage has at most 14 splits ``
@@ -273,7 +274,7 @@ The words of the refusals:
 `stages/<id>/cdat00c` is the stage's course. It is the game's own course format
 ([Course files](Course-files#checkpoints-the-route)), or, when the stage needs more than 256 textures (up to 1024), the
 [extended course format](Course-files#the-extended-course-format); the two are told apart by the file's first four
-bytes. The stage editor writes the plain format whenever every texture is below 256.
+bytes.
 
 A course is refused (the whole mod is, naming the file) when it is not one the game can run:
 
@@ -304,8 +305,7 @@ course's `TKND`.
 
 `stages/<id>/localdat` is optional. It is the stage's settings file (8300 bytes: textures, objects, light, fog, sky;
 [the layout](Course-files#the-stages-settings-localdat)) and is laid over the base stage's, field by field: a file
-shorter than 8300 bytes sets only the fields it reaches. The stage editor does not write one; a section's look file
-(`.look`) is a copy of the same layout.
+shorter than 8300 bytes sets only the fields it reaches. A section's look file (`.look`) is a copy of the same layout.
 
 ## `map.sq`: the route map
 
@@ -313,8 +313,8 @@ shorter than 8300 bytes sets only the fields it reaches. The stage editor does n
 (`SQSM`: 128 x 128 tiles of 16 x 16 pixels, only the tiles the route is near kept, each tile's pixels as blue,
 green, red; [the layout](Map-files)). While the stage is selected the game reads it in place of the base stage's map.
 Where the car is on the map comes from the places the course's route markers carry, so a map is right only for the
-course it was made for. A file the game cannot read shows no map. The stage editor writes one for a stage made around
-a road line, and "Make the map" in its Stage details window draws it fuller: coloured land (grass, rough ground, gravel, snow and so on as the game's minimaps colour them), contour lines from the stage's heights, the water of the stage's faces, the side roads yellow with a black casing, and the route red with a yellow glow, as the game's own maps draw theirs ([Stage editor](Stage-editor-stages#the-stages-map)).
+course it was made for. A file the game cannot read shows no map. The game makes no such file itself (the removed editor's "Make the map" drew one from
+the stage); without it the stage shows the base stage's map.
 
 ## `menu.png`: the stage's picture on the stage page
 
@@ -322,7 +322,7 @@ a road line, and "Make the map" in its Stage details window draws it fuller: col
 chosen) lays it over its picture of the country, at the top left where the game's own stage maps go, in place of the
 base stage's map; a pixel is mixed in by its alpha, so the picture's edge can fade into the page. Without the file the
 page shows the base stage's picture, as before. A file that is not such a PNG is left out (the page shows the
-base's) and the reason is in `rc2k.log`. The two flags that mark the stage's start and finish on the page are put where a text chunk of the PNG named `rc2k-markers` says (four whole numbers, `x y x y`: the top left corner of each flag's picture, in the picture's pixels); a file without the chunk gets the base stage's flags. The game never makes the file by itself: the stage editor's "Make the map" button draws it from the stage (the same map as the minimap, fitted to the page) and writes it, after showing it and, when the stage already has one, asking.
+base's) and the reason is in `rc2k.log`. The two flags that mark the stage's start and finish on the page are put where a text chunk of the PNG named `rc2k-markers` says (four whole numbers, `x y x y`: the top left corner of each flag's picture, in the picture's pixels); a file without the chunk gets the base stage's flags. The game never makes the file (the removed editor's "Make the map" drew it from the stage): it is drawn in a paint program.
 
 ## The stage's own pictures
 
@@ -330,8 +330,7 @@ base's) and the reason is in `rc2k.log`. The two flags that mark the stage's sta
 in the name. While the stage is selected the game reads `files/a/tx0902.pcx` and the like from the stage's folder (the
 game's own files have no picture with these numbers), so the stage's course can name one of them in a texture's kind
 and list it in `PICS` ([Course files](Course-files#the-extended-course-format)). They are PCX files, checked like any
-other picture of a mod ([Replacement textures](Replacement-textures)). The stage editor makes them from a PCX or PNG
-file ([More than 256 textures](Stage-editor-objects-and-pictures#more-than-256-textures)). A picture the course names and the folder lacks
+other picture of a mod ([Replacement textures](Replacement-textures)). A picture the course names and the folder lacks
 refuses the mod (see the table above).
 
 ## Sections
@@ -412,7 +411,7 @@ order driven.
 | `long` | no | `true`: "long" before a graded corner (`left 1` .. `right 5`). An `auto` corner is called long by the game when it is 120 m or more. |
 | `then` | no | The phrases said after `call`, in order: any phrase but a corner (a note has one corner). |
 | `apart` | no | `true`: the note is never joined to the next with "into"; the next one is a call of its own. |
-| `anchor` | no | `{ point = 7, from = 12500 }`: the stage editor's (the main road's point and millimetres along the road from it, so a note stays on its piece of road when the road changes). The game only checks that both are whole numbers of 0 or more. |
+| `anchor` | no | `{ point = 7, from = 12500 }`: written by the removed stage editor (a point of its road line and millimetres along the road from it). The game only checks that both are whole numbers of 0 or more. |
 
 The phrases:
 
@@ -435,16 +434,13 @@ second of driving before the end of the note before it, so a note's call comes b
 
 - A file that lists a direction replaces **all** that route's calls with its notes. `forward = []` (before any table)
   silences the forward route.
-- A direction the file does not list keeps the calls the course's markers hold (none on a road the stage editor
-  laid, the copied stage's on a copy of a game stage).
+- A direction the file does not list keeps the calls the course's markers hold.
 - A stage with no `pacenotes.toml` keeps its course's calls both ways.
 - In a connected rally (a course the connected rally's builder joins of several stages) a stage's file is placed on
   the stage before it is joined, the same way, and the stage's calls are said in its stretch of the joined course
   as when it is driven alone; its "finish" is said only at the drive's last finish line
   ([The connected rally, internals](Connected-rally-internals#the-co-drivers-calls)).
-- `anchor` is the stage editor's: it keeps a note on its piece of the main road when the road is applied again
-  ([Pace notes in the editor](Stage-editor-stages#pace-notes)). The game only checks that its two numbers are whole
-  numbers.
+- `anchor` was the removed stage editor's. The game only checks that its two numbers are whole numbers.
 
 ### Places and room
 
@@ -480,12 +476,11 @@ Face and point numbers are those of the course file as the game holds it. A face
 corner, and the course's points are shared by the faces that meet at them, so moving a point moves every face that
 uses it. Places are whole numbers of 16.16 fixed point: 65536 is one unit (a metre), y is up, x and z may be negative.
 
-The numbers are found with the [stage editor](Stage-editor), which writes the list, or by reading the course
-file: unpack `files/levels/LEVELnn/CDAT00C.SQ` ([Packed files (.SQ)](Packed-files-SQ)); face `n` is the 64
+The numbers are found by reading the course file (a track editor shows a face's and a point's number too): unpack `files/levels/LEVELnn/CDAT00C.SQ` ([Packed files (.SQ)](Packed-files-SQ)); face `n` is the 64
 bytes at `0x100` + cells x `0x20` + `n` x `0x40`, point `n` the 12 bytes after the last face at `n` x 12
 ([Course files](Course-files#overall-layout)). A face's `kind` is its byte 0, `texture` its byte 1, `switches`
 the 16 bits at 2, `second_kind` and `second_texture` its bytes `0x20` and `0x21`; an object's `object` is its
-byte 1. When the stage loads, `rc2k.log` says what the lists did: `editor: stage 41: by the mods' edit lists 6
+byte 1. When the stage loads, `rc2k.log` says what the lists did: `edit lists: stage 41: by the mods' edit lists 6
 face(s) deleted, 2 point(s) moved, 0 face(s) and 0 point(s) added, 15 face(s) changed`.
 
 The file is plain TOML and can be written by hand. Every list is checked against the course as it is read, so a list
@@ -513,7 +508,7 @@ An unknown key anywhere in the file refuses it.
   that the stage leaves empty.
 - `[[object_picture]]`: `picture` or `asset`. Lists a picture the stage loads besides its own.
 - `[[texture]]`: `kind`, `record`. Makes a texture of the stage's own, numbered 256, 257 ... in the entries' order.
-- `[[line]]`: see [Lines](#lines). The editor's lines (fences, walls, rows of objects, roads).
+- `[[line]]`: see [Lines](#lines). The lines of the removed stage editor (fences, walls, rows of objects, roads).
 
 Details of the keys:
 
@@ -531,7 +526,6 @@ Details of the keys:
   its `look` has no part in it. A drawn face may have a `rest`: the 64 bytes of its record as 128 hexadecimal digits,
   with 0 in every byte the other keys hold (bytes 0 to 23, 32 to 38 and 40 to 47) and the face's other bytes where
   they are (its normals, and the byte at 39 that a face copied from a stage may carry); a rest of all 0 is left out.
-  The editor writes one when a face it keeps came with such bytes.
 - `[[object_slot]]`: `slot` is 2 to 55, `kind` is 1 to 9999. A slot is set once.
 - `[[object_skin]]`: `texture_kind` is 0 to 51, 64 to 111 or 128 to 135 (the kinds the stage's three picture lists
   give a place), `picture` is 1 to 3999. The picture goes in that place only when the stage leaves it empty. A kind is
@@ -558,7 +552,6 @@ Details of the keys:
 | What | Most |
 | --- | --- |
 | The file, as a mod's list | 33 554 432 bytes (32 MB; a larger one: `the edit list is longer than 33554432 bytes`) |
-| The file, opened in the stage editor | 16 777 215 bytes (a larger one: `it is too large`) |
 | `[[remove]]`, `[[move]]`, `[[change]]`, `[[light]]`, `[[opacity]]` entries | 1 048 576 each |
 | `[[add_point]]`, `[[add_face]]` entries | 65 536 each |
 | `[[object_slot]]`, `[[object_skin]]`, `[[object_picture]]` entries | 256 each |
@@ -784,65 +777,26 @@ smooth = true
 
 ### Lines
 
-A `[[line]]` keeps a line the stage editor's Lines tool made: the points laid on the ground and the settings that
-the faces it built come from (a wall, a row of poles, a stream or a road). What a line built is in plain
-`[[add_face]]` entries; the line is data for the editor alone and the game builds nothing from it. A game or a
-program that does not know `[[line]]` refuses the file. The keys of a line, a point, each kind, a section, a ford and a
-tie, with their ranges and defaults, and checked examples, are on [Line files](Line-files).
+A `[[line]]` keeps a line the removed stage editor's Lines tool made: the points laid on the ground and the settings
+that the faces it built come from (a wall, a row of poles, a stream or a road). What a line built is in plain
+`[[add_face]]` entries; the game builds nothing from a line, but checks it, and a list with a wrong one is refused.
+The keys of a line, a point, each kind, a section, a ford and a tie, with their ranges and defaults, and checked
+examples, are on [Line files](Line-files).
 
-## What the stage editor writes into a mod
+## What the removed stage editor wrote into a mod
 
-The editor writes into the mod named in its panel (`mods/<name>/`; a mod kept in a `.zip` is refused, archives are
-never written).
+The game had a stage editor of its own until the end of 2026 ([Making a stage](Making-a-stage)). Mods made with it
+play as before. What it wrote, and what the game does with it now:
 
-- The manifest, `mod.toml`: when the mod's folder is not there yet. By hand: yes (see below).
-- The edit list of a game stage, `srclvls/level<NN>/cdat00c.edit.toml`: on Save (Ctrl+S); a list with nothing in it
-  removes the file. By hand: yes.
-- A stage's course, `stages/<id>/cdat00c`: "Create the stage in the mod", then "Save the stage". Binary.
-- A stage's manifest, `stages/<id>/stage.toml`: with the course and "Save the details" (its `[times]` and `[arcade]` tables too, when the Stage
-  details set them: [the computer drivers' times](#the-computer-drivers-times-times) and
-  [the arcade clock](#the-arcade-clock-arcade)). A hand-written one is kept unless what it says differs from the
-  editor's; one that does not parse is not written over: the save is refused with the parse's reason. By hand: yes.
-- A stage's route map, `stages/<id>/map.sq`, and its stage-page picture, `stages/<id>/menu.png`: "Make the map" in the
-  Stage details writes the two together (each through a temporary file), and a road-line stage's map is made with the
-  course. Both are binary / PNG.
-- A stage's rally, `rallies/<id>.toml`: the Rallies window writes it, after the game's own reader has accepted it
-  (a rally of the first form: one to six stages; [Rallies and cars of a mod](Mod-rallies-and-cars)). A rally with a
-  course program or drives is not written or changed by the editor.
-- A stage's own picture, `stages/<id>/tx09NN.pcx`: "Add it as a texture". A PCX.
-- Sections, `stages/<id>/sections.toml` and `<name>.look` (for a game stage in `srclvls/level<NN>/`): Save (Ctrl+S) in
-  the Sections window; a stage with no sections has neither file. By hand: the toml; a look is a copy of `localdat`.
-- Lines of a stage, `stage_lines/<id>/lines.base`, `lines.toml` and `lines.laid` (what the road lines laid at the last Apply, a course file, which hand work is told from): with the course, when the stage has lines. Not by
-  hand: the first line of `lines.toml` is a check number of the course. A wall line with a pattern of pictures along it has a `pattern` table in its settings
-  (the columns, the textures of the columns after the first by layer, and the orders of the pictures).
-- Reference pictures are not written into a mod at all: they may hold personal things, so the editor keeps the list and
-  copies of the pictures on your machine, in `var/editor/reference/<mod id>/<place>/` (`references.toml` and the
-  picture files; the place is `stage-<id>`, `level<NN>` or `course-<mode>-<target>`; `game` stands for no mod). A
-  `views.toml` (`stages/<id>/views.toml`, `srclvls/level<NN>/cdat00c.views.toml`, `editor/<mode>/<target>.views.toml`)
-  found in a mod is a refusal: ``<key> is a list of reference pictures, which are kept on the player's machine and not
-  in a mod (they may hold personal things): take the file out of the mod (the editor keeps its reference pictures in
-  var/editor/reference)``. Nothing moves such a list for you: take the file out of the mod's folder (a picture that lay
-  inside the mod's folder is a copy to take out before the mod is shared).
+| File or key | The game now |
+| --- | --- |
+| An edit list, `srclvls/level<NN>/cdat00c.edit.toml`, with its `[[line]]` tables | reads and checks it, applies everything but the lines |
+| A stage's `cdat00c`, `stage.toml`, `map.sq`, `menu.png`, `tx09NN.pcx`, `sections.toml`, `.look`, `pacenotes.toml` | reads them as this page says |
+| `[measured]` in `stage.toml`, `anchor` in a pace note | checks them, uses neither |
+| `stage_lines/<id>/lines.base`, `lines.toml`, `lines.laid` (the road lines of a stage of the mod) | reads none of them; they do not count as files a race uses |
+| `rallies/<id>.toml` | reads it ([Rallies and cars of a mod](Mod-rallies-and-cars)) |
+| A `mod.toml` with the author `the stage editor` | reads it as any manifest |
+| A list of reference pictures, `views.toml` (`stages/<id>/views.toml`, `srclvls/level<NN>/cdat00c.views.toml`, `editor/<mode>/<target>.views.toml`) | refuses a mod that holds one: ``<key> is a list of reference pictures, which are kept on the player's machine and not in a mod (they may hold personal things): take the file out of the mod (the stage editor the game once had kept them in var/editor/reference)`` |
 
-The `mod.toml` the editor makes is:
-
-<!-- example: manifest -->
-
-```toml
-id = "my_stages"
-name = "my_stages"
-version = "0.1.0"
-author = "the stage editor"
-description = "Stage edits made with the stage editor."
-```
-
-It has no `game` key. Change `name` (what the mods page shows), `version`, `author` and `description` to your own, and
-add `game = ">= 0.1"` to say which program versions the mod needs ([Mod manifest](Mod-manifest)). The author line
-`the stage editor` is how the editor knows it made the folder: once it is changed, the editor asks ("Save into it
-anyway", "Choose another name" or "Cancel") before the first save into the mod in a session. A new mod is off until it
-is switched on in the mods list.
-
-The reference pictures file has `format = 1` and `[[reference]]` entries with the keys `side` (`"front"`, `"back"`,
-`"right"`, `"left"`, `"top"` or `"bottom"`), `path` (to the picture, relative to the mod's folder when inside it, at
-most 1024 characters), `centre` (two numbers, metres), `width` (0.01 to 1000000 metres), `rotation` (degrees),
-`opacity` (0 to 1), `visible`, `behind`, `perspective` and `depth`. The file is at most 65536 bytes.
+The editor kept its reference pictures, window places and presets on the player's machine, under `var/editor/`; the
+game no longer reads that folder.

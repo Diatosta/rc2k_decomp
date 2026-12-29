@@ -211,9 +211,9 @@ most:
 
 The whole list, with the cure for each, is on [Why a mod is refused](Mod-refusals).
 
-## The manifest the stage editor writes
+## A manifest the removed stage editor wrote
 
-A mod the [stage editor](Stage-editor) makes gets a manifest with the id typed in the editor, the same
-text as its name, the version `0.1.0`, the editor as its author and a line of description. Before giving
+A mod made by the stage editor the game used to have has a manifest with the id typed there, the same
+text as its name, the version `0.1.0`, `the stage editor` as its author and a line of description. Before giving
 the mod away, change `name`, `author` and `description`, set the `version`, and add `game`. The `id` stays:
 it is the folder's name and what the mod's content is called by.

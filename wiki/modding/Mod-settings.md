@@ -255,7 +255,7 @@ defaults), and never another mod's. All its handlers read them the same way, as 
 | Handler | Where the settings are |
 | --- | --- |
 | A HUD piece | in its input: `frame.settings` |
-| Any other (menus, pages, races, the editor's modes) | `guest::settings()` |
+| Any other (menus, pages, races) | `guest::settings()` |
 
 | Read | Gives |
 | --- | --- |

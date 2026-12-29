@@ -45,11 +45,10 @@ HUD handler that is drawn every frame:
 - A call of a menu, a page, a race's news or the debug window that fails in any way (a trap, memory that runs out, a
   handler that returns `Err(Failure)`, a call over its allowance, a reply the checks refuse), or a start-up that fails,
   stops the program at once.
-- The game's calls of a *piece* (a HUD piece, a handler of an editor mode: what it calls again and again on its own)
+- The game's calls of a *piece* (a HUD piece: what it calls again and again on its own)
   count against that piece alone. A piece that fails too often, or traps, is switched off until the mods are read
-  again; its program and the rest of it (menus, pages, other pieces, editor modes) go on. For a HUD piece see
-  [HUD pieces at the limit](#hud-pieces-at-the-limit); for an editor handler, [Program editor
-  modes](Program-editor-modes).
+  again; its program and the rest of it (menus, pages, other pieces) go on. For a HUD piece see
+  [HUD pieces at the limit](#hud-pieces-at-the-limit).
 - A call that is abandoned in the middle of a function (it ran out of instructions or of time) leaves the program's
   memory half changed, so the instance is thrown away: a fresh instance of the same program is made for the next call
   and what the program held in memory is lost (its `init` runs again). The player is told once per program per run
@@ -87,8 +86,8 @@ Each HUD piece has its own reserve of instructions, and its own count of failure
 - **The piece is switched off** when its reserve runs dry a second time before it has filled again (its calls cost more
   than the allowance on average, or one of them needs more than any reserve, every time), when 3 of its last 120 calls
   failed (ran out of instructions or of time, its handler returned `Err`, its drawing was refused), or at once when
-  its handler traps or panics or the program runs out of memory. The program goes on: its menus, pages, other pieces
-  and editor modes. The game's own piece that it replaced comes back. The piece stays off until the mods are read
+  its handler traps or panics or the program runs out of memory. The program goes on: its menus, pages and other pieces.
+  The game's own piece that it replaced comes back. The piece stays off until the mods are read
   again.
 - **The player** reads a notice when a piece is switched off: "The mod *name*'s HUD piece \`*piece*\` was switched
   off: *reason*. It stays off until the mods are read again; the rest of the mod goes on." The Mods page and the debug

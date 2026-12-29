@@ -41,8 +41,8 @@ replays and save files. Where the original had bugs, they are fixed (see below).
 - Old replays and save files are read as they are.
 - Mods: folders or zips in the game's `mods` folder that replace the game's files and add
   stages, rallies, cars, models, pictures and sandboxed WebAssembly programs (HUD pieces, pages,
-  races, course builders), switched on the options' mods page. A stage editor (in the 64-bit
-  desktop builds) changes the game's stages and makes new ones into a mod. Sample mods are in
+  races, course builders), switched on the options' mods page. Stages are drawn with RC2KEdit, a track
+  editor by Dummiesman that tests them in this game. Sample mods are in
   [`mods/`](mods/README.md); the wiki's [Modding](wiki/modding/Modding.md) pages are the start.
 
 Platforms:

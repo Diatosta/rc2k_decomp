@@ -4,8 +4,9 @@ What a mod's program for the game Rally Championship ([rc2k](https://github.com/
 written with.
 
 A mod can hold a **program**: a WebAssembly module the game runs in a sandbox. It can add entries to the
-game's menus, show pages of its own, draw pieces of the HUD, start races and be told how they ended, build
-a whole course, or add a mode to the stage editor.
+game's menus, show pages of its own, draw pieces of the HUD, start races and be told how they ended, and build
+a whole course. (It could also add a mode to the game's stage editor; the game has none any more, and that part
+of the crate is kept only for programs written with it.)
 
 ## Start
 

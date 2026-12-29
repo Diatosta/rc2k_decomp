@@ -26,17 +26,13 @@
 - Content: [Stages of a mod](Mod-stages), [Course sections](Course-sections),
   [Rallies and cars](Mod-rallies-and-cars), [Car files](Car-files), [Making a car](Making-a-car),
   [Asset packs](Adding-models-and-pictures)
-- [Stage editor](Stage-editor): [windows and keys](Stage-editor-windows),
-  [objects, painting and textures](Stage-editor-objects-and-pictures),
-  [lines, walls and streams](Stage-editor-lines), [roads](Stage-editor-roads),
-  [junctions](Stage-editor-junctions), [saving, maps, new stages](Stage-editor-stages),
-  [lines in edit lists](Line-files), [editor changes](Editor-changes)
+- [Making a stage](Making-a-stage) (with RC2KEdit), [lines in edit lists](Line-files)
 - Programs: [Mod programs](Mod-programs), [Interface programs](Program-interface): [races](Program-races), [pages](Program-pages),
   [HUD](Program-hud), [limits](Program-limits);
   [Starting races, pages after them](Program-race-examples),
   [Course builders](Program-course-builders), [Editor modes](Program-editor-modes),
   [The API](Program-API), [Sample: career test](Sample-career-test),
-  [the connected rally's join editor](Connected-join-editor)
+  [the connected rally's joins documents](Connected-joins-documents)
 - [Mod texts in several languages](Mod-texts)
 - [Testing a mod](Testing-a-mod)
 - [Why a mod is refused](Mod-refusals)
@@ -63,9 +59,8 @@
   [screens](Module-screens), [service](Module-service), [sound](Module-sound),
   [strings](Module-strings), [system](Module-system), [text](Module-text),
   [the small modules](Module-small-modules), [rc2k_core and rc2k_derive](Module-rc2k-core)
-- [Mods, programs and the stage editor](Module-mods):
-  [the connected rally, internals](Connected-rally-internals),
-  [how a junction is laid](Junction-laying)
+- [Mods and programs](Module-mods):
+  [the connected rally, internals](Connected-rally-internals)
 - [Data formats](Data-formats)
   - Saves: [Replay files](Replay-files), [Saved games](Saved-games), [Save code](Save-code),
     [Options files](Options-files), [Settings files](Settings-files), [Best times](Best-times),

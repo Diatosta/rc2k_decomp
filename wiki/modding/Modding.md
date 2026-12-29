@@ -3,8 +3,7 @@
 *Category: Modding*
 
 A mod is a folder (or a `.zip`) in the game's `mods` folder. It puts files of its own in the place of the
-game's, adds stages, rallies, cars, models and pictures, and may bring programs that build courses, draw HUD
-or add a mode to the stage editor. Nothing of the game's folder is changed: with every mod off the game runs
+game's, adds stages, rallies, cars, models and pictures, and may bring programs that build courses, draw HUD. Nothing of the game's folder is changed: with every mod off the game runs
 as it did.
 
 ## What a mod can do
@@ -14,9 +13,9 @@ as it did.
 | Replace a picture, a sound, a tune, a film, a menu screen, a text | a file of the game's name under `files/` | a paint or sound program | [Replacing the game's files](Replacing-the-games-files) |
 | Replace a texture with a bigger one, with its own alpha | a PNG of the texture's name | a paint program | [Replacement textures](Replacement-textures) |
 | Replace a model, a course, a table | a file of the game's name | a tool that writes the format | [Replacing the game's files](Replacing-the-games-files), [Data formats](Data-formats) |
-| Change one of the game's stages: delete faces and objects, move points, change textures, add faces, walls, objects | an edit list, `srclvls/levelNN/cdat00c.edit.toml` | the stage editor | [Stage editor](Stage-editor), [Stages of a mod](Mod-stages#the-edit-list) |
-| Add a stage | a folder `stages/<id>/` | the stage editor | [Stage editor](Stage-editor-stages#new-stages), [Stages of a mod](Mod-stages) |
-| Give a stage sections, each with its sky, light, fog and weather | `sections.toml` and look files | the stage editor, or a text editor | [Course sections](Course-sections) |
+| Change one of the game's stages: delete faces and objects, move points, change textures, add faces, walls, objects | an edit list, `srclvls/levelNN/cdat00c.edit.toml` | a text editor | [Stages of a mod](Mod-stages#the-edit-list) |
+| Add a stage | a folder `stages/<id>/` | RC2KEdit (a track editor by Dummiesman) and a text editor | [Making a stage](Making-a-stage), [Stages of a mod](Mod-stages) |
+| Give a stage sections, each with its sky, light, fog and weather | `sections.toml` and look files | a text editor; RC2KEdit for the looks | [Course sections](Course-sections) |
 | Add a rally of one to six stages | `rallies/<id>.toml` | a text editor | [Rallies and cars](Mod-rallies-and-cars) |
 | Add a car, or change the figures of one of the game's | `cars/<id>.toml`, `cars/<NN>.toml` | a text editor | [Car files](Car-files) |
 | Add a car with a model of its own | `cars/<id>.toml` with `[model]`, `models/`, `pictures/` | Blender and the add-on | [Making a car](Making-a-car) |
@@ -25,7 +24,6 @@ as it did.
 | Need another mod | `depends` in `mod.toml` | a text editor | [mod.toml](Mod-manifest#depends) |
 | Build a course by program (one stage chosen by an argument, several stages in a row, parts of each, a route decided by a seed) | a course builder, `[[programs]]` | Rust and the WebAssembly target | [Mod programs](Mod-programs), [Course builders](Program-course-builders) |
 | Draw a piece of HUD, add entries to the mod's page of the mods list, add a section to the debug window's Teleport tab | an interface program | Rust and the WebAssembly target | [Interface programs](Program-interface) |
-| Add a mode to the stage editor, with a document of its own | an interface program with an editor mode | Rust and the WebAssembly target; a build with the stage editor | [Editor modes](Program-editor-modes) |
 
 ## What a mod cannot do
 
@@ -46,7 +44,7 @@ as it did.
 | --- | --- | --- |
 | A first mod in ten minutes | [Your first mod](Your-first-mod) | [Replacing the game's files](Replacing-the-games-files) |
 | New textures, sounds, screens | [Replacing the game's files](Replacing-the-games-files) | [Replacement textures](Replacement-textures), [Settings and variants](Mod-settings) |
-| A new stage, or a changed one | [Making a mod](Making-a-mod#1-a-track-mod) | [Stage editor](Stage-editor), [Stages of a mod](Mod-stages) |
+| A new stage, or a changed one | [Making a mod](Making-a-mod#1-a-track-mod) | [Making a stage](Making-a-stage), [Stages of a mod](Mod-stages) |
 | A rally | [Making a mod](Making-a-mod#3-a-rally-mod-that-needs-the-track-mod) | [Rallies and cars](Mod-rallies-and-cars) |
 | A car | [Making a mod](Making-a-mod#2-a-car-mod) | [Car files](Car-files) |
 | Models and pictures for stage makers | [Asset packs](Adding-models-and-pictures) | [Object files](Object-files) |
@@ -57,9 +55,9 @@ as it did.
 
 ## The sample mods
 
-The repository's `mods/` folder holds fifteen mods to read and to copy from: a track, a rally and a car made with
-the stage editor and a text editor, a replacement picture, an asset pack and a car made in Blender, and mods with
-programs (HUD pieces, pages, races, a championship, course builders, editor modes). A build of the game brings
+The repository's `mods/` folder holds fifteen mods to read and to copy from: a track made with the stage editor the
+game once had, a rally and a car written in a text editor, a replacement picture, an asset pack and a car made in Blender, and mods with
+programs (HUD pieces, pages, races, a championship, course builders). A build of the game brings
 them in its own `mods` folder (`./build.sh <target>`: `dist/<target>/mods/`), all switched off; a release has
 the connected rally and the Box Racer as a zip each and the others in one zip ([The mods](Installing-the-game#the-mods)). None holds anything of the original game.
 
@@ -101,12 +99,12 @@ The programs:
 - [The API](Program-API): the fifteen functions, the exports, the blocks, every limit.
 - [Course builders](Program-course-builders): a rally whose course a program builds from stages' files.
 - [Interface programs](Program-interface): events, menu entries, the store, two whole examples; then [starting races](Program-races), [pages and the game's screens](Program-pages), [drawing and HUD pieces](Program-hud), [limits](Program-limits).
-- [Editor modes](Program-editor-modes): a mode of the stage editor with its own document.
-- [The connected rally, internals](Connected-rally-internals): how the largest program's road builder is made; [its join editor](Connected-join-editor): the editor mode it brings.
+- [Editor modes](Program-editor-modes): what is left of them now that the game has no editor (a mode's documents, read for a race).
+- [The connected rally, internals](Connected-rally-internals): how the largest program's road builder is made.
 
 The tools:
 
-- [Stage editor](Stage-editor): the manual of the editor, with [windows and keys](Stage-editor-windows), [lines, walls and streams](Stage-editor-lines), [roads](Stage-editor-roads), [junctions](Stage-editor-junctions) and [saving, maps, new stages, sections and pace notes](Stage-editor-stages); [Line files](Line-files) has every key of a `[[line]]`.
+- [Making a stage](Making-a-stage): drawing a stage with RC2KEdit and putting it into a mod; [Line files](Line-files) has every key of a `[[line]]`, a table the removed editor wrote into edit lists.
 - [The debug window](The-debug-window): its Console tab lists the mods and the log.
 
 ## Promises a mod can rely on

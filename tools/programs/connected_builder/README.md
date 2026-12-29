@@ -2,23 +2,23 @@
 
 The course builder of the sample mod [connected](../../../mods/connected/README.md): the game gives it the six
 stages of a drive, and it answers one joined course. That page says what the player sees and how to try it; this
-one walks through the mod's files and the builder's code. The mod's other program, the join editor, is
-[connected_editor](../connected_editor/README.md).
+one walks through the mod's files and the builder's code. The mod's other program, its HUD piece, is
+[connected_hud](../connected_hud/README.md).
 
 ## The files
 
 The mod has two halves: what the game loads, in `mods/connected/`, and the programs' source, here in
-`tools/programs/connected_builder/` and in `tools/programs/connected_editor/`.
+`tools/programs/connected_builder/` and in `tools/programs/connected_hud/`.
 
 | File | What it is for |
 | --- | --- |
 | `mods/connected/mod.toml` | the manifest: the setting `damage`, the two programs (this one with `kind = "course_builder"`), the HUD piece |
 | `mods/connected/rallies/connected.toml` | the rally: six drives, each a course this builder makes (`program = "connected:course_builder"`), with its stages, its document's name and its rules |
 | `mods/connected/programs/joins.toml` | the hand-fixed joins the builder reads (`rc2k_joined::program::JOINS_FILE`; only the format, in comments) |
-| `mods/connected/programs/joins/<drive>_fwd.toml` | the join editor's document of a drive, driven forwards: the builder applies its entries |
+| `mods/connected/programs/joins/<drive>_fwd.toml` | the joins document of a drive, driven forwards (hand work on its joins): the builder applies its entries |
 | `mods/connected/programs/joins/<drive>_back.toml` | the same, driven backwards |
 | `mods/connected/programs/connected_builder.wasm` | this program, built (made by the build, not kept in git) |
-| `mods/connected/programs/connected_editor.wasm` | the join editor and the route bar, built from [connected_editor](../connected_editor/README.md) |
+| `mods/connected/programs/connected_hud.wasm` | the route bar, built from [connected_hud](../connected_hud/README.md) |
 | `mods/connected/README.md` | what the player sees and how to race the rally |
 | `tools/programs/connected_builder/Cargo.toml` | the crate: its name and its two dependencies, the API crate `rc2k_program` and the road builder `rc2k_joined` |
 | `tools/programs/connected_builder/src/lib.rs` | the whole program: the game's files and loading bar handed to `rc2k_joined` |
@@ -56,7 +56,7 @@ course = 41
 ```
 
 `connected:course_builder` is the mod's id, a colon and the kind of the program. `document` names the file the
-join editor keeps the drive's hand work in; the drive's way is added to it (`wales_fwd`, `wales_back`).
+drive's hand work is kept in; the drive's way is added to it (`wales_fwd`, `wales_back`).
 `[drive.course.rules] damage = "@damage"` binds the course's wear rule to the mod's setting with the id
 `damage`. The menus show each drive as one stage.
 
@@ -118,8 +118,8 @@ repository's root.
 ## Make your own
 
 1. Read the smaller samples first: the course builder on
-   [Course builders](../../../wiki/modding/Program-course-builders.md) and the editor mode of
-   [markers](../markers/README.md) ([Editor modes](../../../wiki/modding/Program-editor-modes.md)). They make the same
+   [Course builders](../../../wiki/modding/Program-course-builders.md) and the builder of
+   [markers](../markers/README.md), which reads a document of entries ([Editor modes](../../../wiki/modding/Program-editor-modes.md)). They make the same
    calls in a few lines.
 2. In the game's folder run `rc2k --new-mod my_rally --mod-name "My rally" --program`. It makes the mod
    (`mods/my_rally/`) and a Rust project for its program (`mod_sources/my_rally/`).
@@ -135,7 +135,7 @@ repository's root.
 
 ## Wiki
 
-- [Connected rally, internals](../../../wiki/contributing/Connected-rally-internals.md): the builder, the join editor, the documents
+- [Connected rally, internals](../../../wiki/contributing/Connected-rally-internals.md): the builder; [the joins documents](../../../wiki/modding/Connected-joins-documents.md)
 - [Course builders](../../../wiki/modding/Program-course-builders.md)
 - [Rallies and cars](../../../wiki/modding/Mod-rallies-and-cars.md): the drives
 - [Mod programs](../../../wiki/modding/Mod-programs.md), [The API](../../../wiki/modding/Program-API.md), [Settings and variants](../../../wiki/modding/Mod-settings.md)

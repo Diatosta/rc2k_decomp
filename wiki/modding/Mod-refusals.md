@@ -16,8 +16,7 @@ a part that varies, the part is written between `<` and `>`.
     ([The debug window](The-debug-window); not every build has the window).
   - `rc2k.log`: one line for each mod when the game starts, for example `mods: wales refused: <reason>`
     ([Log files](Log-files)).
-- **What can be repaired in the game.** Most faults of a stage: the mod's page and the stage editor's list offer to
-  [repair the stage](Stage-editor-stages#repairing-a-stage-of-a-refused-mod). All others are put right in the mod's folder.
+- **Where a fault is put right.** In the mod's folder: the game repairs nothing itself.
 - **When the checks run.** When the game starts, and each time the mods are read again: the page's row "look in the
   mods folder again", or a mod added or removed from the page. Nothing watches the folder: a fix is seen after that row. See [Testing a mod](Testing-a-mod).
 - **A mod can be refused twice.** First on its own (a folder, a manifest, a file). Then, once it is switched on, as a
@@ -204,7 +203,7 @@ A stage is `stages/<id>/` in the mod ([Mod stages](Mod-stages), [Course files](C
 | --- | --- |
 | `<key> is not inside a stage's folder (stages/<name>/...)` | A file directly in `stages/`. |
 | `` <key> is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, menu.png, sections.toml, pacenotes.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx) `` | A stray file in a stage's folder. The picture numbers are even, 902 to 988. |
-| `<key> is a list of reference pictures, which are kept on the player's machine and not in a mod (they may hold personal things): take the file out of the mod (the editor keeps its reference pictures in var/editor/reference)` | A `views.toml` or `*.views.toml` in a mod. |
+| `<key> is a list of reference pictures, which are kept on the player's machine and not in a mod (they may hold personal things): take the file out of the mod (the stage editor the game once had kept them in var/editor/reference)` | A `views.toml` or `*.views.toml` in a mod. |
 | `the stage <id> has no stage.toml` | A stage folder without its manifest. |
 | `the stage <id> has no cdat00c` | A stage folder without its course. |
 | `stages/<id>/stage.toml: the stage's name: <id message>` | The folder's name is not a valid content name (lower-case letters, digits, `_` and `-`, at most 48). |
@@ -249,7 +248,7 @@ stage is driven with its course's own calls), and a notice names the mod; its pa
 ([Mod stages](Mod-stages#the-computer-drivers-times-times)).
 
 The pace notes are placed again when the stage loads, on the course as loaded. A course changed after the mod was read
-(the stage editor's test drive of an unsaved road) whose route no longer takes the notes stops the load with "The
+whose route no longer takes the notes stops the load with "The
 stage's pace notes cannot be used (see rc2k.log for the reason)"; the log line `race::pace_file:` gives the reason in the
 words above.
 
@@ -259,7 +258,7 @@ messages begin `stages/stage <NN>/sections.toml:`.
 ### The edit list
 
 An edit list `srclvls/level<NN>/cdat00c.edit.toml` changes a stage of the game
-([Stage editor](Stage-editor)). It is read when the mods are put in force, and applied when the stage is loaded. A list
+([the edit list](Mod-stages#the-edit-list)). It is read when the mods are put in force, and applied when the stage is loaded. A list
 refused at the first moment leaves its mod out, with a reason on the mod's row. A list refused at the second ends the
 stage's loading and writes the reason in the log (see the end of this section).
 
@@ -290,7 +289,7 @@ mod in the list is left out. Put the other first, or change something else.
 
 When the stage loads, the list is applied to the game's course. If it does not fit, the stage is not loaded: the game
 says `The edit list of the stage does not fit its course file (see rc2k.log).` and `rc2k.log` has the line
-`editor: the edit list of stage <n>: <reason>`. The reasons name the list and the stage, for example `the edit list for stage <n> removes face <f>, but the course has only <c> faces`, `... moves point <p> from
+`edit lists: the edit list of stage <n>: <reason>`. The reasons name the list and the stage, for example `the edit list for stage <n> removes face <f>, but the course has only <c> faces`, `... moves point <p> from
 <place>, but the course has it at <place>`, `... changes face <f> from <look>, but the course's face is <look>`,
 `... adds to a course file of <f> faces and <p> points, but the course has <f2> faces and <p2> points`. An edit list
 checks the faces and points it names against the course it was made for, so it refuses a course that is not that one.
@@ -423,7 +422,7 @@ reasons:
 | `` the mod's manifest lists the HUD piece `<id>`, which the program has no handler for `` | Same, the other way. |
 
 While it runs, a call that fails stops the program with `its <handler> ` and one of these (`<handler>` is the
-call's name, for example `menu.pick`). A call of a piece (a HUD piece, a handler of an editor mode) does not stop the
+call's name, for example `menu.pick`). A call of a piece (a HUD piece) does not stop the
 program: the piece is switched off, after a few failures or at once for a trap, and the reason is one of these after
 `it ` ([HUD pieces at the limit](Program-limits#hud-pieces-at-the-limit)). A HUD piece also has these reasons of its
 own:
@@ -542,7 +541,7 @@ A course builder is read again from its file each time it builds, and the file m
 with: if it changed, the build fails with `the file <file> of the mod <id> changed since the mod was accepted`. Choose
 "look in the mods folder again".
 
-A course builder's result is checked when it is built (the race's start, or the editor's course program), and
+A course builder's result is checked when it is built (the race's start), and
 refused with a reason that begins the program's name: for example `has pictures the stage's lists cannot hold: <why>`
 (the result's texture table names pictures of kinds past the first 256, which are loaded with the stage, and the
 stage's picture lists have no room for them; the pictures the result loads itself, as `OUT_PICTURES`, need no
