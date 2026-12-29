@@ -104,8 +104,8 @@ fn kind_of(folder: &Path) -> Kind {
     kind
 }
 
-/// Whether the folder the program runs in is an installed game's (or the program is a bundle that
-/// holds its own files): where a mod can be made and checked.
+/// Whether the folder the program runs in is an installed game's (or its files are read from a macOS
+/// application, `install::mac_bundle`): where a mod can be made and checked.
 pub(crate) fn game_is_here() -> bool {
     #[cfg(unix)]
     if crate::files::redirect::active() {
@@ -341,7 +341,8 @@ fn local_copy(picked: &str, report: Report) -> Result<String, String> {
 /// A folder with no game data in the current folder is replaced by the one picked (the program
 /// goes on there), or the program ends when none is picked.
 pub(super) fn find_game_data(given: Option<&str>) {
-    // An installed macOS bundle holds its own files (`files::redirect`).
+    // Files that could not be brought out of a macOS application are read there
+    // (`install::mac_bundle`).
     #[cfg(unix)]
     if crate::files::redirect::active() {
         return;

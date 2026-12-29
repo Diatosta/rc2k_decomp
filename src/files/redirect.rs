@@ -1,7 +1,6 @@
-//! Folders of the game's paths that live elsewhere than the path says: a bundle on macOS keeps
-//! the game's read-only `files` tree inside itself (`Contents/Resources/files`) while the
-//! current folder, where `var` and `savedata` are written, is the user's Application Support
-//! folder. A rule swaps the start of a path (as `files::host_path` reads it, `/` separated) for
+//! Folders of the game's paths that live elsewhere than the path says: an application of an
+//! earlier version on macOS holds the game's read-only `files` tree (`Contents/Resources/files`),
+//! which is read there when it cannot be copied to the game's folder (`install::mac_bundle`). A rule swaps the start of a path (as `files::host_path` reads it, `/` separated) for
 //! another folder, whatever the case of the names it starts with.
 
 // Only the macOS bundle sets a rule; the other systems build it for its tests.

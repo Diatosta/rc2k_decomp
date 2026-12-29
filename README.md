@@ -148,7 +148,7 @@ The folder offered by default:
 | --- | --- |
 | Windows | chosen on the installer's drive and folder pages |
 | Linux | `$XDG_DATA_HOME/rally-championship` (usually `~/.local/share/rally-championship`) |
-| macOS | `/Applications/Rally Championship.app` (the game's files inside it); what the game writes goes to `~/Library/Application Support/Rally Championship` |
+| macOS | `~/Library/Application Support/Rally Championship`; the application itself is `/Applications/Rally Championship.app` |
 
 Afterwards, start the game from the menu entry, or run `rc2k` in the installed folder.
 The program writes its log to `rc2k.log` in the folder it runs in. To remove the game, use

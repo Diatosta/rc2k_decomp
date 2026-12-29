@@ -697,7 +697,7 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
     crate::shell::screen::FRAMES_TO_SHOW.store(frames, Ordering::SeqCst);
     crate::platform::timing::start_threads();
     crate::platform::input::SdlBackend::start();
-    // Before any path is read: a program in a macOS bundle runs in the bundle's folder.
+    // Before any path is read: a program in a macOS bundle runs in the game's folder.
     #[cfg(target_os = "macos")]
     let bundle_folder = crate::install::mac_bundle::enter_folder();
     // An iOS app has no folder of its own to start in: its Documents folder is the game's.
@@ -775,10 +775,15 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
     crate::gfx::draw2d::enable_from_environment();
     #[cfg(target_os = "macos")]
     match bundle_folder {
-        Ok(Some(folder)) => log(&format!(
-            "standalone: started from a bundle: running in {}",
-            folder.display()
-        )),
+        Ok(Some(entered)) => {
+            log(&format!(
+                "standalone: started from a bundle: running in {}",
+                entered.folder.display()
+            ));
+            if let Some(note) = entered.note {
+                log(&format!("standalone: {note}"));
+            }
+        }
         Ok(None) => {}
         Err(e) => {
             log(&format!("standalone: the bundle's folder: {e}"));

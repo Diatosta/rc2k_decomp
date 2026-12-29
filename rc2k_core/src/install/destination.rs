@@ -25,12 +25,15 @@ pub enum Destination {
     Taken,
 }
 
-/// The folder of the game's files, which an installed game has (on macOS it is in the
-/// application instead).
+/// The folder of the game's files, which an installed game has.
 const GAME_FILES: &str = "files";
 
+/// The name the game's files have until they are all there, when they are copied out of an older
+/// version's application (macOS).
+pub const FILES_COMING: &str = "files.part";
+
 /// The folders of an installation.
-const GAME_FOLDERS: [&str; 4] = [GAME_FILES, "savedata", "var", "mods"];
+const GAME_FOLDERS: [&str; 5] = [GAME_FILES, FILES_COMING, "savedata", "var", "mods"];
 
 /// The program and the libraries beside it.
 const PROGRAM_FILES: [&str; 7] = [
@@ -201,8 +204,13 @@ mod tests {
         .concat();
         let whole = Some(InstallState::Installed);
         assert_eq!(destination(&installed, whole, &[]), Destination::Taken);
-        // The saves of a game whose files were in the application (macOS), now removed.
-        let saves = [folders(&["savedata", "var"]), files(&["rc2k.log"])].concat();
+        // The saves of a game whose files were in an older version's application (macOS), now
+        // removed.
+        let saves = [
+            folders(&["savedata", "var", FILES_COMING]),
+            files(&["rc2k.log"]),
+        ]
+        .concat();
         assert_eq!(destination(&saves, whole, &[]), Destination::Leftovers);
     }
 
