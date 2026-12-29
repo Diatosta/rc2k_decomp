@@ -9,7 +9,7 @@ edits.
 ## Ids, not numbers
 
 Every added model and picture has an **id**: `<mod id>/<name>`, for example `roadside/post`. A name is lower-case
-letters, digits, `-` and `_`. Everything that is stored, the stage edit lists, the extended course files, the lists of
+letters, digits, `-` and `_`, 48 at most; a model and a picture of one mod cannot have the same name. Everything that is stored, the stage edit lists, the extended course files, the lists of
 favourite textures, names an asset by its id and never by a number. The game numbers the assets itself, internally, while
 the mods are in force: all ids of the mods in force are sorted and given the free numbers in turn (models from object
 kind 800, pictures from picture 3000: kinds and pictures the game's own files never use), so the same mods give the same

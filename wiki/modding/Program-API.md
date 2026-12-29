@@ -103,7 +103,7 @@ looks up a file: a mod's file first, then the game's own.
 | Kind | May read |
 | --- | --- |
 | Every program | its own mod's `programs/` folder: `programs/data.bin`. Never another mod's. For a mod with a document in the player's store, the store's copy is what it reads ([Editor modes](Program-editor-modes#documents-on-disk)). |
-| Course builder | `srclvls/levelNN/cdat00c` and `localdat` (the game's packed course is unpacked for it when no raw one is there); `files/levels/levelNN/localdat`; `files/maps/mapNN.sq`; the texture info files `files/a/textinfo`, `files/b/textinfo`, `files/m/markinfo`; the models `objNNNN.ro3` in `files/a`, `files/b`, `files/g/frnt`, `files/s/extr`; the stages of mods, `stages/<name>/cdat00c` and `localdat`. |
+| Course builder | `srclvls/levelNN/cdat00c` and `localdat` (the game's packed course is unpacked for it when no raw one is there); `files/levels/levelNN/localdat`; `files/maps/mapNN.sq`; the texture info files `files/a/textinfo`, `files/b/textinfo`, `files/m/markinfo`; the models `objNNNN.ro3` in `files/a`, `files/b`, `files/g/frnt`, `files/s/extr`; the stages of mods, `stages/<name>/cdat00c`, `localdat`, `map.sq` and `pacenotes.toml`. |
 | Interface program | nothing else. |
 
 Nothing may be read during `rc2k_init`: a read or a size there answers `NotAllowed`.

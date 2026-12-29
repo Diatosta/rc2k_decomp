@@ -314,7 +314,7 @@ The 248 is the room for the rallies' names: a mod whose rallies do not fit after
 - The stage choice of the single rally and of the time trial lists the mods' rallies after the game's six. The
   championship does not list them.
 - The arcade's level choice has an object on its carousel for each level the rallies make, after the game's six (up
-  to 96 levels), turned through with Left and Right like the game's levels; a rally of six drives makes a level for
+  to 96 levels: the levels past them are not offered, and no notice says so), turned through with Left and Right like the game's levels; a rally of six drives makes a level for
   each drive. `--level 7` on starts them from the command line, in the carousel's order.
 - The second stage set and the arcade drive a rally's stages the other way round from its file, as they do the game's:
   a stage listed forward goes backwards there and a `reverse` one goes forwards. The records of a stage are apart by

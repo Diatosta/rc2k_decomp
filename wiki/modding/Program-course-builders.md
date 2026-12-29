@@ -52,7 +52,8 @@ course = 46
 - `program` names the mod that holds the builder. That mod must be in force when the race starts, so a
   rally that uses another mod's builder lists that mod in its own `depends`.
 - The 2 to 64 stages are stages of the game or of mods, all driven the same way. A stage may come more than once,
-  but not straight after itself.
+  but not straight after itself. A stage here takes no `look`, `rain` or `snow`: those are for a rally of its
+  own stages.
 - The menus show the rally as **one drive**: one stage in the stage choice, one race in the arcade.
 - A rally may instead have six `[[drive]]`s, each a course a builder makes from 2 to 64 stages.
 - `[course.args]` gives the builder up to 16 named values. A value may be a whole number, a switch (`true` or `false`,
@@ -89,7 +90,8 @@ kind = "course_builder"
 
 A build runs on a worker thread, on a fresh instance of the module. A build that fails, runs out of its
 limits, is cancelled or answers what the game refuses stops the race with the reason in a message and in
-the log. Nothing is put in its place.
+the log. Nothing is put in its place. The limits of a build (768 MB of memory, 300 s of processor time, the
+reads, the log) are on [The program API](Program-API#limits).
 
 ## What the builder is given
 

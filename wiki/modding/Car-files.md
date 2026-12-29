@@ -84,7 +84,7 @@ revs = "media/kart_revs.wav"
 ```
 
 The other mod's files are not touched, and the two mods may be in the list in either order. While the other mod is off
-the file does nothing (the log says so); a mod that is no use without it names it in its manifest's `depends`
+the file does nothing (the log says `<mod>: <file> changes the car <car>, which no mod in force adds: it does nothing`); a mod that is no use without it names it in its manifest's `depends`
 ([mod.toml](Mod-manifest)). If several mods change one car, the later one in the list wins, a section's file or figure at
 a time. A mod's own car is changed in its own file: naming your own mod here is refused.
 
@@ -228,6 +228,9 @@ slides = ["media/s1.png", "media/s2.png", "media/s3.png"]  # the car choice's sl
 results = "media/boxy_small.pcx"      # the small car in the results, standings and times rows
 mud = "media/boxy_mud.pcx"            # where mud gathers on the car
 ```
+
+Each value is a path inside the mod's folder, with `/` between its parts: letters, digits, `_`, `-` and `.`.
+Another path is refused: `sounds.revs: <path> is not a path of the mod's folder (letters, digits, _ - . and /)`.
 
 | Key | What it is | The game checks |
 | --- | --- | --- |

@@ -38,7 +38,7 @@ A program is code from a stranger as far as the game is concerned. Nothing it re
 
 | Rule | What it means |
 | --- | --- |
-| No operating system | The game gives a module fifteen functions (`read`, `size`, `log`, `progress`, `fail`, `query`, `store_get`, `store_put`, `store_delete`, `set_handlers`, and for pictures and texts `picture_read`, `text_pixels`, `picture_put`, `picture_drop` and `text_box`) and nothing else: no WASI, no files of the system, no sockets, no clock, no random numbers, no threads. A module that imports anything else is refused when it is loaded, naming the import. |
+| No operating system | The game gives a module fifteen functions (`read`, `size`, `log`, `progress`, `fail`, `query`, `store_get`, `store_put`, `store_delete`, `set_handlers`, and for pictures and texts `picture_read`, `text_pixels`, `picture_put`, `picture_drop` and `text_box`) and nothing else: no WASI, no files of the system, no sockets, no clock, no random numbers, no threads. A course builder has only `read`, `size`, `log`, `progress` and `fail`: the others answer `NotAllowed` to it. A module that imports anything else is refused when it is loaded, naming the import. |
 | A fixed feature set | Core WebAssembly with sign extension, saturating float-to-integer, multi-value, bulk memory and reference types. SIMD, threads, memory64, tail calls, a second memory and a start function are refused. |
 | Memory | One memory. A module may declare up to 1 GB and use up to 768 MB as a course builder, 64 MB as an interface program; `memory.grow` past that answers -1. |
 | Time | Every call has a count of instructions (the same on every machine) and a time; whichever ends first stops the call. The time is processor time: what the thread that runs the call (the game's, or a course build's own) ran for it. A machine busy with other programs (a build, a download) makes a call take longer by the clock, never past its time; only a call that runs too long itself is stopped. The browser gives no thread's processor time: there the time is the clock's, and the program log says so. |
@@ -283,6 +283,7 @@ The same lines as above are in `rc2k.log`, in the game's folder. On the mod's pa
 | --- | --- |
 | `build.sh: the game's mods folder is not known`, or `there is no mod speed_line in ...` | The game or the project was moved. Write the path of the game's `mods` folder as the one line of `rc2k_mods_folder.txt`, or set `RC2K_MOD_DIR` to it. |
 | `the game's program was not found in ..., so the mod was not checked` | The program was built and copied; the script did not find `rc2k` beside the mods folder. Start the game and look at the mods page. |
+| `... is there already: a new mod is never written over another` | `--new-mod` was given an id whose mod folder, or project folder, exists. Choose another id, or remove that mod first. |
 | A line with `refused` | The manifest or the module is wrong: the line says why ([Why a mod is refused](Mod-refusals)). |
 | The mod is on and nothing is drawn | The piece was switched off (the program goes on), or the program was stopped. A notice names the mod, and `rc2k.log` has the reason: a trap, a call over its budget, an answer the checks refused. |
 
