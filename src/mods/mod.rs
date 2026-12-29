@@ -2132,8 +2132,10 @@ fn rallies_of(folders: &[Folder], ids: &[String], values: &Values) -> Vec<ModRal
                         .map(|(_, list)| list.iter().map(&resolve).collect::<Option<Vec<_>>>())
                         .collect::<Option<_>>()?
                 };
-                let whole = set
-                    .rally_fingerprint(&accepted.manifest.id, race_fingerprint_in(accepted, values));
+                let whole = set.rally_fingerprint(
+                    &accepted.manifest.id,
+                    race_fingerprint_in(accepted, values),
+                );
                 Some(ModRally {
                     id: rally.content_id(&accepted.manifest.id),
                     keys: keys_of(rally, &accepted.manifest.id, whole, parts, base_of),

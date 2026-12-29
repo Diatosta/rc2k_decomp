@@ -91,8 +91,8 @@
 
 use super::fingerprint::Fingerprint;
 use super::play_set::PlaySet;
-use super::record_keys::{RecordKeys, stage_of_whole};
 use super::rally::{COURSE_STAGES, LEAST_STAGES, STAGES};
+use super::record_keys::{RecordKeys, stage_of_whole};
 use crate::saves::entries::{ENTRY_LEN, Entry, PER_LIST, STAGE_LEN, TIME_LEN};
 use serde::{Deserialize, Serialize};
 
@@ -505,32 +505,30 @@ impl RecordsFile {
                     .filter(|b| b.len() == SCORES_LEN)
                     .ok_or_else(|| bad("the arcade scores are not ten entries"))
             };
-            let stage_records = |key: Fingerprint,
-                                 times: &[String],
-                                 holders: &[u32],
-                                 rally_holders: &[u32]| {
-                let times = times
-                    .iter()
-                    .map(|t| unpack(t).filter(|b| b.len() == STAGE_LEN))
-                    .collect::<Option<Vec<_>>>()
-                    .and_then(|t| <[Vec<u8>; SETS]>::try_from(t).ok())
-                    .ok_or_else(|| bad("a stage's times are not four sets of ten"))?;
-                let holders = <[u32; HOLDER_WORDS.len()]>::try_from(holders)
-                    .map_err(|_| bad("a stage's record holders are not 22 words"))?;
-                let rally_holders = match rally_holders {
-                    [] => None,
-                    words => Some(
-                        <[u32; HOLDER_WORDS.len()]>::try_from(words)
-                            .map_err(|_| bad("a stage's rally record holders are not 22 words"))?,
-                    ),
+            let stage_records =
+                |key: Fingerprint, times: &[String], holders: &[u32], rally_holders: &[u32]| {
+                    let times = times
+                        .iter()
+                        .map(|t| unpack(t).filter(|b| b.len() == STAGE_LEN))
+                        .collect::<Option<Vec<_>>>()
+                        .and_then(|t| <[Vec<u8>; SETS]>::try_from(t).ok())
+                        .ok_or_else(|| bad("a stage's times are not four sets of ten"))?;
+                    let holders = <[u32; HOLDER_WORDS.len()]>::try_from(holders)
+                        .map_err(|_| bad("a stage's record holders are not 22 words"))?;
+                    let rally_holders =
+                        match rally_holders {
+                            [] => None,
+                            words => Some(<[u32; HOLDER_WORDS.len()]>::try_from(words).map_err(
+                                |_| bad("a stage's rally record holders are not 22 words"),
+                            )?),
+                        };
+                    Ok::<_, String>(StageRecords {
+                        key,
+                        times,
+                        holders,
+                        rally_holders,
+                    })
                 };
-                Ok::<_, String>(StageRecords {
-                    key,
-                    times,
-                    holders,
-                    rally_holders,
-                })
-            };
             let drive_of = |d: &RawDrive, stages: usize| {
                 if d.stage >= stages
                     || d.set >= SETS
@@ -808,7 +806,11 @@ fn stage_keys(stages: &[OldStage]) -> Vec<Fingerprint> {
 mod tests {
     use super::*;
 
-    fn of<'a>(file: &'a RecordsFile, id: &str, fingerprint: Fingerprint) -> Option<&'a RallyRecords> {
+    fn of<'a>(
+        file: &'a RecordsFile,
+        id: &str,
+        fingerprint: Fingerprint,
+    ) -> Option<&'a RallyRecords> {
         file.rallies
             .iter()
             .find(|r| r.id == id && r.fingerprint == fingerprint)
@@ -863,7 +865,10 @@ mod tests {
 
     /// What each stage has: the time of its holders, none for a stage without records.
     fn times(kept: &Kept) -> Vec<Option<u32>> {
-        kept.stages.iter().map(|s| s.as_ref().map(|s| s.holders[0])).collect()
+        kept.stages
+            .iter()
+            .map(|s| s.as_ref().map(|s| s.holders[0]))
+            .collect()
     }
 
     fn read_back(file: &RecordsFile) -> RecordsFile {
@@ -923,7 +928,7 @@ mod tests {
             file.put(records("a:tour", 1, 1));
             file.put(route("a:joined", 2, 2));
             let text = file.to_text();
-                        let mut old = String::new();
+            let mut old = String::new();
             let mut head = false;
             for line in text.lines() {
                 head = line == "[[rally]]" || head && !line.starts_with('[');
@@ -1124,7 +1129,10 @@ mod tests {
         assert!(text.contains("stage = 4") && !text.contains("[rally.route]"));
         let back = RecordsFile::parse(&text).unwrap();
         assert_eq!(back, file);
-        assert_eq!(of(&back, "a:all", Fingerprint(3)).unwrap().drives, six.drives);
+        assert_eq!(
+            of(&back, "a:all", Fingerprint(3)).unwrap().drives,
+            six.drives
+        );
         // A drive of a stage past the sixth, or in a route past its one stage, is refused.
         let past = text.replacen("stage = 4", "stage = 6", 1);
         assert!(RecordsFile::parse(&past).unwrap_err().contains("drive"));

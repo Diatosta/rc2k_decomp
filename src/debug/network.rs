@@ -66,11 +66,7 @@ pub fn tab(o: &Owners<'static>, ui: &Ui) {
         health::stop_sends_for(HOLD_BACK_MS);
         // The others race a car that is not where they see it: no fair race for this machine's.
         if net.race_slot.is_on() {
-            crate::drive::pilot::note_tool_on_own_cars(
-                o.race,
-                net,
-                "race messages held back for",
-            );
+            crate::drive::pilot::note_tool_on_own_cars(o.race, net, "race messages held back for");
         }
     }
     ui.same_line();

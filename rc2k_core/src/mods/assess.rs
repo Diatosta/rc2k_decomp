@@ -120,7 +120,9 @@ impl Accepted {
         use super::record_keys::{PieceFile, race_pieces};
         self.with_holding(|holding| {
             let own = behaviour.iter().map(|(key, bytes)| (key, "", bytes));
-            let of_variants = variants.iter().map(|v| (&v.key, v.variant.as_str(), &v.bytes));
+            let of_variants = variants
+                .iter()
+                .map(|v| (&v.key, v.variant.as_str(), &v.bytes));
             race_pieces(own.chain(of_variants).filter_map(|(key, variant, bytes)| {
                 Some(PieceFile {
                     piece: super::race_uses::piece_of(key, holding)?,

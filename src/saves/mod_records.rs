@@ -95,9 +95,9 @@ fn stage_key(
     n: usize,
 ) -> Result<rc2k_core::mods::fingerprint::Fingerprint, BadInput> {
     let keys = &table.rally.keys.stages;
-    keys.get(n)
-        .copied()
-        .ok_or(BadInput("a mod rally's stage without a key for its records"))
+    keys.get(n).copied().ok_or(BadInput(
+        "a mod rally's stage without a key for its records",
+    ))
 }
 
 /// Rally `table`'s stage `n` as the file keeps it.

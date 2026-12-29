@@ -68,7 +68,9 @@ pub struct PieceFile<'a> {
 }
 
 /// The hash of each piece of a mod that has files deciding a race's times.
-pub fn race_pieces<'a>(files: impl IntoIterator<Item = PieceFile<'a>>) -> Vec<(Piece, Fingerprint)> {
+pub fn race_pieces<'a>(
+    files: impl IntoIterator<Item = PieceFile<'a>>,
+) -> Vec<(Piece, Fingerprint)> {
     // By piece and variant: a piece's own files first (no variant), then each variant's.
     type Files<'a> = Vec<(&'a str, Cow<'a, [u8]>)>;
     let mut by_piece: BTreeMap<Piece, BTreeMap<&str, Files<'a>>> = BTreeMap::new();
@@ -155,10 +157,7 @@ pub fn keys_of(
                 Some(drive) => (Some(drive.course), drive.stages),
                 None => (None, std::slice::from_ref(&rally.stages[n])),
             };
-            let mut parts = vec![(
-                list_text(course, list, rally.follows_set()),
-                Fingerprint(0),
-            )];
+            let mut parts = vec![(list_text(course, list, rally.follows_set()), Fingerprint(0))];
             for m in mods {
                 parts.extend(parts_of(m, own, course, list, &base_of));
             }
@@ -229,9 +228,9 @@ fn parts_of(
         Piece::Every | Piece::GameCar(_) | Piece::OtherCar(_) | Piece::AddedCar(_) => true,
         Piece::Rally(_) => false,
         Piece::Builder => builds || reads_a_look,
-        Piece::Stage(name) => stages.iter().any(
-            |s| matches!(&s.place, Place::Mod(id) if id.mod_id == *m.id && id.name() == name),
-        ),
+        Piece::Stage(name) => stages
+            .iter()
+            .any(|s| matches!(&s.place, Place::Mod(id) if id.mod_id == *m.id && id.name() == name)),
         Piece::GameStage(number) => stages.iter().any(|s| match &s.place {
             Place::Game { course, .. } => course == number,
             Place::Mod(id) => base_of(id) == Some(*number),
@@ -303,7 +302,11 @@ mod tests {
         ])
     }
 
-    fn keys(rally: &Rally, own_pieces: &[(Piece, Fingerprint)], others: &[ModParts<'_>]) -> RecordKeys {
+    fn keys(
+        rally: &Rally,
+        own_pieces: &[(Piece, Fingerprint)],
+        others: &[ModParts<'_>],
+    ) -> RecordKeys {
         let own = own();
         let mut mods = vec![ModParts {
             id: &own,
@@ -446,7 +449,11 @@ mod tests {
             )
         };
         let same = |keys: &RecordKeys| -> Vec<bool> {
-            keys.stages.iter().zip(&before.stages).map(|(a, b)| a == b).collect()
+            keys.stages
+                .iter()
+                .zip(&before.stages)
+                .map(|(a, b)| a == b)
+                .collect()
         };
         // The game's stage 7 is the one the hill is made on; the rally drives the game's stage 41.
         assert_eq!(same(&with(Piece::GameStage(7), true)), [false, true, true]);
@@ -474,9 +481,13 @@ mod tests {
 
     #[test]
     fn a_manifests_texts_are_left_out_only_at_its_head() {
-        let of = |text: &str| String::from_utf8(without_texts(text.as_bytes()).into_owned()).unwrap();
+        let of =
+            |text: &str| String::from_utf8(without_texts(text.as_bytes()).into_owned()).unwrap();
         assert_eq!(of("name = \"A\"\nbase = 3\n"), "base = 3\n");
-        assert_eq!(of("base = 3\n[times]\nname = 1\n"), "base = 3\n[times]\nname = 1\n");
+        assert_eq!(
+            of("base = 3\n[times]\nname = 1\n"),
+            "base = 3\n[times]\nname = 1\n"
+        );
         let long = "description = \"\"\"a\nbase = 4\n\"\"\"\nbase = 3\n";
         assert_eq!(of(long), long);
         // A name written on several lines is one the plain reading cannot follow.
