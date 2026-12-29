@@ -15,6 +15,7 @@ use crate::scene::draw_described_object::{DescribedMatrix, Description};
 use crate::scene::matrix::{Matrix, product};
 use crate::scene::view_matrices::ViewMatrices;
 use rc2k_core::race::car_model::GroupWord;
+use rc2k_core::race::ghost;
 use rc2k_core::scene::lamps::LightKind;
 use rc2k_core::scene::object_shape::NO_GROUP;
 
@@ -493,7 +494,7 @@ pub(super) fn draw_car_shined(
 /// (`draw_car_shined`, counted in `cars_drawn`) only when its body is in sight
 /// (`rc2k_core::race::car_parts::body_in_sight`: not behind, not aside of the view's cone, which
 /// is wider on a view wider than 4:3); those out of sight are not counted. In ghost mode a car
-/// near the view's own is drawn see-through (`ghost_amount`). Refused (before anything): a car
+/// near the view's own is drawn see-through, and one on it not at all (`ghost_look`). Refused (before anything): a car
 /// without its block.
 pub fn draw_car_entry(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
@@ -529,8 +530,10 @@ pub fn draw_car_entry(
     let drawn = ctx.view.cars.borrow().cars_drawn;
     ctx.view.cars.borrow_mut().cars_drawn = drawn.wrapping_add(1);
     // In ghost mode a car near the view's own is see-through, every face of it.
-    let Some(amount) = ghost_amount(ctx, n, car)? else {
-        return draw_car_shined(ctx, car);
+    let amount = match ghost_look(ctx, n, car)? {
+        ghost::Look::Solid => return draw_car_shined(ctx, car),
+        ghost::Look::Hidden => return Ok(()),
+        ghost::Look::SeeThrough(amount) => amount,
     };
     ctx.view.object.borrow_mut().all_see_through = amount;
     let done = draw_car_shined(ctx, car);
@@ -538,17 +541,16 @@ pub fn draw_car_entry(
     done
 }
 
-/// How solid car `n` (its block `car`) is drawn in ghost mode: none outside ghost mode, for
-/// the car the view follows and for a car far from it (`rc2k_core::race::ghost::see_through`).
-fn ghost_amount(
+/// How car `n` (its block `car`) is drawn: solid outside ghost mode, for the car the view follows
+/// and for a car far from it (`rc2k_core::race::ghost::look`).
+pub(super) fn ghost_look(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
     n: u32,
     car: usize,
-) -> Result<Option<u32>, Refused> {
-    use rc2k_core::race::ghost;
+) -> Result<ghost::Look, Refused> {
     let shared = &ctx.race.shared;
     if !shared.ghost_cars.load(std::sync::atomic::Ordering::Relaxed) {
-        return Ok(None);
+        return Ok(ghost::Look::Solid);
     }
     let own = rc2k_core::race::view_steps::car_number(
         ctx.reads
@@ -556,16 +558,13 @@ fn ghost_amount(
             .drawn_view_car(ctx.view.drawn_view(ctx.race))?,
     );
     if own == n || !ctx.reads.work.has_car_block(own as usize) {
-        return Ok(None);
+        return Ok(ghost::Look::Solid);
     }
     let own_block = ctx.reads.work.block_number(own as usize)?;
     let place = |block: usize| -> Result<[i32; 3], Refused> {
         Ok(ctx.reads.frame_cars.car(block)?.position.map(|v| v as i32))
     };
-    Ok(ghost::see_through(ghost::distance(
-        place(car)?,
-        place(own_block)?,
-    )))
+    Ok(ghost::look(ghost::distance(place(car)?, place(own_block)?)))
 }
 
 /// The blocks against the recorded outputs, recorded (`test_support::race_vectors`).
