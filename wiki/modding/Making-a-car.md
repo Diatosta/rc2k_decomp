@@ -113,7 +113,8 @@ The extension reads what it writes, and the game's own cars.
   `rc2k_game_picture` names it, and is exported naming that picture.
 - Magenta is the game's see-through colour (red and blue full, green none, by their top five bits). The pictures are
   imported with it clear in the picture's alpha, so the glass shows through in Blender and casts no shadow. The
-  colours are untouched and the exporter ignores alpha, so an untouched import exports the same files.
+  colours are untouched, and what is clear only where it is magenta needs no PNG, so an untouched import exports the
+  same files.
 
 The game's folder is kept in the extension's preferences (Edit > Preferences > Get Extensions > the extension > Game
 folder). The dialogs start with it, and a folder you choose in a dialog is saved back when Blender's "Auto-Save
@@ -211,7 +212,12 @@ usual), and a model file of at most 262144 bytes.
 - The car may use up to **8 different images** in all, its wheels, inside, lamps and plates included ([the form](#its-pictures-and-sounds) counts them), of any size up to 16384 x 16384. Square ones of 512, 1024 or 2048 are
   sharp enough; keep the whole mod under 32 MB if you want others to get it from you in a network game.
 - Each is written as a 256 x 256 PCX file, which every player's game can show. A bigger image is **also written at its
-  full size**, as a PNG beside it, and the game shows that one. An image of 256 x 256 or less needs no PNG.
+  full size**, as a PNG beside it, and the game shows that one.
+- **See-through parts** (grilles, holes, what is between a wheel's spokes) are the image's own transparency, at any
+  size: save it as a PNG with an alpha channel. Such an image is written as a PNG too, and its PCX gets the game's
+  see-through colour, magenta (255, 0, 255), wherever the image is more clear than solid. An image may have pure magenta
+  painted there instead. To see an image's transparency in Blender, connect the Image Texture's **Alpha** to the
+  Principled BSDF's **Alpha**. (Tinted glass is the part [`windows`](#the-parts), not a clear picture.)
 - Turn on **Backface Culling** in your materials (Material properties > Settings). The game draws a face from one side
   only, the side its corners go counter-clockwise from, and a car has inner and outer faces at the same place (the
   inside of the wheels, the interior under the roof). Without culling the inside faces show through in Blender. The

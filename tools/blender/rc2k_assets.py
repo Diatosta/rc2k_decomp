@@ -966,6 +966,10 @@ def face_triangles(n, face, back, corners, quad, raw, textures, lights, first, s
     return out
 
 
+# The colour the game draws clear in a picture that has no alpha.
+SEE_THROUGH = (255, 0, 255)
+
+
 def keyed_alpha(rgb):
     """The see-through mask of a picture of the game (a byte a pixel, 0 clear): its magenta (red and blue's top
     five bits full, green's none) is drawn clear, every other colour solid."""
@@ -1234,20 +1238,24 @@ if bpy:
         keyed = (pixels[:, :, :3] & 0xF8 == (0xF8, 0, 0xF8)).all(axis=2)
         return bool((pixels[:, :, 3][~keyed] < 255).any())
 
+    def keyed_rgb(pixels):
+        """The pixels (`image_pixels`) as RGB bytes for a file without alpha: what is more clear than solid has the
+        game's see-through colour."""
+        return numpy.where(pixels[:, :, 3:] < 128, numpy.uint8(SEE_THROUGH), pixels[:, :, :3]).tobytes()
+
     def write_picture(folder, name, image):
-        """Writes an image as the mod's picture `name`: the PCX of 256 x 256 the game needs and, of a bigger image, a
-        PNG of its own size beside it, which the game shows in its place (with the image's alpha where it has one of its
-        own). Returns what the user should know, or None."""
+        """Writes an image as the mod's picture `name`: the PCX of 256 x 256 the game needs and, of an image that is
+        bigger or has an alpha of its own, a PNG of its own size beside it, which the game shows in its place. Returns
+        what the user should know, or None."""
         pixels = image_pixels(image)
         height, width = pixels.shape[:2]
-        rgb = pixels[:, :, :3].tobytes()
         path = os.path.join(folder, "pictures", name)
         with open(path + ".pcx", "wb") as f:
-            f.write(pcx_bytes(PICTURE_SIDE, PICTURE_SIDE, scaled_rgb(width, height, rgb, PICTURE_SIDE)))
-        if max(width, height) > PICTURE_SIDE:
+            f.write(pcx_bytes(PICTURE_SIDE, PICTURE_SIDE, scaled_rgb(width, height, keyed_rgb(pixels), PICTURE_SIDE)))
+        alpha = has_own_alpha(pixels)
+        if alpha or max(width, height) > PICTURE_SIDE:
             with open(path + ".png", "wb") as f:
-                alpha = has_own_alpha(pixels)
-                f.write(png_bytes(width, height, pixels.tobytes() if alpha else rgb, alpha))
+                f.write(png_bytes(width, height, (pixels if alpha else pixels[:, :, :3]).tobytes(), alpha))
         elif os.path.exists(path + ".png"):
             return ("the image %s is no bigger than %d x %d, but the game shows pictures/%s.png, which is still in the "
                     "mod: delete it to see this image" % (image.name, PICTURE_SIDE, PICTURE_SIDE, name))
