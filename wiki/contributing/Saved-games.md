@@ -90,7 +90,7 @@ between sessions. Every field is a u32 unless the table says otherwise.
 | `0x07C` | `0xC` | Not used. |
 | `0x088` | 4 | The last stage's time, in hundredths of a second. |
 | `0x08C` | 4 | The event's total time. |
-| `0x090` | 4 | The car's class, 0 .. 3. |
+| `0x090` | 4 | The car's class, 0 .. 3; in a championship 4 .. 7 for a car whose category has drivers of its own ([below](#categories)). |
 | `0x094` | 4 | The stage's figure (used by the time trial). |
 | `0x098` | `0x1C` | Stage points: one u32 for each of six rallies, then their total. |
 | `0x0B4` | `0x1C` | Overall points, the same way. |
@@ -131,7 +131,7 @@ and not from the file, unless `usesavegamekeys` is set in
 | --- | --- | --- |
 | `0x00` | 4 | The driver's number, which picks the name. |
 | `0x04` | 4 | 1. |
-| `0x08` | 4 | Class, 0 .. 3. |
+| `0x08` | 4 | Class, 0 .. 3; 4 .. 7: lent to a category of the mods' cars ([below](#categories)). |
 | `0x0C` | 4 | The last stage's time, in hundredths of a second. |
 | `0x10` | 4 | The event's total time. |
 | `0x14` | 4 | Nationality. |
@@ -197,3 +197,12 @@ Code: `src/saves/write_savegame_slot.rs`, `src/saves/gather_savegame.rs`,
 `src/saves/read_savegame_slot.rs`, `src/menu/load_savegame.rs`,
 `rc2k_core/src/saves/savegame.rs`, `rc2k_core/src/saves/own_savegame.rs` (the own format), `rc2k_core/src/menu/player.rs` (the player record),
 `src/game_data/drivers_store.rs` (the driver record).
+
+## Categories
+
+A championship with a car of a mod's own category lends each such category
+20 of the 180 drivers, from the classes that championship does not show: drivers 0 .. 79 in the first championship, 90 on
+in the A8 one. Categories are numbered 4 to 7 in the order of the players who first need them. The file has those numbers in
+the class fields of the players and drivers and nothing else of them; what a number stands for is worked out from the
+players' cars when the file is loaded, and a file that does not agree with them is refused with the reason. With the
+game's own cars the file is as it always was.

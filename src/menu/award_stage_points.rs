@@ -27,7 +27,7 @@ pub fn award_stage_points(
     data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     let screens = &menus.screens;
-    let classes = crate::menu::event_store::CLASSES;
+    let classes = crate::menu::categories::class_count();
     let section: u32 = screens.event.read().section;
     if section > 5 {
         return Err(BadInput("a section past 5").into());

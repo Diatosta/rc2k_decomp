@@ -7,6 +7,9 @@ entry links to. What changed for players is on [Differences from the original](D
 
 ## Changes
 
+- **A mod's car can have a category of its own**: `category = "N2000"` in the car's file, or one of the classes `A8` to `A5`. It stands after the car's name, and the car's driver has rivals, class pages and a points table of that category in the game's championships ([Its category](Car-files#its-category)). The Blender add-on (1.9.0) has a field for it in the panel The car.
+- **A program sees the categories of the game's championship as classes 4 to 7**: `StandingRow::class` and `RankingRow::class`, in the order of the players who race in them. With no such car the numbers stay 0 to 3.
+- **The car chosen stays chosen when the mods are switched**: it is kept by its id, where another mod's car could take its place in the list.
 - **Time and weather along a stage are written in words**: a section of `sections.toml` says `look = { time = "dusk", fog = "thick", rain = "light" }`, begins at a distance (`start_km = 1.5`, `blend_km = 0.5`) or a checkpoint, and may set any figure of a look by name under `[section.settings]`, which wins over the words. A look can also be a stage of the game (`look = "Myherin"`, read from the player's copy), a level RC2KEdit saved (`"level43"`) or another stage of the mod. No look file is needed any more; files written before mean what they did ([Course sections](Course-sections)).
 - **A saved `sections.toml` is shown at once** in a single rally or free play, without a restart; a file that is not right leaves the last good one and gives the reason. The debug window's new tab Sections tells the car's kilometre and checkpoint, its section, and the figures of the look ([Seen at once](Course-sections#seen-at-once)).
 - **RC2KEdit's test button uses a `sections.toml` beside the level** (`srclvls/level<NN>/sections.toml`) ([Making a stage](Making-a-stage)).

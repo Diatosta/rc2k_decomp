@@ -13,7 +13,6 @@
 use crate::mods::id::{ContentId, ModId};
 use crate::mods::rally::{Direction, Place, Rally, STAGES, track_of_course};
 use crate::mods::stage::StageDef;
-use crate::race::car_class;
 use crate::race::car_def::{CARS, ModCar};
 use rc2k_program::action::{Mode, StageRef};
 use rc2k_program::limits::{
@@ -400,8 +399,11 @@ impl Registry {
                 name: added.car.name.clone(),
                 record: car_record(
                     id.clone(),
-                    car_class::with_mark(&added.car.name, base.class),
-                    base,
+                    added.car.group(base.class).mark(&added.car.name),
+                    &GameCar {
+                        class: added.car.class(base.class),
+                        ..base.clone()
+                    },
                     false,
                 ),
                 id,
@@ -688,7 +690,7 @@ mod tests {
         assert_eq!(racer.name, "Racer");
         assert_eq!(
             racer.record.name,
-            car_class::with_mark("Racer", game().cars[7].class)
+            crate::race::car_class::with_mark("Racer", game().cars[7].class)
         );
         assert_eq!(
             racer.record.power_hp,

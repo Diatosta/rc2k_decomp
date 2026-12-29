@@ -178,8 +178,9 @@ gets_mud = false
 | Key | Values | What it is |
 | --- | --- | --- |
 | `[car]` | needed | the section that makes the file a car |
-| `name` | 1 to 32 printable ASCII characters | the car's name; the title is its number and the name. The menus show the class of its `model` car after it, "Sunrise (A7)" |
+| `name` | 1 to 32 printable ASCII characters | the car's name; the title is its number and the name. The menus show its class or `category` after it, "Sunrise (A7)" |
 | `model` | whole, 0 to 33 | the game's car it is made from |
+| `category` | `A8`, `A7`, `A6`, `A5`, or 1 to 10 printable ASCII characters with no brackets and no space at either end | what it races in ([below](#its-category)); none given: the class of its `model` car. A change to a car that is there cannot have one |
 | `description` | at most 7 lines, 48 characters each, letters with accents (Latin-1) among them; some 36 fit on the page beside the turning car | its spec page's lines (one not given is blank); none given: the model's. Each line may be in [several languages](#in-the-players-language) |
 | `icon`, `icon_mask` | names of pictures of the mod's `assets.toml`, both or neither | the car's icon in the race's corner and its mask (see below); none given: the model's icon |
 | `[spec]`, `[flags]` | as above | optional; a new car may have neither |
@@ -255,6 +256,41 @@ A computer's cars drive with the shared engine sound. Sound is not
 part of the race, so replays are not changed by it.
 
 A new car's name and description lines are texts of their own, apart from the rallies' 248.
+
+### Its category
+
+A new car races in the class of its `model` car, unless its file names another class or a category of its own:
+
+<!-- example: car name=sunrise -->
+
+```toml
+# cars/sunrise.toml
+[car]
+name = "Sunrise"
+model = 3
+category = "N2000"    # the menus show "Sunrise (N2000)"
+```
+
+- **One of the game's classes** (`A8`, `A7`, `A6`, `A5`): the car is of that class wherever the game asks for one.
+- **Any other name is a category of its own.** Cars whose files write the same name are in the same category, whichever
+  mods they are of; the size of the letters does not matter (`n2000` is `N2000`).
+
+What a category of its own does:
+
+| Where | What happens |
+| --- | --- |
+| the car's name in the menus | the category stands after it, in brackets |
+| the game's two championships | the car can enter both. Its driver has 20 places of their own (the players in the category and rivals), with the category's name on the class pages, its own points table, and a place in the overall tables. The rivals drive the category's cars, dealt in turn |
+| the rivals' times | they follow from how fast the category's cars are, compared with the game's four classes |
+| the opponents row "same category" | the cars of the category come first ([The opponents' cars](Running-and-options#the-opponents-cars)) |
+| best scores of the championships | the overall list only: the class lists are the game's four classes' |
+| a program's races and series | the car counts as one of its `model` car's class |
+
+- **A category with one car installed has every rival in that car.** Give a category two or three cars, or use a name
+  that other mods use too.
+- A saved championship goes on only with the category it was saved with. If the car's file names another one since, the
+  game says so and does not load it.
+- `A8` lets a car into the A8 championship.
 
 ### What its pages say: `[sheet]`
 

@@ -736,7 +736,8 @@ pub struct StandingRow {
     pub nation: u32,
     /// The car's id ([`CarRecord::id`]); empty when the car is not one in force.
     pub car: String,
-    /// The driver's class, 0 to 3.
+    /// The driver's class, 0 to 3; from 4 on, a category of the mods' cars in the game's
+    /// championships.
     pub class: u32,
     /// `true` for a player's row, `false` for a driver the game drives.
     pub own: bool,
@@ -783,7 +784,8 @@ pub struct RankingRow {
     pub nation: u32,
     /// The car's id ([`CarRecord::id`]); empty when the car is not one in force.
     pub car: String,
-    /// The driver's class, 0 to 3.
+    /// The driver's class, 0 to 3; from 4 on, a category of the mods' cars in the game's
+    /// championships.
     pub class: u32,
     /// `true` for a player's row, `false` for a driver the game drives.
     pub own: bool,

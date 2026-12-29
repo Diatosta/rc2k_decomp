@@ -89,12 +89,16 @@ fn pick_mods_entry(o: Owners<'static>, page: u32, k: u32) -> Result<(), Refused>
 /// for the slot (a program's `LoadSlot` runs this).
 pub fn load_slot(o: Owners<'static>, slot: u32) -> Result<(), Refused> {
     let data = o.data;
+    // The players' own cars are named among their own mods' cars, not the saved game's: they are
+    // given again once those are back.
+    let cars = crate::mods::player_cars(o);
     let played = crate::mods::around_event(o, || {
         crate::menu::own_settings::around_championship(|| load_and_run(o, slot), data)
     });
     // Whether the game was played or not, the player's own mods are in force again.
     let back = crate::mods::leave_menus(o);
-    played.and(back)
+    played.and(back)?;
+    crate::mods::give_cars_back(o, &cars)
 }
 
 fn load_and_run(o: Owners<'static>, slot: u32) -> Result<(), Refused> {
@@ -127,9 +131,7 @@ fn load_and_run(o: Owners<'static>, slot: u32) -> Result<(), Refused> {
     // A saved game's later races are not known: every mod it keeps counts.
     let every = rc2k_core::mods::record::Weigh::Every;
     if let Some(why) = crate::mods::refusal(&made_with, every) {
-        crate::program_log::log(&format!("saves::load_savegame: slot {slot} refused: {why}"));
-        crate::notices::notice(&format!("This saved game cannot be loaded here: {why}."));
-        go_back::go_back(menus);
+        refused(menus, slot, &why.to_string());
         return Ok(());
     }
 
@@ -141,6 +143,11 @@ fn load_and_run(o: Owners<'static>, slot: u32) -> Result<(), Refused> {
             return Ok(());
         }
         PutBack::Damaged(why) => return damaged(menus, slot, why),
+    }
+    // The players' categories have their drivers again, if the file agrees with the cars.
+    if let Err(why) = crate::menu::categories::resume(menus, data)? {
+        refused(menus, slot, why);
+        return Ok(());
     }
     if menus.play.champ_view.read().event_mode == EventMode::A8 {
         crate::menu::run_a8_championship::run_a8_championship_in(o)?;
@@ -273,6 +280,13 @@ fn restore(o: Owners<'static>) -> Result<Resume, Refused> {
     Ok(resume(crate::menu::next_record_kind::next_record_kind(
         menus, o.system,
     )?))
+}
+
+/// A saved game that does not fit what is installed: logged, the player told why, back at the menu.
+fn refused(menus: &crate::menu::owner::Menus, slot: u32, why: &str) {
+    crate::program_log::log(&format!("saves::load_savegame: slot {slot} refused: {why}"));
+    crate::notices::notice(&format!("This saved game cannot be loaded here: {why}."));
+    go_back::go_back(menus);
 }
 
 /// A saved game that cannot be loaded: logged, the player told, back at the menu.

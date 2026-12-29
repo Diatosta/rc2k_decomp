@@ -85,6 +85,9 @@ pub fn draw_championship_table(
                 menus.play.champ_view.read().event_mode == EventMode::A8,
             )
         }),
+        crate::menu::categories::borrowed_name(class)
+            .as_deref()
+            .map(str::as_bytes),
         &rows,
     )
 }

@@ -27,7 +27,6 @@ pub(super) fn run(o: Owners<'static>, reloads: Reloads, records: bool) -> Result
     crate::program_log::log(&format!(
         "mods: reading again {reloads:?}, records {records}"
     ));
-    super::reset_stale_cars(o)?;
     if reloads.language {
         language(o)?;
     }

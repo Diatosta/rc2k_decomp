@@ -555,10 +555,11 @@ pub fn fill_b_from_driver(e: &mut HistoryEntry, d: &Driver, text: &[u8]) -> Opti
     patch_history(e, 0x14, text)
 }
 
-/// The summary's rows (`menu::copy_standings_summary`) from table A's walked entries with a
-/// group (`grouped`) or without: name id, nationality, car, stage time. None when they run out
-/// first, unless `absent` gives the row the rest are made of (a program's field is fewer than the
-/// summary has rows: the rows past it are nobody's).
+/// The summary's rows (`menu::copy_standings_summary`) from table A's walked entries with a group
+/// (`grouped`: the first championship's classes) or without (the A8's), a borrowed group's in
+/// either (`menu::categories::is_ranked`): name id, nationality, car, stage time. None when they
+/// run out first, unless `absent` gives the row the rest are made of (a program's field is fewer
+/// than the summary has rows: the rows past it are nobody's).
 pub fn summary_rows(
     walked: &[BestTime],
     grouped: bool,
@@ -566,7 +567,7 @@ pub fn summary_rows(
 ) -> Option<Vec<(NameId, u32, u32, u32)>> {
     let mut rows: Vec<(NameId, u32, u32, u32)> = walked
         .iter()
-        .filter(|e| (e.head.group != 0) == grouped)
+        .filter(|e| crate::menu::categories::is_ranked(e.head.group, grouped))
         .take(SUMMARY_ROWS)
         .map(|e| (e.head.name_id, e.head.nation, e.head.car, e.head.key))
         .collect();

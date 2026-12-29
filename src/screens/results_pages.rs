@@ -182,6 +182,11 @@ fn game_view(
         first,
         first_row,
         rows,
+        category: page
+            .by_class
+            .then(|| crate::menu::categories::borrowed_name(class))
+            .flatten()
+            .map(String::into_bytes),
         points_head: None,
     })
 }

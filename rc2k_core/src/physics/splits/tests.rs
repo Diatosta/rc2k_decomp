@@ -112,7 +112,7 @@ fn a_car_is_compared_with_the_drives_of_its_own_class() {
         5..=8 => Some(1),
         _ => None,
     };
-    keep_class(&mut kept, 1, class);
+    keep_class(&mut kept, &1, class);
     let left: Vec<usize> = (0..10).filter(|&k| kept[k].is_some()).collect();
     assert_eq!(left, vec![5, 6, 7, 8]);
     // Its place counts only the drives of its class.
