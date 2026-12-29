@@ -8,6 +8,7 @@ the stage editor's own list is [Editor changes](Editor-changes).
 
 ## Changes
 
+- **A car's figure at the low end of its range is taken**: `grip_scale = 0.1` (and the three other figures from 0.1 to 4) was refused with "0.1 is not between 0.1 and 4". A car's sound whose head says it has no channel is refused with that reason, where it stopped the game.
 - **Every rally of the mods in force has its name and its drives' names**: the mods may add 248 rallies together (the wiki said 256, but from the 129th on a rally showed a drive's name of another rally, and the drives of the 21st rally on had no name).
 - **A mod in a zip gives its programs their pictures, sounds and models**: a program's own file that is not a `.toml`, `.txt` or `.json` (a page picture, speech, a ring model, a given look) was not read from a zip, only from a folder.
 - **The mods page adds a mod of any size**: "add a mod" took at most 32 MB and 2048 files, so a set of large pictures had to be copied into `mods` by hand. It now takes what the folder takes ([The mod folder](Mod-folder#sizes)); 32 MB and 2048 files remain what a host sends in a network game.
