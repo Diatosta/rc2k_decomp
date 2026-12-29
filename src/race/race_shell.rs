@@ -117,11 +117,16 @@ pub fn copy_league_table(
 }
 
 /// A kind's value for `set_start_states`: the start dword of the kind's record (the kind held
-/// to the last car) when its limit (`CarSpecs.cars[0].engine_top`) is 0x1B58 or less, else 0.
+/// to the last car) when its limit (`CarSpecs.cars[0].engine_top`) is 0x1B58 or less, else 0. A car a
+/// mod adds goes by its limit alone.
 fn start_value(physics: &Physics, kind: u32) -> u32 {
-    use rc2k_core::race::cars::{start_record, start_state_value};
+    use rc2k_core::race::cars::{added_car_start_value, start_record, start_state_value};
     let cars = &physics.car_specs().cars;
-    let record = &cars[start_record(kind, cars.len())];
+    let place = start_record(kind, cars.len());
+    let record = &cars[place];
+    if place >= rc2k_core::race::car_def::CARS {
+        return added_car_start_value(record.engine_top);
+    }
     start_state_value(record.engine_top, || record.drive_kind)
 }
 

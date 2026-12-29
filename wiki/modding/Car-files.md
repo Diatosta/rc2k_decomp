@@ -99,7 +99,7 @@ refused. A list is a TOML array with exactly the number of figures named.
 | `gear_count` | whole, 3 to 7 | the forward gears. Those between the first and the top one are evenly spaced |
 | `gearbox_figures` | four, whole, 0 to 100000 | the gears' top speeds, in **miles per hour**, by the gearing set in the service area: the first gear's and the top gear's with the shortest gearing, then the first's and the top's with the longest. A lower speed pulls harder. The game takes each as 8 at least |
 | `over_top` | whole, 0 to 100000 | the car's power: how hard it pulls. The game's rally cars have some 150 to 275, about their horsepower |
-| `engine_top` | whole, 1000 to 20000 | the highest revs, where a gear's top speed is reached. It changes the sound, the rev display and when the gears change, not how hard the car pulls |
+| `engine_top` | whole, 1000 to 20000 | the highest revs, where a gear's top speed is reached. It changes the sound, the rev display and when the gears change, not how hard the car pulls. A car a mod adds has the HUD's rev counter that reads to 8 when this is 7000 or less, else the one that reads to 9 |
 | `torque_curve` | nine, 0 to 4 | the engine's pull at 0, 1/8, 2/8 ... 8/8 of the highest revs, as a share of the power figure |
 | `shift_points` | three, 0 to 4 | the automatic gearbox's points, as shares of the highest revs: where it changes up; where it changes down; and where it changes down while the car brakes (the game adds a tenth to the last two) |
 | `grip_scale` | 0.1 to 4 | the grip in corners: how fast the car takes one before it runs wide |
@@ -407,6 +407,7 @@ Every place is three numbers in metres: x to the car's right, y above the ground
 | `hull` | a model | what the car hits things with: 2 to 55 points, none lower than 0.14 m | needed |
 | `pictures` | exactly 8 pictures of `assets.toml` (or a pack's, `pack/name`) | a face names its picture by its place, 0 to 7, in this list; a face's number from 1000 on is a picture of the game | needed |
 | `exhaust` | a place within 5 m | where the smoke and the flames come out | the base car's |
+| `rev_display` | whole, 250 to 5000 | the revs from one look of the dashboard's rev display to the next: `1000` for a display of thousands | the looks go by the base car's own table |
 | `[model.wheels]` `track` | 0.3 to 1.5 | a wheel's distance from the middle, sideways | needed |
 | `front`, `rear` | 0.1 to 3 | the axles ahead of and behind the middle | needed |
 | `height` | 0.1 to 0.8 | the wheels' centres above the ground | needed |
@@ -418,8 +419,8 @@ Every place is three numbers in metres: x to the car's right, y above the ground
 - The parts are told by the groups of the model's faces
   ([the groups](Making-a-car#the-groups)), so the file has no table of them.
 - **What the car keeps from its base car** (`model`): the sounds, the figures of `[spec]` and `[flags]` (the car's
-  own `[spec]` and `[flags]` write over them as usual), what the rev display shows and the menu pages' pictures. Also,
-  unless the file gives its own: the lights' places, the exhaust's place, the windscreen, the views, the icon, and
+  own `[spec]` and `[flags]` write over them as usual), and the menu pages' pictures. Also,
+  unless the file gives its own: what the rev display shows, the lights' places, the exhaust's place, the windscreen, the views, the icon, and
   what `[sounds]` and `[pictures]` can replace.
 
 ### What the game checks of a model
