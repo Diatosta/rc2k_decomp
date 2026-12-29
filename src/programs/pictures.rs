@@ -498,13 +498,15 @@ fn words_texture(kept: &mut ModPictures, words: &Words, now: u64) -> Option<Text
     let cover = match font.line(&words.text, height as f32, MAX_PICTURE_SIDE) {
         Ok(cover) => cover,
         Err(why) => {
-            let note = format!(
-                "the font {} cannot draw \"{}\": {why}",
-                words.font, words.text
-            );
-            if !kept.said.contains(&note) {
-                crate::program_log::log(&format!("mods: hud: {note}"));
-                kept.said.push(note);
+            // Said once for a font and a reason, with the first line it met: a line that
+            // changes every frame (a clock) is not a new note each frame.
+            let said = format!("{}: {why}", words.font);
+            if !kept.said.contains(&said) {
+                crate::program_log::log(&format!(
+                    "mods: hud: the font {} cannot draw \"{}\": {why}",
+                    words.font, words.text
+                ));
+                kept.said.push(said);
             }
             return None;
         }

@@ -9,11 +9,6 @@ use super::manifest::{Requirement, Version};
 use super::overlay::ARCHIVE_ENDING;
 use std::cmp::Ordering;
 
-/// The most bytes a mod added from a file or folder may hold (as a mod sent over the network).
-pub const BYTES_MOST: u64 = crate::net::mod_sync::BUNDLE_BYTES_MOST as u64;
-/// The most files a mod added may hold.
-pub const FILES_MOST: usize = crate::net::mod_sync::FILES_MOST;
-
 /// The name of the archive that holds the mod `id` in the `mods` folder.
 pub fn archive_name(id: &ModId) -> String {
     format!("{id}{ARCHIVE_ENDING}")

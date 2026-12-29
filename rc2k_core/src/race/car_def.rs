@@ -972,10 +972,13 @@ fn word_of(range: Range, value: &toml::Value) -> Result<u32, String> {
                 toml::Value::Integer(i) => *i as f64,
                 _ => return Err("a number is expected".into()),
             };
-            if n.is_nan() || n < f64::from(low) || n > f64::from(high) {
+            // Compared as the figure the car keeps: a bound written in a file (0.1) is the
+            // bound itself, not a hair under it.
+            let kept = n as f32;
+            if n.is_nan() || kept < low || kept > high {
                 return Err(format!("{n} is not between {low} and {high}"));
             }
-            Ok((n as f32).to_bits())
+            Ok(kept.to_bits())
         }
     }
 }
@@ -1328,6 +1331,10 @@ mod tests {
                 .contains("spec.grip_scale: 9 is not between")
         );
         assert!(reason("07", "[spec]\ngrip_scale = nan\n").contains("not between"));
+        // The bounds themselves are taken, as they are written in a file.
+        assert!(CarPatch::parse("07", "[spec]\ngrip_scale = 0.1\n").is_ok());
+        assert!(CarPatch::parse("07", "[spec]\ngrip_scale = 4.0\n").is_ok());
+        assert!(reason("07", "[spec]\ngrip_scale = 0.09\n").contains("not between"));
         assert!(reason("07", "[spec]\ngear_count = 5.5\n").contains("whole number"));
         assert!(reason("07", "[spec]\nsurface = [1.0, 1.0]\n").contains("3 numbers"));
         assert!(reason("07", "[spec]\ndrive_kind = [1]\n").contains("not a list"));

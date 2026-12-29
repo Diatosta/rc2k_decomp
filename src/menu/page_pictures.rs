@@ -6,15 +6,16 @@ use crate::errors::{BadInput, Refused};
 use rc2k_core::gfx::big_picture::{BigPicture, decode_png, decode_png_unkeyed};
 use rc2k_core::screens::panels::Quad;
 use rc2k_core::screens::settings_pages::picture_box;
-use rc2k_program::page::{PictureSource, slide_file};
+use rc2k_program::page::{MAX_CAROUSEL_ITEMS, MAX_PICTURES, PictureSource, slide_file};
 use std::sync::{Arc, Mutex};
 
 /// The most bytes a picture file may have, and the most pixels along a side.
 const MOST_BYTES: u64 = rc2k_program::limits::MAX_MENU_PICTURE_FILE_BYTES;
 const MOST_SIDE: u32 = rc2k_program::limits::MAX_MENU_PICTURE_SIDE;
-/// The most pictures kept for a page that is open (it holds two pictures or carousels, a carousel
-/// has up to twelve items; pages opened by turns add more).
-const MOST_KEPT: usize = 16;
+/// The most pictures kept: every picture the open page may hold (each of its pictures may be a
+/// carousel of the most items), and a few of the pages opened before it. The ones used longest
+/// ago go first, so the open page's are never among them.
+const MOST_KEPT: usize = MAX_PICTURES * MAX_CAROUSEL_ITEMS + 8;
 
 /// A picture on the screen shown: where it comes from, the row it starts at and the rows it covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,8 +25,33 @@ pub struct Placed {
     pub rows: usize,
 }
 
-/// The pictures read for the open page, by the mod and the source: the few a page may hold.
-static READ: Mutex<Vec<(String, PictureSource, Arc<BigPicture>)>> = Mutex::new(Vec::new());
+/// The pictures read, by the mod and the source, the one used last at the end.
+static READ: Mutex<Kept> = Mutex::new(Kept(Vec::new()));
+
+/// The pictures kept, in the order they were last used.
+struct Kept(Vec<(String, PictureSource, Arc<BigPicture>)>);
+
+impl Kept {
+    /// The picture `source` of mod `mod_id`, which becomes the one used last.
+    fn used(&mut self, mod_id: &str, source: &PictureSource) -> Option<Arc<BigPicture>> {
+        let at = self
+            .0
+            .iter()
+            .position(|(m, s, _)| m == mod_id && s == source)?;
+        let entry = self.0.remove(at);
+        let picture = entry.2.clone();
+        self.0.push(entry);
+        Some(picture)
+    }
+
+    /// Keeps a picture read now; with the room full, the one used longest ago goes.
+    fn keep(&mut self, mod_id: &str, source: &PictureSource, picture: Arc<BigPicture>) {
+        if self.0.len() >= MOST_KEPT {
+            self.0.remove(0);
+        }
+        self.0.push((mod_id.to_owned(), source.clone(), picture));
+    }
+}
 
 /// The pictures and the backdrop laid over the background as it is loaded now.
 static LAID: Mutex<(Vec<Placed>, Vec<Quad>)> = Mutex::new((Vec::new(), Vec::new()));
@@ -37,25 +63,19 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// What a page that is opened afresh reads again (a mod's file may have changed).
 pub fn forget() {
     super::page_ring::forget();
-    lock(&READ).clear();
+    lock(&READ).0.clear();
     *lock(&LAID) = (Vec::new(), Vec::new());
 }
 
 /// The picture `source` of mod `mod_id` as `read` kept it.
 pub fn kept(mod_id: &str, source: &PictureSource) -> Option<Arc<BigPicture>> {
-    lock(&READ)
-        .iter()
-        .find(|(m, s, _)| m == mod_id && s == source)
-        .map(|(_, _, picture)| picture.clone())
+    lock(&READ).used(mod_id, source)
 }
 
 /// Reads and decodes the picture `source` of mod `mod_id`, and keeps it. Refused, in words: no
 /// such file, a file that cannot be read, is not a PNG, or is larger than a page's picture may be.
 pub fn read(mod_id: &str, source: &PictureSource) -> Result<(), String> {
-    if lock(&READ)
-        .iter()
-        .any(|(m, s, _)| m == mod_id && s == source)
-    {
+    if lock(&READ).used(mod_id, source).is_some() {
         return Ok(());
     }
     let (name, picture) = match source {
@@ -90,11 +110,7 @@ pub fn read(mod_id: &str, source: &PictureSource) -> Result<(), String> {
             picture.width, picture.height
         ));
     }
-    let mut kept = lock(&READ);
-    if kept.len() >= MOST_KEPT {
-        kept.remove(0);
-    }
-    kept.push((mod_id.to_owned(), source.clone(), Arc::new(picture)));
+    lock(&READ).keep(mod_id, source, Arc::new(picture));
     Ok(())
 }
 
@@ -186,11 +202,8 @@ pub fn lay(
     *lock(&LAID) = (wanted.to_vec(), backdrop.to_vec());
     tint(gfx, backdrop)?;
     for placed in wanted {
-        let picture = lock(&READ)
-            .iter()
-            .find(|(m, s, _)| m == mod_id && *s == placed.source)
-            .map(|(_, _, picture)| picture.clone())
-            .ok_or(BadInput("a page's picture that was not read"))?;
+        let picture =
+            kept(mod_id, &placed.source).ok_or(BadInput("a page's picture that was not read"))?;
         let size = (picture.width as usize, picture.height as usize);
         let Some((x, y, w, h)) = picture_box(placed.slot, placed.rows, size) else {
             continue;
@@ -323,6 +336,31 @@ mod tests {
             height: pixels.len() as u32 / width,
             pixels: pixels.to_vec(),
         }
+    }
+
+    #[test]
+    fn a_full_page_keeps_its_pictures_when_an_older_one_is_used_again() {
+        let own = |n: usize| PictureSource::Own(format!("{n}.png"));
+        let one = || Arc::new(picture(&[0], 1));
+        let mut kept = Kept(Vec::new());
+        // A page opened before left one picture; the open page then reads the most it may hold,
+        // using the older one again on the way.
+        kept.keep("m", &own(1000), one());
+        let most = MAX_PICTURES * MAX_CAROUSEL_ITEMS;
+        for n in 0..most {
+            if kept.used("m", &own(n)).is_none() {
+                kept.keep("m", &own(n), one());
+            }
+        }
+        assert!(kept.used("m", &own(1000)).is_some());
+        // More pages by turns: the room does not grow, and what was used last stays.
+        for n in most..most + MOST_KEPT - 1 {
+            kept.keep("m", &own(n), one());
+        }
+        assert_eq!(kept.0.len(), MOST_KEPT);
+        assert!(kept.used("m", &own(1000)).is_some());
+        assert!(kept.used("m", &own(0)).is_none());
+        assert!(kept.used("other", &own(1000)).is_none());
     }
 
     #[test]

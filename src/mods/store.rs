@@ -31,6 +31,11 @@ fn check_relative(relative: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether `relative` is a name a store file may have: no other name is ever saved there.
+pub fn may_hold(relative: &str) -> bool {
+    check_relative(relative).is_ok()
+}
+
 /// The store file of the mod `mod_id` named `relative` (`/` between its parts).
 pub fn path(mod_id: &str, relative: &str) -> Result<PathBuf, String> {
     check_relative(relative)?;

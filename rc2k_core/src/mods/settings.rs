@@ -113,23 +113,8 @@ impl ModList {
         out
     }
 
-    /// The list with only the mod `id` switched on (a run that is for one mod's stage: the
-    /// others' changes to the game stay out of it).
-    pub fn only(&self, id: &str) -> ModList {
-        ModList {
-            list: self
-                .list
-                .iter()
-                .map(|e| Entry {
-                    id: e.id.clone(),
-                    enabled: e.id == id,
-                })
-                .collect(),
-        }
-    }
-
-    /// The list with only the mods `ids` switched on (a run that checks one mod: it and the mods
-    /// it needs).
+    /// The list with only the mods `ids` switched on (a run that is for one mod: it and the mods
+    /// it needs; the others' changes to the game stay out of it).
     pub fn with_only(&self, ids: &[String]) -> ModList {
         ModList {
             list: self
@@ -157,14 +142,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_one_mod_is_on_in_a_list_made_for_it() {
+    fn only_the_named_mods_are_on_in_a_list_made_for_them() {
         let l = list(&[("a", true), ("b", false), ("c", true)]);
-        let one = l.only("b");
+        let one = l.with_only(&["b".to_owned()]);
         assert_eq!(one.enabled().collect::<Vec<_>>(), vec!["b"]);
         assert_eq!(one.list.len(), 3);
         // The list it was made from is as it was.
         assert_eq!(l.enabled().collect::<Vec<_>>(), vec!["a", "c"]);
-        assert_eq!(l.only("x").enabled().count(), 0);
+        assert_eq!(l.with_only(&["x".to_owned()]).enabled().count(), 0);
+        // A mod and the one it needs, in the list's order.
+        let two = l.with_only(&["c".to_owned(), "b".to_owned()]);
+        assert_eq!(two.enabled().collect::<Vec<_>>(), vec!["b", "c"]);
     }
 
     fn list(items: &[(&str, bool)]) -> ModList {
