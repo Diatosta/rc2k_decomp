@@ -9,6 +9,7 @@ the stage editor's own list is [Editor changes](Editor-changes).
 ## Changes
 
 - **A mod car's name may be 32 characters long** ([Car files](Car-files#new-cars)), where it was 21. The Blender add-on says when one is too long, where it used to cut it, and leaves out a class written at its end (`(A8)`): the menus write that.
+- **Several cars in one mod may have ids that begin the same**, as `first` and `first_gt`: exporting the first used to take the other's models and pictures out of `assets.toml`, and the game then refused the mod.
 - **The Blender add-on's tab Rally begins with a panel The car**: the car's name and the game's car it is made from, chosen from a list of names with their classes. The form of the car's pages shows the base car's figures in grey where the car has none of its own. The panel is there for a car modelled from nothing too ([Making a car](Making-a-car#the-cars-name-and-the-rest)).
 - **The Blender add-on has a form for a car's pictures and sounds**: pick each file from any folder, and a picture of another size or kind is made into what the game takes. It also counts the images on the car, saves one as a file to paint, and puts another in its place ([Making a car](Making-a-car#its-pictures-and-sounds)). A file changed beside the `.blend` now goes into the mod with the next export, where the mod's older one used to stay.
 - **A mod's car shows its class after its name**, "Box Racer (A7)", as the game's cars do: its base car's. A program's `CarRecord::name` has it too ([Car files](Car-files#new-cars)).
