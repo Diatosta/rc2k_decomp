@@ -10,12 +10,11 @@
 //!     hud.toml         the player's choices for the mod's HUD pieces
 //!     store.rc2m       what the mod's program keeps
 //!     best_scores.toml the best scores of the mod's series
-//!     documents/       what the editor saved for a mod that is an archive
 //! ```
 //!
-//! A mod's id has no dot, so no mod's folder has the name of one of the two files; the editor's
-//! documents are in a folder of their own, so no document has the name of one of the game's
-//! files of the mod. Removing a mod takes its folder away whole; the two files stay.
+//! A mod's id has no dot, so no mod's folder has the name of one of the two files. Removing a mod
+//! takes its folder away whole; the two files stay. A folder `documents` in a mod's folder is of
+//! an earlier version of the game, whose editor saved there; nothing reads it.
 
 use super::id::ModId;
 
@@ -31,9 +30,6 @@ pub const RECORDS_NAME: &str = "var/mods/records.toml";
 pub const OWN_LIST: &str = "var\\mods\\own.toml";
 /// The list file as messages name it.
 pub const OWN_LIST_NAME: &str = "var/mods/own.toml";
-
-/// The folder, in a mod's folder, of the documents the editor saved for it.
-pub const DOCUMENTS: &str = "documents";
 
 /// The format the game's files of a mod are written in and read back: a file of another is not
 /// read.
@@ -92,12 +88,6 @@ pub fn mod_file_name(id: &str, file: ModFile) -> String {
     format!("var/mods/{id}/{}", file.name())
 }
 
-/// The folder of the documents the editor saved for the mod `id`, as a path from the game's
-/// folder.
-pub fn documents_folder(id: &ModId) -> String {
-    format!("{FOLDER}\\{id}\\{DOCUMENTS}")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,10 +111,6 @@ mod tests {
         assert_eq!(
             mod_file(&night, ModFile::Store),
             "var\\mods\\night-stages\\store.rc2m"
-        );
-        assert_eq!(
-            documents_folder(&night),
-            "var\\mods\\night-stages\\documents"
         );
         assert_eq!(
             mod_file_name("night-stages", ModFile::Hud),
@@ -153,12 +139,10 @@ mod tests {
     }
 
     #[test]
-    fn the_documents_folder_is_none_of_the_mods_files() {
+    fn each_file_of_a_mod_has_a_name_of_its_own() {
         for file in ModFile::ALL {
-            assert_ne!(file.name(), DOCUMENTS);
             assert!(file.name().contains('.'));
         }
-        assert!(!DOCUMENTS.contains('.'));
         let names: std::collections::BTreeSet<_> = ModFile::ALL.iter().map(|f| f.name()).collect();
         assert_eq!(names.len(), ModFile::ALL.len());
     }

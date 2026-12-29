@@ -22,7 +22,6 @@ mod reload;
 pub mod road_surfaces;
 pub(crate) mod scan;
 pub mod stage_redirect;
-pub mod store;
 pub mod var_files;
 
 use crate::errors::Refused;
@@ -1181,32 +1180,20 @@ pub type OwnReader = Box<dyn Fn(&str) -> Result<Vec<u8>, OwnError> + Send>;
 /// Where the mod's own files are read from, so as to make a reader of them for each program run.
 #[derive(Clone)]
 struct OwnPlace {
-    id: String,
     archive: Option<scan::Archive>,
     /// The mod's folder, when it is not an archive and the mods folder is known.
     root: Option<std::path::PathBuf>,
 }
 
 impl OwnPlace {
-    /// The mod's own file `key`. What the player's editor saved for an archive mod stands before
-    /// the archive's file of that name; a saved file that cannot be read is an error, never the
-    /// archive's file in its place. A folder's file is measured, and refused when it is a link or
-    /// too large, before it is read. Only a file that is in neither place is "not there".
+    /// The mod's own file `key`. A folder's file is measured, and refused when it is a link or too
+    /// large, before it is read. Only a file the mod does not have is "not there".
     fn read(&self, key: &str) -> Result<Vec<u8>, OwnError> {
         if let Some(archive) = &self.archive {
-            // The store holds only what the editor saves there: any other name (a picture, a
-            // sound, a model) has no saved copy and is the archive's.
-            let saved = if store::may_hold(key) {
-                store::read(&self.id, key).map_err(OwnError::Failed)?
+            return if archive.holds(key.as_bytes()) {
+                archive.read(key.as_bytes()).map_err(OwnError::Failed)
             } else {
-                None
-            };
-            return match saved {
-                Some(saved) => Ok(saved),
-                None if archive.holds(key.as_bytes()) => {
-                    archive.read(key.as_bytes()).map_err(OwnError::Failed)
-                }
-                None => Err(OwnError::NotThere),
+                Err(OwnError::NotThere)
             };
         }
         let root = self
@@ -1259,7 +1246,6 @@ fn own_place(folder: &Folder) -> OwnPlace {
             })
     };
     OwnPlace {
-        id: folder.id.clone(),
         archive: folder.archive.clone(),
         root,
     }
@@ -2308,7 +2294,7 @@ pub fn menu_new_car_count() -> usize {
 }
 
 /// The cars the mods in force in the menus add that the A8 championship takes, as their places among
-/// all those (`menu_new_car`): the A8 ones, and those of a category of their own.
+/// all those (`menu_new_car`): the A8 ones, a category of their own being no class.
 pub fn menu_new_cars_for_a8() -> Vec<usize> {
     let guard = state();
     let Some(s) = guard.as_ref() else {
@@ -2320,10 +2306,8 @@ pub fn menu_new_cars_for_a8() -> Vec<usize> {
         .flat_map(|m| &m.new_cars)
         .enumerate()
         .filter(|(_, car)| {
-            let group = crate::game_data::cars_store::class_of(car.model).map(|c| car.group(c));
-            group.is_some_and(|group| {
-                group == Group::Class(car_class::A8) || group.category().is_some()
-            })
+            crate::game_data::cars_store::class_of(car.model)
+                .is_some_and(|class| car.group(class) == Group::Class(car_class::A8))
         })
         .map(|(place, _)| place)
         .collect()
@@ -3252,7 +3236,6 @@ pub(crate) mod tests {
             .set_len(rc2k_core::programs::limits::MAX_FILE_BYTES + 1)
             .unwrap();
         let place = OwnPlace {
-            id: "m".to_owned(),
             archive: None,
             root: Some(dir.clone()),
         };
@@ -3280,7 +3263,6 @@ pub(crate) mod tests {
         std::fs::create_dir_all(dir.join("programs/joins.toml")).unwrap();
         std::fs::write(dir.join("programs/data"), b"abc").unwrap();
         let place = OwnPlace {
-            id: "m".to_owned(),
             archive: None,
             root: Some(dir.clone()),
         };
@@ -3291,7 +3273,6 @@ pub(crate) mod tests {
             Err(OwnError::Failed(why)) if why.contains("plain")
         ));
         let unknown = OwnPlace {
-            id: "m".to_owned(),
             archive: None,
             root: None,
         };

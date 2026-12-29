@@ -175,8 +175,8 @@ fn begin<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
         )?;
         if course.rally.is_some() {
             e.run(Call::InstallField)?;
-        } else if !course.series {
-            e.run(Call::BorrowDrivers { a8 })?;
+        } else if !course.series && !a8 {
+            e.run(Call::BorrowDrivers)?;
         }
         if a8 {
             e.run(Call::ClearHudBits)?;

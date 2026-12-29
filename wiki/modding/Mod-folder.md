@@ -232,8 +232,8 @@ it is asked for; nothing is unpacked to the disk.
 
 A film in a zip is played like any other: the player reads a film whole into memory.
 
-A mod in a zip is never written to. A document the removed stage editor saved for a zipped mod is in the player's
-own store, `var/mods/<id>/documents/`, and is still read ([Editor modes](Program-editor-modes#documents-on-disk)).
+A mod in a zip is never written to. A copy of a document that the removed stage
+editor saved for a zipped mod (`var/mods/<id>/documents/`) is no longer read ([Editor modes](Program-editor-modes#documents-on-disk)).
 
 ## Sizes
 

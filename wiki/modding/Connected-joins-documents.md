@@ -17,7 +17,7 @@ reports and labels, by 100 and its place in the course (`stage 103`); a join is 
 in the course. With no document of hand work the builder lays its automatic joins.
 
 **The documents.** A document belongs to a drive and a way, not to its stages: `programs/joins/<name>.toml` in the
-mod's files; a copy under `var/mods/connected/documents/` (where the removed editor saved the document of a zipped mod) is read in its place. The name is `document` of the drive's `[course]` in the
+mod's files. The name is `document` of the drive's `[course]` in the
 rally file with `_fwd` or `_back` added; the six drives of the connected rally name `manx`, `scotland`, `wales`,
 `ireland`, `kielder` and `jimclark`, so a document saved as `wales_fwd` is still Wales forwards. A drive with no
 `document` gets a name made of its mod, rally and place (`my_tour__three_lands_fwd`). The builder reads no rally file: the game gives it the drive's document. A replay of the connected rally made before the files named the documents

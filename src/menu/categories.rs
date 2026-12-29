@@ -1,5 +1,5 @@
-//! The categories of the game's championship that runs: which groups borrowed drivers of the
-//! classes the championship does not show, and with which cars (the rules are
+//! The categories of the game's first championship while it runs: which groups borrowed drivers of
+//! the class the championship does not show, and with which cars (the rules are
 //! `rc2k_core::menu::categories`). A new championship borrows them once its drivers are shuffled
 //! (`borrow`), a loaded one takes the groups its drivers have (`resume`), and the drivers are
 //! the game's again when it is over or left (`around_championship`).
@@ -23,33 +23,21 @@ struct Borrowed {
     indices: Vec<u32>,
 }
 
-/// The groups of the championship that runs, the first `FIRST_GROUP`; none outside one.
-struct Event {
-    a8: bool,
-    groups: Vec<Borrowed>,
-}
-
-impl Event {
-    const NONE: Event = Event {
-        a8: false,
-        groups: Vec::new(),
-    };
-}
-
 thread_local! {
-    /// The menus' thread alone runs events and draws their pages.
-    static EVENT: RefCell<Event> = const { RefCell::new(Event::NONE) };
+    /// The groups of the championship that runs, the first `FIRST_GROUP`; none outside one. The
+    /// menus' thread alone runs events and draws their pages.
+    static GROUPS: RefCell<Vec<Borrowed>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The classes and groups of the event that runs, one past the last number.
 pub fn class_count() -> u32 {
-    EVENT.with_borrow(|event| FIRST_GROUP + event.groups.len() as u32)
+    GROUPS.with_borrow(|groups| FIRST_GROUP + groups.len() as u32)
 }
 
 /// The name of the class or group `class` when it is a borrowed one's of the event that runs.
 pub fn borrowed_name(class: u32) -> Option<String> {
     let place = class.checked_sub(FIRST_GROUP)? as usize;
-    EVENT.with_borrow(|event| Some(event.groups.get(place)?.group.name()?.to_owned()))
+    GROUPS.with_borrow(|groups| Some(groups.get(place)?.group.name()?.to_owned()))
 }
 
 /// The drivers of the class or group `class`; none for a number that is neither.
@@ -67,8 +55,8 @@ pub fn driver_count(class: u32) -> Option<u32> {
 pub fn class_time(class: u32, times: [u32; 4]) -> Option<u32> {
     match class.checked_sub(FIRST_GROUP) {
         None => times.get(class as usize).copied(),
-        Some(place) => EVENT.with_borrow(|event| {
-            let borrowed = event.groups.get(place as usize)?;
+        Some(place) => GROUPS.with_borrow(|groups| {
+            let borrowed = groups.get(place as usize)?;
             rules::stage_time(&borrowed.group, &borrowed.indices, times)
         }),
     }
@@ -77,10 +65,10 @@ pub fn class_time(class: u32, times: [u32; 4]) -> Option<u32> {
 /// The entries of the standings tables the players of each class or group take from: the
 /// `game`'s for the four classes, the last borrowed driver's for each group.
 pub fn player_places(game: [usize; 4]) -> Vec<usize> {
-    EVENT.with_borrow(|event| {
-        let borrowed = 0..event.groups.len();
+    GROUPS.with_borrow(|groups| {
+        let borrowed = 0..groups.len();
         game.into_iter()
-            .chain(borrowed.map(|place| rules::drivers_of(place, event.a8).end - 1))
+            .chain(borrowed.map(|place| rules::drivers_of(place).end - 1))
             .collect()
     })
 }
@@ -118,7 +106,7 @@ fn cars_of(group: &Group) -> Vec<u32> {
         .collect()
 }
 
-fn put_in_force(groups: Vec<Group>, a8: bool) -> Result<(), BadInput> {
+fn put_in_force(groups: Vec<Group>) -> Result<(), BadInput> {
     let borrowed = groups
         .into_iter()
         .map(|group| {
@@ -132,19 +120,16 @@ fn put_in_force(groups: Vec<Group>, a8: bool) -> Result<(), BadInput> {
             Ok(Borrowed { group, indices })
         })
         .collect::<Result<_, BadInput>>()?;
-    EVENT.set(Event {
-        a8,
-        groups: borrowed,
-    });
+    GROUPS.set(borrowed);
     Ok(())
 }
 
-/// A new championship's drivers are ready: each group its players need gets its own, and the
+/// A new first championship's drivers are ready: each group its players need gets its own, and the
 /// players are of their groups.
-pub(super) fn borrow(menus: &Menus, data: &GameData, a8: bool) -> Result<(), Refused> {
+pub(super) fn borrow(menus: &Menus, data: &GameData) -> Result<(), Refused> {
     let players = players(menus, data)?;
-    let groups = rules::borrowed(&players, a8);
-    put_in_force(groups.clone(), a8)?;
+    let groups = rules::borrowed(&players);
+    put_in_force(groups.clone())?;
     if groups.is_empty() {
         return Ok(());
     }
@@ -154,7 +139,7 @@ pub(super) fn borrow(menus: &Menus, data: &GameData, a8: bool) -> Result<(), Ref
     for (place, group) in groups.iter().enumerate() {
         let cars = cars_of(group);
         let mut table = data.cars.drivers.write();
-        for (k, n) in rules::drivers_of(place, a8).enumerate() {
+        for (k, n) in rules::drivers_of(place).enumerate() {
             let driver = &mut table.drivers[n];
             driver.class = FIRST_GROUP + place as u32;
             if let Some(car) = rules::dealt_car(&cars, k) {
@@ -192,9 +177,13 @@ pub(super) fn resume(menus: &Menus, data: &GameData) -> Result<Result<(), &'stat
         .iter()
         .map(|d| d.class)
         .collect();
-    let a8 = menus.play.champ_view.read().event_mode == EventMode::A8;
-    match rules::saved_groups(&players, &saved, &drivers, a8) {
-        Ok(groups) => Ok(Ok(put_in_force(groups, a8)?)),
+    let groups = if menus.play.champ_view.read().event_mode == EventMode::A8 {
+        rules::check_saved_a8(&players, &saved, &drivers).map(|()| Vec::new())
+    } else {
+        rules::saved_groups(&players, &saved, &drivers)
+    };
+    match groups {
+        Ok(groups) => Ok(Ok(put_in_force(groups)?)),
         Err(why) => Ok(Err(why.0)),
     }
 }
@@ -213,7 +202,7 @@ pub(super) fn around_championship(
         .map(|d| (d.name_entry, (d.class, d.car)))
         .collect();
     let result = championship();
-    EVENT.set(Event::NONE);
+    GROUPS.set(Vec::new());
     for driver in &mut drivers.write().drivers {
         if driver.class < FIRST_GROUP {
             continue;
@@ -300,7 +289,7 @@ mod tests {
     fn a_championship_with_the_games_cars_borrows_nothing() {
         with_players(&[AN_A7_CAR, AN_A5_CAR], |menus, data| {
             let before = (drivers(data), classes(data, 2));
-            borrow(menus, data, false).unwrap();
+            borrow(menus, data).unwrap();
             assert_eq!((drivers(data), classes(data, 2)), before);
             assert_eq!(class_count(), FIRST_GROUP);
             assert_eq!(player_places([89, 139, 169, 179]), [89, 139, 169, 179]);
@@ -316,7 +305,7 @@ mod tests {
             let before = drivers(data);
             around_championship(
                 || {
-                    borrow(menus, data, false)?;
+                    borrow(menus, data)?;
                     assert_eq!(classes(data, 4), [4, 3, 5, 4]);
                     let now = drivers(data);
                     assert_eq!(now[..3], [(4, FIRST), (4, FIRST + 1), (4, FIRST)]);
@@ -349,7 +338,7 @@ mod tests {
             let before = drivers(data);
             around_championship(
                 || {
-                    borrow(menus, data, false)?;
+                    borrow(menus, data)?;
                     assert_eq!(classes(data, 1), [4]);
                     assert_eq!(borrowed_name(4).as_deref(), Some("A8"));
                     assert_eq!(class_time(4, [10, 20, 30, 40]), Some(10));
@@ -366,30 +355,12 @@ mod tests {
     }
 
     #[test]
-    fn the_a8_championship_lends_the_other_classes_drivers() {
-        with_players(&[AN_A8_CAR, FIRST], |menus, data| {
-            around_championship(
-                || {
-                    borrow(menus, data, true)?;
-                    assert_eq!(classes(data, 2), [0, 4]);
-                    let now = drivers(data);
-                    assert!(now[..90].iter().all(|d| d.0 == 0));
-                    assert!(now[90..110].iter().all(|d| d.0 == 4));
-                    Ok(())
-                },
-                data,
-            )
-            .unwrap();
-        });
-    }
-
-    #[test]
     fn a_saved_game_goes_on_only_with_its_categories() {
         with_players(&[FIRST, AN_A5_CAR], |menus, data| {
             around_championship(
                 || {
-                    borrow(menus, data, false)?;
-                    EVENT.set(Event::NONE);
+                    borrow(menus, data)?;
+                    GROUPS.set(Vec::new());
                     assert_eq!(resume(menus, data)?, Ok(()));
                     assert_eq!(borrowed_name(4).as_deref(), Some("N2000"));
                     // The car is of the game's classes now.

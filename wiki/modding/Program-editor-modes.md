@@ -112,10 +112,9 @@ A document is a TOML file. The game reads it and never writes it.
 - The file is the document's `template` with `{target}` replaced by the target's key (1 to 48 of `a-z 0-9 _ -`):
   the document of a drive of a rally whose `[course]` names the mod's builder
   ([Rallies and cars](Mod-rallies-and-cars#course-a-course-a-program-builds)).
-- It is read from the mod (`mods/<id>/<file>`). A copy in the player's store,
-  `var/mods/<mod id>/documents/<the same file name>`, is read instead when there is one (the removed editor saved the
-  documents of a mod in an archive there); the store's copies count as the mod's files in its fingerprint (replays,
-  records, a network game), see [Mods in play](Mods-in-play).
+- It is read from the mod (`mods/<id>/<file>`, or that file of its zip), and nowhere else. The removed stage editor
+  saved the documents of a zipped mod in the player's folder, `var/mods/<mod id>/documents/`: those copies stay on the
+  disk and are no longer read. To use one, put it into the mod in its file's place.
 - A file the mod does not have is a document with no entries.
 
   folder) or deletes the store copy (for an archive), and reads the documents again.

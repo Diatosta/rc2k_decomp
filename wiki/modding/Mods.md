@@ -118,7 +118,7 @@ parts with left and right (or Enter).
   1. Choose the row. The next mod chosen with Enter is the one to remove (Escape, the row again, or the page's
      button stops it).
   2. The page asks. It names the mod and the mods that need it, which are **switched off** with it, and says
-     that the mod's settings, HUD places, saved data and stored documents go too.
+     that the mod's settings, HUD places and saved data go too.
   3. On yes the mod is switched off and its folder or archive is deleted from `mods`.
   4. The game's own folder for it (`var/mods/<id>/`, [below](#what-the-game-keeps-for-a-mod)) is deleted with
      all it holds, and the mod leaves the page (for a mod made on this machine, the game's list of those too:
@@ -157,7 +157,6 @@ var/mods/
     hud.toml          the player's choices for the mod's HUD pieces
     store.rc2m        what the mod's program keeps
     best_scores.toml  the best scores of the mod's series
-    documents/        documents the removed stage editor saved for a mod that is a zip
 ```
 
 | File | Holds | More |
@@ -168,7 +167,6 @@ var/mods/
 | `<id>/hud.toml` | A table for each HUD piece the player changed. | [Interface programs](Program-interface) |
 | `<id>/store.rc2m` | The keys and values of the mod's program. | [Interface programs](Program-interface) |
 | `<id>/best_scores.toml` | The best scores tables of the mod's series (`Series::best_scores`): ten rows a group, for each class and the overall. | [Interface programs](Program-races#series-best-scores) |
-| `<id>/documents/` | A mode's documents saved by the removed stage editor, read in place of the mod's own for a race. | [Editor modes](Program-editor-modes#documents-on-disk) |
 
 - Each file says its `format` (the records file its `version`), which is 1. A file of another format is
   not read: it is refused with its reason, and never written over unread.
@@ -178,6 +176,8 @@ var/mods/
   does taking the mod's files out of `mods` by hand, so the mod put back has its values and data again.
 - **Remove a mod** on the mods page deletes the mod's folder here whole. `records.toml` is not in it:
   records stay, and count again if the same mod, with the same behaviour files, comes back.
+- A folder `<id>/documents/` holds what the removed stage editor saved for a zipped mod. It is no longer read
+  ([Editor modes](Program-editor-modes#documents-on-disk)); removing the mod deletes it with the rest.
 - Only a mod's id names a folder (lower-case letters, digits, `_` and `-`); the game looks into no
   folder of another name.
 - "Delete all saved data" deletes `var/mods` with the rest of the player's files.

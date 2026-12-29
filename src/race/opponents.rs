@@ -148,6 +148,11 @@ fn put_in_force(race: &crate::race::owner::Race, rules: Rules, listed: Vec<u32>,
     race.shared.ghost_cars.store(ghost, Ordering::Relaxed);
 }
 
+/// Whether the race in hand is a stage of the arcade.
+fn is_arcade(race: &crate::race::owner::Race) -> bool {
+    race.shared.vars().run_kind == rc2k_core::menu::flow::RaceKind::Arcade.word()
+}
+
 /// The original game's rules, for a race nothing else sets up (the credits') and when a
 /// replay is closed.
 pub fn clear(race: &crate::race::owner::Race) {
@@ -171,12 +176,17 @@ fn listed_cars(o: Owners<'_>, list: CarList) -> Result<Vec<u32>, BadInput> {
     Ok(cars)
 }
 
-/// A race of this machine is about to be set up: the player's settings, and no ghost mode (but in a
+/// A race of this machine is about to be set up: the player's settings in the arcade and the
+/// original's in every other race, whose opponents are its event's own; and no ghost mode (but in a
 /// test that asks for it: only a network session's host sets it for players). A choice other than
 /// the original's draws from the cars the player may choose for the arcade: the game's, a cheat's
 /// car while its cheat is on, and the cars of the mods.
 pub fn begin_local_race(o: Owners<'_>) -> Result<(), Refused> {
-    let rules = chosen();
+    let rules = if is_arcade(o.race) {
+        chosen()
+    } else {
+        Rules::default()
+    };
     let listed = match rules.which {
         Which::Original => Vec::new(),
         Which::Category | Which::Pace | Which::Any => listed_cars(
@@ -215,9 +225,12 @@ pub fn begin_replay(race: &crate::race::owner::Race, rules: Option<RaceRules>) {
 /// The rules the race in hand is played by, for its replay: the opponents' settings only of an
 /// arcade race, whose set-up reads them (any other race's replay keeps its cars one by one).
 pub fn record(race: &crate::race::owner::Race) -> Option<RaceRules> {
-    let arcade = race.shared.vars().run_kind == rc2k_core::menu::flow::RaceKind::Arcade.word();
     let rules = RaceRules {
-        opponents: if arcade { in_force() } else { Rules::default() },
+        opponents: if is_arcade(race) {
+            in_force()
+        } else {
+            Rules::default()
+        },
         ghost: race.shared.ghost_cars.load(Ordering::Relaxed),
     };
     (!rules.is_original()).then_some(rules)
