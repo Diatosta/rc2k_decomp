@@ -167,47 +167,7 @@ fn check_local(
 /// Where a mod's files are.
 enum Source {
     Folder(PathBuf),
-    /// An archive, and the player's saved copies of its files (`mods::store`), which a build reads
-    /// in place of the archive's: the mod is assessed, fingerprinted, measured and sent as it is
-    /// played.
-    Archive(Archive, Saved),
-}
-
-/// The player's saved copies of an archive mod's files: each path from the mod's root with `/`
-/// and its length, sorted by path.
-struct Saved {
-    id: String,
-    files: Vec<(String, u64)>,
-}
-
-impl Saved {
-    /// None: an archive that is not in the `mods` folder (one a player picked to add).
-    fn none() -> Self {
-        Saved {
-            id: String::new(),
-            files: Vec::new(),
-        }
-    }
-
-    /// The saved copies of the mod `id`.
-    fn of(id: &str) -> Result<Self, String> {
-        Ok(Saved {
-            id: id.to_owned(),
-            files: super::store::saved_files(id)?,
-        })
-    }
-
-    fn len(&self, path: &str) -> Option<u64> {
-        self.files
-            .binary_search_by(|(p, _)| p.as_str().cmp(path))
-            .ok()
-            .map(|n| self.files[n].1)
-    }
-}
-
-/// The archive `archive` of the mod `name` of `mods`, with the player's saved copies of its files.
-fn archive_source(archive: Archive, name: &str) -> Result<Source, String> {
-    Ok(Source::Archive(archive, Saved::of(name)?))
+    Archive(Archive),
 }
 
 impl Source {
@@ -221,23 +181,11 @@ impl Source {
                 files.retain(|name| !is_notes(name));
                 Ok(files)
             }
-            Source::Archive(archive, saved) => {
-                let mut names: Vec<String> = archive
-                    .names()
-                    .into_iter()
-                    .filter(|name| !name.eq_ignore_ascii_case(MANIFEST) && !is_notes(name))
-                    .collect();
-                // A saved copy of a file the archive does not have is a file of the mod too.
-                let extra: Vec<String> = saved
-                    .files
-                    .iter()
-                    .map(|(path, _)| path)
-                    .filter(|path| !archive.holds(path.as_bytes()))
-                    .cloned()
-                    .collect();
-                names.extend(extra);
-                Ok(names)
-            }
+            Source::Archive(archive) => Ok(archive
+                .names()
+                .into_iter()
+                .filter(|name| !name.eq_ignore_ascii_case(MANIFEST) && !is_notes(name))
+                .collect()),
         }
     }
 
@@ -262,17 +210,7 @@ impl Source {
                     .map_err(|e| e.to_string())?;
                 Ok(bytes)
             }
-            Source::Archive(archive, saved) => {
-                if saved.len(path).is_none() {
-                    return archive.read_up_to(path.as_bytes(), head);
-                }
-                let bytes = super::store::read(&saved.id, path)?
-                    .ok_or_else(|| format!("the saved {path} went away while it was read"))?;
-                Ok(match head {
-                    Some(n) => bytes.into_iter().take(n).collect(),
-                    None => bytes,
-                })
-            }
+            Source::Archive(archive) => archive.read_up_to(path.as_bytes(), head),
         }
     }
 
@@ -399,7 +337,7 @@ fn open_source(root: &Path, name: &str) -> Result<Source, String> {
         return Ok(Source::Folder(dir));
     }
     let archive = root.join(format!("{name}{ARCHIVE_ENDING}"));
-    archive_source(Archive::open(&archive)?, name)
+    Ok(Source::Archive(Archive::open(&archive)?))
 }
 
 /// How many bytes the files of the mod `name` of `root` hold (its manifest too) and how many files
@@ -417,13 +355,10 @@ fn measure_source(source: &Source) -> Result<(u64, usize), String> {
             Source::Folder(dir) => std::fs::metadata(dir.join(path))
                 .map_err(|e| format!("{path}: {e}"))?
                 .len(),
-            Source::Archive(archive, saved) => match saved.len(path) {
-                Some(len) => len,
-                None => key(path.as_bytes())
-                    .and_then(|k| archive.entries.get(&k))
-                    .map(|e| e.len)
-                    .ok_or_else(|| format!("{path} is not in the archive"))?,
-            },
+            Source::Archive(archive) => key(path.as_bytes())
+                .and_then(|k| archive.entries.get(&k))
+                .map(|e| e.len)
+                .ok_or_else(|| format!("{path} is not in the archive"))?,
         };
     }
     Ok((bytes, files.len()))
@@ -465,11 +400,9 @@ fn check_size(source: &Source) -> Result<(), String> {
             Source::Folder(dir) => std::fs::metadata(dir.join(&path))
                 .map_err(|e| format!("{path}: {e}"))?
                 .len(),
-            Source::Archive(archive, saved) => saved.len(&path).unwrap_or_else(|| {
-                key(path.as_bytes())
-                    .and_then(|k| archive.entries.get(&k))
-                    .map_or(0, |e| e.len)
-            }),
+            Source::Archive(archive) => key(path.as_bytes())
+                .and_then(|k| archive.entries.get(&k))
+                .map_or(0, |e| e.len),
         };
         sized.push((path, len));
     }
@@ -489,7 +422,6 @@ pub fn assess_picked(path: &Path, folder: bool, base_len: usize) -> Result<Accep
         Source::Archive(
             Archive::open(path)
                 .map_err(|e| format!("it is not a zip file that can be read ({e})"))?,
-            Saved::none(),
         )
     };
     let kind = if folder { "folder" } else { "zip file" };
@@ -612,29 +544,27 @@ pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
                     archive: None,
                 }
             }
-            (None, Some(path)) => {
-                match Archive::open(&path).and_then(|archive| archive_source(archive, &name)) {
-                    Ok(source) => {
-                        let result = one(&source, &name, base_len);
-                        let edit_lists = edit_lists(&source, &result);
-                        let Source::Archive(archive, _) = source else {
-                            unreachable!("made an archive above")
-                        };
-                        Folder {
-                            archive: result.is_ok().then_some(archive),
-                            result,
-                            name,
-                            edit_lists,
-                        }
-                    }
-                    Err(why) => Folder {
-                        result: Err(why),
+            (None, Some(path)) => match Archive::open(&path).map(Source::Archive) {
+                Ok(source) => {
+                    let result = one(&source, &name, base_len);
+                    let edit_lists = edit_lists(&source, &result);
+                    let Source::Archive(archive) = source else {
+                        unreachable!("made an archive above")
+                    };
+                    Folder {
+                        archive: result.is_ok().then_some(archive),
+                        result,
                         name,
-                        archive: None,
-                        edit_lists: Vec::new(),
-                    },
+                        edit_lists,
+                    }
                 }
-            }
+                Err(why) => Folder {
+                    result: Err(why),
+                    name,
+                    archive: None,
+                    edit_lists: Vec::new(),
+                },
+            },
             (None, None) => unreachable!("every name has a folder or an archive"),
         })
         .collect())
@@ -818,7 +748,7 @@ mod tests {
     }
 
     /// A mod in an archive gives a program its pictures, sounds and models as a mod in a folder
-    /// does: only the names the editor's store can hold are looked for there first.
+    /// does.
     #[test]
     fn an_archive_mod_reads_its_own_files_of_any_kind() {
         let root = scratch("own_archive");
@@ -831,7 +761,6 @@ mod tests {
             ]),
         );
         let place = super::super::OwnPlace {
-            id: "m".to_owned(),
             archive: Some(Archive::open(&root.join("m.zip")).unwrap()),
             root: None,
         };

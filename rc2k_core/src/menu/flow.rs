@@ -126,10 +126,8 @@ pub enum Call {
     ClearResultSlots,
     ResetDrivers,
     ResetDriverCondition,
-    /// One of the game's championships: the players' categories get drivers (`menu::categories`).
-    BorrowDrivers {
-        a8: bool,
-    },
+    /// The game's first championship: the players' categories get drivers (`menu::categories`).
+    BorrowDrivers,
     /// A program's rally: the drivers are the program's field (`programs::race_setup`).
     InstallField,
     /// A program's rally is over: the programs are told, the drivers are the game's again.

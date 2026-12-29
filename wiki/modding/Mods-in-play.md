@@ -378,10 +378,7 @@ At the join, host and client compare:
   otherwise, everyone back in the lobby with the reason ([Network play](Network-play#a-course-a-mods-program-builds)).
 - The files a builder reads of its mod (its `programs/` files, such as a road builder's join corrections) are files
   that change play: they are in the mod's fingerprint and are sent with it, so a player whose copy differs takes the
-  host's for the session and keeps their own. A document kept in the player's store for a mod that is an archive
-  (`var/mods/<id>/documents/`) counts as that mod's file in its place, as the game reads it: it is in the mod's
-  fingerprint and sent with it. So the host races what it sees offline, and a joiner whose saved copy (or none)
-  differs takes the host's mod for the session; the joiner's own saved files are left as they are.
+  host's for the session and keeps their own.
 - A machine with an older game is refused at the join, with the reason.
 
 Limits, which hold whatever a host says:

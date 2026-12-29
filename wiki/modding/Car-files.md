@@ -286,10 +286,11 @@ What a category of its own does:
 | Where | What happens |
 | --- | --- |
 | the car's name in the menus | the category stands after it, in brackets |
-| the game's two championships | the car can enter both. Its driver has 20 places of their own (the players in the category and rivals), with the category's name on the class pages, its own points table, and a place in the overall tables. The rivals drive the category's cars, dealt in turn |
+| the game's first championship | the car can enter it. Its driver has 20 places of their own (the players in the category and rivals), with the category's name on the class pages, its own points table, and a place in the overall tables. The rivals drive the category's cars, dealt in turn |
 | the rivals' times | they follow from how fast the category's cars are, compared with the game's four classes |
 | the opponents row "same category" | the cars of the category come first ([The opponents' cars](Running-and-options#the-opponents-cars)) |
-| best scores of the championships | the overall list only: the class lists are the game's four classes' |
+| the A8 championship | closed to it, whatever its `model` car is: only cars of the class `A8` enter |
+| best scores of the championship | the overall list only: the class lists are the game's four classes' |
 | a program's races and series | the car counts as one of its `model` car's class |
 
 - **A category with one car installed has every rival in that car.** Give a category two or three cars, or use a name

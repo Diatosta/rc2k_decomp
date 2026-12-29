@@ -33,12 +33,6 @@ pub fn file_of(id: &str, file: ModFile) -> Result<PathBuf, String> {
     Ok(folder_of(id)?.join(file.name()))
 }
 
-/// The folder of the documents the editor saved for the mod `id`; refused when `id` is not a
-/// mod's id.
-pub fn documents_of(id: &str) -> Result<PathBuf, String> {
-    Ok(folder_of(id)?.join(layout::DOCUMENTS))
-}
-
 /// `bytes` written as `path`, whole or not at all; the folders it is in are made when they are
 /// missing.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -290,7 +284,6 @@ mod tests {
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
         assert!(folder_of("../x").is_err());
         assert!(file_of("a/b", ModFile::Store).is_err());
-        assert!(documents_of("").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -301,6 +294,7 @@ mod tests {
         for file in ModFile::ALL {
             keep_in(&root, "night", file, Some("x")).unwrap();
         }
+        // A folder an earlier version of the game kept there goes with it.
         let document = root.join("night").join("documents").join("stages");
         std::fs::create_dir_all(&document).unwrap();
         std::fs::write(document.join("edits.toml"), "x").unwrap();

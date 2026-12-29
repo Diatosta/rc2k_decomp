@@ -65,7 +65,7 @@ rc2k --stage 4-5 --stage-set arcade --then quit
 rc2k --launch my_race.txt
 rc2k --mode time-trial --stage langton --car felicia --then quit
 rc2k --mode arcade --level 3 --car puma
-rc2k --mode a8 --players 2 --car octavia --car2 puma
+rc2k --mode a8 --players 2 --car impreza --car2 cordoba
 ```
 
 | Switch | What it takes |
@@ -111,7 +111,7 @@ game itself runs in. Names are compared without regard to capitals, spaces or pu
   because a car's place in the list changes with what is unlocked.
 - A mod's car goes by its name with or without its class or category: `"Box Racer"` or `"Box Racer (BR7)"`.
 - A car that is not unlocked yet can still be named: it is taken from the list of every car,
-  as the game's "Unlock Cars" cheat shows it.
+  as the game's "Unlock Cars" cheat shows it. The A8 championship takes only the A8 cars of its own list.
 
 **Events.** Each event runs the menus' own flow for it, with the launch's answers to the car and
 stage choices; the rest is the player's, as in the menus.

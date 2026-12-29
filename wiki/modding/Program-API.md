@@ -88,7 +88,7 @@ A few enums are complete (`HAnchor`, `VAnchor`, `TextAlign`, `Races` among them)
 written whole (`Point`, `RectF`, `Anchor`, `Circle`, `Key` among them): the crate's documentation says which.
 
 `NotFound` is only for a path no file answers to. A file that is there and cannot be read (a link or
-an oversized file in the mod's `programs/` folder, the player's saved copy that fails to read, a
+an oversized file in the mod's `programs/` folder, a
 damaged zip entry or packed file) gives no code: `read` and `size` do not return, the call ends, and
 the game refuses it with `was stopped: <path> could not be read: <reason>`
 ([Mod refusals](Mod-refusals)). A program may therefore take `NotFound` to mean "there is none".
@@ -102,7 +102,7 @@ looks up a file: a mod's file first, then the game's own.
 
 | Kind | May read |
 | --- | --- |
-| Every program | its own mod's `programs/` folder: `programs/data.bin`. Never another mod's. For a mod with a document in the player's store, the store's copy is what it reads ([Editor modes](Program-editor-modes#documents-on-disk)). |
+| Every program | its own mod's `programs/` folder: `programs/data.bin`. Never another mod's. |
 | Course builder | `srclvls/levelNN/cdat00c` and `localdat` (the game's packed course is unpacked for it when no raw one is there); `files/levels/levelNN/localdat`; `files/maps/mapNN.sq`; the texture info files `files/a/textinfo`, `files/b/textinfo`, `files/m/markinfo`; the models `objNNNN.ro3` in `files/a`, `files/b`, `files/g/frnt`, `files/s/extr`; the stages of mods, `stages/<name>/cdat00c`, `localdat`, `map.sq` and `pacenotes.toml`. |
 | Interface program | nothing else. |
 

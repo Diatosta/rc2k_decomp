@@ -784,8 +784,8 @@ impl MenuLists {
         }
     }
 
-    /// The cars the mods in the menus add to `list`, as places among them: the A8 ones and those of
-    /// a category of their own to the A8 championship's, none to the lists that are not a choice of
+    /// The cars the mods in the menus add to `list`, as places among them: the A8 ones to
+    /// the A8 championship's, none to the lists that are not a choice of
     /// the player's car (the cars shown, the cars won), all to the others.
     fn added_cars(list: CarList) -> Vec<usize> {
         match list {

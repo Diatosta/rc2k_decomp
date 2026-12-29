@@ -365,8 +365,8 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   every class, each at its own class's pace and in a car of that class. A replay made before plays its splits as its
   race did.
 - The **A8 championship takes every A8 car**: those the mods add, and the A8 cars the cheats give once their cheat is
-  typed. In the original only the Max Power Car joined its six cars.
-- A **mod's car shows its class after its name**, as the game's cars do: "Sunrise (A7)". A mod may give its car a category of its own, as the sample "Box Racer (BR7)": in the game's championships its driver then has 20 places, class pages and a points table of that category, beside the overall ones ([Car files](Car-files#its-category)).
+  typed, and no car of another class or category. In the original only the Max Power Car joined its six cars.
+- A **mod's car shows its class after its name**, as the game's cars do: "Sunrise (A7)". A mod may give its car a category of its own, as the sample "Box Racer (BR7)": in the game's first championship its driver then has 20 places, class pages and a points table of that category, beside the overall ones ([Car files](Car-files#its-category)).
 - The **windscreen Pong** can be played: the bat follows player 1's steering.
 - The **computer drivers are shuffled** at a championship's start as the game meant, and a
   race's other **hidden slips** were put right ([Fixed bugs](Fixed-bugs)).
