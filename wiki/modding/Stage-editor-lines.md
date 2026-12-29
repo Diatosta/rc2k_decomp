@@ -2,12 +2,12 @@
 
 *Category: [Modding](Modding)*
 
-The Lines tool, and what it builds along a line of points: walls, fences, rows of poles and streams. Roads are on [Roads](Stage-editor-roads), junctions on [Junctions](Stage-editor-junctions). Part of the manual of the [stage editor](Stage-editor).
+The Lines tool, and what it builds along a line of points. Roads are on [Roads](Stage-editor-roads), junctions on [Junctions](Stage-editor-junctions). Part of the manual of the [stage editor](Stage-editor).
 
 ## Lines
 
 The keys a line is saved with (each with its range and default) are on [Line files](Line-files).
-The **Lines** tool (key 4, in the Tools window) lays a line of points on the ground and builds along it: a wall (a fence, a wall, stands or a tree wall), a row of objects (poles) or a **stream** (see [The stream line](#the-stream-line)). Roads are lines too: see [Roads](Stage-editor-roads).
+The **Lines** tool (key 4, on the tool shelf) lays a line of points on the ground and builds along it: a wall (a fence, a wall, stands or a tree wall), a row of objects (poles) or a **stream** (see [The stream line](#the-stream-line)). Roads are lines too: see [Roads](Stage-editor-roads).
 
 The tool works in any stage. While a mod's mode is open (a course a mod's program builds), it works the same, with these differences:
 
@@ -19,14 +19,26 @@ The tool works in any stage. While a mod's mode is open (a course a mod's progra
 
 | To | Do this |
 | --- | --- |
-| Start a line | Press a button of the Item panel's **New line** row (Road, Wall, Poles, Stream) and click the ground: the line starts there, on another line's curve too. The button stays pressed until that click (the status line says so; Escape lets go of it). It lets go of the line that was chosen, so a click beside a road starts a new road and does not choose or lengthen that one. With no line chosen and no button pressed, a click starts a wall (the road, on a new stage that has none). |
+| Start a line | Press a button of the Item panel's **New line** row (Road, Wall, Poles, Stream) and click the ground: the line starts there, on another line's curve too (more below). |
 | Add a point at the end | Click the ground again. |
 | Put a point into the line | Click the line's curve. |
 | Move a point | Drag it; the other chosen points move with it. |
 | Choose several points | Shift+click, or drag a box over empty ground. |
 | Grab the chosen points | **G** (below). |
 | Delete the chosen points | **Delete**. |
-| Let go | **Escape**: a drag first, then the points, the line, the tool. |
+| Let go | **Escape**, one thing at a time: a grab, a drag, a pressed New line button, the chosen points, the line, the tool. |
+
+Starting a line:
+
+- The New line button stays pressed until the click (the status line says so). Escape, or the button again, lets go of
+  it.
+- It lets go of the line that was chosen, so a click beside a road starts a new road and does not choose or lengthen
+  that one.
+- With no line chosen and no button pressed, a click starts a line of the kind started last: a wall at first (the
+  road, on a new stage that has none).
+
+The tool's panel has a button "N lines in the outliner (F4)" that opens the [outliner](Stage-editor-windows#the-outliner)
+on the lines ("No lines yet." while there is none).
 
 A point is a **corner** or a **curve**. The line curves through a curve point (a centripetal Catmull-Rom curve, worked out the same on every machine). A point's height follows the ground unless a **fixed height** is typed for it; between two fixed heights the line slopes.
 
@@ -61,7 +73,9 @@ A right click that does not move the mouse opens the tool's own menu. Its first 
 | Clicked on | Commands |
 | --- | --- |
 | A point (it is chosen as a click chooses it; the chosen points stay when it is among them) | **Split here**, **Start line here**, **Finish line here** (the main road; on a point that has one, they take it off). **T junction**, **Fork** and **Square corner**, each **left** or **right**, and **Crossroads**. **Start a side road here**. **Start a section here**. **Bend radius of the point** (opens the point's box with the cursor in its bend radius). **Delete the point**. The point's box (F2). |
-| A line's curve (that line is chosen) | **Join these lines**, **Reverse the race direction**, **Apply the line**, **Delete the line**, **Select the whole line**. On a road line also **Wall along this road**: a new wall line tied along the whole road on the side you clicked, 4 m from its edge, with the look the next wall would have (see [Along the road](#along-the-road)). On a tied line, or on its road while the tied line is the one being edited, **Start the line here** and **End the line here** move its start or end to the place clicked. |
+| A line's curve (that line is chosen) | **Join these lines**, **Reverse the race direction**, **Apply the line**, **Delete the line**, **Select the whole line**. |
+| A road line's curve | Also **Wall along this road**: a new wall line tied along the whole road on the side you clicked, 4 m from its edge, with the look the next wall would have (see [Along the road](#along-the-road)). |
+| A tied line, or its road while the tied line is the one being edited | Also **Start the line here** and **End the line here**: they move its start or end to the place clicked. |
 | The ground | **Start a road line here**, **Start a wall line here**, **Start a pole line here**, **Start a stream line here**. The new line's first point is where you clicked. |
 
 A command that cannot be done is greyed, with the reason in its hover: a split on a secondary road, a start line on a road whose ends are not at its points, a junction the palette refuses there, a bend radius on a line's end.
@@ -74,9 +88,12 @@ Nothing is built while a line is edited. **Apply** (the button, or Enter) builds
 
 ![A stone wall on one side of a road and a wooden fence on the other, each made by a wall line](images/walls.png)
 
-The four buttons at the top of a wall's panel choose what the wall is. Each sets the height, the thickness, where the block stands and the layers; the picture, "Solid" and the snapping stay. Every setting can be changed after.
+A wall line's panel has four tabs: **Point** (when points are chosen), **Look** (the one it opens on: the
+[wall looks](#wall-looks)), **Wall** (the settings by hand) and **Along the road**.
 
-| Button | What it makes |
+On the **Wall** tab, **Kind:** chooses what the wall is. Each kind sets the height, the thickness, where the block stands and the layers; the picture, "Solid" and the snapping stay. Every setting can be changed after.
+
+| Kind | What it makes |
 | --- | --- |
 | **Fence** | A thin wall: one face seen from both sides, 1.5 m high. |
 | **Wall** | A block 2 m high and 0.4 m thick, centred on the line. |
@@ -95,12 +112,14 @@ The settings of a wall:
 | Stands | Where a block is beside the line as it was clicked, first to last: centred on it, to its left or to its right. A small picture shows it (the arrow is the line walked, the grey block beside it). To one side, the block's inner face is on the line. |
 | Sides and Top | A block's two pictures, each with a thumbnail, a "Pick..." button and a number field. The top is "like the sides" until one is chosen; **Top like the sides** deletes the top's own picture again. A texture clicked in the list does not change a block: use the "Pick..." buttons. |
 | Layers | "Add above..." puts a layer with its own height and picture over the chosen one (four layers at most). See [Columns](#columns-pictures-that-change-along-the-wall). |
+| One side only, Face the other way | A thin wall seen from one side: see [One side only](#one-side-only). A block with a board (the look Road closed) has a **Face the other way** for the board. |
+| Snap to the ground's corners, Reach (m) | See [Solid walls and the ground under them](#solid-walls-and-the-ground-under-them). |
 
 **Take the look of the picked faces** copies a wall of the stage: select one of its faces with the Move tool first, or up to four stacks side by side for a pattern. The line takes the heights, pictures and flags of the layers standing on each other there, and its Thickness goes to 0 (a wall of the game is thin). A canopy that leans over is not copied.
 
 **How a car meets a wall.** A thin wall is met at its line (see [Solid walls](#solid-walls-and-the-ground-under-them)). A block is met at its own faces: the ground under its foot is cut along the foot's outline, both sides and both ends, so a car driving into it from any side stops at the face it sees, never half inside the block.
 
-**Limits of the numbers.** What is typed in a line's panel is held to the limits below, which are the ones the reader of `lines.toml` holds, so the editor never saves a value it would refuse. A file with a number past them is refused when read, with the number and its limit.
+**Limits of the numbers.** What is typed in a line's panel is held to the limits below, so the editor never saves a value a line refuses. They are the limits of a line's file ([Line files](Line-files) has them in millimetres): a file with a number past them is refused when read, with the number and its limit; a tie's two limits refuse Apply.
 
 | Number | Limits |
 | --- | --- |
@@ -111,9 +130,12 @@ The settings of a wall:
 | The snap's reach | 0.1 m to 20 m |
 | A tie's "From" and "To" along the road | at least 1 m apart, at most 100 km |
 | A tie's "From the road's edge" | 0 to 100 m |
+
+A look may be up to 50 m thick ([The file of your looks](#the-file-of-your-looks)), a wall line 20 m.
+
 ### Wall looks
 
-The **Wall looks** section at the top of a wall's panel (open at first) lays a whole look on the wall line in one click. The settings by hand (the four buttons, pictures, height, columns, thickness, snap) are under **Customise the wall**, closed at first.
+The **Wall looks** header of the **Look** tab (the tab a wall line opens on) lays a whole look on the wall line in one click. The settings by hand (the kind, pictures, height, columns, thickness, snap) are on the **Wall** tab.
 
 - Each look is a row: a picture of the wall as it repeats, every column and layer in its own proportion, with its name. Hover for its layers, columns and post spacing; click to lay it.
 - The look chosen last has a yellow rim and **starts the next wall line**, for as long as the program runs. With none chosen yet, the next wall takes the first ready-made look whose pictures the stage has, so a wall is never without a picture.
@@ -127,8 +149,8 @@ There are three lists.
 | --- | --- |
 | Fences | Wooden fence, Wire fence |
 | Stone walls | Stone wall, Stone wall block |
-| Hedges | Hedge, Low hedge, Mixed hedge, Hedge block |
-| Tree walls | Pine wall, Dense pine wall, Spruce wall, Low spruce wall, Spruce wall with a white foot, Tall spruce wall |
+| Hedges | Hedge, Hedge low, Hedge mixed, Hedge block |
+| Tree walls | Pine wall, Pine wall dense, Spruce wall, Spruce wall low, Spruce wall white foot, Tall spruce wall |
 | Barriers | Road closed (the game's concrete bar with one Road Closed board on top, one straight block from the line's first point to its last; see [A road closed to cars](Stage-editor-junctions#a-road-closed-to-cars)) |
 
 The blocks (the two of the stone wall and the hedge, and Road closed) are laid as blocks, the others as thin walls with their layers piled up. A look whose pictures the stage lacks is added only by a click on it.
@@ -155,19 +177,21 @@ A mod may ship looks too: see [Presets a mod ships](#presets-a-mod-ships).
 
 #### How the game's walls are found
 
+Of use to see why a look is listed as it is; not needed to lay a wall.
+
 A piece of wall is a stack of upright faces (four corners each, 0.5 m high or more, stacked by the edges they share) whose foot stands within 150 m of the road. Two faces back to back are one piece seen from both sides. Pieces whose feet end at one place are strung into rows; where more than two meet, each goes on in the one that carries on in about the same line, is drawn from the same sides and is about as high (within 35%), so that a hedge, the tree wall behind it and the single trees before it stay apart. Each row is cut into stretches whose pictures go round in a pattern of 1 to 8 columns, at least twice and over 3 pieces or more. Where only the lowest layer goes round and the layers above come and go (crowns on some pieces), the stretch is taken whole, each layer with the picture most of its pieces have.
 
 Stretches of one pattern and about one height (each layer within 15%) are one kind. Its layers' heights and its post spacing are the means of its pieces, rounded to 1/16 m. It is "Solid" when most of its pieces stand on ground the car meets as a wall, and laid from one side only when most of its pieces are drawn so. A kind of fewer than 12 pieces in the stage is left out, and one of fewer than 24 that stands only in rows shorter than 6 pieces.
 
 ### One side only
 
-A thin wall can be **One side only** (a check box in the wall's settings): one face seen from one side, as the game's own walls are, with nothing behind it. It is off for the ready-made looks, and on for a look read from the game's stages when most of that kind of wall is so. The face is seen from the right-hand side of the way the line runs; **Face the other way** turns it to the left-hand side. A block is always seen from both sides.
+A thin wall can be **One side only** (a check box of the Wall tab): one face seen from one side, as the game's own walls are, with nothing behind it. It is off for the ready-made looks, and on for a look read from the game's stages when most of that kind of wall is so. The face is seen from the right-hand side of the way the line runs; **Face the other way** turns it to the left-hand side. A block is always seen from both sides.
 
 ### Columns: pictures that change along the wall
 
 A wall's pictures can go round in a pattern of 1 to 4 **columns**. The first piece between posts takes the first column's pictures, the next the second's, and so on round again, in every layer. A block's sides and end caps take their piece's column too.
 
-The **Wall** tab (in **Customise the wall**) shows the whole wall as one picture, every column side by side and every layer on top of each other, as wide and as high as they are laid; the pattern's repeats after it are dimmed. Hover a picture for its column, layer and texture. A click chooses it (a yellow rim), and what is under the picture is about the one chosen:
+The **Wall** tab shows the whole wall as one picture, every column side by side and every layer on top of each other, as wide and as high as they are laid; the pattern's repeats after it are dimmed. Hover a picture for its column, layer and texture. A click chooses it (a yellow rim), and what is under the picture is about the one chosen:
 
 - **Pick...** or the texture number changes the picture. A click in the Textures window does the same.
 - **Turn** turns it a quarter to the right, **Mirror** mirrors it left to right. How it lies is said beside them.
@@ -212,7 +236,7 @@ one_sided = true            # a thin wall drawn from one side only, as the game'
 # top = { texture = "game:2948" }   # a block's top (only with a thickness)
 
 [[preset.layer]]            # from the ground up, 1 to 4 layers
-height = 10000              # millimetres, 1 to 20000
+height = 10000              # millimetres, 1 to 60000
 columns = [{ texture = "game:2021", order = 1 }, { texture = "game:2020", order = 1 }]
 
 [[preset.layer]]
@@ -242,7 +266,7 @@ Each may have an `order` (0 to 7; 0 when left out).
 
 The file holds at most 256 looks and 1 MB. A file that cannot be read (an unknown key, a name twice, a number out of range, a texture that is no texture) is left as it is and named in the panel with the reason; nothing is written over it.
 
-The wall line's own settings in `lines.toml` hold the stage's texture numbers, and a `pattern` table when the wall has columns (see [Line files](Line-files#wall-kind--wall)).
+The wall line's own settings in its `[[line]]` hold the stage's texture numbers, and a `pattern` table when the wall has columns (see [Line files](Line-files#wall-kind--wall)).
 
 ### A wall line from faces
 
@@ -256,17 +280,18 @@ The new line takes the picked wall's look at once (height, picture, layers, as a
 The line's points are corners, so it runs straight between them, and **Snap to the ground's corners** is off, so it keeps to the picked corners. Switch Snap on to have it follow the ground's edges.
 
 A wall line with no picture says in its panel which buttons give it one.
+
 ### Along the road
 
 In a stage made with New stage, a wall or a row of poles can be **tied** to a road line. A tied line's points are worked out from the road, one every 3 m, and are not yours.
 
 Three ways to tie a line:
 
-1. Press **Tie along the road** at the top of the line's panel (one button for each road line). The line is tied along that road from where it is.
+1. Press **Tie along the road (Road line N)** at the top of the line's **Along the road** tab (one button for each road line). The line is tied along that road from where it is.
 2. Lay the first two points of a new wall or pole line beside a road (both within 12 m of its edge, on one side, running the road's way). The editor asks **Along Road line 1? Yes / No**.
 3. Right-click the road line and choose **Wall along this road**: the quickest way to a wall along a whole road.
 
-The tie's settings are under **Along the road** in the panel:
+The tie's settings are on the **Along the road** tab:
 
 | Setting | What it is |
 | --- | --- |
@@ -286,8 +311,28 @@ Three green circles on the road in the view drag the start, the end and the dist
 - **An end put in an opening** (a junction's mouth on its side, or a ford) by a drag, the menu or a typed number goes to the nearer edge of the opening, where the line may stand. The other end stays where it is.
 
 - **When the road is applied again**, the tied line is laid along the new road in the same step and built again with the other lines. If the road moved sideways or up, the wall goes with it and stands on the new ground. A line tied to a road never applied follows the road line as it is.
-- **Cuts.** The line is cut only on a side that is open: where another road leaves its road on that side (a crossroads opens both sides), where its road ends at another road, and where the road has a ford (its ramps and bottom, both sides), so no wall stands across a road or in the water. On the side no road leaves (the other side of a T, a fork or a Y) it goes on along the road's edge as if there were no junction; where its road turns at the junction, on the inside of the turn it goes round the corner between the road's two arms, gone round or not. A square corner of the road's own is no opening: on either side the line goes round it in one run. At an open side it stops where the corner begins to turn at the line's own distance, so the gap is only the opening and its corners; with **Go round the corners** it follows each corner round instead (an arc about the corner's middle, as the bands beside the road go round it, or one sharp turn where the corner is too tight for an arc at that distance). Where a line of the same kind (a wall with a wall, poles with poles) tied to the other road also goes round that corner, the two end in the corner's middle at one point; else the line goes round the whole corner and ends where the other road's straight edge begins. So walls tied to every road of a junction, on both sides, enclose it with only the roads' openings left. Which lines meet is judged from their ties, so the order they are applied in does not matter; changing a tie or taking a line away lays its mates again (Apply builds them). The panel and the status line say how many places the line was cut at on its side(s). A piece between two cuts shorter than a metre is left out.
-- **Lines laid before.** A tied line already built stays as it is until its road or the line is applied again; then it is cut only on the open side and goes round the corners if its tie says so (a line tied before this setting existed does not go round them: tick it to).
+- **Cuts.** The line is cut only on a side that is open, so no wall stands across a road or in the water:
+
+  | At | The tied line |
+  | --- | --- |
+  | a road leaving its road on its side (a crossroads opens both sides) | is cut: it stops where the corner begins to turn at the line's own distance, so the gap is only the opening and its corners |
+  | the end of its road at another road | is cut the same way |
+  | a ford (its ramps and bottom, both sides) | is cut |
+  | the side no road leaves (the other side of a T, a fork or a Y) | goes on along the road's edge as if there were no junction |
+  | a junction where its road turns, on the inside of the turn | goes round the corner between the road's two arms, gone round or not |
+  | a square corner of the road's own | is not cut: on either side it goes round the corner in one run |
+  | an open side, with **Go round the corners** | follows each corner round: an arc about the corner's middle, as the bands beside the road go round it, or one sharp turn where the corner is too tight for an arc at that distance |
+
+  - **Mates.** Where a line of the same kind (a wall with a wall, poles with poles) tied to the other road also goes
+    round that corner, the two end in the corner's middle at one point. Else the line goes round the whole corner and
+    ends where the other road's straight edge begins. So walls tied to every road of a junction, on both sides, enclose
+    it with only the roads' openings left.
+  - Which lines meet is judged from their ties, so the order they are applied in does not matter. Changing a tie or
+    deleting a line lays its mates again (Apply builds them).
+  - The panel and the status line say how many places the line was cut at on its side(s). A piece between two cuts
+    shorter than a metre is left out.
+- **Lines already built.** A tied line already built stays as it is until its road or the line is applied again. A tie
+  without Go round the corners stops at each corner: tick it to go round.
 - **Editing.** A tied line is not edited point by point: clicks and Delete are refused with the reason. **Untie** lets it go; its points stay where they are as a line of its own, and a cut stays a cut.
 - **Deleting the road** leaves the tied line with a message to untie it.
 
@@ -307,7 +352,7 @@ Choose the line's first or last point. At the foot of the Item panel:
 - **Only the end is placed.** The attached point does not snap; the stretch to it runs straight, as to a point with *Snap this point* off. The other points of the line snap as before.
 - **Heights.** The foot of the last post is at the height of the other line's foot. Each line keeps its own height, so the tops may differ. Thick walls share the place of their lines (see *Stands* above): at an angle their ends overlap a little on the inside of the turn.
 - **Junctions that come and go.** When the other line gets another number of cuts, the end stays on the cut it was at. If that cut is gone, the end is let go where it is, and the Messages window (or what Apply says) tells you.
-- Two walls may close a loop, each with one end on the other.
+- Two walls may close a loop: A's end on B's start and B's end on A's start.
 - A line that is tied to a road cannot be attached by its own ends: the tie places them. Attach the other line to it instead. Two tied lines meet at a corner with **Go round the corners**.
 - Poles are not attached: two of them would stand at one place.
 
@@ -316,19 +361,22 @@ Refused:
 - moving, lifting or deleting an attached end on its own (Detach first), and tying its line to a road;
 - deleting a line that has another attached to it;
 - joining attached lines (detach first);
-- ends attached to each other in a ring.
+- ends attached to each other in a ring (A's end on B's end while B's end is on A's end).
 
 The attachment is kept in the lines file (`attach_end` on the end point, see [Line files](Line-files)).
 
 ### Solid walls and the ground under them
 
-The game finds a wall where the car passes between two ground faces that carry the two "wall bits". So a solid fence is made of the ground's faces, not of the fence's own: the face on the line's left gets one bit, the face on its right the other. A fence that is not solid is only drawn.
+A solid wall is made of the ground under it, and how depends on **Snap to the ground's corners**, a tick of the Wall tab (on for a new fence; a wall tied to a road does not snap, it follows the road's own edge):
 
-How the ground gets its bits depends on **Snap to the ground's corners**, a toggle of the fence (on for a new fence; a wall tied to a road does not snap, it follows the road's own edge).
+- **Snap on**: the wall runs along the ground's edges and cuts nothing.
+- **Snap off**: the line cuts the ground faces it crosses.
+
+Why: the game finds a wall where the car passes between two ground faces that carry the two "wall bits" (two of a face's switches). So a solid fence is made of the ground's faces, not of the fence's own: the face on the line's left gets one bit, the face on its right the other. A fence that is not solid is only drawn.
 
 **With Snap on, the wall runs along the ground's edges and cuts nothing.**
 
-- Each point you click or drag goes to the nearest corner of a ground face within the **reach**. A new wall's reach is 16 m on a stage made with New stage (the size of its land's largest faces, so a point laid anywhere finds a corner) and 5 m on a game's stage; a wall already made keeps its own. A corner on the ground's boundary counts, such as the foot of an existing wall, so the new wall meets it exactly.
+- Each point you click or drag goes to the nearest corner of a ground face within the **reach** (the Wall tab's **Reach (m)**). A new wall's reach is 16 m on a stage made with New stage (the size of its land's largest faces, so a point laid anywhere finds a corner) and 5 m on a game's stage; a wall already made keeps its own. A corner on the ground's boundary counts, such as the foot of an existing wall, so the new wall meets it exactly.
 - Between two points the fence follows the ground's edges from corner to corner, keeping as near as it can to the line you drew. The preview shows the way before you Apply, in blue.
 - The two faces beside each edge are made again just as they were, with the wall bits, so the road and the verge show exactly their pictures. A stretch over the ground's boundary has one face beside it and is not solid.
 - The wall's posts are the ground's corners it runs over, not a post every spacing.
@@ -368,7 +416,7 @@ Poles are objects standing on the ground along the line.
 
 | Setting | What it does |
 | --- | --- |
-| Object | Chosen from the same grid as the New object tool's; it takes a slot of the stage's table as that tool does. |
+| Object | Chosen from the same grid as the New object tool's ("Use object N (chosen in the Objects window)"); it takes a slot of the stage's table as that tool does. A line with no object refuses Apply: "choose the object first". |
 | Spacing | The metres between two poles along the line. |
 | Offset | How far to the left of the way the line goes (negative: to the right). |
 | Turn (degrees) | -180 to 180, added to the line's direction. |
@@ -447,7 +495,7 @@ banks = [{ texture = "game:5824" }, { texture = "added:sample_mod/turf" }]   # a
 #### How a stream lies
 
 - The channel is laid in cross-sections two metres apart along the line. The line's points are corners or curves as for a wall, and a bend radius works too.
-- The water lies *Water below the ground* under the lowest ground of its stretch, smoothed along the line so that it rises and falls gently with the land, and flat across. A stream's points have no height of their own, and the height controls say so.
+- The water lies *Water below the ground* under the lowest ground of its stretch, smoothed along the line so that it rises and falls gently with the land, and flat across. A stream's points have no height of their own, and the height controls say so; a point with a fixed height or a gap refuses Apply.
 - An end of the stream that is the line's own end closes to the ground's height over 8 m, so nothing is left open there.
 - A bend too sharp for the width (a corner of more than 120 degrees, or banks that would fold over each other) is refused, naming the place.
 
@@ -492,8 +540,8 @@ A bridge is **refused**, with how far off it is and the place marked in the view
 | The road's built width at the crossing | under 3 m or over 24 m |
 | The stream's angle to the road | more than 25 degrees off square |
 | The road's turn within the channel's reach of the crossing | more than 10 degrees |
-| The stream either side of the road | less than 10 m, counted from the road's built edge (the outer edge of its verge and sidewalk). The refusal says how many metres to move the stream's first or last point. |
-| Two bridges | under 12 m apart |
+| The stream either side of the road | less than 10 m (the 8 m over which an end closes, and 2 m), counted from the road's built edge (the outer edge of its verge and sidewalk). The refusal says how many metres to move the stream's first or last point. |
+| Two bridges | under 12 m apart (twice the 6 m over which the water dips) |
 
 Other cases:
 

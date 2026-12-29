@@ -8,7 +8,7 @@ Side roads, and the places where the road lines of a stage meet: T junctions, fo
 
 A point of a road line may be a **Square junction corner** in place of a bend: a checkbox in the Item panel beside the bend radius (ticking it clears the bend radius, and the other way round).
 
-The road runs **straight** to the point and turns there at a **square corner**: the outer edge of the road, its verge and its ground turn at a sharp mitre. A side road that starts at the point makes a literal **T**, with the crossing road straight across.
+The road runs **straight** to the point and turns there at a **square corner**: the outer edge of the road, its verge and its ground turn at a sharp mitre. A side road that starts at the point makes a **T**, with the crossing road straight across.
 
 ![A road that turns at a square junction corner, seen from above: its outer edge turns sharply and a side road goes straight on from the corner](images/junction-square-corner.png)
 
@@ -71,8 +71,8 @@ Apply builds all the stage's road lines together. A road line with under two poi
 
 **Make this the main road**, in a road line's panel, changes it. A stage has exactly one main road; a stage with none or two is refused.
 
-- Deleting the main road's line makes the first road line left the main road.
-- The road that stops being the main one gives up its **Split here** marks: only the main road has splits, and a split mark on a secondary road is refused, naming its point.
+- Deleting the main road's line makes the first road line left the main road. A road with another road attached to it is not deleted: detach that road first.
+- The road that stops being the main one gives up its **Split here**, **Start line here** and **Finish line here** marks: only the main road has them, and such a mark on a secondary road is refused, naming its point.
 
 ### Reversing the race direction
 
@@ -80,8 +80,8 @@ Apply builds all the stage's road lines together. A road line with under two poi
 
 | What | After reversing |
 | --- | --- |
-| A point | Keeps its height, bend radius, kerb radius, ford, split mark and gap. |
-| A section's widths and looks | Go with its stretch of road. |
+| A point | Keeps its height, bend radius, kerb radius, ford, split mark and gap. A bump's Reach before and Reach after swap, and the Start line here and Finish line here marks swap. |
+| A section's widths and looks | Go with its stretch of road. A section's picture blend moves to the same change of sections. |
 | A section's sidewalks and ground sides | Swap: left becomes right. |
 | Picture turns | Mirrored along the road, so the pictures lie the same way on the ground. |
 | The computer drivers' four class times and gap; a rally's arcade levels | Stay (they are for the whole stage). |
@@ -101,7 +101,7 @@ Where a secondary road meets or crosses another road, a **junction** is made. Th
 | Start on another | With its first point on that road (or with **Start a side road here**). |
 | Cross another | Over it: a crossroads. |
 
-- A road that ends on another is laid exactly like one that starts on it. The **Kerb radius (m)** of its end point rounds the corners at its mouth, at any angle (the road's own Kerb radius until the point has one; 0 for sharp corners). Between two roads that part slowly the middle reaches out to where they have parted, up to 400 m.
+- A road that ends on another is laid exactly like one that starts on it. The **Kerb radius (m)** of its end point rounds the corners at its mouth, at any angle (3 m until the point has one; 0 for sharp corners). Between two roads that part slowly the middle reaches out to where they have parted, up to 400 m.
 - A road may leave a road and come back to end on it.
 - **Kerbs and sidewalks** keep their height and turn the corner beside the corner's arc, the verge beyond them. Where only one of two roads has a sidewalk, the sidewalk and its kerb go round the corner and narrow to nothing at the other road's edge.
 - **Pictures** round a corner are laid as along the straight stretches, each strip showing its own road's picture.
@@ -131,8 +131,10 @@ What either line had built is deleted (except faces you edited, which stay), and
 
 The command is refused, with the reason, when:
 
-- the lines are of different kinds;
-- no ends meet, or several lines meet (choose in the Item panel);
+- the lines are of different kinds, or a line is joined to itself;
+- a line has fewer than two points;
+- no ends meet, or several lines meet (choose in the Item panel); ends further apart than the list's 20 m are told to be moved within 20 m of each other first;
+- a line is attached to a road or a wall line, or has one attached to it (detach it first);
 - another road has a junction at the weld;
 - a wall or pole line is tied to either road, or either line is tied itself (take the tie off first);
 - the joined line would have more points than a line may.
@@ -174,20 +176,17 @@ The attachment is kept in the lines file (`attach` on the end point).
 
 ## Junctions close together
 
-Real streets have junctions a few tens of metres apart, and the editor lays them so.
-
 - A junction's middle reaches along each road as far as its corners need: the other road's half width and bands, and the corner's arc.
 - Two junctions near each other on a road **share the road between them**: neither's end line lies further than half way to the other.
 - A corner's radius is made smaller where its arc has no room, down to a sharp corner.
 - The land between them is laid as beside any road.
 - Roads that do not meet are laid beside each other; where their ground or verges lie on each other, the earlier road's stays.
 
-**A junction is never refused for its shape.** Where it cannot be laid as asked, it is built as well as it can be and a warning at the place says so:
+**A junction is almost never refused for its shape.** Where it cannot be laid as asked, it is built as well as it can be and a warning at the place says so:
 
 | The trouble | What is built |
 | --- | --- |
 | The middle cannot be laid: the roads' edges part too far out (more than 400 m along them, as for roads running side by side); a road is too short for its end line to be clear of the other roads (a fork's side road that ends before it has left the road); or the middle's faces would fold over one another (a fork leaving the inside of a tight bend) | The junction is laid **with no middle piece**: its roads are cut to one another as they lie, with sharp corners and no kerb arcs. The warning says what would let the middle be laid: a longer side road, a wider angle or a smaller kerb radius. |
-| Two junctions of one road overlap along it, or are too close for even the narrowest ground and smallest kerbs | Built with their faces overlapping; move one of them. |
 | A square corner turns more than 137 degrees | Built, its outer wedge kept within 80 m of the corner and the rest filled with ground. |
 | A road climbs or falls very steeply at the junction | It may leave steep faces, which the Gaps view shows: ease the heights. |
 | The junction leaves gaps in the ground, or a road runs along another without a junction | Built as drawn. |
@@ -196,11 +195,11 @@ The preview shows the whole stage's roads together. Hand work on the stage is ke
 
 ## Kerb radius and junction blend (per end)
 
-The Point tab of the first and of the last point of a road line has two fields. Each end of the road has its own; both are undoable and saved with the point.
+The Point tab of the first and of the last point of a road line has the **Junction blend**; a secondary road's ends have the **Kerb radius** too (the main road's ends have none). Each end of the road has its own; both are undoable and saved with the point.
 
 | Field | Range | To start with | What it is |
 | --- | --- | --- | --- |
-| **Kerb radius (m, a secondary road's ends)** | 0 to 60 m | 3 m | The radius of the kerbs round the corners where this end of the road meets another road. 0 is a sharp corner. A radius the roads' edges have no room for is made smaller (its arc reaches at most 8 m along an edge, and no further than the road's end line), down to a sharp corner. |
+| **Kerb radius (m, 0 none)** | 0 to 60 m | 3 m | The radius of the kerbs round the corners where this end of the road meets another road. 0 is a sharp corner. A radius the roads' edges have no room for is made smaller (its arc reaches at most 16 m along an edge, and no further than the road's end line), down to a sharp corner. |
 | **Junction blend (m)** | 1 to 60 m | 8 m | The length over which the road gives way, at that end, to the level of a stronger road it meets. The longer of the road's two blends is also the stretch beyond a junction's middle that is laid again with it, and the room kept between two near junctions on a bent road. |
 
 ## A road closed to cars
@@ -251,20 +250,25 @@ How the turn is measured:
 **The side road a button makes** has two points:
 
 - the first at the junction, **attached** to the road's point (see [Attaching a road's end to another road](#attaching-a-roads-end-to-another-road)); its kerb radius is the row's field;
-- one more 40 m away, with no height of its own, which is **chosen**: drag it to lead the side road where it should go, or click the ground to add points.
+- one more 40 m away (further for a fork: about 99 m for a road as it starts), with no height of its own, which is **chosen**: drag it to lead the side road where it should go, or click the ground to add points.
 
 It starts with the section the road has at the point (road and verge pictures, widths, sidewalks, turns and fades), so it looks as the road it leaves; its own sections change it further on. One press is one step: Ctrl+Z takes the whole junction back.
 
-**A button that cannot be used is greyed**, and hovering it says why (the box beside the point says it too):
+**A button that cannot be used is greyed**, and hovering it says why:
 
 - the roads would meet at less than 40 degrees;
 - a crossroads where the road turns more than 45 degrees, or a fork beyond the turn it allows on that side;
 - a point at an end of the road;
-- another road already starts or ends at the point.
+- another road already starts or ends at the point (within 0.5 m of it);
+- a **Square corner** where the road turns under 15 degrees ("the road does not turn at this point ... move a neighbouring point first");
+- no point, or several points, chosen ("choose one point of the road line first").
 
-What only the builder can tell (a point too near the junction for the road to be made straight to it, a road with no room for the corner) is shown by the preview: the reason is written in red in the box at the point before Apply.
+Whether the row is folded is kept between sessions; its side (Left or Right) and its Kerb radius are kept while the editor runs.
+
+What only the builder can tell (a point too near the junction for the road to be made straight to it, a road with no room for the corner) is shown by the preview before Apply: the reason is in the build status line at the top of the Item panel, and the place is ringed in red.
 
 The palette only sets the point's corner and the side roads' first points. **Start a side road here** and the **Square junction corner** checkbox in the Item panel do the same one at a time. The palette places with a click; nothing is dragged onto the point.
+
 ## Forks
 
 ![A fork seen from above: a side road leaving the road at a shallow angle, the kerb going round the sharp tip between them](images/junction-fork.png)
@@ -307,5 +311,5 @@ across the mouth of a side road. So at a junction:
 - At a sharp corner (kerb radius 0, a crossroads) each road's edge ends at the corner.
 
 How wide the edges are is measured from the picture and kept with the section. Correct it, or set it to 0, with
-**Edges drawn in the picture** in the [Road band](Stage-editor-roads#the-item-panels-looks-by-band). Roads made before
-this are measured at their next Apply, so their junctions change then.
+**Edges drawn in the picture** in the [Road band](Stage-editor-roads#the-item-panels-looks-by-band). A road with no
+measure kept is measured at its next Apply, so its junctions change then.
