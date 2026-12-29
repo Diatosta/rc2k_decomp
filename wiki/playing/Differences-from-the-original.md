@@ -344,7 +344,8 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 - The race's **leave question** is drawn at the timer's size on a dark plate, with the pictures of
   the buttons that answer it.
 - A **mod stage may be cut into sections** (a `sections.toml`): each has its own look (sky, light, fog, rain or snow) that changes
-  gradually from one place to another, and its own time at its end (the progress bar stays divided at the timed gates) ([Course sections](Course-sections));
+  gradually from one place to another, and its own time at its end (the progress bar stays divided at the timed gates) ([Course sections](Course-sections)),
+  written in a few words (`time = "night"`, `fog = "thick"`) and shown at once when the file is saved during a test drive;
   the game's own stages are one section and unchanged.
 - A **course may be longer** than the game's own stages: up to 24576 checkpoints (the game's
   longest has about 5100), as many replay camera faces to a set as the course has (the game's

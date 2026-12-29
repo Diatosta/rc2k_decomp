@@ -9,7 +9,7 @@ wiki's pages [Making a mod](../wiki/modding/Making-a-mod.md), [Mods](../wiki/mod
 
 | Folder | What it is | Program source |
 | --- | --- | --- |
-| [`sample_track`](sample_track/README.md) | One flat stage, with a texture of its own and a switch for a second one. | none |
+| [`sample_track`](sample_track/README.md) | One flat stage, with a texture of its own, time and weather that change along it, and a switch for a second one. | none |
 | [`sample_rally`](sample_rally/README.md) | A rally of the sample track's stage (twice, once reversed) and four of the game's, three of them in rain, at night and in snow. Needs `sample_track`. | none |
 | [`sample_car`](sample_car/README.md) | A new car (a quicker clone of car 3) and a stronger engine for car 7. | none |
 | [`damage_hud`](damage_hud/README.md) | A small top-down car above the rev dial, its parts green, yellow and red as they are damaged. | [`tools/programs/damage_hud`](../tools/programs/damage_hud/README.md), with the walk through the code |

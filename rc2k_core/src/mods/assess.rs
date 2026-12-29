@@ -665,13 +665,13 @@ fn stages_of(
     found
         .into_iter()
         .filter_map(|(id, manifest)| {
-            let bytes = |file: &str| {
-                let key = stage::key(id, file);
+            let of_mod = |key: &str| {
                 behaviour
                     .iter()
-                    .find(|(k, _)| *k == key)
+                    .find(|(k, _)| k == key)
                     .map(|(_, bytes)| bytes.as_slice())
             };
+            let bytes = |file: &str| of_mod(&stage::key(id, file));
             let holds = |file: &str| {
                 let key = stage::key(id, file);
                 keyed.iter().any(|(_, k)| *k == key)
@@ -681,6 +681,7 @@ fn stages_of(
                 course: bytes(stage::COURSE),
                 holds: &holds,
                 bytes: &bytes,
+                of_mod: &of_mod,
             };
             repair::check(mod_id, id, &files, told, left)
         })
@@ -696,19 +697,13 @@ fn edit_sections_problem(behaviour: &[(String, Vec<u8>)]) -> Result<(), String> 
             continue;
         };
         let look_key = |file: &str| super::sections::edit_key(stage, file);
-        let faults = super::sections::file_faults(
-            &format!("stage {stage}"),
-            key,
-            look_key,
-            bytes,
-            |file| {
-                let key = look_key(file);
+        let faults =
+            super::sections::file_faults(&format!("stage {stage}"), key, look_key, bytes, |key| {
                 behaviour
                     .iter()
-                    .find(|(k, _)| *k == key)
+                    .find(|(k, _)| k == key)
                     .map(|(_, bytes)| bytes.as_slice())
-            },
-        )?;
+            })?;
         if let Some(why) = faults.into_iter().next() {
             return Err(why);
         }

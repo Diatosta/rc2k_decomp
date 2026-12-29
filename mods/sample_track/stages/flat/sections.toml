@@ -1,0 +1,24 @@
+# Time and weather along the stage: a bright day, then rain at dusk, then a snowy night. Change a
+# word or a number, save, and look: while you drive the stage as a single rally the game reads this
+# file again. (wiki: Course sections)
+
+[[section]]
+name = "Bright day"
+start = 0                   # from the start line's checkpoint: always the first section's
+look = { time = "day", fog = "light" }
+
+[[section]]
+name = "Wet dusk"
+start_km = 0.4              # from here on, in kilometres from the start line
+blend_km = 0.2              # over the 0.2 km before that it gets dark and begins to rain, little by little
+look = { time = "dusk", rain = "medium" }
+
+[[section]]
+name = "Snowy night"
+start_km = 0.75
+blend_km = 0.2
+look = { time = "night", snow = "light" }
+
+[section.settings]          # finer figures: they win over the words above
+light_colour = [32, 34, 48] # a little moonlight: red, green, blue, 0 to 255
+fog_colour = [4, 5, 12]

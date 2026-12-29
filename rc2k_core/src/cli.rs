@@ -399,6 +399,12 @@ pub const SWITCHES: &[Switch] = &[
         "read the mod mods/<id> as a start of the game does, start its programs, print what the log would say of it and end: with code 0 when the game takes the mod, 1 when it refuses it or a program of it stops",
         Group::Mods,
     ),
+    switch(
+        "--describe-look",
+        Some("<file | stage>"),
+        "print a look (time of day, fog, rain) as the settings a sections.toml takes, ready to paste, and end: a .look or localdat file, a stage of the game (43 or Myherin) or a level RC2KEdit keeps (level43)",
+        Group::Mods,
+    ),
     switch("-v", None, "show the version and end", Group::Original),
     switch("-a", None, "no sound", Group::Original),
     switch(
@@ -502,7 +508,8 @@ pub fn help_text(version: &str) -> String {
         "\nExamples:\n  rc2k --stage langton\n  \
          rc2k --stage \"hamiltons folly\" --car felicia --gearbox manual --players 2 --seed 42\n  \
          rc2k --replay 0 --then quit\n  \
-         rc2k --new-mod my_mod --mod-name \"My mod\" --program\n\n\
+         rc2k --new-mod my_mod --mod-name \"My mod\" --program\n  \
+         rc2k --describe-look Myherin\n\n\
          Environment variables (RC2K_RENDERER=software and others) and the switches' details:\n\
          the project wiki's \"Running and options\" page.\n",
     );

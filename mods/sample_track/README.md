@@ -20,6 +20,7 @@ sample_track/
     cdat00c                         the course, in the game's own format (made by the stage editor the game once had)
     tx0902.pcx                      the stage's own texture, 64 x 64
     pacenotes.toml                  the co-driver's calls, by name and place along the route
+    sections.toml                   the time of day and the weather along the stage, in words
   variants/blue/stages/flat/
     tx0902.pcx                      the blue picture, used instead while the switch is on
 ```
@@ -36,8 +37,8 @@ base = 21
 description = "A short flat road on open ground, made with the stage editor: the sample of a mod's own stage."
 ```
 
-`base = 21` means the stage is driven as the game's stage 21. Its route map, weather and class times are
-stage 21's; its page's text is the `description` (left out, stage 21's text). Only the course (`cdat00c`), the
+`base = 21` means the stage is driven as the game's stage 21. Its route map and class times are
+stage 21's, and so is its weather where `sections.toml` says nothing; its page's text is the `description` (left out, stage 21's text). Only the course (`cdat00c`), the
 pictures and the text are the mod's own. A stage gets its own page map with a `menu.png`; this one has none,
 so its page shows stage 21's map.
 
@@ -51,6 +52,11 @@ the start line, its corner (`auto` for one the game grades from the road, or `le
 after it (`over crest`, `tightens`), and `finish` at the finish line. The game says them as it says its own stages'
 calls, with "into" and the distances worked out from the gaps, and shows the corner signs on the HUD. The road of this
 sample is straight, so the calls are there to show the file, not to fit the road.
+
+**Time and weather.** `sections.toml` cuts the stage into three: a bright day, a wet dusk from 0.4 km on, a snowy night from
+0.75 km on, each coming in over the 0.2 km before. The looks are said in words (`time = "dusk"`, `rain = "medium"`), and the
+last one sets two figures of its own under `[section.settings]`. Drive the stage as a single rally, change a word and save:
+the game shows it at once.
 
 **The switch.** `mod.toml` declares a setting and a folder that goes with one of its values:
 

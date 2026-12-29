@@ -6,6 +6,7 @@ pub mod font_coverage;
 pub mod format;
 pub mod language;
 pub mod lexicon;
+pub mod nearest;
 pub mod own;
 pub mod table;
 pub mod text;

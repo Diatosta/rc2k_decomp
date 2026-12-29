@@ -336,9 +336,10 @@ refuses the mod (see the table above).
 ## Sections
 
 `stages/<id>/sections.toml` cuts the stage into sections with their own looks and weather; the format, every key and
-what the game does with it are on [Course sections](Course-sections). The look files are plain copies of `localdat`;
+what the game does with it are on [Course sections](Course-sections). A look is said in words (`look = { time = "night" }`),
+in finer settings, or by naming a stage, a level or a look file. The look files are plain copies of `localdat`;
 a look's file name is 1 to 24 characters of lower-case letters, digits, `_` and `-`, then `.look`. A stage with no
-`sections.toml` is one section. A complete pair of files (a second file `night.look` of 8300 bytes goes beside it):
+`sections.toml` is one section. A file with places in checkpoints and a look file (a second file `night.look` of 8300 bytes goes beside it):
 
 <!-- example: sections id=flat -->
 

@@ -2,13 +2,282 @@
 
 *Category: [Modding](Modding)*
 
-A course can be cut into **sections**: stretches between two checkpoints, each with its own look (light, fog,
-sun, rain or snow, sky) and its own time. A stage of the game is one section and plays exactly as it always
-did. A **mod stage** becomes a sectioned course by
-carrying a `sections.toml`; a mod's [program](Mod-programs) that builds a course can hand the game the same table
-as its result. The files of a stage as a whole are on [Stages of a mod](Mod-stages).
+A stage can change its time of day and its weather while you drive it: a dry start, fog in the valley, snow at
+the top. You say so in a text file, `sections.toml`. It cuts the stage into **sections**, each with its own **look**
+(light, fog, sun, rain or snow, sky) and its own time. You need a text editor and nothing else.
 
-What the game does with a sectioned course:
+A stage without the file has one look from start to finish, as every stage of the game has.
+
+## Your first sections
+
+1. **Copy** this into a file named `sections.toml`:
+
+<!-- example: sections id=hills -->
+
+```toml
+[[section]]
+name = "Dry start"
+start_km = 0
+
+[[section]]
+name = "Foggy dusk"
+start_km = 1.5
+blend_km = 0.5
+look = { time = "dusk", fog = "thick" }
+
+[[section]]
+name = "Snowy night"
+start_km = 3
+blend_km = 0.8
+look = { time = "night", snow = "medium" }
+```
+
+2. **Put it where your stage is**: in a mod's stage, beside its `stage.toml` (`mods/<mod>/stages/<stage>/`); for a
+   level you draw with RC2KEdit, beside the level's own files (`srclvls/level<NN>/` in the game's folder). RC2KEdit's
+   test button then drives the level with it.
+3. **Drive it.** The stage starts with its own look. Half a kilometre before 1.5 km it begins to get dark and
+   foggy, and at 1.5 km it is a foggy dusk.
+4. **Change a word or a number and save, while you drive.** The game reads the file again and shows it at once
+   ([below](#seen-at-once)).
+
+What the keys say:
+
+- Each `[[section]]` begins at its `start_km`, in kilometres from the start line, and lasts until the next one begins.
+  The first begins at 0.
+- `blend_km` is how long the look takes to change: over that much of the road *before* the section begins. Leave it out and
+  the look changes all at once.
+- `look` says what it looks like. Leave it out and the section has the stage's own look. The words are:
+
+| Word | Choices |
+| --- | --- |
+| `time` | `"day"`, `"dawn"`, `"dusk"`, `"night"` |
+| `fog` | `"none"`, `"light"`, `"thick"` |
+| `rain` | `"none"`, `"light"`, `"medium"`, `"heavy"` |
+| `snow` | `"none"`, `"light"`, `"medium"`, `"heavy"` |
+
+Use as many of the words as you like; what you leave out stays as in the stage's own look. A complete example to
+open and change is the sample mod `sample_track` (`stages/flat/sections.toml`, [Sample mods](Sample-mods)).
+
+**Where on the road is that?** Drive there and open the debug window ([Running and options](Running-and-options)): its
+tab **Sections** tells how many kilometres the car is from the start line, its checkpoint, the section it is in, and
+every figure of the look there.
+
+## Seen at once
+
+While you drive a stage as a single rally or in free play, the game looks at `sections.toml` and at the look files
+it names twice a second, and reads them again when you have saved one.
+
+- **A file that is not right changes nothing**: the last good one stays, and the reason, with the key's name, is in the
+  debug window's tab Sections and in `rc2k.log`.
+- **That drive does not count for the records** once the file was read again.
+- **Its replay** keeps how the car was driven, not the look: it plays with the files as they are when it is
+  played. The files of a mod are part of its fingerprint, so after the game has been started again the replay is
+  refused unless the files are what they were when the game that drove it started. A replay of a level tested from
+  RC2KEdit plays with whatever the level's `sections.toml` says then. A changed look never moves the car.
+- In a championship, an online race, a replay or a race a mod's program runs, the files are read once, when the stage
+  loads.
+- A `sections.toml` *added* to a mod's stage that had none is seen when the game is next started (a tested level's: at the
+  next race). Files inside a zip are not looked at again.
+
+## Where a look can come from
+
+`look` may also name a look that exists already, whole:
+
+| `look =` | The look of |
+| --- | --- |
+| `{ time = "night", ... }` | the stage itself, with the words laid over it |
+| `43` or `"Myherin"` | that stage of the game, by its number or its English name. It is read from the player's own copy of the game; nothing is copied into your mod |
+| `"level43"` | the level `srclvls/level43/` as RC2KEdit saved it (**Window > Level Settings**): your mod's own file; in the test of a level, the one in the game's folder |
+| `"stages/hills"` | another stage of your mod |
+| `"night.look"` | a file beside `sections.toml` ([Look files](#what-a-look-file-changes)) |
+
+To start from one of these and change it, put it into the table as `from`:
+
+<!-- example: sections id=hills -->
+
+```toml
+[[section]]
+start_km = 0
+
+[[section]]
+start_km = 2
+look = { from = "Myherin", rain = "light" }
+
+[section.settings]
+fog_start = 40
+light_colour = [200, 205, 220]
+```
+
+`srclvls/level43/localdat` in a mod also becomes the settings of the game's stage 43 while the mod is on. If you
+do not want that, copy the level's `localdat` beside `sections.toml` as `<name>.look` and name that.
+
+## Every setting
+
+A word is a set of finer settings. Each of them can be set by itself, under `[section.settings]` right after its
+section. **What is set there wins over the words, and the words win over the look they are laid on.**
+
+| Setting | What it does | Unit | Range |
+| --- | --- | --- | --- |
+| `light_colour` | the colour of the course where it is fully lit: white is day, dark grey is night | red, green, blue | each 0 to 255 |
+| `shade_colour` | the colour of the course where no light reaches it | red, green, blue | each 0 to 255 |
+| `light_level` | how bright the cars and the objects beside the road are from every side | strength | 0 to 255 |
+| `object_sun` | how much brighter the objects beside the road are on the side of the sun | strength | 0 to 255 |
+| `car_sun` | how much brighter the cars are on the side of the sun | strength | 0 to 255 |
+| `shadow` | how dark the cars' shadows are | strength | 0 to 255 |
+| `object_shine` | how strongly shining objects reflect | strength | 0 to 255 |
+| `sun_turn` | which way the sun is, counted from the sky's own turn for the glare | 256ths of a full turn (64 is a quarter) | 0 to 255 |
+| `sun_height` | how high the sun is; below 0 it lights from below | height (0 the horizon, 64 high) | -255 to 255 |
+| `sun_glare` | the glare over the picture when looking towards the sun | strength (0 off, 10 strong) | 0 to 255 |
+| `sun_glare_colour` | the colour of that glare | red, green, blue | each 0 to 255 |
+| `sun_haze` | extra fog when looking towards the sun | strength (0 off, 1 light) | 0 to 255 |
+| `sky` | the object slot the sky is drawn from; 1 is the stage's own sky | object slot | 1 to 63 |
+| `sky_turn` | turns the sky round | 256ths of a full turn (64 is a quarter) | 0 to 255 |
+| `sky_height` | moves the sky up or down | height | -255 to 255 |
+| `fog_colour` | the colour of the fog and of the background; the sky takes it as far as it is fogged | red, green, blue | each 0 to 255 |
+| `fog_start` | the fog at the car itself; below 0 the fog only begins further away | fog (0 clear, 255 solid) | -4000 to 4000 |
+| `fog_least` | how fast the fog thickens where it is thinnest (it varies along the course) | fog added every 32 metres | 0 to 1000 |
+| `fog_most` | how fast the fog thickens where it is thickest | fog added every 32 metres | 0 to 1000 |
+| `fog_sky` | added to the fog at the end of the view to give the sky's: -4000 a clear sky, 4000 a hidden one | fog (0 clear, 255 solid) | -4000 to 4000 |
+| `view_distance` | how far the course is drawn | steps of 32 metres | 1 to 16 |
+| `view_stretch` | draws the far end of the view a little further away | per cent (more than 10 counts as 10) | 0 to 100 |
+| `car_lights` | the cars' lights are switched on here (the driver's switch works after that) | true or false | true, false |
+| `rally_lights` | the cars carry the extra lamps in front, lit with their lights | true or false | true, false |
+| `rear_fog_lights` | the cars' rear fog lights are lit with their lights | true or false | true, false |
+| `headlight_colour` | the colour the cars' headlights light the course in; black is no light | red, green, blue | each 0 to 255 |
+| `lamp_colour` | the colour of the lamps along the road, where the course has light of them painted; black is off | red, green, blue | each 0 to 255 |
+| `lamp_colour_2` | the same for the course's second set of lamps | red, green, blue | each 0 to 255 |
+| `fall` | what falls | "rain" or "snow" | "rain", "snow" |
+| `fall_least` | the least that falls (it varies along the course) | amount (255 and more is the heaviest) | 0 to 999 |
+| `fall_most` | the most that falls; 0 for both is dry | amount (255 and more is the heaviest) | 0 to 999 |
+| `special_objects` | the course's objects in the slots 56 and 58 to 63 are drawn | true or false | true, false |
+| `flat_depth` | draws everything with no perspective, for trying things out; off in every stage of the game | true or false | true, false |
+
+A colour is three numbers, `[255, 155, 100]`. The settings `fog_start`, `fog_least`, `fog_most`, `fog_sky`, `view_distance`
+and `view_stretch` take one number, or five in brackets, one for each step of the player's draw distance from the
+nearest to the furthest. The fog at a place of the view is `fog_start` plus `fog_least` to `fog_most` for every 32 metres to it.
+
+A key the game does not know is refused with the nearest one it knows, and a value outside its range with the range.
+
+**To see a look as these settings**, run the game with `--describe-look`:
+
+```text
+rc2k --describe-look Myherin
+rc2k --describe-look level43
+rc2k --describe-look mods/my_mod/stages/hills/night.look
+```
+
+It prints the look as a `[section.settings]` ready to paste, and ends.
+
+### What the words stand for
+
+They are laid in the order of this table: with `time` and `fog` both given, the fog is the one of `fog`; with `rain` and
+`snow` both given, it snows.
+
+| Word | The settings it stands for |
+| --- | --- |
+| `time = "day"` | `light_colour = [255, 255, 255]`, `shade_colour = [0, 0, 0]`, `light_level = 160`, `object_sun = 120`, `car_sun = 160`, `shadow = 200`, `sun_height = 48`, `fog_colour = [165, 195, 205]`, `fog_start = 0`, `fog_least = 25`, `fog_most = 25`, `fog_sky = -4000`, `view_distance = 9`, `car_lights = false`, `rally_lights = false`, `lamp_colour = [0, 0, 0]`, `lamp_colour_2 = [0, 0, 0]` |
+| `time = "dawn"` | `light_colour = [150, 120, 110]`, `shade_colour = [0, 0, 10]`, `light_level = 190`, `object_sun = 120`, `car_sun = 200`, `shadow = 220`, `sun_height = 4`, `fog_colour = [95, 75, 85]`, `fog_start = 0`, `fog_least = 27`, `fog_most = 27`, `fog_sky = -110`, `view_distance = 9`, `car_lights = true`, `rally_lights = false`, `headlight_colour = [255, 255, 255]`, `lamp_colour = [255, 155, 100]`, `lamp_colour_2 = [0, 0, 0]` |
+| `time = "dusk"` | `light_colour = [148, 90, 50]`, `shade_colour = [0, 0, 0]`, `light_level = 205`, `object_sun = 60`, `car_sun = 230`, `shadow = 220`, `sun_height = 2`, `fog_colour = [40, 18, 12]`, `fog_start = 0`, `fog_least = 30`, `fog_most = 30`, `fog_sky = -110`, `view_distance = 9`, `car_lights = true`, `rally_lights = false`, `headlight_colour = [255, 255, 255]`, `lamp_colour = [255, 155, 100]`, `lamp_colour_2 = [0, 0, 0]` |
+| `time = "night"` | `light_colour = [20, 20, 24]`, `shade_colour = [0, 0, 0]`, `light_level = 200`, `object_sun = 0`, `car_sun = 0`, `shadow = 128`, `sun_height = 64`, `sun_glare = 0`, `sun_haze = 0`, `fog_colour = [0, 0, 3]`, `fog_start = 40`, `fog_least = 40`, `fog_most = 40`, `fog_sky = 4000`, `view_distance = 6`, `car_lights = true`, `rally_lights = true`, `headlight_colour = [255, 255, 255]`, `lamp_colour = [255, 255, 155]`, `lamp_colour_2 = [0, 0, 0]` |
+| `fog = "none"` | `fog_start = -450`, `fog_least = 75`, `fog_most = 75`, `view_distance = 9`, `rear_fog_lights = false` |
+| `fog = "light"` | `fog_start = 40`, `fog_least = 40`, `fog_most = 45`, `view_distance = 7`, `rear_fog_lights = false` |
+| `fog = "thick"` | `fog_start = 100`, `fog_least = 180`, `fog_most = 200`, `fog_sky = 4000`, `view_distance = 4`, `sun_glare = 0`, `sun_haze = 0`, `rear_fog_lights = true` |
+| `rain = "none"` | `fall_least = 0`, `fall_most = 0` |
+| `rain = "light"` | `fall = "rain"`, `fall_least = 70`, `fall_most = 70`, `sun_glare = 0`, `sun_haze = 0` |
+| `rain = "medium"` | `fall = "rain"`, `fall_least = 140`, `fall_most = 140`, `sun_glare = 0`, `sun_haze = 0` |
+| `rain = "heavy"` | `fall = "rain"`, `fall_least = 230`, `fall_most = 230`, `sun_glare = 0`, `sun_haze = 0` |
+| `snow = "none"` | `fall_least = 0`, `fall_most = 0` |
+| `snow = "light"` | `fall = "snow"`, `fall_least = 70`, `fall_most = 70`, `sun_glare = 0`, `sun_haze = 0` |
+| `snow = "medium"` | `fall = "snow"`, `fall_least = 140`, `fall_most = 140`, `sun_glare = 0`, `sun_haze = 0` |
+| `snow = "heavy"` | `fall = "snow"`, `fall_least = 230`, `fall_most = 230`, `sun_glare = 0`, `sun_haze = 0` |
+
+How wet the road is (RC2KEdit has a setting for it) is not part of a look: it changes how the tyres grip, and
+sections change what is seen and heard only.
+
+## All the keys of `sections.toml`
+
+A place can also be a **checkpoint** of the course (about 8 metres apart along the road, the first 0): `start` instead of
+`start_km`, and `blend`, the two checkpoints the look changes between, instead of `blend_km`. One section uses one
+way or the other; two sections of a file may differ. Files written this way mean what they always did.
+
+<!-- example: sections id=hills -->
+
+```toml
+[[section]]
+name = "Coast"            # optional; shown as "Section 1" when left out (28 characters at most)
+start = 0                 # the checkpoint the section begins at; the first section's is 0
+
+[[section]]
+name = "Mountain"
+start = 70                # sections follow one another: each starts after the one before
+look = "storm.look"       # optional: where its look comes from; left out, the stage's own look
+sky = 2                   # optional: the object slot the sky is drawn from; left out, 1, the stage's own
+blend = [40, 70]          # optional: the look changes from the previous section's to this one's between
+                          # these two checkpoints; left out, all at once at `start`
+```
+
+- A `start_km` is the first checkpoint that far from the start line or after it, as the distance on the screen counts; the
+  last section ends at the finish, which is the course's last checkpoint (a section must begin before it).
+- A blend begins no earlier than the section before begins, no earlier than the section before's own blend ends, and
+  ends no later than the section's `start`. Two sections' blends never overlap. The first section has none.
+- `blend_km` is at most as long as the section before.
+- `look` can name a **look file**: a file of the stage's folder, `<name>.look`. The name before `.look` is 1 to 24
+  characters of lower-case letters, digits, `_` and `-`. The file is in the format of the stage's settings
+  (`localdat`, exactly 8300 bytes: [the layout](Course-files#the-stages-settings-localdat)). Only the fields
+  below are read from it; everything else in it is ignored and the stage's own is used.
+- `sky` names an object slot of the stage's table of objects, 1 to 63; left out, 1, the stage's own sky (`sky` under `[section.settings]` says the same). Two sections
+  with the same sky and a different sky turn also cross-fade (the sky turns into the other). A sky of a mod's own:
+  [Adding models and pictures](Adding-models-and-pictures#a-sky-of-your-own).
+- The sections' file and every look file are among the mod's data files, so they are part of the mod's
+  fingerprint: a replay or a saved game made on the stage plays back only with the same sections. The file is checked
+  when the mod is read: a file that is not right (a first section that does not begin at 0, a look that is missing or not
+  8300 bytes, a blend backwards or overlapping, more than 64 sections) refuses the whole mod, naming the file and the
+  reason; a section that begins at or after the course's finish, found when the race loads, ends the race with the
+  reason in `rc2k.log`.
+
+A complete stage with a sections file and a look is the example on [Stages of a mod](Mod-stages#sections).
+
+## What a look file changes
+
+A look file, `<name>.look`, is a level's `localdat` under another name: set the sun, sky, fog and rain in
+RC2KEdit's **Window > Level Settings** (a track editor by Dummiesman, [Making a stage](Making-a-stage)), save the level, and
+copy its `localdat` beside `sections.toml`. Files of this kind play as before; the words and settings above need none.
+
+A look file is a copy of the stage's `localdat` (the base stage's, or the stage's own) with the fields it should change
+altered. These fields of it are read, at these offsets of the 8300 bytes
+(the layout of every field is in [Course files](Course-files#the-stages-settings-localdat)):
+
+| Offsets | What |
+| --- | --- |
+| `0x600` .. `0x623` | The dark, lit and fog colours (nine values) |
+| `0x630`, `0x634` | The light's level and strength |
+| `0x654` .. `0x65F` | Fog figures (three values) |
+| `0x664` | The sky's height |
+| `0x66C` .. `0x677` | The fog's high figure, the shine and the shadow (three values) |
+| `0x678`, `0x67C` | The flat-depth and shown switches (change half way through a blend) |
+| `0x680`, `0x684` | The sky's turn and the sun's turn (a turn takes the short way round) |
+| `0x688` | The sun's height |
+| `0x690`, `0x694`, `0x698` | The rain or snow: least, most, and whether it is snow |
+| `0x69C`, `0x6A0` | The flags of the cars' lights, marks and lamps (change half way through a blend) |
+| `0x6A4` .. `0x6AF` | The fog's start, the objects' light strength and the fog's far figure |
+| `0x1898` .. `0x18C7` | The lamps', the car's light and the sun glare's colours |
+| `0x1FD4` .. `0x204B` | The tables the draw distance picks its fog and reach figures from (five levels each) |
+
+The stage's lighting switch (`0x668`) is not read: a race is always lit with the stage's own colours.
+
+## Sections for a stage of the game
+
+A mod that edits one of the game's own stages (an [edit list](Mod-stages#the-edit-list)) can give that stage sections as
+well: the same `sections.toml` and look files, kept in the mod's folder beside the edit list as
+`srclvls/level<NN>/sections.toml` and `srclvls/level<NN>/<name>.look` (`<NN>` the stage's number, two digits). The race
+plays them on that stage while the mod is switched on, as for a stage of the mod; with the mod off the stage has its
+own look. The files are checked when the mod is read (as above) and are part of its fingerprint, so a replay made
+with them plays back only with them. A stage has one set of sections: of two mods in force that give the same stage
+some, the later one is left out, with the reason on the mods page. A stage of a mod (and a course a program builds)
+never takes them, whatever stage it stands on.
+
+## What the game does with a sectioned course
+
 
 - **The look follows the car.** The light, fog, sun, lamps, rain or snow are the section's own. Where a section
   names a **blend**, the look changes from the section before's to its own between two checkpoints, little by
@@ -62,88 +331,6 @@ one drive with no service between the stages, so besides the sections the race p
   picture where the stage lies; where two pictures (or a stage's and a road's) overlap, each pixel is
   their blend, weighted by how near the pixel is to each one's own route, so no picture's square
   edge cuts across another's contour lines and labels.
-
-## Making the sections
-
-Both files are written by hand. `sections.toml` is the text above. A look is a level's `localdat`: set the
-sun, sky, fog, rain and how wet the road is in RC2KEdit's **Window > Level Settings** (a track editor by Dummiesman,
-[Making a stage](Making-a-stage)), save the level, and copy its `localdat` beside `sections.toml` under the look's
-name (`night.look`). Only the fields listed under [What a look file changes](#what-a-look-file-changes) are read from it, so a `localdat`
-of the same stage with another light and weather is all a look needs. (The stage editor the game used to have wrote
-both files from its Sections window.)
-
-## Sections for a stage of the game
-
-A mod that edits one of the game's own stages (an [edit list](Mod-stages#the-edit-list)) can give that stage sections as
-well: the same `sections.toml` and look files, kept in the mod's folder beside the edit list as
-`srclvls/level<NN>/sections.toml` and `srclvls/level<NN>/<name>.look` (`<NN>` the stage's number, two digits). The race
-plays them on that stage while the mod is switched on, as for a stage of the mod; with the mod off the stage has its
-own look. The files are checked when the mod is read (as above) and are part of its fingerprint, so a replay made
-with them plays back only with them. A stage has one set of sections: of two mods in force that give the same stage
-some, the later one is left out, with the reason on the mods page. A stage of a mod (and a course a program builds)
-never takes them, whatever stage it stands on.
-
-## `stages/<name>/sections.toml`
-
-<!-- example: sections id=hills -->
-
-```toml
-[[section]]
-name = "Coast"            # optional; shown as "Section 1" when left out (28 characters at most)
-start = 0                 # the checkpoint the section begins at; the first section's is 0
-
-[[section]]
-name = "Mountain"
-start = 70                # sections follow one another: each starts after the one before
-look = "storm.look"       # optional: a file of the stage's folder; left out, the stage's own look
-sky = 2                   # optional: the object slot the sky is drawn from; left out, 1, the stage's own
-blend = [40, 70]          # optional: the look changes from the previous section's to this one's between
-                          # these two checkpoints; left out, all at once at `start`
-```
-
-- The checkpoints are the course's own (about 8 metres apart along the road, the first 0); the last section ends at
-  the finish, which is the course's last checkpoint (a section must begin before it).
-- A blend begins no earlier than the section before begins, no earlier than the section before's own blend ends, and
-  ends no later than the section's `start`. Two sections' blends never overlap. The first section has none.
-- `look` names a **look file**: a file of the stage's folder, `<name>.look`. The name before `.look` is 1 to 24
-  characters of lower-case letters, digits, `_` and `-`. The file is in the format of the stage's settings
-  (`localdat`, exactly 8300 bytes: [the layout](Course-files#the-stages-settings-localdat)). Only the fields
-  below are read from it; everything else in it is ignored and the stage's own is used.
-- `sky` names an object slot of the stage's table of objects, 1 to 63; left out, 1, the stage's own sky. Two sections
-  with the same sky and a different sky turn also cross-fade (the sky turns into the other). A sky of a mod's own:
-  [Adding models and pictures](Adding-models-and-pictures#a-sky-of-your-own).
-- The sections' file and every look file are among the mod's data files, so they are part of the mod's
-  fingerprint: a replay or a saved game made on the stage plays back only with the same sections. The file is checked
-  when the mod is read: a file that is not right (a first section that does not begin at 0, a look that is missing or not
-  8300 bytes, a blend backwards or overlapping, more than 64 sections) refuses the whole mod, naming the file and the
-  reason; a section that begins at or after the course's finish, found when the race loads, ends the race with the
-  reason in `rc2k.log`.
-
-A complete stage with a sections file and a look is the example on [Stages of a mod](Mod-stages#sections).
-
-## What a look file changes
-
-A look file is a copy of the stage's `localdat` (the base stage's, or the stage's own) with the fields it should change
-altered. These fields of it are read, at these offsets of the 8300 bytes
-(the layout of every field is in [Course files](Course-files#the-stages-settings-localdat)):
-
-| Offsets | What |
-| --- | --- |
-| `0x600` .. `0x623` | The dark, lit and fog colours (nine values) |
-| `0x630`, `0x634` | The light's level and strength |
-| `0x654` .. `0x65F` | Fog figures (three values) |
-| `0x664` | The sky's height |
-| `0x66C` .. `0x677` | The fog's high figure, the shine and the shadow (three values) |
-| `0x678`, `0x67C` | The flat-depth and shown switches (change half way through a blend) |
-| `0x680`, `0x684` | The sky's turn and the sun's turn (a turn takes the short way round) |
-| `0x688` | The sun's height |
-| `0x690`, `0x694`, `0x698` | The rain or snow: least, most, and whether it is snow |
-| `0x69C`, `0x6A0` | The flags of the cars' lights, marks and lamps (change half way through a blend) |
-| `0x6A4` .. `0x6AF` | The fog's start, the objects' light strength and the fog's far figure |
-| `0x1898` .. `0x18C7` | The lamps', the car's light and the sun glare's colours |
-| `0x1FD4` .. `0x204B` | The tables the draw distance picks its fog and reach figures from (five levels each) |
-
-The stage's lighting switch (`0x668`) is not read: a race is always lit with the stage's own colours.
 
 ## For a program that builds a course
 

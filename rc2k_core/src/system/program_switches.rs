@@ -3,7 +3,8 @@
 //! (`--allow-another`), or runs as a numbered instance with its own saved state (`--instance`). The words after the program's own name, as `menu::launch` takes them.
 
 /// The switches that take a value (the next word, or after `=`).
-pub(crate) const VALUED: [&str; 21] = [
+pub(crate) const VALUED: [&str; 22] = [
+    "describe-look",
     "new-mod",
     "mod-name",
     "mod-author",
@@ -88,6 +89,9 @@ pub struct Switches {
     /// start (the end of the replay when `--to` is not given).
     pub from_cs: Option<u32>,
     pub to_cs: Option<u32>,
+    /// `--describe-look`: the look to print as the settings of a section, a file or a stage; the
+    /// program ends when it is printed.
+    pub describe_look: Option<String>,
     /// `--new-mod`: the id of a mod to make in the mods folder; the program ends when it is made.
     pub new_mod: Option<String>,
     /// `--mod-name` and `--mod-author`: what the new mod's manifest says (the id and a default
@@ -200,6 +204,8 @@ impl Switches {
                 found.stage_id = Some(value);
             } else if key == "only-mod" {
                 found.only_mod = Some(value);
+            } else if key == "describe-look" {
+                found.describe_look = Some(value);
             } else if key == "new-mod" {
                 found.new_mod = Some(value);
             } else if key == "mod-name" {
@@ -345,6 +351,13 @@ mod tests {
         let why = Switches::from_args(&["--new-mod", "x", "--project-dir", "p"]).unwrap_err();
         assert!(why.contains("--program"), "{why}");
         assert!(Switches::from_args(&["--new-mod"]).is_err());
+    }
+
+    #[test]
+    fn a_look_to_describe_is_read() {
+        let s = Switches::from_args(&["--describe-look", "level43"]).unwrap();
+        assert_eq!(s.describe_look.as_deref(), Some("level43"));
+        assert!(Switches::from_args(&["--describe-look"]).is_err());
     }
 
     #[test]

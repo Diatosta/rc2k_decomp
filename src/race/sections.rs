@@ -4,7 +4,8 @@
 //!
 //! The table comes from the mod stage being driven (`stages/<id>/sections.toml` and the looks it
 //! names), from the sections a mod in force gives a stage of the game
-//! (`srclvls/level<NN>/sections.toml`, kept beside its edit list) or from a course program's result
+//! (`srclvls/level<NN>/sections.toml`, kept beside its edit list; `race::section_files` reads both,
+//! and reads them again when they are saved in a test drive) or from a course program's result
 //! (`offer`). A race a program gave a look or a rain or snow of its own
 //! (`programs::race_setup::conditions`) has them laid over every section's look, on a table of one
 //! section when the course has none. A race on any other course has none, and nothing here runs
@@ -16,10 +17,9 @@
 
 use crate::errors::{BadInput, Recover, Refused};
 use crate::race::owner::Race;
-use rc2k_core::mods::sections::SectionsDef;
 use rc2k_core::race::look::Skies;
 pub use rc2k_core::race::sections::OWN_SKY_SLOT;
-use rc2k_core::race::sections::{Ledger, Look, Mix, Section, Sections, whole_course};
+use rc2k_core::race::sections::{Ledger, Mix, Section, Sections, whole_course};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -43,14 +43,6 @@ pub fn note_game_stage(stage: Option<u32>) {
     GAME_STAGE.store(stage.unwrap_or(NO_STAGE), Ordering::Release);
 }
 
-/// The file `file` of the sections a mod in force gives the game's stage `stage`.
-pub fn read_edit_file(stage: u32, file: &str) -> Result<Vec<u8>, String> {
-    let path =
-        crate::files::resolve_path::resolve(format!("srclvls\\level{stage:02}\\{file}").as_bytes())
-            .map_err(|e| format!("{file}: {}", e.0))?;
-    crate::files::read_game_file(&path).map_err(|e| format!("{file}: {e}"))
-}
-
 struct State {
     /// The sections a course program offered for the next race.
     offered: Option<Vec<Section>>,
@@ -61,6 +53,8 @@ struct State {
     applied: Option<Mix>,
     /// The cars' lights default of that look.
     lights_default: Option<bool>,
+    /// The stage's own preferences, as the race loaded them: what every look is laid over.
+    own: Vec<u8>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -69,6 +63,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     ledger: Ledger::new(),
     applied: None,
     lights_default: None,
+    own: Vec::new(),
 });
 
 fn state() -> MutexGuard<'static, State> {
@@ -109,52 +104,36 @@ pub fn clear() {
     kept.ledger = Ledger::new();
     kept.applied = None;
     kept.lights_default = None;
+    kept.own = Vec::new();
+    drop(kept);
+    super::section_files::clear();
 }
 
 /// A race's sections, set up where the checkpoints are: the table the course carries, if it
-/// carries one (an offer, or the mod stage's file), read against the course. Refused: the
-/// sections are not right for the course (the reason in the log).
+/// carries one (an offer, or the sections' file of its stage), read against the course. Refused:
+/// the sections are not right for the course (the reason in the log).
 pub fn set_up(race: &Race) -> Result<(), Refused> {
     clear();
     let finish = race.shared.vars().last_checkpoint;
+    let own = race.course.stage_prefs.borrow().to_le_bytes();
+    state().own.clone_from(&own);
     let offered = state().offered.clone();
     let made = match offered {
         Some(sections) => Some(Sections::new(sections, finish)),
-        None => match crate::mods::stage_redirect::current() {
-            Some(stage) => stage
-                .has_sections()
-                .then(|| from_stage(race, &stage, finish)),
-            // The stage of the game as the mods in force have it (a course a program builds is
-            // not it, whatever stage it stands on).
-            None => match GAME_STAGE.load(Ordering::Acquire) {
-                _ if crate::race::program_course::is_active() => None,
-                NO_STAGE => None,
-                game => crate::mods::edit_sections_holder(game).map(|_| {
-                    from_files(race, &format!("stage {game}"), finish, &mut |file| {
-                        read_edit_file(game, file)
-                    })
-                }),
-            },
-        },
+        None => super::section_files::of_race(game_stage())
+            .map(|files| super::section_files::take(race, files, &own)),
     };
-    // A look or a rain or snow a program gave the race is laid over every section's look; a
-    // course with no table of its own is one section for it.
-    let given = crate::programs::race_setup::conditions();
-    let made = match (made, given) {
-        (made, None) => made,
-        (made, Some(given)) => Some(
-            made.unwrap_or_else(|| {
-                let own = race.course.stage_prefs.borrow().to_le_bytes();
-                Sections::new(vec![whole_course(own)], finish)
-            })
-            .and_then(|table| table.given(given.look.as_deref().map(Vec::as_slice), given.fall))
-            .map_err(|why| format!("the race's own look: {why}")),
-        ),
+    // A race given a look of its own on a course with no table is one section for it.
+    let made = match made {
+        None if crate::programs::race_setup::conditions().is_some() => {
+            Some(Sections::new(vec![whole_course(own)], finish))
+        }
+        made => made,
     };
     let Some(made) = made else {
         return Ok(());
     };
-    let table = made.map_err(|why| {
+    let table = made.and_then(with_conditions).map_err(|why| {
         crate::program_log::log(&format!("race::sections: {why}"));
         NOT_USABLE
     })?;
@@ -167,55 +146,51 @@ pub fn set_up(race: &Race) -> Result<(), Refused> {
     Ok(())
 }
 
-/// The table the mod stage's `sections.toml` describes, its looks laid over the stage's own.
-fn from_stage(
-    race: &Race,
-    stage: &crate::mods::stage_redirect::Selected,
-    finish: u32,
-) -> Result<Sections, String> {
-    from_files(race, &stage.def.id, finish, &mut |file| {
-        stage.read_file(file)
-    })
+/// The stage of the game the race is on as the mods in force have it (none for a stage of a mod,
+/// or a course a program built, whatever stage it stands on).
+fn game_stage() -> Option<u32> {
+    if crate::race::program_course::is_active() {
+        return None;
+    }
+    let stage = GAME_STAGE.load(Ordering::Acquire);
+    (stage != NO_STAGE).then_some(stage)
 }
 
-/// The table the file `sections.toml` of the stage `id` (`read` gives it and the looks it names)
-/// describes, its looks laid over the stage's own.
-fn from_files(
-    race: &Race,
-    id: &str,
-    finish: u32,
-    read: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
-) -> Result<Sections, String> {
-    let text = read(rc2k_core::mods::sections::FILE).map_err(|e| format!("{id}: {e}"))?;
-    let text = String::from_utf8(text).map_err(|_| format!("{id}: sections.toml is not text"))?;
-    let def = SectionsDef::parse(id, &text)?;
-    let own = race.course.stage_prefs.borrow().to_le_bytes();
-    let mut files: Vec<(&str, Vec<u8>)> = Vec::new();
-    let mut sections = Vec::with_capacity(def.sections.len());
-    for s in &def.sections {
-        let prefs = match s.look.as_deref() {
-            None => own.clone(),
-            Some(file) => {
-                if !files.iter().any(|(name, _)| *name == file) {
-                    let bytes = read(file).map_err(|e| format!("{id}: {e}"))?;
-                    files.push((file, bytes));
-                }
-                let bytes = &files.iter().find(|(name, _)| *name == file).unwrap().1;
-                rc2k_core::race::look::laid_over(&own, bytes)
-                    .map_err(|why| format!("{id}/{file}: {why}"))?
-            }
-        };
-        sections.push(Section {
-            name: s.name.clone(),
-            start: s.start,
-            blend: s.blend,
-            look: Look {
-                prefs,
-                sky_slot: s.sky_slot,
-            },
-        });
+/// `table` with the look or the rain or snow a program or a rally gave the race, if either did,
+/// laid over every section's look.
+fn with_conditions(table: Sections) -> Result<Sections, String> {
+    match crate::programs::race_setup::conditions() {
+        None => Ok(table),
+        Some(given) => table
+            .given(given.look.as_deref().map(Vec::as_slice), given.fall)
+            .map_err(|why| format!("the race's own look: {why}")),
     }
-    Sections::new(sections, finish)
+}
+
+/// The stage's own preferences, as the race loaded them.
+pub(super) fn own_prefs() -> Vec<u8> {
+    state().own.clone()
+}
+
+/// Puts `table`, read from the race's files while it runs, in the place of the race's. Its look
+/// is in force from the next tick on. The ends of sections every car is already past count as
+/// crossed now, as nobody was timed at them. Refused, with nothing changed: the look the race
+/// was given does not lay over it.
+pub(super) fn replace(race: &Race, table: Sections) -> Result<(), String> {
+    let table = Arc::new(with_conditions(table)?);
+    let mut ledger = Ledger::new();
+    for car in 0..timed_cars(race) {
+        if let Some((checkpoint, time)) =
+            progress(race, car, &table).map_err(|_| "a car cannot be read")?
+        {
+            ledger.observe(&table, car, checkpoint, time);
+        }
+    }
+    let mut kept = state();
+    kept.table = Some(table);
+    kept.ledger = ledger;
+    kept.applied = None;
+    Ok(())
 }
 
 /// The fog drawn for a view whose car is at `checkpoint`, by the noise at the car and the view's
@@ -349,31 +324,40 @@ pub fn skies_for(checkpoint: u32) -> Option<Skies> {
     Some(table()?.skies_at(checkpoint))
 }
 
+/// The cars whose ends of sections are kept.
+fn timed_cars(race: &Race) -> usize {
+    race.shared
+        .work()
+        .car_blocks
+        .len()
+        .min(rc2k_core::race::sections::CARS)
+}
+
+/// How far car `car` is on the course of `table` and its stage time; none for a car the race
+/// does not have.
+fn progress(race: &Race, car: usize, table: &Sections) -> Result<Option<(u32, u32)>, BadInput> {
+    if !race.shared.work().has_car_block(car) {
+        return Ok(None);
+    }
+    let block = race.shared.race_car(car)?;
+    // A car that crossed the finish line has reached the course's end: the race stops it
+    // at the line's own checkpoint, a few before the course's last.
+    let at = if block.finish_flag != 0 {
+        table.finish()
+    } else {
+        block.checkpoint
+    };
+    Ok(Some((at, block.stage_time)))
+}
+
 /// After a tick of the race: every car's crossings of the ends of sections.
 pub fn after_tick(race: &Race) -> Result<(), Refused> {
     let Some(table) = table() else {
         return Ok(());
     };
-    for car in 0..race
-        .shared
-        .work()
-        .car_blocks
-        .len()
-        .min(rc2k_core::race::sections::CARS)
-    {
-        if !race.shared.work().has_car_block(car) {
+    for car in 0..timed_cars(race) {
+        let Some((checkpoint, time)) = progress(race, car, &table)? else {
             continue;
-        }
-        let (checkpoint, time) = {
-            let block = race.shared.race_car(car)?;
-            // A car that crossed the finish line has reached the course's end: the race stops it
-            // at the line's own checkpoint, a few before the course's last.
-            let at = if block.finish_flag != 0 {
-                table.finish()
-            } else {
-                block.checkpoint
-            };
-            (at, block.stage_time)
         };
         let (crossed, done) = {
             let mut kept = state();

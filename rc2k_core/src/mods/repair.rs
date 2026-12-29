@@ -81,6 +81,8 @@ pub(super) struct Files<'a> {
     pub holds: &'a dyn Fn(&str) -> bool,
     /// The bytes of a file of the stage that decides play.
     pub bytes: &'a dyn Fn(&str) -> Option<&'a [u8]>,
+    /// The bytes of any file of the mod that decides play, by its key.
+    pub of_mod: &'a dyn Fn(&str) -> Option<&'a [u8]>,
 }
 
 /// The stage `id` of the mod `mod_id` checked: its faults are put in `told` after those there,
@@ -312,7 +314,7 @@ fn check_sections(id: &str, files: &Files<'_>, found: &mut Faults<'_>) {
         &stage::key(id, file),
         |look| stage::key(id, look),
         bytes,
-        files.bytes,
+        files.of_mod,
     ) {
         Err(why) => found.put(Place::Sections { readable: false }, why),
         Ok(faults) => {
