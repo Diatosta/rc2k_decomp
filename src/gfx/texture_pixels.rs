@@ -17,6 +17,7 @@
 use crate::errors::BadInput;
 use crate::gfx::picture::{PictureBuffers, read_bytes, write_bytes};
 use crate::memory::plain_buffer::PlainBuffer;
+use rc2k_core::gfx::pixels::Grade;
 use std::cell::Cell;
 
 /// The texture pictures' grading (`gfx::texture_upload` grades a texture's colours when the
@@ -40,6 +41,12 @@ impl Grading {
             saturation: Cell::new(0x100),
             grades: PlainBuffer::new([0; 0x100]),
         }
+    }
+
+    /// The grade the texture being read gets; none when its colours are left alone.
+    pub fn in_use(&self) -> Option<Grade> {
+        let (scale, saturation) = (self.scale.get(), self.saturation.get());
+        grading(self.reading.get(), scale, saturation).then_some(Grade { scale, saturation })
     }
 }
 

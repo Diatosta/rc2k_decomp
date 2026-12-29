@@ -1553,3 +1553,12 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: the game not starting with such a names file.
 - **Seen or read**: read in `settings::read_driver_names` and the names' block (`strings::owner`).
 - **Fix**: the block has room for every driver's name at its full length (a test holds the sum).
+
+## A big picture was drawn in other colours than the game's own size
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. A race's textures (the stage's and the cars') are graded as a race loads them: made brighter or duller, and more or less colourful, by two settings of the stage. The game's copy of a big picture was graded, the big picture itself was not.
+- **In game**: with big pictures on, the stage and the cars darker and stronger in colour than with them off: an orange of 255, 136, 27 drawn as 255, 118, 36.
+- **Seen or read**: seen on one car exported with its pictures at 256 x 256 and at 512 x 512.
+- **Fix**: a big picture remembers the grading its texture is read with and is graded as it is decoded (`rc2k_core::gfx::pixels::Grade`, tested against the game's copy).

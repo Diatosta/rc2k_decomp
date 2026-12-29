@@ -236,24 +236,48 @@ pub fn grading(reading: u32, scale: u32, saturation: u32) -> bool {
     reading == 1 && !(scale == 0x100 && saturation == 0x100)
 }
 
+/// `pixel` through `table`, then drawn towards or away from its colours' average by `saturation`; its
+/// alpha is kept.
+fn graded(pixel: u32, saturation: u32, table: &[u8; 0x100]) -> u32 {
+    let mut p = pixel.to_le_bytes();
+    let parts = [0, 1, 2].map(|i| table[p[i] as usize] as u32);
+    let average = thirds(parts[2] + parts[0] + parts[1]) as i32;
+    for (i, &part) in parts.iter().enumerate() {
+        let v =
+            ((part as i32 - average).wrapping_mul(saturation as i32) >> 8).wrapping_add(average);
+        p[i] = v.clamp(0, 0xFF) as u8;
+    }
+    u32::from_le_bytes(p)
+}
+
+/// The grading textures are read with: the scale and the saturation (`grades`, `grade`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Grade {
+    pub scale: u32,
+    pub saturation: u32,
+}
+
+impl Grade {
+    /// The colours of a big picture graded as its texture's own copy is (`grade`). It has an alpha,
+    /// so no colour is kept from being the see-through one.
+    pub fn apply(self, pixels: &mut [u32]) {
+        let table = grades(self.scale);
+        for pixel in pixels {
+            *pixel = graded(*pixel, self.saturation, &table);
+        }
+    }
+}
+
 /// A texture's colours made brighter or duller: each pixel of an alpha
 /// above 0 through `table`, then drawn towards or away from the colours' average by
 /// `saturation`; one left black by the top five bits becomes the key.
 pub fn grade(pixels: &mut [u32], key: u32, saturation: u32, table: &[u8; 0x100]) {
     let key = key & 0xFF_FFFF;
-    let saturation = saturation as i32;
     for pixel in pixels {
-        let mut p = pixel.to_le_bytes();
-        if p[3] == 0 {
+        if *pixel >> 24 == 0 {
             continue;
         }
-        let parts = [0, 1, 2].map(|i| table[p[i] as usize] as u32);
-        let average = thirds(parts[2] + parts[0] + parts[1]) as i32;
-        for (i, &part) in parts.iter().enumerate() {
-            let v = ((part as i32 - average).wrapping_mul(saturation) >> 8).wrapping_add(average);
-            p[i] = v.clamp(0, 0xFF) as u8;
-        }
-        let whole = u32::from_le_bytes(p);
+        let whole = graded(*pixel, saturation, table);
         *pixel = if whole & 0xF8_F8F8 == 0 {
             whole & 0xFF00_0000 | key
         } else {
@@ -427,6 +451,29 @@ pub fn brighter(entry: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_big_picture_is_graded_as_the_games_copy() {
+        let grade_of = Grade {
+            scale: 0x140,
+            saturation: 0x180,
+        };
+        let copy = [0xFF_F2590D, 0xFF_808080, 0xFF_FFFFFF, 0xFF_203040];
+        let (mut big, mut small) = (copy, copy);
+        grade_of.apply(&mut big);
+        grade(
+            &mut small,
+            0x08_0808,
+            grade_of.saturation,
+            &grades(grade_of.scale),
+        );
+        assert_eq!(big, small);
+        assert_ne!(big, copy);
+        // The alpha stays, and black is no see-through colour.
+        let mut soft = [0x40_F2590D, 0xFF_000000];
+        grade_of.apply(&mut soft);
+        assert_eq!(soft, [big[0] & 0xFF_FFFF | 0x40 << 24, 0xFF_000000]);
+    }
 
     #[test]
     fn brighter_entries() {

@@ -163,7 +163,9 @@ and see-through pixels are left out of the colour average.
 
 Textures can be brightened or made more or less colourful as they are read, by two settings
 (scale and saturation, both `0x100` for "leave alone"). This changes what is drawn, not what
-a file must contain.
+a file must contain. The game does it to a race's textures, the
+stage's and the cars', as the race loads; a [big picture](Replacement-textures) in place of one is
+graded the same.
 
 ## Writing a PCX the game reads
 

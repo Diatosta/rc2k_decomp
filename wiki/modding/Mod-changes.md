@@ -7,6 +7,7 @@ entry links to. What changed for players is on [Differences from the original](D
 
 ## Changes
 
+- **A texture has the same colours at every size**: one larger than 256 x 256, of a stage or of a car, was drawn darker and stronger in colour than the same picture at 256, as it missed the brightening the stage's settings ask for ([Fixed bugs](Fixed-bugs)).
 - **The mod check and the log name a stage that is in no rally**: such a stage is not in the stage choice, and nothing said why ([Testing a mod](Testing-a-mod#what-the-log-says)).
 - **A content id (`modid:name`) is at most 80 characters**: a mod with an id of 32 characters and a stage, rally or car named with 48 was taken, and its 81-character id then failed the content list of every mod program. Such a name is now refused when the mod is read, with the reason.
 - **A program's course has at most 64 sections, and the library says so** (`rc2k_program` 0.1.1, `limits::MAX_COURSE_SECTIONS`): version 0.1.0 said 4096, but a race never took more than 64, and such a course was refused when the race was set up. It is now refused when the course is read, with the count. Programs built with 0.1.0 work as before ([Course builders](Program-course-builders)).
