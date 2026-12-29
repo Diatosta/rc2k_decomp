@@ -128,7 +128,7 @@ setting's values is refused when the mod is read ([Mod settings](Mod-settings)).
 6. **A saved game.** Save in a game made with the mod, switch the mod off, load: the saved game puts its own mods in
    force, the menus included, and the player's list comes back when you leave. A mod that changes play and is not
    installed (or has other files) refuses the load with the notice `This saved game cannot be loaded here: <reason>.`
-   and the log line `saves::load_savegame: slot <n> refused: <reason>`.
+   (the reason as a replay's, with `the saved game was made with the mod ...`) and the log line `saves::load_savegame: slot <n> refused: <reason>`.
 
 Which kinds of file change play, and so are in the fingerprint, is under "What changes the fingerprint" below.
 

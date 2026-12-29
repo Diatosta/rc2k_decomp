@@ -1683,13 +1683,14 @@ pub fn question_text(question: &rc2k_core::mods::record::Question) -> String {
 
 /// What the mods installed say about a replay or a saved game made with `made_with`, weighed as
 /// `weigh` says: why it cannot be played here, or nothing when it can (it is played with the mods
-/// it needs, `enter`).
+/// it needs, `enter`). `what` is what the words call the file (`record::REPLAY`, `SAVED_GAME`).
 pub fn refusal(
     made_with: &[ModRecord],
     weigh: rc2k_core::mods::record::Weigh<'_>,
+    what: &str,
 ) -> Option<String> {
     let report = report(made_with, weigh);
-    if let Some(why) = report.refusal() {
+    if let Some(why) = report.refusal_of(what) {
         return Some(if safe_mode() {
             rc2k_core::mods::switch::in_safe_mode(&why)
         } else {
@@ -1703,7 +1704,7 @@ pub fn refusal(
     let s = guard.as_ref()?;
     values_for(&s.folders, &s.values, &played)
         .err()
-        .map(|why| format!("the replay's settings of the mods cannot be used: {why}"))
+        .map(|why| format!("the {what}'s settings of the mods cannot be used: {why}"))
 }
 
 /// Whether the rally `id` is among the rallies of the mods installed.
@@ -3640,7 +3641,14 @@ pub(crate) mod tests {
             .into_iter()
             .find(|r| r.id.as_str() == "b")
             .unwrap();
-        assert_eq!(refusal(std::slice::from_ref(&b), EVERY), None);
+        assert_eq!(
+            refusal(
+                std::slice::from_ref(&b),
+                EVERY,
+                rc2k_core::mods::record::REPLAY
+            ),
+            None
+        );
         enter_race(std::slice::from_ref(&b), EVERY).unwrap();
         assert_eq!(in_force(), ["b"]);
         leave_race().unwrap();
@@ -3752,11 +3760,19 @@ pub(crate) mod tests {
         let mut gone = installed().remove(0);
         gone.id = rc2k_core::mods::id::ModId::new("gone").unwrap();
         gone.areas = ModRecord::area_bits([rc2k_core::mods::fingerprint::Area::Courses]);
-        assert!(refusal(&[gone.clone()], EVERY).unwrap().contains("`gone`"));
+        assert!(
+            refusal(&[gone.clone()], EVERY, rc2k_core::mods::record::REPLAY)
+                .unwrap()
+                .contains("`gone`")
+        );
         assert!(enter_race(&[gone], EVERY).is_err());
         let mut changed = installed().remove(0);
         changed.fingerprint = Fingerprint(changed.fingerprint.0 ^ 1);
-        assert!(refusal(&[changed], EVERY).unwrap().contains("`a`"));
+        assert!(
+            refusal(&[changed], EVERY, rc2k_core::mods::record::REPLAY)
+                .unwrap()
+                .contains("`a`")
+        );
     }
 
     #[test]

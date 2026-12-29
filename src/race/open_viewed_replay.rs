@@ -181,7 +181,7 @@ pub fn open_viewed_replay(
     let weighing = weigh_of(race, stage_word);
     let weigh = weighing.weigh();
     let made_with = &weighing.made_with;
-    if let Some(why) = crate::mods::refusal(made_with, weigh) {
+    if let Some(why) = crate::mods::refusal(made_with, weigh, rc2k_core::mods::record::REPLAY) {
         crate::program_log::log(&format!("replay refused: {why}"));
         crate::race::close_viewed_replay::close_viewed_replay(race)?;
         return Ok(Opened::Refused(why));
