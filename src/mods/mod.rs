@@ -37,6 +37,7 @@ use rc2k_core::mods::overlay::{FOLDER, Held, Overlay};
 use rc2k_core::mods::play_set::PlaySet;
 use rc2k_core::mods::rally::{Direction, Place, STAGES};
 use rc2k_core::mods::record::ModRecord;
+use rc2k_core::mods::record_keys::{ModParts, keys_of};
 use rc2k_core::mods::setting_def::{Kind as SettingKind, Value};
 use rc2k_core::mods::setting_values::{self, ModValues, Resolved, Saved};
 use rc2k_core::mods::settings::ModList;
@@ -1934,10 +1935,8 @@ pub struct RallyStage {
 pub struct ModRally {
     /// `mod:rally`.
     pub id: rc2k_core::mods::id::ContentId,
-    /// The race fingerprint of the mod it comes from (the files that decide times), mixed with
-    /// those of the other mods in force that change the game's play: what its records are kept
-    /// under.
-    pub fingerprint: Fingerprint,
+    /// What its records are kept under.
+    pub keys: rc2k_core::mods::record_keys::RecordKeys,
     pub rally: rc2k_core::mods::rally::Rally,
     /// Each stage as it is driven (the six the menus list).
     pub stages: [RallyStage; STAGES],
@@ -2074,18 +2073,36 @@ pub fn play_set() -> PlaySet {
     })
 }
 
-/// The rallies of the mods `ids`, in order. A rally keeps its records under its mod's race fingerprint,
-/// mixed with those of the other mods of `ids` that change the game's play. A rally one of whose
+/// The rallies of the mods `ids`, in order, each with the keys its records are kept under
+/// (`rc2k_core::mods::record_keys`). A rally one of whose
 /// stages is a stage of a mod that `ids` do not hold in `folders` is no rally here: the mods in
 /// force never have one (`choose` leaves such a mod out), but the folders are read again before
 /// the mods in force are chosen from them, and what is asked in between is these.
 fn rallies_of(folders: &[Folder], ids: &[String], values: &Values) -> Vec<ModRally> {
     let stages = stages_in(folders, ids, values);
     let set = race_set_of(folders, ids, values);
+    let parts: Vec<ModParts<'_>> = ids
+        .iter()
+        .filter_map(|id| accepted_of(folders, id))
+        .map(|m| ModParts {
+            id: &m.manifest.id,
+            pieces: &m.race_pieces,
+            settings: values
+                .get(m.manifest.id.as_str())
+                .map_or(Fingerprint(0), |resolved| {
+                    setting_values::fingerprint_with(Fingerprint(0), &m.manifest.settings, resolved)
+                }),
+            alters_game: alters_game(m),
+        })
+        .collect();
+    let base_of = |id: &ContentId| {
+        let made = stages.iter().find(|m| m.content_id == *id)?;
+        Some(made.def.base_course)
+    };
     ids.iter()
         .filter_map(|id| accepted_of(folders, id))
         .flat_map(|accepted| {
-            let (stages, set) = (&stages, &set);
+            let (stages, set, parts, base_of) = (&stages, &set, &parts, &base_of);
             accepted.rallies.iter().filter_map(move |rally| {
                 let resolve = |stage: &rc2k_core::mods::rally::Stage| {
                     let (track, mod_stage) = match &stage.place {
@@ -2115,12 +2132,11 @@ fn rallies_of(folders: &[Folder], ids: &[String], values: &Values) -> Vec<ModRal
                         .map(|(_, list)| list.iter().map(&resolve).collect::<Option<Vec<_>>>())
                         .collect::<Option<_>>()?
                 };
+                let whole = set
+                    .rally_fingerprint(&accepted.manifest.id, race_fingerprint_in(accepted, values));
                 Some(ModRally {
                     id: rally.content_id(&accepted.manifest.id),
-                    fingerprint: set.rally_fingerprint(
-                        &accepted.manifest.id,
-                        race_fingerprint_in(accepted, values),
-                    ),
+                    keys: keys_of(rally, &accepted.manifest.id, whole, parts, base_of),
                     rally: rally.clone(),
                     stages: std::array::from_fn(|n| own[n.min(last)].clone()),
                     course_stages,
@@ -3073,7 +3089,7 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
                 &with_areas(&s.folders, &s.in_force),
                 &with_areas(&s.folders, &chosen.ids),
             );
-        let key = |r: &ModRally| (r.id.clone(), r.fingerprint);
+        let key = |r: &ModRally| (r.id.clone(), r.keys.clone());
         let before: Vec<_> = rallies_of(&s.folders, &s.menus, &s.menu_values)
             .iter()
             .map(key)

@@ -90,7 +90,7 @@ The version is **not** what replays, saved games, records and network games go b
 | the version, the name, the description | play | kept | the same mod |
 | a replaced picture, a sound, a text | play | kept | the same mod |
 | a picture the mod adds (`pictures/`) | are refused, naming the mod | kept (they go by the [race fingerprint](Mod-folder#the-fingerprint)) | a client with the old one is offered the host's |
-| a rally, a stage, a car, a table, a course builder, an option that changes play | are refused when their race used the changed piece, naming the mod | the mod's records start again | a client with the old one is offered the host's |
+| a rally, a stage, a car, a table, a course builder, an option that changes play | are refused when their race used the changed piece, naming the mod | a stage it reaches starts again, the others keep their times ([Records](Mods-in-play#a-mods-rallies)) | a client with the old one is offered the host's |
 
 So keep the zip of every released version that changed play: a player who wants to watch an old replay
 needs that one. And gather changes of play into few releases.

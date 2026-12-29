@@ -10,7 +10,6 @@
 use crate::mods::{ModRally, ModStage, RallyStage};
 use crate::owners::Owners;
 use crate::records::stages_store::{RecordRef, RecordTable};
-use rc2k_core::mods::fingerprint::Fingerprint;
 use rc2k_core::mods::id::{ContentId, ModId};
 use rc2k_core::mods::rally::{Place, STAGES};
 use rc2k_core::programs::race_setup::{MadeRally, made_rally};
@@ -108,8 +107,7 @@ pub(crate) fn install(
     let last = listed.len() - 1;
     let rally = ModRally {
         id: rally.content_id(&owner),
-        // No records are kept of it, so it has no race to tell apart.
-        fingerprint: Fingerprint(0),
+        keys: rc2k_core::mods::record_keys::RecordKeys::none(),
         stages: std::array::from_fn::<_, STAGES, _>(|n| listed[n.min(last)].clone()),
         // A course is built from every stage of the list, as from a rally file's.
         course_stages: if rally.course.is_some() {

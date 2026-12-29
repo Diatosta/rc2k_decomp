@@ -152,7 +152,7 @@ row's times scaled by the class's time over the first class's); the ten are then
 car you meet the A7 drives, the fastest of them at the A7 class time. The number of times must be the number of timed places
 the course has (its splits and its finish). A row of rival times without `fastest` is refused.
 A stage's best times are kept once made (in `var/mods/records.toml`): a list made before the stage's times changed keeps
-its drives until a file of the mod's stages changes (its course, its `stage.toml`: timing it again is such a change).
+its drives until a file of the stage changes (its course, its `stage.toml` beyond the name and description: timing it again is such a change).
 
 <!-- example: stage mod=my_stages id=timed -->
 

@@ -162,7 +162,9 @@ Not in it: looks, an interface program, what a car's pages say of it (its `[shee
 itself. A new `version`, `name` or `depends` leaves the fingerprint as it was.
 
 Records go by a second, smaller hash, the **race fingerprint**: only the files that decide a time on the
-road. A picture the mod adds is not in it, so a changed picture keeps the best times
+road. A picture the mod adds is not in it, so a changed picture keeps the best times. Each stage of a rally
+has one of its own, of the files that reach that stage, so a new version keeps the times of the stages it
+leaves alone
 ([Records](Mods-in-play#a-mods-rallies)).
 
 A mod of looks only has the empty fingerprint, `cbf29ce484222325`. The log and the debug window's Console

@@ -1,12 +1,13 @@
 //! The records the mods keep apart from the game's own: `var/mods/records.toml`.
 //!
 //! The game's own record files hold the 36 stages and nothing more, so the best times of a
-//! rally a mod adds are kept here, by the rally's content id (`mod:rally`) and the fingerprint
-//! it was set with (the race fingerprint of the mod, `fingerprint::race_fingerprint`, mixed with
-//! those of the other mods that change play, `play_set`). It covers the files that decide a race's
-//! times only (courses, car and scenery models, data tables, course programs), so changing a
-//! picture, sound, text or menu keeps the records. A rally whose mod has other such files now
-//! starts with fresh records (the old ones are replaced when the new are saved, never read).
+//! rally a mod adds are kept here, by the rally's content id (`mod:rally`) and, in it, each stage's
+//! by the key it was set with (`record_keys`): a hash of the files and rules that decide a time on
+//! that stage. So changing a picture, sound, text or menu keeps the records, and so does a new version
+//! of the mod for every stage it leaves as it was, wherever the rally now lists it. A stage whose
+//! course or rules changed starts with fresh records, and those a player had set on it are put aside
+//! (`[[rally.old]]`): a version, a setting or a set of mods with which its key is the old one again
+//! has them back. The arcade scores have a key of their own, of all the stages and the level's rules.
 //!
 //! While mods that change the game's own play are in force (`play_set::PlaySet`), the game's own
 //! records (its best times, scores, rally times and record holders) are not touched either: the
@@ -23,17 +24,29 @@
 //!
 //! [[rally]]
 //! id = "tours:grand"
-//! fingerprint = "0123456789abcdef"
-//!
+//! fingerprint = "0123456789abcdef"   # of the whole rally: what the records of a file without
+//!                               # the stages' own were kept under
+//! scores_fingerprint = "..."    # the arcade scores' key
 //! scores = "<bytes>"            # the rally's ten best arcade scores (absent: not kept yet)
 //!
 //! [[rally.stage]]               # six, in the rally's order (a rally of a mod's own stages has one to
 //!                               # six, `rally::stage_count_problem`;
 //!                               # one stage is kept as a route)
+//! fingerprint = "..."           # the stage's key (absent in an old file: one made of the whole
+//!                               # rally's and the stage's place)
 //! times = ["<bytes>", ...]     # four times ten best times, one per table of times
 //! holders = [ ... ]             # the record holders' words (`HOLDER_WORDS` of the stage's record)
 //! rally_holders = [ ... ]       # the same words of the stage's row of the rally run whole (absent:
 //!                               # none kept yet, the stage's own are shown)
+//!
+//! [[rally.old]]                 # a stage's records under a key it no longer has, newest first,
+//! fingerprint = "..."           # `MOST_OLD_STAGES` at most, each with a player's time in it
+//! times = ["<bytes>", ...]
+//! holders = [ ... ]             # (`rally_holders` and `[[rally.old.drive]]` as a route's)
+//!
+//! [[rally.old_scores]]          # the same for the arcade scores, `MOST_OLD_SCORES` at most
+//! fingerprint = "..."
+//! scores = "<bytes>"
 //!
 //! [[rally]]
 //! id = "tours:joined"           # a rally with a course program: no stages, a route
@@ -78,8 +91,9 @@
 
 use super::fingerprint::Fingerprint;
 use super::play_set::PlaySet;
+use super::record_keys::{RecordKeys, stage_of_whole};
 use super::rally::{COURSE_STAGES, LEAST_STAGES, STAGES};
-use crate::saves::entries::{ENTRY_LEN, PER_LIST, STAGE_LEN, TIME_LEN};
+use crate::saves::entries::{ENTRY_LEN, Entry, PER_LIST, STAGE_LEN, TIME_LEN};
 use serde::{Deserialize, Serialize};
 
 /// The file's version; a file of another is not read.
@@ -95,9 +109,16 @@ pub const HOLDER_WORDS: [usize; 22] = [
     11, 12, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
 ];
 
+/// The most stages' records kept of a rally under keys its stages no longer have (six of six stages).
+pub const MOST_OLD_STAGES: usize = 36;
+/// The most arcade scores kept of a rally under keys it no longer has.
+pub const MOST_OLD_SCORES: usize = 6;
+
 /// One stage's records.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StageRecords {
+    /// What they were set with (`RecordKeys::stages`).
+    pub key: Fingerprint,
     /// Per set, the ten best times as the game's file holds them (`STAGE_LEN` bytes).
     pub times: [Vec<u8>; SETS],
     /// The holders of the stage's own record (`HOLDER_WORDS`): the fastest is the arcade's, the
@@ -114,6 +135,17 @@ impl StageRecords {
     pub fn run_holders(&self) -> [u32; HOLDER_WORDS.len()] {
         self.rally_holders.unwrap_or(self.holders)
     }
+
+    /// Whether one of the best times is a player's, not a made-up one.
+    fn has_a_players_time(&self) -> bool {
+        self.times.iter().any(|ten| has_a_player(ten, TIME_LEN))
+    }
+}
+
+/// Whether one of the entries of `list`, each `len` bytes, is a player's.
+fn has_a_player(list: &[u8], len: usize) -> bool {
+    list.chunks_exact(len)
+        .any(|entry| Entry::read(entry).player != 0)
 }
 
 /// What a best drive of a course of sections crossed: its stage time at each place the course
@@ -127,6 +159,32 @@ pub struct SectionDrive {
     /// The drive's time in that table, to find its entry there.
     pub time: u32,
     pub times: Vec<u32>,
+}
+
+/// A stage's records put aside: its key is one no stage of the rally has now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OldStage {
+    pub records: StageRecords,
+    /// The drives of the stage (their `stage` is 0).
+    pub drives: Vec<SectionDrive>,
+}
+
+/// Arcade scores with the key they were set with (`RecordKeys::scores`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scores {
+    pub key: Fingerprint,
+    /// The ten best (`SCORES_LEN` bytes).
+    pub ten: Vec<u8>,
+}
+
+/// The records a file has for a rally as it is now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kept {
+    /// For each stage, its records; none for a stage that has none under its key.
+    pub stages: Vec<Option<StageRecords>>,
+    /// The drives of those stages.
+    pub drives: Vec<SectionDrive>,
+    pub scores: Option<Vec<u8>>,
 }
 
 /// The bytes of a rally's ten best arcade scores, as the game's file holds them.
@@ -155,6 +213,7 @@ pub struct GameRecords {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RallyRecords {
     pub id: String,
+    /// The whole rally's key (`RecordKeys::rally`).
     pub fingerprint: Fingerprint,
     /// The records of the rally's stages: `STAGES` of them, or the one of a rally whose course a
     /// program builds (`rally::COURSE_STAGES`).
@@ -162,9 +221,12 @@ pub struct RallyRecords {
     /// What the best drives of a course of sections crossed (only a rally with a course program
     /// has any).
     pub drives: Vec<SectionDrive>,
-    /// The ten best arcade scores (`SCORES_LEN` bytes); none when the rally was never put in the
-    /// arcade's records .
-    pub scores: Option<Vec<u8>>,
+    /// The arcade scores; none when the rally was never put in the arcade's records.
+    pub scores: Option<Scores>,
+    /// The records of stages under keys the rally's stages no longer have, newest first.
+    pub old: Vec<OldStage>,
+    /// The arcade scores under other keys, newest first.
+    pub old_scores: Vec<Scores>,
 }
 
 impl RallyRecords {
@@ -173,6 +235,50 @@ impl RallyRecords {
     pub fn is_route(&self) -> bool {
         self.stages.len() == COURSE_STAGES
     }
+
+    /// Every stage's records there are, those of the stages now first.
+    fn every_stage(&self) -> Vec<OldStage> {
+        let now = self.stages.iter().enumerate().map(|(n, records)| OldStage {
+            records: records.clone(),
+            drives: drives_moved(&self.drives, n, 0),
+        });
+        now.chain(self.old.iter().cloned()).collect()
+    }
+
+    /// Every arcade scores there are, those in use first.
+    fn every_scores(&self) -> impl Iterator<Item = &Scores> {
+        self.scores.iter().chain(&self.old_scores)
+    }
+}
+
+/// The drives of `drives` that are of the stage `from`, as drives of the stage `to`.
+fn drives_moved(drives: &[SectionDrive], from: usize, to: usize) -> Vec<SectionDrive> {
+    drives
+        .iter()
+        .filter(|d| d.stage == from)
+        .map(|d| SectionDrive {
+            stage: to,
+            ..d.clone()
+        })
+        .collect()
+}
+
+/// Which of the records with the keys `there` each stage of `keys` has: the first with its key that
+/// no stage before it took (a rally may list a stage twice), else those kept by the whole rally's.
+fn picked(there: &[Fingerprint], keys: &RecordKeys) -> Vec<Option<usize>> {
+    let mut taken = vec![false; there.len()];
+    keys.stages
+        .iter()
+        .enumerate()
+        .map(|(n, key)| {
+            let mut free = |key: Fingerprint| {
+                let at = (0..there.len()).find(|&at| !taken[at] && there[at] == key)?;
+                taken[at] = true;
+                Some(at)
+            };
+            free(*key).or_else(|| free(stage_of_whole(keys.rally, n)))
+        })
+        .collect()
 }
 
 /// The file.
@@ -185,6 +291,8 @@ pub struct RecordsFile {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawStage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fingerprint: Option<String>,
     times: Vec<String>,
     holders: Vec<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -208,6 +316,8 @@ fn is_zero(n: &usize) -> bool {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawRoute {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fingerprint: Option<String>,
     times: Vec<String>,
     holders: Vec<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -218,9 +328,18 @@ struct RawRoute {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RawScores {
+    fingerprint: String,
+    scores: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawRally {
     id: String,
     fingerprint: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scores_fingerprint: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scores: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -230,6 +349,50 @@ struct RawRally {
     /// The best drives of a rally of six stages that are courses a program builds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     drive: Vec<RawDrive>,
+    /// Records put aside, each as a route's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    old: Vec<RawRoute>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    old_scores: Vec<RawScores>,
+}
+
+impl RawDrive {
+    fn of(d: &SectionDrive) -> RawDrive {
+        RawDrive {
+            stage: d.stage,
+            set: d.set,
+            time: d.time,
+            times: d.times.clone(),
+        }
+    }
+}
+
+/// The words of a stage's row in the rally run whole; empty when none were kept.
+fn raw_rally_holders(s: &StageRecords) -> Vec<u32> {
+    s.rally_holders.map(|w| w.to_vec()).unwrap_or_default()
+}
+
+impl RawStage {
+    fn of(s: &StageRecords) -> RawStage {
+        RawStage {
+            fingerprint: Some(s.key.to_string()),
+            times: s.times.iter().map(|t| pack(t)).collect(),
+            holders: s.holders.to_vec(),
+            rally_holders: raw_rally_holders(s),
+        }
+    }
+}
+
+impl RawRoute {
+    fn of(s: &StageRecords, drives: &[SectionDrive]) -> RawRoute {
+        RawRoute {
+            fingerprint: Some(s.key.to_string()),
+            times: s.times.iter().map(|t| pack(t)).collect(),
+            holders: s.holders.to_vec(),
+            rally_holders: raw_rally_holders(s),
+            drive: drives.iter().map(RawDrive::of).collect(),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -326,10 +489,26 @@ impl RecordsFile {
             if rallies.iter().any(|o| o.id == r.id) {
                 return Err(bad("it is there twice"));
             }
-            let fingerprint = u64::from_str_radix(&r.fingerprint, 16)
-                .map(Fingerprint)
-                .map_err(|_| bad("the fingerprint is not 16 hex digits"))?;
-            let stage_records = |times: &[String], holders: &[u32], rally_holders: &[u32]| {
+            let print = |text: &str| {
+                u64::from_str_radix(text, 16)
+                    .map(Fingerprint)
+                    .map_err(|_| bad("the fingerprint is not 16 hex digits"))
+            };
+            let fingerprint = print(&r.fingerprint)?;
+            // A file from before the stages had their own keys has them by the rally's.
+            let key_of = |own: &Option<String>, n: usize| match own {
+                Some(text) => print(text),
+                None => Ok(stage_of_whole(fingerprint, n)),
+            };
+            let ten_scores = |text: &str| {
+                unpack(text)
+                    .filter(|b| b.len() == SCORES_LEN)
+                    .ok_or_else(|| bad("the arcade scores are not ten entries"))
+            };
+            let stage_records = |key: Fingerprint,
+                                 times: &[String],
+                                 holders: &[u32],
+                                 rally_holders: &[u32]| {
                 let times = times
                     .iter()
                     .map(|t| unpack(t).filter(|b| b.len() == STAGE_LEN))
@@ -346,6 +525,7 @@ impl RecordsFile {
                     ),
                 };
                 Ok::<_, String>(StageRecords {
+                    key,
                     times,
                     holders,
                     rally_holders,
@@ -368,12 +548,27 @@ impl RecordsFile {
                     times: d.times.clone(),
                 })
             };
+            // What a route holds, a stage's records put aside too.
+            let of_route = |key: Fingerprint, route: &RawRoute| {
+                let drives = route
+                    .drive
+                    .iter()
+                    .map(|d| drive_of(d, COURSE_STAGES))
+                    .collect::<Result<Vec<_>, String>>()?;
+                let records =
+                    stage_records(key, &route.times, &route.holders, &route.rally_holders)?;
+                Ok::<_, String>(OldStage { records, drives })
+            };
             let (stages, drives) = match &r.route {
                 None => {
                     let stages = r
                         .stage
                         .iter()
-                        .map(|s| stage_records(&s.times, &s.holders, &s.rally_holders))
+                        .enumerate()
+                        .map(|(n, s)| {
+                            let key = key_of(&s.fingerprint, n)?;
+                            stage_records(key, &s.times, &s.holders, &s.rally_holders)
+                        })
                         .collect::<Result<Vec<_>, _>>()?;
                     if !(LEAST_STAGES..=STAGES).contains(&stages.len()) {
                         return Err(bad(&format!(
@@ -391,35 +586,48 @@ impl RecordsFile {
                     if !r.stage.is_empty() || !r.drive.is_empty() {
                         return Err(bad("it has both stages and a route"));
                     }
-                    let drives = route
-                        .drive
-                        .iter()
-                        .map(|d| drive_of(d, COURSE_STAGES))
-                        .collect::<Result<Vec<_>, String>>()?;
-                    (
-                        vec![stage_records(
-                            &route.times,
-                            &route.holders,
-                            &route.rally_holders,
-                        )?],
-                        drives,
-                    )
+                    let one = of_route(key_of(&route.fingerprint, 0)?, route)?;
+                    (vec![one.records], one.drives)
                 }
             };
             let scores = match &r.scores {
                 None => None,
-                Some(text) => Some(
-                    unpack(text)
-                        .filter(|b| b.len() == SCORES_LEN)
-                        .ok_or_else(|| bad("the arcade scores are not ten entries"))?,
-                ),
+                Some(text) => Some(Scores {
+                    key: match &r.scores_fingerprint {
+                        Some(own) => print(own)?,
+                        None => fingerprint,
+                    },
+                    ten: ten_scores(text)?,
+                }),
             };
+            let old = r
+                .old
+                .iter()
+                .map(|o| {
+                    let key = o.fingerprint.as_deref().ok_or_else(|| {
+                        bad("records put aside do not say what they were set with")
+                    })?;
+                    of_route(print(key)?, o)
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            let old_scores = r
+                .old_scores
+                .iter()
+                .map(|o| {
+                    Ok(Scores {
+                        key: print(&o.fingerprint)?,
+                        ten: ten_scores(&o.scores)?,
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
             rallies.push(RallyRecords {
                 id: r.id.clone(),
                 fingerprint,
                 stages,
                 drives,
                 scores,
+                old,
+                old_scores,
             });
         }
         let mut games: Vec<GameRecords> = Vec::new();
@@ -466,57 +674,41 @@ impl RecordsFile {
                 .rallies
                 .iter()
                 .map(|r| {
-                    let times = |s: &StageRecords| s.times.iter().map(|t| pack(t)).collect();
-                    let rally_holders =
-                        |s: &StageRecords| s.rally_holders.map(|w| w.to_vec()).unwrap_or_default();
-                    let stage = |s: &StageRecords| RawStage {
-                        times: times(s),
-                        holders: s.holders.to_vec(),
-                        rally_holders: rally_holders(s),
-                    };
                     // A rally of one drive keeps its one record as the route.
-                    let route = r.is_route().then(|| RawRoute {
-                        times: r.stages.first().map(times).unwrap_or_default(),
-                        holders: r
-                            .stages
-                            .first()
-                            .map(|s| s.holders.to_vec())
-                            .unwrap_or_default(),
-                        rally_holders: r.stages.first().map(rally_holders).unwrap_or_default(),
-                        drive: r
-                            .drives
-                            .iter()
-                            .map(|d| RawDrive {
-                                stage: d.stage,
-                                set: d.set,
-                                time: d.time,
-                                times: d.times.clone(),
-                            })
-                            .collect(),
-                    });
+                    let route = r
+                        .stages
+                        .first()
+                        .filter(|_| r.is_route())
+                        .map(|s| RawRoute::of(s, &r.drives));
+                    let (stage, drive) = if route.is_some() {
+                        (Vec::new(), Vec::new())
+                    } else {
+                        (
+                            r.stages.iter().map(RawStage::of).collect(),
+                            r.drives.iter().map(RawDrive::of).collect(),
+                        )
+                    };
                     RawRally {
                         id: r.id.clone(),
-                        fingerprint: format!("{}", r.fingerprint),
-                        scores: r.scores.as_deref().map(pack),
-                        stage: if route.is_some() {
-                            Vec::new()
-                        } else {
-                            r.stages.iter().map(stage).collect()
-                        },
-                        drive: if route.is_some() {
-                            Vec::new()
-                        } else {
-                            r.drives
-                                .iter()
-                                .map(|d| RawDrive {
-                                    stage: d.stage,
-                                    set: d.set,
-                                    time: d.time,
-                                    times: d.times.clone(),
-                                })
-                                .collect()
-                        },
+                        fingerprint: r.fingerprint.to_string(),
+                        scores_fingerprint: r.scores.as_ref().map(|s| s.key.to_string()),
+                        scores: r.scores.as_ref().map(|s| pack(&s.ten)),
+                        stage,
                         route,
+                        drive,
+                        old: r
+                            .old
+                            .iter()
+                            .map(|o| RawRoute::of(&o.records, &o.drives))
+                            .collect(),
+                        old_scores: r
+                            .old_scores
+                            .iter()
+                            .map(|s| RawScores {
+                                fingerprint: s.key.to_string(),
+                                scores: pack(&s.ten),
+                            })
+                            .collect(),
                     }
                 })
                 .collect(),
@@ -534,20 +726,29 @@ impl RecordsFile {
         toml::to_string(&raw).expect("plain values serialise")
     }
 
-    /// The records of rally `id` as set with a mod of this race `fingerprint`: none when there are
-    /// none or they were set with other files that decide the times.
-    pub fn of(&self, id: &str, fingerprint: Fingerprint) -> Option<&RallyRecords> {
-        self.rallies
-            .iter()
-            .find(|r| r.id == id && r.fingerprint == fingerprint)
-    }
-
-    /// Whether records of rally `id` are kept but were set with other race files than those of
-    /// `fingerprint`: they are replaced, not read, when the new are saved.
-    pub fn of_other_race(&self, id: &str, fingerprint: Fingerprint) -> bool {
-        self.rallies
-            .iter()
-            .any(|r| r.id == id && r.fingerprint != fingerprint)
+    /// The records there are for rally `id` as it is now, each stage's by its key; none when the file
+    /// has nothing of the rally at all.
+    pub fn kept(&self, id: &str, keys: &RecordKeys) -> Option<Kept> {
+        let rally = self.rallies.iter().find(|r| r.id == id)?;
+        let there = rally.every_stage();
+        let picked = picked(&stage_keys(&there), keys);
+        let mut drives = Vec::new();
+        for (n, at) in picked.iter().enumerate() {
+            if let Some(at) = *at {
+                drives.extend(drives_moved(&there[at].drives, 0, n));
+            }
+        }
+        Some(Kept {
+            stages: picked
+                .into_iter()
+                .map(|at| at.map(|at| there[at].records.clone()))
+                .collect(),
+            drives,
+            scores: [keys.scores, keys.rally]
+                .into_iter()
+                .find_map(|key| rally.every_scores().find(|s| s.key == key))
+                .map(|s| s.ten.clone()),
+        })
     }
 
     /// The game's records as `set` left them.
@@ -563,22 +764,215 @@ impl RecordsFile {
         }
     }
 
-    /// `records` kept: those of the same rally (whatever their fingerprint) replaced, the
-    /// records of other rallies left as they are.
-    pub fn put(&mut self, records: RallyRecords) {
-        match self.rallies.iter_mut().find(|r| r.id == records.id) {
-            Some(old) => *old = records,
-            None => self.rallies.push(records),
-        }
+    /// `records` kept as those of their rally now. What the file had of the same stages (`kept`) is
+    /// replaced; what it had under other keys and a player set is put aside with them. The records
+    /// of other rallies are left as they are.
+    pub fn put(&mut self, mut records: RallyRecords) {
+        let Some(before) = self.rallies.iter_mut().find(|r| r.id == records.id) else {
+            self.rallies.push(records);
+            return;
+        };
+        let keys = RecordKeys {
+            rally: records.fingerprint,
+            stages: records.stages.iter().map(|s| s.key).collect(),
+            scores: records
+                .scores
+                .as_ref()
+                .map_or(records.fingerprint, |s| s.key),
+        };
+        let there = before.every_stage();
+        let replaced = picked(&stage_keys(&there), &keys);
+        records.old = there
+            .into_iter()
+            .enumerate()
+            .filter(|(at, o)| !replaced.contains(&Some(*at)) && o.records.has_a_players_time())
+            .map(|(_, o)| o)
+            .take(MOST_OLD_STAGES)
+            .collect();
+        records.old_scores = before
+            .every_scores()
+            .filter(|s| s.key != keys.scores && s.key != keys.rally)
+            .filter(|s| has_a_player(&s.ten, ENTRY_LEN))
+            .take(MOST_OLD_SCORES)
+            .cloned()
+            .collect();
+        *before = records;
     }
+}
+
+fn stage_keys(stages: &[OldStage]) -> Vec<Fingerprint> {
+    stages.iter().map(|s| s.records.key).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn of<'a>(file: &'a RecordsFile, id: &str, fingerprint: Fingerprint) -> Option<&'a RallyRecords> {
+        file.rallies
+            .iter()
+            .find(|r| r.id == id && r.fingerprint == fingerprint)
+    }
+
+    /// Records whose first best time of each stage is a player's (`time`), under `keys`.
+    fn driven(keys: &RecordKeys, time: u32) -> RallyRecords {
+        let entry = Entry {
+            player: 1,
+            key: time,
+            ..Entry::default()
+        };
+        let mut ten = vec![0; STAGE_LEN];
+        entry.write(&mut ten);
+        let mut scores = vec![0; SCORES_LEN];
+        entry.write(&mut scores);
+        RallyRecords {
+            id: "a:tour".into(),
+            fingerprint: keys.rally,
+            stages: keys
+                .stages
+                .iter()
+                .map(|key| StageRecords {
+                    key: *key,
+                    times: std::array::from_fn(|_| ten.clone()),
+                    holders: [time; HOLDER_WORDS.len()],
+                    rally_holders: None,
+                })
+                .collect(),
+            drives: vec![SectionDrive {
+                stage: keys.stages.len() - 1,
+                set: 2,
+                time,
+                times: vec![time],
+            }],
+            scores: Some(Scores {
+                key: keys.scores,
+                ten: scores,
+            }),
+            old: Vec::new(),
+            old_scores: Vec::new(),
+        }
+    }
+
+    fn keys(rally: u64, stages: &[u64]) -> RecordKeys {
+        RecordKeys {
+            rally: Fingerprint(rally),
+            stages: stages.iter().map(|k| Fingerprint(*k)).collect(),
+            scores: Fingerprint(rally + 1000),
+        }
+    }
+
+    /// What each stage has: the time of its holders, none for a stage without records.
+    fn times(kept: &Kept) -> Vec<Option<u32>> {
+        kept.stages.iter().map(|s| s.as_ref().map(|s| s.holders[0])).collect()
+    }
+
+    fn read_back(file: &RecordsFile) -> RecordsFile {
+        let back = RecordsFile::parse(&file.to_text()).unwrap();
+        assert_eq!(back, *file);
+        back
+    }
+
+    #[test]
+    fn a_new_version_keeps_the_stages_it_leaves_and_the_old_one_has_the_rest_back() {
+        let (one, two) = (keys(1, &[11, 12, 13]), keys(2, &[11, 99, 13]));
+        let mut file = RecordsFile::default();
+        assert_eq!(file.kept("a:tour", &one), None);
+        file.put(driven(&one, 500));
+        // The second stage changed: it alone has none, and the scores of the whole start anew.
+        let kept = read_back(&file).kept("a:tour", &two).unwrap();
+        assert_eq!(times(&kept), [Some(500), None, Some(500)]);
+        assert_eq!(kept.scores, None);
+        assert_eq!(kept.drives[0].stage, 2);
+        // The new version saves: the times of the changed stage are put aside.
+        file.put(driven(&two, 600));
+        let file = read_back(&file);
+        assert_eq!(times(&file.kept("a:tour", &two).unwrap()), [Some(600); 3]);
+        let back = file.kept("a:tour", &one).unwrap();
+        assert_eq!(times(&back), [Some(600), Some(500), Some(600)]);
+        assert!(back.scores.is_some());
+        // The old version in use again: its stage is no old one now, the other's is.
+        let mut file = file;
+        file.put(driven(&one, 700));
+        let rally = &read_back(&file).rallies[0];
+        assert_eq!(rally.old.len(), 1);
+        assert_eq!(rally.old[0].records.key, Fingerprint(99));
+        assert_eq!(rally.old_scores.len(), 1);
+    }
+
+    #[test]
+    fn a_stages_records_go_where_the_rally_lists_it_now() {
+        let mut file = RecordsFile::default();
+        file.put(driven(&keys(1, &[11, 12]), 500));
+        let mut moved = driven(&keys(1, &[11, 12]), 500);
+        moved.stages[1].holders = [501; HOLDER_WORDS.len()];
+        file.put(moved);
+        let kept = file.kept("a:tour", &keys(2, &[12, 30, 11])).unwrap();
+        assert_eq!(times(&kept), [Some(501), None, Some(500)]);
+        // Its drives go with it.
+        assert_eq!((kept.drives.len(), kept.drives[0].stage), (1, 0));
+        // A stage listed twice takes the records once.
+        let kept = file.kept("a:tour", &keys(2, &[11, 11])).unwrap();
+        assert_eq!(times(&kept), [Some(500), None]);
+    }
+
+    /// A file from before the stages had keys of their own has the whole rally's only.
+    #[test]
+    fn an_old_file_is_read_by_the_whole_rallys_key() {
+        let text = {
+            let mut file = RecordsFile::default();
+            file.put(records("a:tour", 1, 1));
+            file.put(route("a:joined", 2, 2));
+            let text = file.to_text();
+                        let mut old = String::new();
+            let mut head = false;
+            for line in text.lines() {
+                head = line == "[[rally]]" || head && !line.starts_with('[');
+                let own = line.starts_with("scores_fingerprint")
+                    || (line.starts_with("fingerprint") && !head);
+                if !own {
+                    old.push_str(line);
+                    old.push('\n');
+                }
+            }
+            old
+        };
+        assert_eq!(text.matches("fingerprint").count(), 2);
+        let file = RecordsFile::parse(&text).unwrap();
+        let now = keys(1, &[21, 22, 23, 24, 25, 26]);
+        let kept = file.kept("a:tour", &now).unwrap();
+        assert!(kept.stages.iter().all(Option::is_some) && kept.scores.is_some());
+        assert!(file.kept("a:joined", &keys(2, &[30])).unwrap().stages[0].is_some());
+        // Another version of the mod has none of them.
+        let kept = file.kept("a:tour", &keys(3, &[21, 22])).unwrap();
+        assert_eq!(times(&kept), [None, None]);
+        assert_eq!(kept.scores, None);
+    }
+
+    #[test]
+    fn only_records_a_player_set_are_put_aside_and_not_without_end() {
+        let mut file = RecordsFile::default();
+        let mut made_up = driven(&keys(1, &[1]), 500);
+        for ten in &mut made_up.stages[0].times {
+            ten.fill(0);
+        }
+        made_up.scores.as_mut().unwrap().ten.fill(0);
+        file.put(made_up);
+        file.put(driven(&keys(2, &[2]), 500));
+        assert!(file.rallies[0].old.is_empty() && file.rallies[0].old_scores.is_empty());
+        let versions = MOST_OLD_STAGES as u64 + 10;
+        for version in 3..versions {
+            file.put(driven(&keys(version, &[version]), 500));
+        }
+        let rally = &file.rallies[0];
+        assert_eq!(rally.old.len(), MOST_OLD_STAGES);
+        assert_eq!(rally.old_scores.len(), MOST_OLD_SCORES);
+        // The newest first: the oldest are the ones that went.
+        assert_eq!(rally.old[0].records.key, Fingerprint(versions - 2));
+    }
+
     fn records(id: &str, fp: u64, seed: u8) -> RallyRecords {
         let stage = |k: u8| StageRecords {
+            key: stage_of_whole(Fingerprint(fp), usize::from(k)),
             times: [
                 (0..STAGE_LEN).map(|n| (n as u8) ^ seed ^ k).collect(),
                 vec![seed.wrapping_add(k); STAGE_LEN],
@@ -593,7 +987,12 @@ mod tests {
             fingerprint: Fingerprint(fp),
             stages: (0..STAGES).map(|k| stage(k as u8)).collect(),
             drives: Vec::new(),
-            scores: Some(vec![seed; SCORES_LEN]),
+            scores: Some(Scores {
+                key: Fingerprint(fp),
+                ten: vec![seed; SCORES_LEN],
+            }),
+            old: Vec::new(),
+            old_scores: Vec::new(),
         }
     }
 
@@ -628,8 +1027,8 @@ mod tests {
         assert_eq!(text.matches("[[rally.stage]]").count(), STAGES);
         let back = RecordsFile::parse(&text).unwrap();
         assert_eq!(back, file);
-        let joined = back.of("a:joined", Fingerprint(2)).unwrap();
-        assert!(joined.is_route() && !back.of("a:six", Fingerprint(1)).unwrap().is_route());
+        let joined = of(&back, "a:joined", Fingerprint(2)).unwrap();
+        assert!(joined.is_route() && !of(&back, "a:six", Fingerprint(1)).unwrap().is_route());
         assert_eq!(joined.drives[0].times, [30_000, 61_000, 123_456]);
     }
 
@@ -667,12 +1066,12 @@ mod tests {
         let text = file.to_text();
         let back = RecordsFile::parse(&text).unwrap();
         assert_eq!(back, file);
-        let six = &back.of("a:six", Fingerprint(1)).unwrap().stages;
+        let six = &of(&back, "a:six", Fingerprint(1)).unwrap().stages;
         assert_eq!(six[0].rally_holders, None);
         assert_eq!(six[0].run_holders(), six[0].holders);
         assert_eq!(six[1].run_holders(), six[1].rally_holders.unwrap());
         assert_ne!(six[1].run_holders(), six[1].holders);
-        let joined = &back.of("a:joined", Fingerprint(2)).unwrap().stages[0];
+        let joined = &of(&back, "a:joined", Fingerprint(2)).unwrap().stages[0];
         assert_eq!(joined.run_holders(), [9; HOLDER_WORDS.len()]);
         // A file with no `rally_holders` at all: every stage reads with none.
         let older: String = text
@@ -725,7 +1124,7 @@ mod tests {
         assert!(text.contains("stage = 4") && !text.contains("[rally.route]"));
         let back = RecordsFile::parse(&text).unwrap();
         assert_eq!(back, file);
-        assert_eq!(back.of("a:all", Fingerprint(3)).unwrap().drives, six.drives);
+        assert_eq!(of(&back, "a:all", Fingerprint(3)).unwrap().drives, six.drives);
         // A drive of a stage past the sixth, or in a route past its one stage, is refused.
         let past = text.replacen("stage = 4", "stage = 6", 1);
         assert!(RecordsFile::parse(&past).unwrap_err().contains("drive"));
@@ -828,22 +1227,18 @@ mod tests {
     }
 
     #[test]
-    fn records_of_a_changed_mod_start_fresh() {
+    fn a_rallys_records_are_replaced_and_the_others_left() {
         let mut file = RecordsFile::default();
         file.put(records("a:one", 1, 1));
-        assert!(file.of("a:one", Fingerprint(1)).is_some());
-        assert!(file.of("a:one", Fingerprint(2)).is_none());
-        assert!(file.of("a:two", Fingerprint(1)).is_none());
-        // The player's log can tell "set with other race files" from "never kept".
-        assert!(file.of_other_race("a:one", Fingerprint(2)));
-        assert!(!file.of_other_race("a:one", Fingerprint(1)));
-        assert!(!file.of_other_race("a:two", Fingerprint(2)));
+        assert!(of(&file, "a:one", Fingerprint(1)).is_some());
+        assert!(of(&file, "a:one", Fingerprint(2)).is_none());
+        assert!(of(&file, "a:two", Fingerprint(1)).is_none());
         // Saving the new ones replaces the old and keeps the others.
         file.put(records("b:two", 9, 3));
         file.put(records("a:one", 2, 4));
         assert_eq!(file.rallies.len(), 2);
-        assert!(file.of("a:one", Fingerprint(2)).is_some());
-        assert!(file.of("b:two", Fingerprint(9)).is_some());
+        assert!(of(&file, "a:one", Fingerprint(2)).is_some());
+        assert!(of(&file, "b:two", Fingerprint(9)).is_some());
     }
 
     #[test]

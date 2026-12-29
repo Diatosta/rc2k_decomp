@@ -1564,6 +1564,15 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **Fix**: each of them marks this machine's cars (`drive::pilot::note_tool`; which cars in `rc2k_core::drive::computer_at_wheel::own_cars`, tested), as the teleport does, and an arcade stage of a marked race scores nothing (`rc2k_core::menu::standings::ArcadeScore`, tested). The player is told once, when the menus are back.
 - **Not changed**: a mod's program is told the race's time as before, as of a race the computer drove.
 
+## A mod's new version started all its records again
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. The records of a mod's rally were kept under one hash of all the mod's files that decide times, and replaced when it changed.
+- **In game**: an update that corrected one stage, or added one, emptied the best times of every rally of the mod.
+- **Seen or read**: read in `rc2k_core::mods::rally_records` and `saves::mod_records`.
+- **Fix**: each stage's records have a key of the files and rules that reach that stage (`rc2k_core::mods::record_keys`, tested). Records under a key no stage has now are kept in the file (`[[rally.old]]`) when a player has a time in them, and found again by their key. The same goes for other values of the mod's settings and for other mods in force. A file of an older version is read by the old hash.
+
 ## Installing into a folder with other files let the removal delete them
 
 *Fixed*: 2026-12-29.

@@ -963,7 +963,6 @@ mod tests {
 
     /// A rally of the first six courses forward.
     fn table(directions: [Direction; STAGES]) -> ModRallyTable {
-        use rc2k_core::mods::fingerprint::Fingerprint;
         use rc2k_core::mods::id::ModId;
         use rc2k_core::mods::rally::{Rally, Stage};
         let rally = Rally {
@@ -991,7 +990,7 @@ mod tests {
             2,
             ModRally {
                 id: rally.content_id(&mod_id),
-                fingerprint: Fingerprint(1),
+                keys: rc2k_core::mods::record_keys::RecordKeys::none(),
                 stages: std::array::from_fn(|n| crate::mods::RallyStage {
                     track: n as u32,
                     direction: directions[n],
@@ -1005,7 +1004,6 @@ mod tests {
 
     /// A rally made of a list: the game's first stage there and back, then its eighth.
     fn made_rally() -> ModRally {
-        use rc2k_core::mods::fingerprint::Fingerprint;
         use rc2k_core::mods::id::ModId;
         use rc2k_core::programs::race_setup::{MadeRally, made_rally};
         use rc2k_program::action::StageRef;
@@ -1026,7 +1024,7 @@ mod tests {
         ];
         ModRally {
             id: rally.content_id(&ModId::new("m").unwrap()),
-            fingerprint: Fingerprint(0),
+            keys: rc2k_core::mods::record_keys::RecordKeys::none(),
             stages: std::array::from_fn(|n| {
                 let (track, direction) = driven[n.min(2)];
                 crate::mods::RallyStage {
@@ -1120,7 +1118,6 @@ mod tests {
 
     /// A rally of six drives, each of the six stages of one of the game's rallies.
     fn drives_table(place: usize) -> ModRallyTable {
-        use rc2k_core::mods::fingerprint::Fingerprint;
         use rc2k_core::mods::id::ModId;
         let mut text = String::from("name = \"Drives\"\n");
         for (n, first) in [21, 31, 41, 51, 61, 71].into_iter().enumerate() {
@@ -1138,7 +1135,7 @@ mod tests {
             place,
             ModRally {
                 id: rally.content_id(&mod_id),
-                fingerprint: Fingerprint(1),
+                keys: rc2k_core::mods::record_keys::RecordKeys::none(),
                 stages: std::array::from_fn(|n| crate::mods::RallyStage {
                     track: match rally.stages[n].place {
                         rc2k_core::mods::rally::Place::Game { track, .. } => track,
