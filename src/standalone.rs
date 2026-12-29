@@ -711,6 +711,9 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
     if let Some(code) = crate::mods::new_mod::command(switches) {
         std::process::exit(code);
     }
+    if let Some(code) = crate::mods::describe_look::command(switches) {
+        std::process::exit(code);
+    }
     if let Err(why) = crate::mods::check::begin(switches) {
         tell_at_start(
             crate::platform::os::Icon::Warning,

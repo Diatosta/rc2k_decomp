@@ -72,6 +72,8 @@ mod players;
 mod row_cells;
 pub(crate) mod screens;
 #[cfg(debug_ui)]
+mod sections_page;
+#[cfg(debug_ui)]
 mod switches;
 #[cfg(debug_ui)]
 mod teleport_page;

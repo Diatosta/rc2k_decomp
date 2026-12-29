@@ -15,7 +15,7 @@ as it did.
 | Replace a model, a course, a table | a file of the game's name | a tool that writes the format | [Replacing the game's files](Replacing-the-games-files), [Data formats](Data-formats) |
 | Change one of the game's stages: delete faces and objects, move points, change textures, add faces, walls, objects | an edit list, `srclvls/levelNN/cdat00c.edit.toml` | a text editor | [Stages of a mod](Mod-stages#the-edit-list) |
 | Add a stage | a folder `stages/<id>/` | RC2KEdit (a track editor by Dummiesman) and a text editor | [Making a stage](Making-a-stage), [Stages of a mod](Mod-stages) |
-| Give a stage sections, each with its sky, light, fog and weather | `sections.toml` and look files | a text editor; RC2KEdit for the looks | [Course sections](Course-sections) |
+| Give a stage sections, each with its sky, light, fog and weather | `sections.toml` | a text editor | [Course sections](Course-sections) |
 | Add a rally of one to six stages | `rallies/<id>.toml` | a text editor | [Rallies and cars](Mod-rallies-and-cars) |
 | Add a car, or change the figures of one of the game's | `cars/<id>.toml`, `cars/<NN>.toml` | a text editor | [Car files](Car-files) |
 | Add a car with a model of its own | `cars/<id>.toml` with `[model]`, `models/`, `pictures/` | Blender and the add-on | [Making a car](Making-a-car) |

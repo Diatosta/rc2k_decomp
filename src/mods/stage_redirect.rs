@@ -38,7 +38,9 @@ pub struct Selected {
     has_sections: bool,
     /// Whether the stage has pace notes of its own (`pacenotes.toml`).
     has_pace_notes: bool,
-    /// Where the mod's files are, as a path from the game's folder: `mods\<id>\stages\<name>\`.
+    /// Where the mod's files are, as a path from the game's folder: `mods\<id>\`.
+    home: String,
+    /// Where the stage's are: `mods\<id>\stages\<name>\`.
     folder: String,
     /// The pictures a variant in force stands in for: each picture's file name and the folder it
     /// is in, as a path from the game's folder, ending with `\`.
@@ -120,6 +122,7 @@ impl Selected {
             has_menu_picture: holds(stage::MENU_PICTURE),
             has_sections: holds(rc2k_core::mods::sections::FILE),
             has_pace_notes: holds(rc2k_core::race::pace_file::FILE),
+            home: home.to_owned(),
             folder: format!(
                 "{home}{}\\{}\\",
                 stage::FOLDER.trim_end_matches('/'),
@@ -163,6 +166,16 @@ impl Selected {
     /// Whether the stage has pace notes of its own.
     pub fn has_pace_notes(&self) -> bool {
         self.has_pace_notes
+    }
+
+    /// The folder of the mod whose stage it is, as a path from the game's folder.
+    pub fn mod_home(&self) -> &str {
+        &self.home
+    }
+
+    /// The stage's own folder, as a path from the game's folder.
+    pub fn folder(&self) -> &str {
+        &self.folder
     }
 
     /// The whole of a file of the stage's folder (its sections' file, a look, its pace notes),

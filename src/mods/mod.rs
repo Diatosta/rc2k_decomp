@@ -12,6 +12,7 @@
 //! The rules are `rc2k_core::mods`; this reads the folders and keeps the result.
 
 pub mod check;
+pub mod describe_look;
 pub mod install;
 pub mod new_mod;
 pub mod online;
@@ -518,6 +519,17 @@ pub fn edit_sections_holder(stage: u32) -> Option<String> {
             .contains(&stage)
             .then(|| id.clone())
     })
+}
+
+/// The folder of the mod `id` as a path from the game's folder (`mods\<id>\`, or its archive's).
+pub fn home_of(id: &str) -> Option<String> {
+    let guard = state();
+    let folder = guard.as_ref()?.folders.iter().find(|f| f.id == id)?;
+    Some(rc2k_core::mods::overlay::mod_path(
+        &folder.under,
+        &folder.id,
+        folder.archive.is_some(),
+    ))
 }
 
 /// The files of the mod's variants that its settings' values switch in: the key each stands for

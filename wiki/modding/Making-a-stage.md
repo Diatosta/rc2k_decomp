@@ -41,6 +41,12 @@ What the test does on the game's side:
   test runs beside a game that is open), `--only-mod` (only the test mod is in force), `--mode` and `--level` (the
   kind of event) and `--then quit` (the game ends when the race is over).
 
+**Time and weather in the test.** RC2KEdit writes the test's mod again at every test, so the game looks for the sections
+beside the level itself: put a `sections.toml` into `srclvls/level<NN>/`, the folder of the level you test. The game's
+log says so (`the test of level 00 takes the sections of srclvls/level00/sections.toml`). Change it while the test runs and
+save: the new look is shown at once ([Course sections](Course-sections#your-first-sections)). To give the stage to players,
+copy the file (and the look files it names) into the mod's stage folder.
+
 ## Into a mod of your own
 
 The test mod shows the whole of what a stage of a mod needs. To give a stage to players, put the same files into
@@ -71,7 +77,7 @@ These are text files of this game; RC2KEdit does not write them.
 
 | For | File | Page |
 | --- | --- | --- |
-| The time of day and the weather changing along a stage | `sections.toml` and a `.look` file for each look (a `.look` is a level's `localdat`: set the look in RC2KEdit's **Window > Level Settings**, save, and copy the level's `localdat` under the look's name) | [Course sections](Course-sections) |
+| The time of day and the weather changing along a stage | `sections.toml`: a few lines of words (`time = "night"`, `fog = "thick"`), finer figures where you want them, or the look of a level or a game stage | [Course sections](Course-sections) |
 | Small changes to one of the game's stages without a new course file (faces deleted, points moved, pictures changed, faces added) | an edit list, `srclvls/level<NN>/cdat00c.edit.toml` | [Stages of a mod](Mod-stages#the-edit-list) |
 | The stage's name, description, length and the times to beat | `stage.toml` | [Stages of a mod](Mod-stages) |
 | The pace notes, when they are not the ones in the course file | `pacenotes.toml` | [Stages of a mod](Mod-stages#pace-notes) |

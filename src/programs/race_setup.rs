@@ -544,6 +544,11 @@ pub(crate) fn conditions() -> Option<Conditions> {
     state().conditions()
 }
 
+/// Whether the race that runs was started by a mod's program (or a replay of one plays).
+pub(crate) fn is_running() -> bool {
+    state().active.is_some()
+}
+
 /// The look and the rain or snow a program's race gives, while it waits for the menus to start it
 /// or (a whole rally) while its rally runs: what the stage page says of the stage
 /// (`given_look::page_words`).

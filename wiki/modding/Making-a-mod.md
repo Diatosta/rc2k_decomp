@@ -253,25 +253,24 @@ the list's order is. A `game` newer than the program's (`game = ">= 9.0"`) refus
 ## 4. A stage cut into sections
 
 A stage may have a `sections.toml` beside its `stage.toml`: two sections, the stage's own look and then a storm that
-comes in between two checkpoints (a look file `storm.look` is a copy of the base stage's `localdat` with the colours,
-the light, the sky's turn and the rain changed). [Course sections](Course-sections) is the reference.
+comes in over 200 metres. [Course sections](Course-sections) begins with a file to copy and has every word and setting.
 
 <!-- example: sections id=flat -->
 ```toml
 # stages/flat/sections.toml of your mod
 [[section]]
 name = "Clear"
-start = 0
+start_km = 0
 
 [[section]]
 name = "Storm"
-start = 70
-look = "storm.look"
-blend = [40, 70]       # the look changes between checkpoints 40 and 70, the rain growing from nothing
+start_km = 0.5
+blend_km = 0.2         # the look changes over the 200 metres before, the rain growing from nothing
+look = { time = "dusk", rain = "heavy" }
 ```
 
-The stage is driven from a rally like any other stage of a mod (section 3). The race's progress bar has a part for
-each section, and the log names each section a car finishes.
+The stage is driven from a rally like any other stage of a mod (section 3). Save the file while you drive and the
+change is shown at once. The log names each section a car finishes. The sample `sample_track` has such a file.
 
 ## 5. The other samples
 
