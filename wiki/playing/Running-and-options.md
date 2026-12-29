@@ -320,7 +320,7 @@ re-encoding the picture (AAC sound, Opus in a `.webm`) and the two parts are rem
 fails the video is kept without sound and the log says so. A render never changes the replay:
 the sound is only read from the mixer.
 
-![The stopped replay viewer's two rows of buttons under the time bar, with the two cars' view lines between the bar and the buttons](images/replay-viewer-controls.png)
+![The stopped replay viewer: the time bar, the two cars' view lines, two rows of buttons, and under them the render button (a camera) and the mods button](images/replay-viewer-controls.png)
 
 *The picture is of the game in Portuguese; the pages look the same in every language.*
 
@@ -330,8 +330,9 @@ button's name for a second under the render button (and the render button's, whe
 
 #### From the replay viewer
 
-Under the two rows of buttons the stopped viewer has a third row with one button, the snapshot button's camera
-picture.
+Under the two rows of buttons the stopped viewer has a third row with two buttons: the render button (the
+snapshot button's camera picture) and, after it, **mods**, which lists the mods the replay was made with
+([Testing a mod](Testing-a-mod#3-race-replay-saved-game)). What follows is the render button.
 
 - **Reaching it**: the down arrow from any lower-row button, and from an upper-row button whose way down is greyed
   (the play button too). Up or left goes back to the button it came from. The viewer's shortcut keys, such as S to

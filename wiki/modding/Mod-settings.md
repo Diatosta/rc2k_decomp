@@ -121,8 +121,8 @@ for each setting that was changed. This is `var/mods/wales-night/settings.toml`:
 format = 1
 
 [values]
-moon = true
 grip = 6
+moon = true
 sky = "cloud"
 ```
 
