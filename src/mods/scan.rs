@@ -873,6 +873,33 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// A mod in an archive gives a program its pictures, sounds and models as a mod in a folder
+    /// does: only the names the editor's store can hold are looked for there first.
+    #[test]
+    fn an_archive_mod_reads_its_own_files_of_any_kind() {
+        let root = scratch("own_archive");
+        write(
+            &root.join("m.zip"),
+            &zip_of(&[
+                ("mod.toml", manifest("m").as_bytes()),
+                ("programs/page.png", b"picture"),
+                ("programs/sounds/go.wav", b"sound"),
+            ]),
+        );
+        let place = super::super::OwnPlace {
+            id: "m".to_owned(),
+            archive: Some(Archive::open(&root.join("m.zip")).unwrap()),
+            root: None,
+        };
+        assert_eq!(place.read("programs/page.png"), Ok(b"picture".to_vec()));
+        assert_eq!(place.read("programs/sounds/go.wav"), Ok(b"sound".to_vec()));
+        assert_eq!(
+            place.read("programs/none.png"),
+            Err(super::super::OwnError::NotThere)
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn a_picked_mod_may_be_as_large_as_one_copied_in_by_hand() {
         // More files than a host sends of one mod: the page adds it as the folder would hold it.
