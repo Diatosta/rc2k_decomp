@@ -27,7 +27,7 @@ network screens are the 1999 game's; what carries the messages underneath is thi
 ## Before you start
 
 - Every machine needs the program and the game's files, ideally the same build.
-- The machines must reach the host on **port 47624** (`0xB9E8`), both TCP and UDP. On a home
+- The machines must reach the host on **port 47624**, both TCP and UDP. On a home
   network that usually just works; a firewall on the host may need the port opened. To host
   over the internet, forward that port (TCP and UDP) to the hosting machine.
 - A different port can be set on the network settings page (the "port" row below the host's
@@ -172,7 +172,7 @@ All machines must run the same version of the program.
 
 ### Bots (computer drivers)
 
-The second row's last button reads "bots: off", "bots: 1" .. "bots: 7".
+The host's second row has a button that reads "bots: off", "bots: 1" .. "bots: 7", between "start" and "settings".
 
 - The host presses it to change the number (Enter). It cannot be changed while the host is ready.
 - Every player, the host and the joiners, reads the number in a label on the line of the table's headings, between

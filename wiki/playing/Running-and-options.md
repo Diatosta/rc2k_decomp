@@ -30,10 +30,11 @@ installer instead ([Installing the game](Installing-the-game)).
 rc2k [log file] [switches]
 ```
 
-The first word that is not a switch names the program's log file. Without one the log is
+The first word that is not a switch, a switch's value or a program's name (`.exe`) names the program's log file; it
+may stand before or after the switches. Without one the log is
 `rc2k.log` in the current folder.
 
-`rc2k --help` (or `-h`) prints every switch with a line on what it does, then ends. On Windows
+`rc2k --help` (or `-h`, `-?`, `/?`) prints every switch with a line on what it does, then ends. On Windows
 it prints into the terminal the program was started from; started without one, it shows the
 list in a message box. A switch starting with `--` that the program does not know ends it at
 once with a message naming the switch, before anything loads: a mistyped switch is not passed
@@ -57,9 +58,9 @@ rc2k --mode a8 --players 2 --car octavia --car2 puma
 
 | Switch | What it takes |
 | --- | --- |
-| `--mode` | The kind of event: `single` (the single rally, the default), `time-trial`, `arcade`, `championship` (the first championship, "Mobil One") or `a8` (the A8 championship). Without `--stage` a launch is refused for the single rally and the time trial; the arcade and the championships bring their own stages. |
-| `--level` | The arcade's level, `1` .. `6`, counted as the arcade's level screen shows them (`1` unless given: the screen's start item, then its five level items). A level not opened yet by winning the one before it (or by the Unlock Arcade cheat) is refused, as the screen refuses it. Only with `--mode arcade`. |
-| `--stage` | The stage: its name, or `rally-stage` as two numbers in the stage screen's order, both counted from 1 (`4-5` is the fourth rally's fifth stage). A stage a mod adds is found by the name its `stage.toml` gives, not its base stage's. If two stages have the name asked for, the launch is refused and lists them with their numbers. The single rally and the time trial need this one; the others are optional. |
+| `--mode` | The kind of event: `single` (the single rally, the default), `time-trial`, `arcade`, `championship` (the first championship, "Mobil One") or `a8` (the A8 championship). Capitals, dashes and spaces do not matter, and the menus' longer names are taken too (`single-rally`, `mobil-one-championship`, `a8-championship`). Without `--stage` a launch is refused for the single rally and the time trial; the arcade and the championships bring their own stages. |
+| `--level` | The arcade's level, counted as the arcade's level screen shows them (`1` unless given): `1` .. `6` are the game's (the screen's start item, then its five level items), `7` on the mods' levels, up to `102`. A level of the game not opened yet by winning the one before it (or by the Unlock Arcade cheat) is refused, as the screen refuses it; so is a mod's level the mods in force do not make. Only with `--mode arcade`. |
+| `--stage` | The stage: its name, or `rally-stage` as two numbers in the stage screen's order, both counted from 1 (`4-5` is the fourth rally's fifth stage). A stage a mod adds is found by the name its `stage.toml` gives, not its base stage's. If two stages have the same name, the first in the stage screen's order is taken: name the other by its numbers. A part of a name that fits several stages is refused, and the message lists them with their numbers. The single rally and the time trial need this one; the others are optional. |
 | `--stage-set` | The stage screen's set: `simulation` (the default) or `arcade`, or `1` / `2`. The arcade set runs each stage the other way. |
 | `--car` | Player 1's car, by name. Without it, the car the player last chose. |
 | `--car2` | Player 2's car. Without it, the same as `--car`. |
@@ -106,7 +107,7 @@ stage choices; the rest is the player's, as in the menus.
 - Single rally and time trial: `--stage` is needed. Two players (`--players 2`) share a split
   screen; the single rally and the championships take `--players 3` and `4` too (all the players on one screen).
 - Time trial: the service area is not shown. The car is left as the player's record has it,
-  plus the tune the switches below give (the same for both players). No repairs are made.
+  plus the tune the switches above give (the same for both players). No repairs are made.
   The set-up values are put in as the service area's choices end up: brake balance and steering
   sensitivity are the car's own values; a tyre, gear ratio, ride height or suspension stiffness
   that differs from the car's is chosen and the service area's own work is carried out without
@@ -420,7 +421,6 @@ characters.
 | `-v` | Shows the version in a box and ends. |
 | `-a` | No sound. |
 | `-u` | Uninstalls the game in this folder ([Installing the game](Installing-the-game)). |
-| `-p`, `-i` | An installation without the installer's pages: the installer's own call, not for a player's use. |
 | `-c 1`, `-c 2` | In 1999, told the game to pass over the second or the first 3D card. Still read, but today's renderers do not choose between cards. |
 
 ## Options

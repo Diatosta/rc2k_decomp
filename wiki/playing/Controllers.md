@@ -7,7 +7,7 @@ SDL, so anything SDL knows as a joystick or gamepad can be used.
 
 ## Keyboard
 
-The menus use the arrow keys, Enter and Escape. In a race, each player drives with twelve keys
+The menus use the arrow keys, Enter and Escape. In a race, each player drives with eleven keys
 (steering left and right, throttle, brake, and the buttons such as gear changes, handbrake and
 view). The keys are set per player in the game's options, on the "redefine keys" pages:
 choose an action, then press the key for it. A key already used by another action swaps with
@@ -113,8 +113,9 @@ Opened from the list. Left and right change the highlighted row; Return flips "i
 | Row | What it sets |
 | --- | --- |
 | "axis" | left and right pick another axis of the controller |
-| "dead zone", "range" | per cent, with the game's sliders. A wheel's range reads as per cent and degrees of its full rotation, "50% (450 degrees)", without a slider. |
+| "dead zone" | per cent (0 to 90), with the game's slider |
 | "response curve" | a figure from -100 to 100 in steps of 10, with what it does. 0 is linear. Above 0 it is gentle: finer near the rest. Below 0 it is quick: quicker near the rest. |
+| "range" | per cent (10 to 100), with the game's slider. A wheel's range reads as per cent and degrees of its full rotation, "50% (450 degrees)", without a slider. |
 | "invert" | yes or no |
 | a live bar | where the axis is, shaped by the settings above, so a change shows at once |
 
@@ -129,7 +130,7 @@ The controls are on three pages (four with the H shifter switched on), turned by
 | --- | --- |
 | steering, accelerate, brake | an axis. Steering takes the side it is turned to as right (an axis moved the other way is inverted). Accelerate and brake take a pedal from where it rests, or a side of an axis. |
 | steer left, steer right, accelerate, brake, gear up, gear down, handbrake, camera, pause, lights, reset car | a button or a hat direction |
-| gear 1 to gear 7 and reverse (a page of their own, with the H shifter on) | a button or a hat direction ([The H shifter](#the-h-shifter)) |
+| gear 1 to gear 7 and reverse (with the H shifter on; they follow "reset car") | a button or a hat direction ([The H shifter](#the-h-shifter)) |
 | the last page, "menus: ...": enter, back, up, down, left, right, third answer, Tab | a button or a hat direction: what the menus take from this controller |
 
 - An axis row and a button row of the same control both count.
@@ -241,9 +242,10 @@ made the first time a player uses a controller:
 
 - a gamepad: the left stick steers, the right trigger accelerates, the left trigger brakes, the
   D-pad steers too, and the buttons A, X, B, Y are gear up, gear down, handbrake and camera, and Back (Select, View) the lights;
-- a wheel (SDL's type says so): the first axis steers; the pedals are learnt;
-- any other joystick: the first axis steers, the second accelerates up and brakes down, the
-  buttons as above.
+- a wheel (SDL's type says so): the first axis steers, buttons 1 to 4 are gear up, gear down, handbrake and
+  camera; the pedals are learnt;
+- any other joystick: the first axis steers, the second accelerates up and brakes down, buttons 1 to 4 as a
+  wheel's.
 - a controller known by name starts with its own bindings instead. Known: the **FANATEC Wheel**
   (a Fanatec base with a PlayStation rim): the wheel over 270 degrees of its 900, the throttle and
   brake pedals (both resting high), the paddles for gear up and down, circle the handbrake,
@@ -406,6 +408,6 @@ On the Anbernic RG34XXSP the built-in pad is the only input:
 ## Good to know
 
 - With two players on one machine, each player has their own keys and their own controller.
-- The debug window's keys (Ctrl+F11, Ctrl+F12) are taken before the game sees them
+- The debug window's keys (Ctrl+F9 to Ctrl+F12) are taken before the game sees them
   ([The debug window](The-debug-window)).
 - How input travels from a device to a car is described in [Input](Input).
