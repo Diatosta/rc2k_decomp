@@ -132,7 +132,6 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                     pad_report()
                 ));
                 if !focused {
-                    crate::input::held_keys::release_all();
                     // A button let go while another window had the focus is never reported.
                     reset_menu_pad();
                 }
@@ -158,7 +157,6 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 // The key-down table starts at the pending key and is indexed by the game's key
                 // code (0xFF: down); a key that goes down, or repeats, is the pending key, as the
                 // key thread makes it.
-                crate::input::held_keys::set(key, down);
                 if down {
                     input
                         .devices

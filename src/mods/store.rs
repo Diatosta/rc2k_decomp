@@ -57,41 +57,6 @@ pub fn read(mod_id: &str, relative: &str) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-/// Takes the store file away; whether there was one.
-#[cfg(debug_ui)]
-pub fn remove(mod_id: &str, relative: &str) -> Result<bool, String> {
-    let path = path(mod_id, relative)?;
-    match std::fs::remove_file(&path) {
-        Ok(()) => Ok(true),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(format!("{}: {e}", path.display())),
-    }
-}
-
-/// `bytes` written as the store file (the old one kept as `.bak`): to a file beside it first, then
-/// moved into place. Refused: a name that is not allowed, more bytes than the store holds.
-#[cfg(debug_ui)]
-pub fn write(mod_id: &str, relative: &str, bytes: &[u8]) -> Result<(), String> {
-    if bytes.len() as u64 > MOST_BYTES {
-        return Err(format!(
-            "{relative} is {} bytes, more than the {MOST_BYTES} the store holds",
-            bytes.len()
-        ));
-    }
-    let path = path(mod_id, relative)?;
-    let fail = |e: std::io::Error| format!("{}: {e}", path.display());
-    let beside = |suffix: &str| {
-        let mut name = path.file_name().unwrap_or_default().to_os_string();
-        name.push(suffix);
-        path.with_file_name(name)
-    };
-    std::fs::create_dir_all(path.parent().ok_or("the store file has no folder")?).map_err(fail)?;
-    if path.exists() {
-        std::fs::copy(&path, beside(".bak")).map_err(fail)?;
-    }
-    crate::files::write_file::write_whole_atomic(&path, bytes).map_err(fail)
-}
-
 /// Every store file of the mod `mod_id` that a build would read (its name is one the store
 /// allows), by its path from the mod's root with `/`, with its length, sorted by path: none when
 /// the player saved nothing. Refused: a store folder that cannot be listed, a store file larger

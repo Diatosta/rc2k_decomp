@@ -19,11 +19,3 @@ pub fn shown() -> Option<WorkLight> {
         percent => Some(WorkLight::new(percent)),
     }
 }
-
-#[cfg(debug_ui)]
-/// `light` drawn under from now on (`None`: the stage's own light). Whether that is a change: the
-/// light tables made before it are then to be made again.
-pub fn set(light: Option<WorkLight>) -> bool {
-    let percent = light.map_or(OFF, WorkLight::percent);
-    SHOWN.swap(percent, Ordering::Relaxed) != percent
-}

@@ -498,65 +498,6 @@ pub fn edit_sections_holder(stage: u32) -> Option<String> {
     })
 }
 
-/// A mod that holds sections for a stage of the game.
-#[cfg(debug_ui)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SectionsHolder {
-    pub id: String,
-    pub name: String,
-    /// The mod is an archive: its files cannot be edited in place.
-    pub archive: bool,
-    /// The race reads this mod's sections of the stage (the first mod in force that has them).
-    pub race_uses: bool,
-    /// Why the race uses them or not.
-    pub why: String,
-}
-
-/// Every mod, in force or only installed, that holds sections for the game's stage `stage`, in the
-/// order the mods are in force and then the others.
-#[cfg(debug_ui)]
-pub fn edit_sections_holders(stage: u32) -> Vec<SectionsHolder> {
-    let guard = state();
-    let Some(s) = guard.as_ref() else {
-        return Vec::new();
-    };
-    let mut first_in_force = true;
-    let mut made = Vec::new();
-    let order = s
-        .in_force
-        .iter()
-        .filter_map(|id| s.folders.iter().find(|f| f.id == *id))
-        .chain(s.folders.iter().filter(|f| !s.in_force.contains(&f.id)));
-    for folder in order {
-        let Some(accepted) = folder
-            .result
-            .as_ref()
-            .ok()
-            .filter(|m| edit_sections_stages(m).contains(&stage))
-        else {
-            continue;
-        };
-        let in_force = s.in_force.contains(&folder.id);
-        let race_uses = in_force && first_in_force;
-        first_in_force &= !in_force;
-        let why = if race_uses {
-            "the race uses it: this mod is in force".to_owned()
-        } else if let Some((_, why)) = s.left_out.iter().find(|(id, _)| *id == folder.id) {
-            format!("the race leaves this mod out: {why}")
-        } else {
-            "the race does not read it: this mod is not switched on".to_owned()
-        };
-        made.push(SectionsHolder {
-            id: folder.id.clone(),
-            name: accepted.manifest.name.clone(),
-            archive: accepted.archive,
-            race_uses,
-            why,
-        });
-    }
-    made
-}
-
 /// The files of the mod's variants that its settings' values switch in: the key each stands for
 /// and the folder it is in.
 fn variant_files_in<'a>(accepted: &'a Accepted, values: &Values) -> Vec<(String, &'a str)> {
@@ -855,31 +796,6 @@ fn mods_root() -> Result<(std::path::PathBuf, usize), String> {
     let root = crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
         .map_err(|e| known("mods folder", e))?;
     Ok((crate::files::host_path(&root), base.len()))
-}
-
-/// Why a mod is refused.
-#[cfg(debug_ui)]
-enum Refusal {
-    /// Its own files did not pass.
-    OwnFiles(String),
-    /// It passed, but cannot be in force with the mods before it.
-    AmongOthers(String),
-}
-
-/// Why the mod `id` of the player's `mods` folder is refused, if it is there and refused.
-#[cfg(debug_ui)]
-fn refusal_of(id: &str) -> Option<Refusal> {
-    let guard = state();
-    let s = guard.as_ref()?;
-    let folder = s
-        .folders
-        .iter()
-        .find(|f| f.id == id && f.under.is_empty())?;
-    if let Err(why) = &folder.result {
-        return Some(Refusal::OwnFiles(why.clone()));
-    }
-    let (_, why) = s.left_out.iter().find(|(out, _)| out == id)?;
-    Some(Refusal::AmongOthers(why.clone()))
 }
 
 /// The refusal of each mod of `folders` that `own` lists as made on this machine with a
@@ -1291,24 +1207,6 @@ pub struct BuilderProgram {
     pub module: Vec<u8>,
     pub api: u32,
     pub own: OwnReader,
-}
-
-/// Whether the mod `mod_id` is an archive (its files are read, never written).
-#[cfg(debug_ui)]
-pub fn is_archive(mod_id: &str) -> bool {
-    let guard = state();
-    guard
-        .as_ref()
-        .and_then(|s| s.folders.iter().find(|f| f.id == mod_id))
-        .is_some_and(|f| f.archive.is_some())
-}
-
-/// The ids of the mods in force, in order.
-#[cfg(debug_ui)]
-pub fn in_force_ids() -> Vec<String> {
-    state()
-        .as_ref()
-        .map_or_else(Vec::new, |s| s.in_force.clone())
 }
 
 /// The file `key` of mod `mod_id` (in force), within `most` bytes: `Ok(None)` when the mod has no

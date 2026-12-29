@@ -49,14 +49,6 @@ type Read = (String, Option<Arc<RoutePicture>>);
 
 static READ: Mutex<Vec<Read>> = Mutex::new(Vec::new());
 
-/// The pictures read are forgotten (a stage's menu picture was written).
-#[cfg(debug_ui)]
-pub fn forget_menu_pictures() {
-    READ.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clear();
-}
-
 /// The menu picture of the stage of a mod `stage`, read from its folder in the mod and kept while
 /// the mod is as it was.
 fn menu_picture_of(stage: &crate::mods::ModStage) -> Option<Arc<RoutePicture>> {

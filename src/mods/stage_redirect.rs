@@ -223,12 +223,6 @@ fn put(selected: Option<Selected>, conditions: Option<RallyConditions>) {
     *given() = conditions;
 }
 
-/// Selects a stage of a refused mod for the stage editor (`repair::open`), which alone may load it.
-#[cfg(debug_ui)]
-pub fn select_to_repair(stage: Selected) {
-    put(Some(stage), None);
-}
-
 /// The look and the rain or snow the selected stage's rally gives it, if it gives any.
 pub fn rally_conditions() -> Option<RallyConditions> {
     given().clone()

@@ -152,36 +152,6 @@ pub fn finish() {
     crate::race::sections::withdraw();
 }
 
-/// The first phase's course and the second phase's entries applied to it, when the course that is
-/// built has the document's second phase applied (the editor's base for the changes that follow).
-#[cfg(debug_ui)]
-pub fn first_phase() -> Option<(Arc<Prepared>, Vec<EntryInput>)> {
-    if !is_active() {
-        return None;
-    }
-    state().first_phase.clone()
-}
-
-/// How many points the built course's file has beyond the course's own: room, in the editor's scene,
-/// for the points the second phase adds.
-#[cfg(debug_ui)]
-pub fn spare_points() -> usize {
-    if !is_active() {
-        return 0;
-    }
-    state().spare_points
-}
-
-/// The course the editor shows replaced by what its second phase made, when that changed the tables
-/// the scene is made from (objects put took slots and pictures): the scene made again reads them.
-#[cfg(debug_ui)]
-pub fn replace_built(prepared: Prepared) {
-    let mut kept = state();
-    if kept.chosen.is_some() {
-        kept.built = Some(Arc::new(prepared));
-    }
-}
-
 /// The built course, when it is built.
 pub fn built() -> Option<Arc<Prepared>> {
     if !is_active() {
@@ -348,16 +318,6 @@ pub fn edits_note(
     })
 }
 
-/// `edits_note` in English: the editor's panels are in English.
-#[cfg(debug_ui)]
-pub fn edits_note_english(stages: &[StageInput]) -> Option<String> {
-    edits_note_in(stages, |id| {
-        rc2k_core::strings::own::text(id, None)
-            .map(|t| String::from_utf8_lossy(t).into_owned())
-            .unwrap_or_default()
-    })
-}
-
 fn edits_note_in(stages: &[StageInput], text: impl Fn(u32) -> String) -> Option<String> {
     use rc2k_core::strings::own::id;
     let (lead, one, many) = (
@@ -373,14 +333,6 @@ fn edits_note_in(stages: &[StageInput], text: impl Fn(u32) -> String) -> Option<
             many: &many,
         },
     )
-}
-
-/// The line that names the mods whose edits the chosen course includes (in English), when a course
-/// is chosen and it includes some (for the editor's panels).
-#[cfg(debug_ui)]
-pub fn chosen_edits_note() -> Option<String> {
-    let stages = state().chosen.as_ref()?.stages.clone();
-    edits_note_english(&stages)
 }
 
 /// The player stopped the build with Escape: a single race goes back to the menu, a network race
@@ -1312,166 +1264,6 @@ fn run_second_phase(
         Limits::standard(),
     )
     .map_err(|e| e.to_string())
-}
-
-/// Starts the editor's second phase on the course that is built: the program is given the first
-/// phase's output and the entries it applies. Refused, in words: no editor build is chosen or built,
-/// or its mode has no second phase.
-#[cfg(debug_ui)]
-pub fn start_second_phase(entries: &[EntryInput]) -> Result<course_build::Building, String> {
-    let (chosen, base) = {
-        let kept = state();
-        (kept.chosen.clone(), kept.output.clone())
-    };
-    let chosen = chosen.ok_or("no course is chosen")?;
-    let base = base.ok_or("the course is not built")?;
-    let (program, input) = second_phase_job(&chosen, &base, entries)?;
-    course_build::start(
-        &chosen.mod_id,
-        program.module,
-        program.api,
-        input,
-        Box::new(BuilderFiles { own: program.own }),
-        Limits::standard(),
-    )
-    .map_err(|e| e.to_string())
-}
-
-/// The editor's first phase being built again for other before-build entries: on the programs'
-/// worker, or read from the kept builds at once.
-#[cfg(debug_ui)]
-pub struct FirstPhaseAgain {
-    mod_id: String,
-    /// The entries it is built for, as the document has them.
-    entries: Vec<EntryInput>,
-    key: key::InputsKey,
-    /// What the build is kept as a build of: the course of the stages and the document,
-    /// whatever its entries.
-    route: cache::Route,
-    how: FirstPhaseHow,
-}
-
-#[cfg(debug_ui)]
-enum FirstPhaseHow {
-    /// The kept build of that input.
-    Kept(Box<Built>),
-    Running {
-        building: course_build::Building,
-        reads: cache::ReadLog,
-    },
-}
-
-#[cfg(debug_ui)]
-impl FirstPhaseAgain {
-    /// How far the program says it is, from 0 to 1.
-    pub fn progress(&self) -> f32 {
-        match &self.how {
-            FirstPhaseHow::Kept(_) => 1.0,
-            FirstPhaseHow::Running { building, .. } => building.progress(),
-        }
-    }
-
-    pub fn is_finished(&self) -> bool {
-        match &self.how {
-            FirstPhaseHow::Kept(_) => true,
-            FirstPhaseHow::Running { building, .. } => building.is_finished(),
-        }
-    }
-
-    /// The build is not wanted any more: the program ends at its next call to the game.
-    pub fn cancel(&self) {
-        if let FirstPhaseHow::Running { building, .. } = &self.how {
-            building.cancel();
-        }
-    }
-
-    /// Waits for the end and makes the built course the editor's: the course that is built, with
-    /// no second phase applied yet, for the next load of the scene and the second phases that
-    /// follow. The build is kept on disk as the opening's is. Refused, in words: the program
-    /// failed or gave no course the game takes (the course built before stays the editor's).
-    ///
-    /// `check` looks at the course before it is made the editor's: what it refuses is not taken,
-    /// what it gives is handed back.
-    pub fn finish<T>(
-        self,
-        check: impl FnOnce(&Prepared) -> Result<T, String>,
-    ) -> Result<(Arc<Prepared>, T), String> {
-        let built = match self.how {
-            FirstPhaseHow::Kept(built) => *built,
-            FirstPhaseHow::Running { building, reads } => {
-                let built = building.finish().map_err(|e| format!("the program {e}"))?;
-                cache::store(&self.route, &self.key, &reads.reads(), &built.output);
-                BUILDS.fetch_add(1, Ordering::Relaxed);
-                crate::program_log::log(&format!(
-                    "race::program_course: the editor's first phase of {} built again in {} ms",
-                    self.mod_id, built.stats.millis
-                ));
-                built
-            }
-        };
-        let Built { result, output, .. } = built;
-        let prepared = Arc::new(Prepared::new(result).map_err(|e| format!("the result {e}"))?);
-        let checked = check(&prepared)?;
-        let mut kept = state();
-        let Some(editor) = kept.chosen.as_mut().and_then(|c| c.editor.as_mut()) else {
-            return Err("the course is not the editor's any more".to_owned());
-        };
-        editor.entries = self.entries;
-        editor.after_entries.clear();
-        crate::race::sections::offer(prepared.sections());
-        if let Some(record) = kept.record.as_mut() {
-            record.course = Digest::of(&output);
-        }
-        kept.built = Some(prepared.clone());
-        kept.output = Some(Arc::new(output));
-        kept.first_phase = None;
-        kept.spare_points = 0;
-        Ok((prepared, checked))
-    }
-}
-
-/// Starts the editor's first phase again for the before-build entries `entries` (the document's,
-/// as it is now). Refused, in words: no editor build is chosen, or the program cannot be run.
-#[cfg(debug_ui)]
-pub fn start_first_phase(entries: &[EntryInput]) -> Result<FirstPhaseAgain, String> {
-    let chosen = state().chosen.clone().ok_or("no course is chosen")?;
-    let editor = chosen
-        .editor
-        .as_ref()
-        .ok_or("the course is not the editor's")?;
-    let program = crate::mods::course_builder(&chosen.mod_id)?;
-    let input = first_phase_input(&chosen.stages, &editor.target, entries)
-        .map_err(|e| format!("the input {}", e.0))?;
-    let module = Digest::of(&program.module);
-    let key = key::inputs_key(Kind::CourseBuilder, program.api, &module, &input);
-    let route = first_phase_route(&chosen.mod_id, &chosen.stages, &editor.target)
-        .map_err(|e| format!("the input {}", e.0))?;
-    let mut files = BuilderFiles { own: program.own };
-    let how = match cache::lookup(&key, &mut files)
-        .and_then(|output| course_build::from_output(&chosen.mod_id, output).ok())
-    {
-        Some(built) => FirstPhaseHow::Kept(Box::new(built)),
-        None => {
-            let (recording, reads) = Recording::new(Box::new(files));
-            let building = course_build::start(
-                &chosen.mod_id,
-                program.module,
-                program.api,
-                input,
-                Box::new(recording),
-                Limits::standard(),
-            )
-            .map_err(|e| e.to_string())?;
-            FirstPhaseHow::Running { building, reads }
-        }
-    };
-    Ok(FirstPhaseAgain {
-        mod_id: chosen.mod_id.clone(),
-        entries: entries.to_vec(),
-        key,
-        route,
-        how,
-    })
 }
 
 /// The settings a rally's numbers are given to the program as.
