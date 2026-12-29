@@ -315,6 +315,8 @@ A course is refused (the whole mod is, naming the file) when it is not one the g
   `stages/flat/cdat00c: not a course file: ...`
 - No faces, or too many:
   `stages/flat/cdat00c: the course has N faces, the game takes 1 to 524287`
+- Faces, but none of them drawn:
+  `stages/flat/cdat00c: the course has only markers, no drawn face (a triangle or quad): there is no ground to race on`
 - A route with no first checkpoint or fewer than two (also for `backwards`):
   `stages/flat/cdat00c: the route forwards has N checkpoint(s); it needs a first one (marked 1) and a chain of at least two`
 - A route longer than 24 576 checkpoints:
@@ -610,6 +612,8 @@ TOML's own words follow, for example `line 12: unknown field ...`), and then:
 
 - `format` is not 1 or 2:
   `the edit list is of format 3, this program reads formats 1 and 2`
+- `stage` is not the number in the file's name (the whole line, with no `the edit list: ` before it):
+  `the file srclvls/level42/cdat00c.edit.toml is an edit list of stage 41, not of stage 42`
 - An added face's `rest` given to an object, of all 0, or with a byte the other keys hold (or in a list of format 1):
   `the edit list's added face 4: a rest has a byte the face's own fields hold`
 - The counts and the added things do not go together (give both counts or neither; a list that adds needs both):
@@ -847,6 +851,10 @@ never written).
 - A stage's own picture, `stages/<id>/tx09NN.pcx`: "Add it as a texture". A PCX.
 - Sections, `stages/<id>/sections.toml` and `<name>.look` (for a game stage in `srclvls/level<NN>/`): Save (Ctrl+S) in
   the Sections window; a stage with no sections has neither file. By hand: the toml; a look is a copy of `localdat`.
+- Pace notes, `stages/<id>/pacenotes.toml`: Save (Ctrl+S), with the stage ([Pace notes](#pace-notes)). By hand: yes.
+- The properties of a model the mod adds (what it does when hit, its sound, how far it is drawn), in the mod's
+  `assets.toml`: Save, when the Item panel's object properties were changed
+  ([Object properties](Stage-editor-objects-and-pictures#object-properties)). By hand: yes.
 - Lines of a stage, `stage_lines/<id>/lines.base`, `lines.toml` and `lines.laid` (what the road lines laid at the last Apply, a course file, which hand work is told from): with the course, when the stage has lines. Not by
   hand: the first line of `lines.toml` is a check number of the course. A wall line with a pattern of pictures along it has a `pattern` table in its settings
   (the columns, the textures of the columns after the first by layer, and the orders of the pictures).
