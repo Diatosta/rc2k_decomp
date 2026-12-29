@@ -244,8 +244,8 @@ A PNG here is plain colour of 24 bits or a full palette of 256: no alpha channel
 
 The **mud** picture is four grey maps of 128 x 128 in one picture, one for each of the car's first four pictures: the
 first picture's in the upper left quarter, then the upper right, the lower left and the lower right. Each place of a map stands for 2 x 2
-pixels of the car's picture; white gathers the most mud, black none, and splashes land only where it is lighter than
-32 of 255. The game's own cars are mostly at 10 to 60, with 150 and more on the sills and round the wheels. The Blender plugin
+pixels of the car's picture; white gathers the most mud, black none, and splashes land only where it is 32 of 255
+or lighter. The game's own cars are mostly at 10 to 60, with 150 and more on the sills and round the wheels. The Blender plugin
 makes, paints and writes it ([Mud](Making-a-car#mud)).
 
 A file the mod does not hold, one of the wrong kind or size, refuses the mod with the reason, for example
@@ -466,7 +466,7 @@ reason names the file, the field and the range. Messages, quoted:
 - a patch that changes nothing:
   ``cars/07.toml: the file changes nothing: it has no `[spec]`, `[flags]`, `[model]`, `[sounds]`, `[pictures]` or icon to set``
 - a change to a car of the mod itself: `cars/my_mod/kart.toml: the car is the mod's own: change its file, cars/kart.toml`
-- a bad id of a new car: `cars/My Car.toml: a new car's file is named by an id of lower-case letters, digits, _ and -
+- a bad id of a new car: `cars/my car.toml: a new car's file is named by an id of lower-case letters, digits, _ and -
   (at most 32, not only digits: those name the game's cars), e.g. cars/my_rally_car.toml`
 - a spec key that is not one: `cars/07.toml: spec.speed is not a field of a car's spec (the fields are drive_kind,
   gear_count, ...)`; the reason lists all fifteen

@@ -46,14 +46,14 @@ HUD handler that is drawn every frame:
   handler that returns `Err(Failure)`, a call over its allowance, a reply the checks refuse), or a start-up that fails,
   stops the program at once.
 - The game's calls of a *piece* (a HUD piece: what it calls again and again on its own)
-  count against that piece alone. A piece that fails too often, or traps, is switched off until the mods are read
-  again; its program and the rest of it (menus, pages, other pieces) go on. For a HUD piece see
+  count against that piece alone. A piece that fails too often, or traps, is switched off until its program is
+  made again; its program and the rest of it (menus, pages, other pieces) go on. For a HUD piece see
   [HUD pieces at the limit](#hud-pieces-at-the-limit).
 - A call that is abandoned in the middle of a function (it ran out of instructions or of time) leaves the program's
   memory half changed, so the instance is thrown away: a fresh instance of the same program is made for the next call
   and what the program held in memory is lost (its `init` runs again). The player is told once per program per run
-  (a notice that names the mod and the program: the call took too long and was stopped, the program was restarted and
-  lost what it held in memory) and the log says it every time. The restart does not clear the count: the pieces'
+  ("The mod *name*'s program *file* took too long in its *event* call and was stopped. It was restarted and lost what
+  it held in memory.") and the log says it every time. The restart does not clear the count: the pieces'
   failures, their reserves and the pieces switched off go on across instances. A piece's trap throws the instance away
   in the same way (its memory cannot be trusted), without that notice: the piece's own says it was switched off.
 - A stopped program is off for the mod until the mods are read again (the rescan on the Mods page, or a change of the
@@ -87,8 +87,9 @@ Each HUD piece has its own reserve of instructions, and its own count of failure
   than the allowance on average, or one of them needs more than any reserve, every time), when 3 of its last 120 calls
   failed (ran out of instructions or of time, its handler returned `Err`, its drawing was refused), or at once when
   its handler traps or panics or the program runs out of memory. The program goes on: its menus, pages and other pieces.
-  The game's own piece that it replaced comes back. The piece stays off until the mods are read
-  again.
+  The game's own piece that it replaced comes back. The piece stays off until its program is
+  made again: when its module changes, or the mods or settings in force change. Reading the mods again with nothing
+  changed keeps it off.
 - **The player** reads a notice when a piece is switched off: "The mod *name*'s HUD piece \`*piece*\` was switched
   off: *reason*. It stays off until the mods are read again; the rest of the mod goes on." The Mods page and the debug
   window's mods table show "interface; HUD piece \`*piece*\` off: *reason*".
@@ -128,15 +129,15 @@ cap of 1.5 ms.
 | --- | --- |
 | Registrations | 256 |
 | Entries added in one call | 64 |
-| Entries of one mod in one place | 512 |
 | Entry key, id | 48 bytes, 80 bytes |
 | Label | 64 characters |
 | Lock reason | 128 characters |
 | Tooltip (`State::tip`) | 240 characters (`MAX_TIP_CHARS`) |
 | Message text | 512 characters |
-| Setting or HUD piece name | 32 bytes |
-| HUD pieces of a mod | 3 |
-| Page widgets, list items, text bytes | 64, 512, 4096 |
+| Setting name | 48 bytes |
+| HUD piece id | 32 bytes |
+| HUD pieces of a mod | 12 |
+| Page widgets, list items, text characters | 64, 512, 4096 |
 | Pages open at once | 16 |
 | Entries of all mods in the rally modes menu | 250 (the ring's 256 places less the game's) |
 | Entries of all mods on the load screen's Mods pages | 100 (`MAX_SAVED_GAME_ENTRIES`) |
@@ -157,7 +158,7 @@ cap of 1.5 ms.
 | Timed places told, damage gauges, splits | 256, 51, 64 |
 | Debug buttons, marks | 128, 128 |
 | Debug title, label | 32 characters, 40 characters |
-| Race players, opponents, stages in a list | 4, 7, 32 |
+| Race players, opponents, stages in a list | 4, 7, 6 |
 | Records key | 64 bytes |
 | Game screen title, question | 32 characters, 64 characters |
 | Rows of a program's results table, a driver's name | 256 (`MAX_RESULTS_ROWS`), 31 characters (`MAX_RESULT_NAME_CHARS`) |

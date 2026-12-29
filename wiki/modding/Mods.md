@@ -19,8 +19,8 @@ The **mods** page is the last item of the options menu, before "back".
 
 *Each row ends in the mod's version and "sim" (yes: on) or "não" (no: off). The picture is of the game in Portuguese; the pages look the same in every language.*
 
-- Its button goes through the parts of the list, ten mods to a part, then to a last part with the actions
-  (add, look again, remove), then back to the first part.
+- The list shows ten mods a part; with more, the page selector ("1-10 of 23") turns the parts. The button "add or
+  remove" opens the actions ([below](#adding-and-removing-a-mod-from-the-page)).
 - There is no "apply" button: a change counts at once.
 - Each row has the mod's number and name on the left (room for 30 characters; a longer name ends with two
   dots) and `version - state` on the right.
@@ -29,7 +29,7 @@ The **mods** page is the last item of the options menu, before "back".
 | --- | --- |
 | `on` | switched on, and its checks passed |
 | `off` | switched off |
-| `refused` | its checks failed; the reason is under the rows and in the debug window's Console tab |
+| `refused` | its checks failed; the reason's first line is under the rows, all of it on the mod's own page and in the debug window's Console tab |
 | `folder missing` | the list names it but its folder (or archive) is not there; it keeps its place for when it comes back |
 | `safe mode` | the run was started with `--no-mods`: the list is shown as it was saved, and no mod is read (see [Safe mode](#safe-mode)) |
 
@@ -49,7 +49,8 @@ until then), so the files of a race never change underneath it.
 ### The order
 
 The order of the list is the order files are looked in. When two mods hold a file of the same name, the
-first of the two wins; a file no mod holds is the game's.
+first of the two wins; a file no mod holds is the game's. One thing goes the other way: when two mods change the same
+figure of a car, the later one in the list wins ([Car files](Car-files)).
 
 A mod that needs other mods is always loaded after them, whatever the list's order
 ([`depends`](Mod-manifest#depends)). When a mod it needs is off, missing, refused or too old, the mod is
@@ -214,12 +215,14 @@ keeps the game from starting.
   that changes play (the replay viewer's mods window says which), a rally of a mod, and a network game whose host
   plays with mods (join one without the switch). A replay or saved game made with no mod plays as always, and
   what you save in safe mode needs no mod.
-- `--no-mods` does not go with `--only-mod`.
+- `--only-mod <id>` has only that mod in force for the run, whatever the mods page says (the page's choices are not
+  changed). `--no-mods` does not go with it.
 
 ## When a mod is refused
 
-A refused mod is switched off whole; none of its files is used. The reason is in words, under the rows of
-the page: [Why a mod is refused](Mod-refusals) lists them.
+A refused mod is switched off whole; none of its files is used. The reason is in words: its first line under
+the rows of the page (of the first refused mod on show), all of it on the mod's own page.
+[Why a mod is refused](Mod-refusals) lists the reasons.
 
 Press the refused mod's row to open its page, which has the whole reason. The fault is put right in the mod's
 folder ([Why a mod is refused](Mod-refusals)).

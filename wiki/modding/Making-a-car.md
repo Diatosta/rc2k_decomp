@@ -4,7 +4,8 @@
 
 A mod can add a car with a **model of its own**: its body, its wheels, the parts that fall off, its pictures. You make
 it in Blender and export it into a mod's folder. The same model can instead
-[take the place of a car that is there](#in-place-of-a-car-that-is-there).
+[take the place of a car that is there](#in-place-of-a-car-that-is-there). A mod may hold
+[several cars](#several-cars-in-one-mod).
 
 You need Blender 4.2 or later, the game's Blender extension, and a little Blender: moving points, UV maps, materials.
 This page is the Blender side. What each key of the car's file means is on [Car files](Car-files). A car that only
@@ -33,7 +34,8 @@ changes figures, or borrows one of the game's models, needs no Blender: it is on
 
    [Where a car is edited in Blender](#where-a-car-is-edited-in-blender) shows where all of it is.
    Only the body and the four wheels are needed. Everything else is optional.
-4. **Export** it into your mod's folder: [Export](#export).
+4. **Export** it into your mod's folder: [Export](#export). A second car goes into the same mod the same way:
+   [Several cars in one mod](#several-cars-in-one-mod).
 5. **Switch the mod on** in the game's [mods page](Mods#the-mods-page).
 6. **Drive**: the car is in the car choice, after the game's cars. See [In the game](#in-the-game).
 
@@ -469,7 +471,7 @@ editor > Collection > Custom Properties, at the bottom), where you can write it 
 
 | Property | What it is | Not set |
 | --- | --- | --- |
-| `rc2k_name` | the name in the menus, up to 32 characters, without the class: the menus write it after the name | the file's id |
+| `rc2k_name` | the name in the menus, up to 32 characters (plain letters, digits and signs: no accents), without the class: the menus write it after the name | the file's id |
 | `rc2k_base` | the **base car**: the game's car, 0 to 33, whose sounds, menu pages, figures and whatever else the model does not give it takes ([the cars' numbers](Car-files#the-cars-numbers)) | 3 |
 | `rc2k_icon`, `rc2k_icon_mask` | names of the two pictures of its icon in the race's corner; give both. The exporter lists them in `assets.toml` if it lacks them | the base car's icon |
 | `rc2k_sound_revs`, `rc2k_sound_throttle`, `rc2k_sound_announcer` | WAV files of the mod's folder, as `media/box_revs.wav` | the base car's |
@@ -600,6 +602,34 @@ mods/<mod>/
 
 The car's file, key by key, is on [Car files](Car-files#a-model-of-its-own-model).
 
+### Several cars in one mod
+
+A mod may hold several cars: each is a file of its own in `cars/`, with its own models and pictures. To add a second
+car to a mod that has one:
+
+1. Keep each car in a **collection of its own**, in the same `.blend` or in another. Give the new car's collection its
+   name and base car in the panel [**The car**](#the-cars-name-and-the-rest).
+2. Select the second car's meshes. Or select nothing and click its collection in the outliner, so that it is the active
+   one.
+3. Choose **File > Export > Rally Championship car**, go to the **same** mod's folder and give the file another name:
+   `cars/<second id>.toml`.
+
+What the export does then:
+
+| File | What happens to it |
+| --- | --- |
+| `mod.toml` | kept as it is |
+| `assets.toml` | the second car's models and pictures are added; the first car's blocks stay |
+| `cars/`, `models/`, `pictures/`, `media/<id>_mud.pcx` | new files named by the second car's id; the first car's are not touched |
+| pictures and sounds picked in [the form](#its-pictures-and-sounds) | copied when the mod lacks them; two cars that name the same file share it |
+
+- **A car exported under a new name is a second car.** The old file stays. To rename a car, delete the old
+  `cars/<id>.toml`, `models/<id>_*.ro3`, `pictures/<id>_*` and `media/<id>_mud.pcx`, and their blocks in
+  `assets.toml`.
+- A car made as a copy of another keeps the keys of its [words in several languages](#what-its-pages-say): both cars
+  show the same words, and a change in one form changes both.
+- How many added cars the game takes at once is under [In the game](#in-the-game).
+
 ## In the game
 
 Switch the mod on in the [mods page](Mods#the-mods-page). The car is then in the car choice with its own model and
@@ -697,7 +727,7 @@ The game reads the parts from the groups, so the model needs no table of its own
 | images | 8, each up to 16384 x 16384 |
 | hull | 2 to 55 points, at least one face, none lower than 0.14 m |
 | an inside wiper | 64 points |
-| the car's name | 32 characters, without its class |
+| the car's name | 32 characters, no accents, without its class |
 | the file's id | 32 characters: lower-case letters, digits, `_`, `-`; not only digits |
 | pictures that take mud | 4 |
 | `rc2k_shine`, `rc2k_shade` | 0 to 255 |
@@ -731,6 +761,7 @@ already.
 | `rc2k_pictures_pages names N pictures, the car choice has 4 pages` | four files, separated by commas |
 | `rc2k_pictures_slides names N pictures, a slideshow has at most 100` | fewer pictures |
 | `the car's id (the file's name) is lower case letters, digits, _ and - (at most 32, not only digits)` | another file name |
+| `the car's name: N characters, at most 32`, `the car's name: plain letters, digits and signs only: no accents` | a shorter name, without accents |
 | `cars/NN.toml: a file named by a number changes the game's car of that number, 00 to 33` | a name that is not a number, or one of the game's cars |
 | `write the other mod's car as its mod's id and its own: mod/car ...` | `mod/car` in the field |
 | `X is in a collection left out of the view layer: tick the collection in the Outliner` | tick the collection's box |

@@ -66,6 +66,10 @@ In the game's folder:
 rc2k --new-mod speed_line --mod-name "Speed line" --program
 ```
 
+`--mod-author "Your name"` gives the manifest's `author` (left out: `author = "Unknown"`). The program takes the
+id's name as Rust takes a name: a `-` becomes `_`, and an id that does not begin with a letter gets `mod_` in front,
+so the built file of the mod `4x4-pack` is `programs/mod_4x4_pack.wasm`.
+
 The mods page's "new mod" row (with "with a program") makes the same
 ([Making a mod](Making-a-mod#a-mod-with-a-program)):
 
@@ -280,7 +284,7 @@ The same lines as above are in `rc2k.log`, in the game's folder. On the mod's pa
 | `build.sh: the game's mods folder is not known`, or `there is no mod speed_line in ...` | The game or the project was moved. Write the path of the game's `mods` folder as the one line of `rc2k_mods_folder.txt`, or set `RC2K_MOD_DIR` to it. |
 | `the game's program was not found in ..., so the mod was not checked` | The program was built and copied; the script did not find `rc2k` beside the mods folder. Start the game and look at the mods page. |
 | A line with `refused` | The manifest or the module is wrong: the line says why ([Why a mod is refused](Mod-refusals)). |
-| The mod is on and nothing is drawn | The program was stopped. A notice names the mod, and `rc2k.log` has the reason: a trap, a call over its budget, an answer the checks refused. |
+| The mod is on and nothing is drawn | The piece was switched off (the program goes on), or the program was stopped. A notice names the mod, and `rc2k.log` has the reason: a trap, a call over its budget, an answer the checks refused. |
 
 A stopped program stays off until the mods are read again: "look in the mods folder again" on the mods
 page, or a change of the mods in force.
@@ -317,6 +321,7 @@ call, in a menu or in a race. After a change, run the build script again and loo
 | `tools/programs/dash_hud` | pieces that replace the game's rev counter, gear and map: pictures, a picture the program paints, a font of the mod |
 | `tools/programs/race_probe` | a program that starts a race and shows how it ended |
 | `tools/programs/career_test` | a store, pages, races with upgrades and damage, the service between stages |
+| `tools/programs/championship_sample` | a championship of the mod's own rallies on the game's championship screens (a series) |
 | `tools/programs/markers` | a course builder that stands a pole at each marker of a document of entries; an interface program that registers the mode whose document it is (the mode's tool, commands, panel section and overlay are no longer called) |
 | `tools/programs/rebuild_test` | a course builder in two phases and the mode whose document's entries it applies: two programs that share a crate |
 | `tools/programs/connected_builder`, `connected_hud` | the connected rally: its road builder and its HUD piece |

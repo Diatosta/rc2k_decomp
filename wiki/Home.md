@@ -38,15 +38,17 @@ everything new, with the highlights at its top.
 ten minutes, and every file a mod can hold with an example of each.
 
 - [Your first mod](Your-first-mod), [Making a mod](Making-a-mod): a changed picture; a track, a car, a rally.
+- [Sample mods](Sample-mods): mods to read and to copy from.
 - [mod.toml](Mod-manifest), [What goes in a mod folder](Mod-folder),
-  [Replacing the game's files](Replacing-the-games-files), [Settings and variants](Mod-settings).
+  [Replacing the game's files](Replacing-the-games-files), [Settings and variants](Mod-settings),
+  [Mod texts in several languages](Mod-texts).
 - [Stages of a mod](Mod-stages), [Course sections](Course-sections), [Rallies and cars](Mod-rallies-and-cars),
-  [Car files](Car-files), [Asset packs](Adding-models-and-pictures), [Replacement textures](Replacement-textures).
+  [Car files](Car-files), [Making a car](Making-a-car) (a car with a model of its own, made in Blender), [Asset packs](Adding-models-and-pictures), [Replacement textures](Replacement-textures).
 - [Making a stage](Making-a-stage): a stage is drawn with RC2KEdit, a track editor by Dummiesman, and tried in this game from its play button; what a mod adds round it is written by hand.
 - [Mod programs](Mod-programs): sandboxed WebAssembly programs that build courses and draw HUD; [the API](Program-API), [course builders](Program-course-builders),
   [interface programs](Program-interface) ([starting races](Program-races), [pages and the game's screens](Program-pages), [drawing and HUD pieces](Program-hud), [limits](Program-limits)), [editor modes](Program-editor-modes).
 - [Packaging and sharing](Packaging-a-mod), [Testing a mod](Testing-a-mod),
-  [Why a mod is refused](Mod-refusals), [Mods in play](Mods-in-play).
+  [Why a mod is refused](Mod-refusals), [Mods in play](Mods-in-play), [Changes for mod makers](Mod-changes).
 
 ## Contributing
 

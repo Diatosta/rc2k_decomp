@@ -13,7 +13,8 @@ A folder is the way to make a mod and a `.zip` the way to give one away.
 4. Take out what is not the mod's: notes, sources, backups (`.bak` files). **Every file in
    a mod counts**: a file the game does not know is taken as a data file, changes the fingerprint and
    puts the game's own records aside ([looks and behaviour](Mod-folder#looks-and-behaviour)). Only names
-   that begin with a dot, `Thumbs.db`, `desktop.ini` and a `README.md` at the mod's root are not looked at.
+   that begin with a dot, `Thumbs.db`, `desktop.ini` and a `README.md` at the mod's root are not looked at; `.bak`, `.tmp`, `.lwo`
+   and `.ro4` files change no fingerprint, but still take room.
 5. Build the programs, if the mod has any: the `.wasm` files must be in the mod, where `[[programs]]`
    names them.
 6. Run through [Testing a mod](Testing-a-mod).
@@ -85,8 +86,9 @@ The version is **not** what replays, saved games, records and network games go b
 | You change | Old replays and saved games | Records | Network |
 | --- | --- | --- | --- |
 | the version, the name, the description | play | kept | the same mod |
-| a picture, a sound, a text | play | kept | the same mod |
-| a rally, a stage, a car, a table, a course builder, an option that changes play | are refused, naming the mod | the mod's start again, made up | a client with the old one is offered the host's |
+| a replaced picture, a sound, a text | play | kept | the same mod |
+| a picture the mod adds (`pictures/`) | are refused, naming the mod | kept | a client with the old one is offered the host's |
+| a rally, a stage, a car, a table, a course builder, an option that changes play | are refused when their race used the changed piece, naming the mod | the mod's start again, made up | a client with the old one is offered the host's |
 
 So keep the zip of every released version that changed play: a player who wants to watch an old replay
 needs that one. And gather changes of play into few releases.

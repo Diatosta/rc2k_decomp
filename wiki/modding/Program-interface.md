@@ -25,7 +25,7 @@ changes the race.
 
 | What | Event | Where it shows today |
 | --- | --- | --- |
-| A mod's own entries | `menu.entries`, `menu.pick` | The mod's page of the Mods list (place `mods.pages`) and the rally modes menu (place `rally.modes`) |
+| A mod's own entries | `menu.entries`, `menu.pick` | The mod's page of the Mods list (place `mods.pages`), the rally modes menu (place `rally.modes`) and the load screen's Mods pages (place `load.saved`) |
 | A mod's own pages | `page.build`, `page.event` | The page screen, opened by `OpenPage` ([Pages](Program-pages#pages)) |
 | The game's own car choice screen, with the cars and notes the program names | `PickCar`, then `car.picked` | The car choice screen ([The car choice](Program-races#the-car-choice)) |
 | The game's own question, welcome picture, choice of players, ring of objects, stage choice, stage page, itinerary, results table, driver's result page, banner, players' results, best times, best scores and review menu, with the program's words, picture and offer | `ShowScreen`, then `screen.closed` | The screens themselves ([Showing the game's screens](Program-pages#showing-the-games-screens)) |
@@ -138,9 +138,11 @@ game never sees a number. The methods:
 | `rally_service(races, f)` | `rally.service` | `fn(ServiceIn) -> Result<Action, Failure>` |
 | `car_picked(f)` | `car.picked` | `fn(CarPickedIn) -> Result<Action, Failure>` |
 | `race_refused(f)` | `race.refused` | `fn(RaceRefusedIn) -> Result<Action, Failure>` |
+| `series_progress(races, f)` | `series.progress` | `fn(SeriesProgressIn) -> Result<Action, Failure>` |
+| `screen_closed(f)` | `screen.closed` | `fn(ScreenClosedIn) -> Result<Action, Failure>` |
 | `editor_mode(mode)` | none (never called) | an `EditorMode` ([Editor modes](Program-editor-modes)) |
 
-- `place` is a `Place` of the menu the entries go to (`Place::ModsPages`, `Place::RallyModes`), and `"piece"` is a HUD
+- `place` is a `Place` of the menu the entries go to (`Place::ModsPages`, `Place::RallyModes`, `Place::SavedGames`), and `"piece"` is a HUD
   piece's `id` in the manifest.
 - `races` is `Races::Own` or `Races::All`. A race event with `Races::Own` is told only of the races the program started;
   with `Races::All` it is told of every race ([Race events](Program-races#race-events)). A race event has one handler, for the
@@ -151,8 +153,11 @@ game never sees a number. The methods:
 - A program is never told of an event it gave no function for.
 
 The game checks the list: it refuses it (the program does not start) for more than 256 handlers, for a HUD piece the
-manifest does not list, and for a piece of the manifest that has no handler. The refusal names what is wrong, for
-example `it registered what the game does not take: it ...`. The raw form of a list, with a number for each handler, is
+manifest does not list, and for a piece of the manifest that has no handler. The refusal names what is wrong:
+`it registered what the game does not take: it ...` for a list the game cannot take,
+`` it registered a HUD handler for the piece `x`, which the mod's manifest does not list `` and
+`` the mod's manifest lists the HUD piece `x`, which the program has no handler for ``. A list the game cannot read
+at all ends with `(was the program built with an older rc2k_program than this game's? Build it again)`. The raw form of a list, with a number for each handler, is
 what the crate writes for the program; it is on [Program API](Program-API#what-a-module-gives-the-exports).
 
 The answer of a handler is checked as a file from the internet would be: every text is plain (control characters,
@@ -201,8 +206,8 @@ fn race_finished(_race: ResultsIn) -> Result<Action, Failure> {
   handler it has. It answers whether there was one.
 - **When it takes hold.** When the handler that made the change returns, the game is told the new list (through the
   game function `set_handlers`, [Program API](Program-API#what-the-game-gives-the-imports)), checks it exactly as it
-  checked the list of `init`, and calls only what is in it from then on. The change holds whatever the handler returns,
-  `Err` too. A handler that changes the list twice gives the game the last list.
+  checked the list of `init`, and calls only what is in it from then on. The change holds unless the handler's
+  failure stops the program (a HUD piece's failed frame is forgiven a few times, and then the change holds). A handler that changes the list twice gives the game the last list.
 - **A refused list** stops the program with the same plain message a refused `init` has: `it registered what the game
   does not take: it ...`, with the reason.
 - **Two things stay as `init` gave them.** Every HUD piece of the manifest must always have a handler: another function
@@ -221,8 +226,8 @@ in an output is refused.
 
 | Event | Code | Class | Given a function by | Called today |
 | --- | --- | --- | --- | --- |
-| `menu.entries` | 1 | presentation | `menu_entries(place, f)` | `mods.pages`, `rally.modes` |
-| `menu.pick` | 2 | presentation | `menu_pick(f)` | `mods.pages`, `rally.modes` |
+| `menu.entries` | 1 | presentation | `menu_entries(place, f)` | `mods.pages`, `rally.modes`, `load.saved` |
+| `menu.pick` | 2 | presentation | `menu_pick(f)` | `mods.pages`, `rally.modes`, `load.saved` |
 | `page.build` | 3 | presentation | `page_build(f)` | when a page of the program is shown, and again after each change on it |
 | `page.event` | 4 | presentation | `page_event(f)` | when the player works a widget of a page |
 | `hud.frame` | 5 | presentation | `hud_frame("piece", &[inputs], f)` | every frame, for each piece |
@@ -260,7 +265,7 @@ What each is given and what it answers:
 
 `course.build` belongs to the other kind of program, the course builder
 ([Program course builders](Program-course-builders)); an interface program cannot give a function for it. The event codes never
-change. The codes 32 to 41 were the events of the stage editor the game used to have; the game never sends them now.
+change. The codes 32 to 42 were the events of the stage editor the game used to have; the game never sends them now.
 
 ## Places and menu entries
 
@@ -335,14 +340,15 @@ fn saved_games(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
 
 ### Entries
 
-`EntriesOut` has one list, `add`: new `Entry { key, label, order, enabled, visibility, object, saved }`, at most 64 entries a call (at most 512 entries from one mod in one place).
+`EntriesOut` has one list, `add`: new `Entry { key, label, order, enabled, visibility, object, saved }`, at most 64 entries a call. A program is asked once for a place, so that is also the most one mod has there.
 
 - `key`: lower-case letters, digits and `_ . : / -`, at most 48 bytes. The game's id of the entry is `modid:key`.
 - `label`: at most 64 characters, not empty.
-- `order`: `Order::Last`, `Order::Before(key)` or `Order::After(key)` (a key of the game's rows or of the same program;
-  not the entry's own).
-- `visibility`: `Shown`, `Hidden` or `Locked(reason)` (the reason at most 128 characters). The reason may be a `text:<key>` of the mod's texts, in the player's language, as the label may ([Texts of a program](Program-pages#texts-of-a-program)).
-- `enabled: false` shows the entry greyed.
+- `order`: `Order::Last`, `Order::Before(key)` or `Order::After(key)` (not the entry's own). The key is one of the game's rows, an entry of
+  the same program given earlier in the same answer, or `modid:key`, an entry of a mod earlier in the mods' order.
+- `visibility`: `Shown`, `Hidden` (the entry is left out and takes no room) or `Locked(reason)` (the reason at most 128 characters). The reason may be a `text:<key>` of the mod's texts, in the player's language, as the label may ([Texts of a program](Program-pages#texts-of-a-program)).
+- `enabled: false` lists the entry, and the player cannot pick it: the mod's page of the Mods list shows "off"
+  beside it, and on the rally modes' ring Enter plays the menu's closed sound.
 - `object`: the object that turns for the entry on the rally modes menu's ring, a `MenuObject`; `None` (what
   `Entry::new` sets) is the object the game gives every program's entry, the one of its own time trial entry.
 - `saved`: what the load screen's panel shows of the entry, a `SavedGame` ([above](#the-load-screens-mods-pages));
@@ -381,7 +387,9 @@ The checks are those of a page's carousel items ([Pages](Program-pages#pages)): 
 the reason (`its entry ring_demo:cup shows car 80, and the cars in force are 0 to 33`), and the menu shows no entry of
 that program. An entry of `mods.pages`, which is a list, takes no object: one there refuses the answer.
 
-The game's rows come with the call (`EntriesIn::base`: key and label). The final list is the game's rows with every
+At `rally.modes` the game's five rows come with the call (`EntriesIn::base`: `rally.simple`, `rally.simulation`,
+`rally.simulation_next`, `rally.arcade`, `rally.time_trial`, each with its label); at `mods.pages` and `load.saved`
+the list is empty. The final list is the game's rows with every
 mod's answer put on, in the mods' order. The game's rows are never hidden or replaced. An answer the game cannot put on the list (an order key that is not
 there, the same entry key twice) is refused whole: the program is stopped with a
 notice.
@@ -408,7 +416,7 @@ two mods that clash show it and one of them can take another id. The file stays 
 | Keys and values in all | 64 KB |
 | Writes (`store_put`, `store_delete`) in one call | 64 |
 
-Anything over a limit is answered with an error code (`BadArgument` for a key, `TooBig` for a size, `Quota` for the
+Anything over a limit is answered with an error code (`BadArgument` for a key, `TooBig` for a size or for one key too many, `QuotaUsed` for the
 writes) and changes nothing. The store is read from its file when the program's instance is made, so `rc2k_init` can
 read it, and it is written, whole or not at all, after a call that wrote ends well: the first write at once, then at most once in five seconds (a handler that writes every frame costs the disk a write each few seconds, not each frame), and what is still waiting is written when the mods are read again, when the program stops and when the game ends. A write that fails is tried again later (after five seconds, then twice as long each time up to five minutes) and told to the player once for the whole run of failures.
 
@@ -447,8 +455,7 @@ replay keeps the jump.
 
 ## Example 1: a speed readout
 
-A HUD piece that shows the speedometer's number at the bottom right of each player's view. The crate sits next to a
-clone of the game's repository (the path in `Cargo.toml` is to its `rc2k_program` folder):
+A HUD piece that shows the speedometer's number at the bottom right of each player's view. The program's project:
 
 ```text
 speed_hud/
@@ -456,7 +463,6 @@ speed_hud/
   rust-toolchain.toml
   src/lib.rs
   mod/mod.toml        the mod's folder: the built module goes to mod/programs/speed_hud.wasm
-rc2k_decomp/          the clone of the game's repository
 ```
 
 `Cargo.toml`:
@@ -473,7 +479,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-rc2k_program = { path = "../rc2k_decomp/rc2k_program" }
+rc2k_program = "0.1.0"
 
 [profile.release]
 opt-level = "s"
@@ -618,7 +624,7 @@ What the code does:
 ## Example 2: a menu entry
 
 A program that adds one entry to the mod's page of the Mods list and answers its pick with the game's message box. The
-folder is laid out as in the first example (`hello_menu/`, with `rc2k_decomp/` beside it).
+folder is laid out as in the first example (`hello_menu/`).
 
 `Cargo.toml`:
 
@@ -634,7 +640,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-rc2k_program = { path = "../rc2k_decomp/rc2k_program" }
+rc2k_program = "0.1.0"
 
 [profile.release]
 opt-level = "s"
@@ -721,7 +727,7 @@ menu: Hello from the menu entry.".
 
 What the code does:
 
-- `menu_entries` is given for `Place::ModsPages` (`mods.pages`), the one place the game shows; `menu_pick` takes any pick of the
+- `menu_entries` is given for `Place::ModsPages` (`mods.pages`), the mod's own page of the Mods list; `menu_pick` takes any pick of the
   program's entries.
 - The entry's `key` comes back in `PickIn.pick.key`; the answer is one verb. A key the program does not know answers
   `Nothing`.
@@ -730,25 +736,28 @@ What the code does:
 
 Five verbs let a page change what the player owns. A program never sees a key pressed, a file's path or a file's
 contents: it asks, and the game's own code does the work, as it does when the player works the game's own screens.
-Each is allowed from `page.event` only (an event of a page's widget, so the player has just worked something): from
-`menu.pick`, `car.picked`, a result event or a service it is refused ("asks for SetGameOption, which menu.pick may
-not") and the program is stopped. A verb asking for what the game has not (an option, an action, a slot or a name that
-is none) is refused with its reason and the program is stopped with a notice, as for any verb the game cannot carry
-out. A verb the game's state does not allow just now (no race's replay to save, a file that could not be written, no
-game in progress) is not done and the player is told in the game's notice, in the mod's name; the program goes on. The
-verbs never leave their work half done.
+The verbs never leave their work half done. What comes of one:
+
+| The verb | What happens |
+| --- | --- |
+| comes from another event than `page.event` (a page's widget, so the player has just worked something): from `menu.pick`, `car.picked`, a result event or a service | refused ("asks for SetGameOption, which menu.pick may not"); the program is stopped |
+| asks for what the game has not (an option, an action, a slot or a name that is none) | refused with its reason (`asked to do what the game cannot: it ...`); the program is stopped with a notice |
+| asks for what the game's state does not allow just now (no race's replay to save, a file that could not be written or opened, no game in progress) | not done; the player is told in the game's notice, in the mod's name; the program goes on |
 
 - **`SetGameOption { name, value }`** sets one of the options the `GameOptions` query lists. A switch is 0 or 1, a level
   is 0 to its most (a volume 0 to 64, the audio quality 0 to 3). The change goes through the code of the game's options
   pages (a volume is sent to the audio thread and heard, the race's settings are copied, `var\ral.cfg` is written),
   and is kept with the player's other options at once. It is the player's own choice: it is not in a replay and a
   program that is off does not undo it. Refused: a name the game has not, a value outside the option's values.
-  The options are the advanced page's gameplay switches (`nonlinear_steering`, `auto_neutral`, `sensible_saving`,
-  `savegame_keys`, `auto_save_replays`, `auto_save_progress`), the sound pages' volumes (`general_volume`,
-  `menu_music_volume`, `race_music_volume`, `race_effects_volume`, `menu_voices_volume`, `codriver_voice_volume`,
-  `engine_volume`, `menu_effects_volume`, `film_volume`), switches (`race_music`, `sound_in_background`, `dolby`,
-  `channels`) and choice (`audio_quality`), and the visual preferences (`mipmapping`, `buffering`, `lens_flare`,
-  `reflections`, `car_shadows`, `headlights`, `rain_and_snow`, `smooth_frames`).
+
+  | Group | Names | Values |
+  | --- | --- | --- |
+  | The advanced page's gameplay switches | `nonlinear_steering`, `auto_neutral`, `sensible_saving`, `savegame_keys`, `auto_save_replays`, `auto_save_progress` | 0 or 1 |
+  | The sound pages' volumes | `general_volume`, `menu_music_volume`, `race_music_volume`, `race_effects_volume`, `menu_voices_volume`, `codriver_voice_volume`, `engine_volume`, `menu_effects_volume`, `film_volume` | 0 to 64 |
+  | The sound pages' switches | `race_music`, `sound_in_background`, `dolby`, `channels` | 0 or 1 |
+  | The sound pages' choice | `audio_quality` | 0 to 3 |
+  | The visual preferences | `mipmapping`, `buffering`, `lens_flare`, `reflections`, `car_shadows`, `headlights`, `rain_and_snow`, `smooth_frames` | 0 or 1 |
+
 - **`CaptureKey { action }`** starts the game's own key redefining for the action (`left`, `right`, `accelerate`,
   `brake`, `gear_up`, `gear_down`, `handbrake`, `lights`, `camera`, `pause`, `reset`; the `Bindings` query lists them
   with their keys). The row of the widget that asked shows "press a key" while the game waits; the player's next
@@ -758,8 +767,8 @@ verbs never leave their work half done.
 - **`LoadSlot { slot }`** loads the saved game in the slot (the `Slots` query's number) and plays on from where it
   stands, as the load screen does, and the page is back when it ends. Refused: a slot that holds no saved game.
 - **`PlayReplay { slot }`** plays the replay in the slot with the game's replay viewer. Refused: a slot that holds no
-  replay, a file the viewer cannot open.
+  replay. A file the viewer cannot open is told to the player, and the program goes on.
 - **`SaveSlot { kind, slot, name }`** saves into one of the player's own slots (0 to 99) under a name of 1 to 31 plain
-  characters of the game's fonts' letters. A replay (`kind` 1) is the last race's, as the replay save screen saves it
-  (the player is told when the game holds none). A saved game (`kind` 0) is saved from a championship's own screens,
+  characters of the game's fonts' letters. A replay (`SlotKind::Replay`) is the last race's, as the replay save screen saves it
+  (the player is told when the game holds none). A saved game (`SlotKind::SavedGame`) is saved from a championship's own screens,
   which a page is not part of: the player is told no game is in progress.

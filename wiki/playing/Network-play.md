@@ -27,7 +27,7 @@ network screens are the 1999 game's; what carries the messages underneath is thi
 ## Before you start
 
 - Every machine needs the program and the game's files, ideally the same build.
-- The machines must reach the host on **port 47624** (`0xB9E8`), both TCP and UDP. On a home
+- The machines must reach the host on **port 47624**, both TCP and UDP. On a home
   network that usually just works; a firewall on the host may need the port opened. To host
   over the internet, forward that port (TCP and UDP) to the hosting machine.
 - A different port can be set on the network settings page (the "port" row below the host's
@@ -114,69 +114,157 @@ In the main menu choose the network game, then host or join.
 | Port | The port, as described above. |
 | Host password | For hosting only: the session needs this password to join (leave it empty for none). Shown as stars; choosing the row clears it for typing a new one (Escape keeps the old one). Kept in `var/rc2k.toml` (`[network] password`, readable text) so that it is there at the next start. |
 
-**Hosting.** The host makes the session and waits in the lobby. Its machine must stay in the
-game: when the host leaves, the session ends for everybody (it is not handed to another
-machine).
+### Hosting
 
-**Leaving a race.** A player who leaves a race before finishing (Escape, then quit, or a lost
-connection) has their car taken out of the race on every other machine: it is no longer drawn,
-collides with nothing, makes no sound and no longer shows on the stage bar or the map; the others
-see "<NAME> LEFT THE RACE" in the race's big message font with its dark outline and no box, near the top of the screen under the car warnings' place, blinking for five seconds like the game's own race warnings (several leavers one after another; in Portuguese "<name> saiu da corrida"). A player who had already finished keeps their car and
-their time. A player who leaves while the race loads is not waited for: the race starts without them and
-their car is taken out at the start, with the same message. When the host leaves, the session ends for everybody, in a race as in the lobby (a joiner in the lobby is told the same and is back in the menus, with no error panel; a joiner leaving only takes its own row from the host's lobby): each joiner's race ends as if they had quit it, they are back in the menus and told ("The host <name> left: the session has ended"), every time it happens in a run; the view and the controls never move to another car. Computer drivers are not players and stay.
+The host makes the session and waits in the lobby. Its machine must stay in the game: when the host leaves, the
+session ends for everybody (it is not handed to another machine).
 
-**The map.** In a network race the HUD's map disc shows the other cars as small markers, each in
-the colour of its marker on the stage bar (players first, then the computer drivers), turned with
-the map and left out where they fall outside the disc.
+### Joining
 
-**Joining.** The program lists the sessions it finds. With no address given it asks the whole
-local network (and this machine itself), and also every game Bonjour (mDNS) has heard of on
-the local network: a hosted game announces itself that way, so a phone on a network that drops
-broadcasts, and an iPhone (iOS keeps apps from sending or hearing broadcasts), still finds and is
-found. With an address it asks that machine only. Choose a
-session to join it. Full or closed sessions are not listed. A session with a password shows a lock mark before its name; choosing it asks for the password there and then (typed as stars, on the on-screen keyboard from a pad; the question and the stars stand high on the screen so the keyboard, below them, covers neither). A wrong one asks again; Escape goes back to the list of sessions. A session without a password is joined at once. Nothing about the right password is revealed to a joiner, and the joiner's answer is not kept.
+The program lists the sessions it finds. Choose a session to join it.
+
+- **With no address given** it asks the whole local network (and this machine itself), and also every game Bonjour
+  (mDNS) has heard of on the local network. A hosted game announces itself that way. So a phone on a network that
+  drops broadcasts, and an iPhone (iOS keeps apps from sending or hearing broadcasts), still finds and is found.
+- **With an address** it asks that machine only.
+- Full or closed sessions are not listed.
+- **A session with a password** shows a lock mark before its name. Choosing it asks for the password there and then,
+  typed as stars (on the on-screen keyboard from a pad; the question and the stars stand high on the screen so the
+  keyboard, below them, covers neither). A wrong one asks again; Escape goes back to the list of sessions. Nothing
+  about the right password is revealed to a joiner, and the joiner's answer is not kept.
+- A session without a password is joined at once.
+
+### The lobby
 
 ![The lobby with one player: the stage's name at the top left, the mods in force at the top right, the player's row with a car and two times, and two rows of buttons at the bottom](images/network-lobby.png)
 
 *The picture is out of date: its leftmost button, "partida: grelha" (start: grid), is now the ghost mode button ("fantasma: não", ghost: off), and the bots always start spread on the course. The buttons, left to right: the ghost mode button, "bots: não" (bots: off), "definições" (settings); under them "conversação" (chat), "escolha etapa" (choose stage), "escolha carro" (choose car), "começar" (start). The picture is of the game in Portuguese; the pages look the same in every language.*
 
-**The lobby.** Everyone chooses a car; the host chooses the stage, and its name is shown at
-the top left of everybody's lobby. While the stage loads, the loading screen lists every player's progress in percent (a machine whose load is done keeps the screen up, its list following the others until the race starts) (names in a column, the percentages after it) in a framed box half way down the left of its picture, clear of the car; on a screen wider than 4:3 the box stays inside the picture's 4:3 middle. There is a chat line under the last six chat lines (older ones are kept but not shown, so that no line runs under the buttons; a long message is cut into lines as wide as the screen); the chat starts closed each time the lobby is entered, also on coming back from a race (a key still held from the race's last screen does not open it); the host puts the lines in order, so everyone sees the same order (a line you type shows when the host sends it back). Each joined player's **ping** (the round trip to the host in milliseconds, a moving average of the host's once-a-second measurement) is shown after the name; the host's own row has none. Pressing **ready** again takes the ready back (the button reads "not ready" while you are ready; left and right move between it and the chat). When every player is ready the host
-starts the race; a player who takes the ready back before the start stops it, and a machine that is no longer ready does not answer the host's start call.
+Everyone chooses a car. The host chooses the stage, and its name is shown at the top left of everybody's lobby.
 
-Above the bottom row of buttons is a second row. Its rightmost buttons are **bots** and **start** (the host's switches for computer drivers, below; the other players do not have them, they read the bots' label instead), then **settings** (always shown): it opens the options of the menu
-after a stage (audio, display, advanced, and the players' details; the cars' specifications are left out, as the lobby has its own car button; what the race
-fixes is not changed there) and returns to the lobby. Up and down change between the two rows,
-left and right move along one.
+- **Ready.** When every player is ready the host starts the race. Pressing **ready** again takes the ready back: the
+  button reads "not ready" while you are ready, and left and right move between it and the chat. A player who takes
+  the ready back before the start stops it, and a machine that is no longer ready does not answer the host's start
+  call.
+- **Ping.** Each joined player's ping is shown after the name: the round trip to the host in milliseconds, a moving
+  average of the host's once-a-second measurement. The host's own row has none.
+- **Chat.** There is a chat line under the last six chat lines. Older ones are kept but not shown, so that no line runs
+  under the buttons, and a long message is cut into lines as wide as the screen. The host puts the lines in order, so
+  everyone sees the same order: a line you type shows when the host sends it back. The chat starts closed each time
+  the lobby is entered, also on coming back from a race (a key still held from the race's last screen does not open
+  it).
+- **The second row of buttons**, above the bottom row. Up and down change between the two rows, left and right move
+  along one.
+  - **bots** and **ghost** are the host's switches for computer drivers and for ghost mode
+    ([below](#bots-computer-drivers)). The other players do not have them: they read the labels instead.
+  - **settings** (always shown) opens the options of the menu after a stage (audio, display, advanced, and the
+    players' details) and returns to the lobby. The cars' specifications are left out, as the lobby has its own car
+    button. What the race fixes is not changed there.
+- **While the stage loads**, the loading screen lists every player's progress in per cent (names in a column, the
+  percentages after it) in a framed box half way down the left of its picture, clear of the car. On a screen wider
+  than 4:3 the box stays inside the picture's 4:3 middle. A machine whose load is done keeps the screen up, its list
+  following the others until the race starts.
+- **Putting a player out.** The host types `/kick <name>` in the chat line (the first other player of that name, case
+  ignored). The line is not sent to the others; the host sees an answer line in its chat. The player is told and
+  leaves the lobby as if the host had gone, and may join again.
 
-**Bots (computer drivers).** The second row's last button reads "bots: off", "bots: 1" .. "bots: 7". The host presses it to change the number (Enter; it cannot be changed while the host is ready). Every player, the host and the joiners, reads the number in a label on the line of the table's headings, between the stage's name and "stage time": "bots: 3", "bots: off" (the number of bots the race will have). The players' table lists the players only. The race then has that many computer-driven cars after the players' cars, as many as there are free places among the race's eight cars (with five players, "bots: 7" gives three). They drive as the arcade's opponents do and are not listed in the table. The race ends for you when your own car has finished. The bots start spread on the course as the arcade's opponents are, half a sector of the stage bar apart (the first half a sector ahead of the grid; when the road ahead is too short for them all, they stand closer together): ahead of the players and, where there is road behind them, alternately behind. Players whose places are within 40 checkpoints of each other share their bots (the bots are dealt out to the groups one after another); at the start every player is on the grid, so all share and the bots stand ahead of the grid. The bots are not shown on the map disc or the stage bar (players only); the loading screen's list of players is in a framed box at the left, half way down. The bots do not move to follow the players during the race. **Pausing.** In a race with bots, a pause (the quit question, or the window losing focus) does not stop the race on that machine: the bots keep driving everywhere, in step with the host, so they do not jump when you come back. Your own car is held still (full brake and handbrake) until you answer. A race without bots is stopped by a pause. All machines must run the same version of the program.
+All machines must run the same version of the program.
 
-**Ghost mode.** The button left of "bots" (host only) reads "ghost: off" (the default) or "ghost: on". With it on, the race's cars pass through each other, players and bots alike: no contact, no push, no contact sound or damage between cars. Walls, objects and the ground stay solid. A car near your own is drawn see-through, the more the nearer (solid from 14 m), so you see the road through it. Every player reads "ghost: on" over the bots' label in the lobby, and a line under the top of the screen says so as the race starts. The replay of such a race plays the same way.
+### Bots (computer drivers)
 
-**The bots' cars.** The bots drive three different cars, chosen as the arcade chooses its opponents for the host's car. The host's two rows of the advanced page change that for the session ([Running and options](Running-and-options#the-opponents-cars)): "different opponent cars" (3 to 5: with seven bots and 3, the cars repeat) and "opponents" ("as the original", or "any car": any of the game's ordinary cars and of the session's mods' cars, which every machine has; a cheat's car is one machine's alone and is not drawn). The joiners' own settings count for nothing in the session.
+The host's second row has a button that reads "bots: off", "bots: 1" .. "bots: 7", between "ghost" and "settings".
 
-**Putting a player out.** The host types `/kick <name>` in the chat line (the first other player
-of that name, case ignored). The line is not sent to the others; the host sees an answer line
-in its chat. The player is told and leaves the lobby as if the host had gone, and may join again.
+- The host presses it to change the number (Enter). It cannot be changed while the host is ready.
+- Every player, the host and the joiners, reads the number in a label on the line of the table's headings, between
+  the stage's name and "stage time": "bots: 3", "bots: off". The players' table lists the players only.
+- The race then has that many computer-driven cars after the players' cars, as many as there are free places among
+  the race's eight cars: with five players, "bots: 7" gives three.
+- They drive as the arcade's opponents do. The race ends for you when your own car has finished.
+- The bots are not shown on the map disc or the stage bar (players only).
 
-**The race.** Each machine simulates its own car and sends its inputs and position; the others
-show it. The stage bar along the top shows every car as a marker, each in its own colour, the
-own car's in white. Afterwards the results come up and the lobby returns for the next stage. A player who finishes goes back to the lobby while the others are still racing; there the table shows, in place of the stage time of each player still racing, how far through the stage that player is, as a percentage that rises while the lobby is shown (nothing is shown until the first figure arrives). A finished player's own time replaces it.
+**Where the bots start.** The bots start spread on the course as the arcade's opponents are, half a sector of the
+stage bar apart: ahead of the players and, where there is road behind them, alternately behind.
 
-**The replay.** A network race is recorded as a single race is, every car included, in this program's own
-replay format ([Replay files](Replay-files), "The own format"): the car of the machine that recorded by its inputs and
-its state at the start of each second, and every other car (the other players' and the computer's, up to eight cars
-in all) by its motion at each step, **as this machine showed it**, so a remote car's position corrections are in
-the recording and the replay shows each car where it was, with no drift. Each machine records its own view, so the
-replays of one race differ a little between players. The replay's cars are listed in its header with their names;
-the viewer's car item goes through the players only (never a computer car), though the computer's cars are drawn
-and drive in the replay. Once the race is over the lobby shows a **save replay**
-button in a second row of buttons above the bottom row (reached with the up key, then the left
-key); it asks for a slot as the single-player results screen does, and the replay can then be
-watched from the replays menu. Backing out of the slot screen leaves the lobby as it was. A
-replay that cannot be saved (its recording cannot be read, or the slot's file cannot be written)
-gives a message and the lobby stays; it never ends the program.
-A network replay is saved only in the own format (`replayNN.rc2r`): the original's format cannot hold it.
+- The first bot is half a sector ahead of the grid. When the road ahead is too short for them all, they stand closer
+  together.
+- Players whose places are within 40 checkpoints of each other share their bots: the bots are dealt out to the groups
+  one after another. At the start every player is on the grid, so all share and the bots stand ahead of the grid.
+- The bots do not move to follow the players during the race.
+
+**The bots' cars.** The bots drive three different cars, chosen as the arcade chooses its opponents for the host's car.
+The host's two rows of the advanced page change that for the session
+([Running and options](Running-and-options#the-opponents-cars)):
+
+- "different opponent cars": 3 to 5. With seven bots and 3, the cars repeat.
+- "opponents": "as the original", or "any car": any of the game's ordinary cars and of the session's mods' cars, which
+  every machine has. A cheat's car is one machine's alone and is not drawn.
+
+The joiners' own settings count for nothing in the session.
+
+**Pausing.** In a race with bots, a pause (the quit question, or the window losing focus) does not stop the race on
+that machine: the bots keep driving everywhere, in step with the host, so they do not jump when you come back. Your
+own car is held still (full brake and handbrake) until you answer. A race without bots is stopped by a pause.
+
+### Ghost mode
+
+The button left of "bots" (host only) reads "ghost: off" (the default) or "ghost: on". With it on, the race's cars pass
+through each other, players and bots alike: no contact, no push, no contact sound or damage between cars.
+
+- Walls, objects and the ground stay solid.
+- A car near your own is drawn see-through, the more the nearer (solid from 14 m), so you see the road through it.
+- Every player reads "ghost: on" over the bots' label in the lobby, and a line under the top of the screen says so as
+  the race starts.
+- The replay of such a race plays the same way.
+
+### The race
+
+Each machine simulates its own car and sends its inputs and position; the others show it.
+
+- The stage bar along the top shows every car as a marker, each in its own colour, the own car's in white.
+- The HUD's map disc shows the other cars as small markers, each in the colour of its marker on the stage bar
+  (players first, then the computer drivers), turned with the map and left out where they fall outside the disc.
+- Afterwards the results come up and the lobby returns for the next stage.
+- A player who finishes goes back to the lobby while the others are still racing. There the table shows, in place of
+  the stage time of each player still racing, how far through the stage that player is: a percentage that rises while
+  the lobby is shown (nothing is shown until the first figure arrives). A finished player's own time replaces it.
+
+### Leaving a race
+
+A player who leaves a race before finishing (Escape, then quit, or a lost connection) has their car taken out of the
+race on every other machine: it is no longer drawn, collides with nothing, makes no sound and no longer shows on the
+stage bar or the map.
+
+- The others see "<NAME> LEFT THE RACE" (in Portuguese "<name> saiu da corrida"), blinking for five seconds like the
+  game's own race warnings, several leavers one after another. It is in the race's big message font with its dark
+  outline and no box, near the top of the screen under the car warnings' place.
+- A player who had already finished keeps their car and their time.
+- A player who leaves while the race loads is not waited for: the race starts without them and their car is taken out
+  at the start, with the same message.
+- Computer drivers are not players and stay.
+- **When the host leaves, the session ends for everybody**, in a race as in the lobby. Each joiner's race ends as if
+  they had quit it: they are back in the menus and told ("The host <name> left: the session has ended"), every time it
+  happens in a run. The view and the controls never move to another car. A joiner in the lobby is told the same and
+  is back in the menus, with no error panel.
+- A joiner leaving only takes its own row from the host's lobby.
+
+### The replay
+
+A network race is recorded as a single race is, every car included, in this program's own replay format
+([Replay files](Replay-files), "The own format").
+
+- The car of the machine that recorded is kept by its inputs and its state at the start of each second. Every other
+  car (the other players' and the computer's, up to eight cars in all) is kept by its motion at each step, **as this
+  machine showed it**. So a remote car's position corrections are in the recording and the replay shows each car
+  where it was, with no drift.
+- Each machine records its own view, so the replays of one race differ a little between players.
+- The replay's cars are listed in its header with their names. The viewer's car item goes through the players only
+  (never a computer car), though the computer's cars are drawn and drive in the replay.
+- Once the race is over the lobby shows a **save replay** button in the second row of buttons (reached with the up
+  key, then the left key). It asks for a slot as the single-player results screen does, and the replay can then be
+  watched from the replays menu. Backing out of the slot screen leaves the lobby as it was.
+- A replay that cannot be saved (its recording cannot be read, or the slot's file cannot be written) gives a message
+  and the lobby stays; it never ends the program.
+- A network replay is saved only in the own format (`replayNN.rc2r`): the original's format cannot hold it.
 
 ### A course a mod's program builds
 
