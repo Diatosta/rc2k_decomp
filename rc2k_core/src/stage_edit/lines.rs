@@ -1662,6 +1662,12 @@ pub fn follow_ground(ground: &Ground, path: &[[f64; 2]]) -> Vec<[f64; 2]> {
                 knots.push((t, height));
             }
         }
+        // A stretch with no ground under it anywhere has nothing to follow: it is as it was (a
+        // point of it off the ground is refused where its height is asked).
+        if knots.is_empty() {
+            out.push(b);
+            continue;
+        }
         // Those the straight foot misses by more than the tolerance are kept (the greatest miss first).
         let mut keep = vec![false; knots.len()];
         let mut spans = vec![(0, knots.len().saturating_sub(1))];
@@ -3037,6 +3043,10 @@ mod tests {
         let flat = ridge_ground(0.0);
         let level = Ground::new(&flat, |_| true);
         assert_eq!(follow_ground(&level, &path), path.to_vec());
+        // A stretch with no ground under it at all is as it was.
+        let away = [[1.0, 500.0], [19.0, 500.0], [30.0, 500.0]];
+        assert!(level.at(1.0, 500.0).is_none());
+        assert_eq!(follow_ground(&level, &away), away.to_vec());
     }
 
     #[test]
