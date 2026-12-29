@@ -699,15 +699,18 @@ pub fn start() {
     for note in notes {
         log(&note);
     }
-    // A run made for one mod (`--only-mod`) has that one in force; the saved list stays as it was.
-    // A run that checks a mod (`--check-mod`) has it in force with the mods it needs.
-    let in_play = match crate::platform::os::program_switches().only_mod.as_deref() {
+    // A run made for one mod (`--only-mod`) or that checks one (`--check-mod`) has it in force
+    // with the mods it needs (alone, a mod with `depends` would be left out); the saved list
+    // stays as it was.
+    let switches = crate::platform::os::program_switches();
+    let one = match switches.only_mod.as_deref() {
+        Some(id) => Some(id),
+        None => check::active(),
+    };
+    let in_play = match one {
         _ if safe => ModList::default(),
-        Some(id) => list.only(id),
-        None => match check::active() {
-            Some(id) => list.with_only(&needed_with(&folders, id)),
-            None => list.clone(),
-        },
+        Some(id) => list.with_only(&needed_with(&folders, id)),
+        None => list.clone(),
     };
     let chosen = chosen_by(&folders, &in_play, &values);
     for row in rows_of(&folders, &in_play, &chosen.ids, &chosen.left_out) {
