@@ -170,7 +170,7 @@ A builder returns a `Course`: make one with `Course::new(course_file)`, with the
 | Part | How | Holds |
 | --- | --- | --- |
 | `banks` | `course.banks.push(Bank::new(sky_slot, &preferences))` | A look: the object slot the sky is drawn from (1 to 255) and the preferences of a stage's `localdat`. 1 to 64. |
-| `sections` | `course.sections.push(Section::new(first, last, bank))` | A stretch of the road, from its first checkpoint to its last, driven with the bank of that number from 0. At least one. |
+| `sections` | `course.sections.push(Section::new(first, last, bank))` | A stretch of the road, from its first checkpoint to its last, driven with the bank of that number from 0. 1 to 64. |
 | `lines` | `course.lines.push(Line::new(LineRole::Start \| Split \| Finish, checkpoint))` | The timed lines: a start, any number of splits, a finish, at rising checkpoints. At most 256. |
 | `report` | `course.report = text` | A text for the game's log about what was built. May be empty. |
 | `parts` | `course.parts` | What a course of more than one stage may need beyond these: the optional records of the next table. |

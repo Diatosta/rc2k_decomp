@@ -193,6 +193,6 @@ pub mod tags;
 #[doc(hidden)]
 pub mod wire;
 
-/// This crate's version (`0.1.0`), as its `Cargo.toml` has it: what the game writes into the
+/// This crate's version (`0.1.1`), as its `Cargo.toml` has it: what the game writes into the
 /// `Cargo.toml` of a mod project it makes.
 pub const CRATE_VERSION: &str = env!("CARGO_PKG_VERSION");

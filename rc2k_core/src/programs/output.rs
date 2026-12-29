@@ -990,6 +990,12 @@ mod tests {
         let mut huge = u32::MAX.to_le_bytes().to_vec();
         huge.extend([0; 12]);
         assert!(refused(|p| p.sections = Some(huge)).contains("at most"));
+        // One more than a race takes, each a checkpoint long: refused for the count.
+        let many: Vec<[u32; 3]> = (0..=MOST_SECTIONS as u32).map(|n| [n, n, 0]).collect();
+        assert!(
+            refused(|p| p.sections = Some(sections(&many)))
+                .contains("65 section entries, the game takes at most 64")
+        );
         assert!(refused(|p| p.sections = Some(sections(&[]))).contains("no sections"));
         assert!(refused(|p| p.sections = Some(sections(&[[3, 2, 0]]))).contains("section 0"));
         assert!(refused(|p| p.sections = Some(sections(&[[0, 6, 0]]))).contains("section 0"));

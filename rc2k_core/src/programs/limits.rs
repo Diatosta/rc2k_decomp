@@ -17,8 +17,10 @@ pub const MAX_EDITOR_INPUT_BYTES: usize = MAX_INPUT_BYTES + MAX_OUTPUT_BYTES;
 
 /// The most banks (a texture table with its preferences and sky) a result lists.
 pub const MOST_BANKS: usize = rc2k_program::limits::MAX_COURSE_BANKS;
-/// The most sections a result lists.
+/// The most sections a result lists: what a race takes, so a course is refused for its count when
+/// it is read and not when its race is set up.
 pub const MOST_SECTIONS: usize = rc2k_program::limits::MAX_COURSE_SECTIONS;
+const _: () = assert!(MOST_SECTIONS == crate::race::sections::MOST_SECTIONS);
 /// The most timed places a result lists.
 pub const MOST_PLACES: usize = rc2k_program::limits::MAX_COURSE_LINES;
 

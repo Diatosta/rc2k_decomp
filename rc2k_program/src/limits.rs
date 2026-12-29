@@ -738,9 +738,10 @@ pub const MAX_BUILDER_OUTPUT_BYTES: usize = MAX_COURSE_BYTES + MAX_COURSE_REPORT
 /// The most banks of a course ([`Course::banks`](crate::builder::Course::banks)); a course has at
 /// least one. More, or none, refuses the course.
 pub const MAX_COURSE_BANKS: usize = 64;
-/// The most sections of a course ([`Course::sections`](crate::builder::Course::sections)). More
-/// refuses the course.
-pub const MAX_COURSE_SECTIONS: usize = 4096;
+/// The most sections of a course ([`Course::sections`](crate::builder::Course::sections)): what a
+/// race takes. More refuses the course. (4096 in version 0.1.0 of this crate, which the race never
+/// took: a course of more than 64 was refused when the race was set up.)
+pub const MAX_COURSE_SECTIONS: usize = 64;
 /// The most timed lines of a course ([`Course::lines`](crate::builder::Course::lines)): the start,
 /// the splits and the finish. More refuses the course.
 pub const MAX_COURSE_LINES: usize = 256;

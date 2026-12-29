@@ -1,6 +1,6 @@
 [package]
 name = "rc2k_program"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "The API of the programs (WebAssembly modules) that mods bring to the game Rally Championship (rc2k)"
 license = "MIT OR Apache-2.0"
