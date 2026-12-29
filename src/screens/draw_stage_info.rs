@@ -99,7 +99,9 @@ pub(super) fn draw_program_page(
             PROGRAM_WEATHER_ROOM,
         ),
         description: (!offer.note.is_empty()).then(|| {
-            rc2k_core::mods::drive_figures::description_text(&crate::files::ansi_bytes(&offer.note))
+            rc2k_core::mods::drive_figures::description_text(
+                &rc2k_core::strings::letters::bytes_of(&offer.note),
+            )
         }),
         no_records: !offer.records,
     };

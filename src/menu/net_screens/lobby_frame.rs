@@ -351,7 +351,7 @@ fn draw_mods_label(
     if text.chars().count() > MOST_CHARS {
         text = text.chars().take(MOST_CHARS - 3).collect::<String>() + "...";
     }
-    let text = store_text(o.strings, rc2k_core::files::ansi::ansi_bytes(&text))?;
+    let text = store_text(o.strings, rc2k_core::strings::letters::bytes_of(&text))?;
     crate::text::draw_text::draw_text_at(CHAT_FONT, &text, MODS_AT.0, MODS_AT.1, canvas)?;
     Ok(())
 }

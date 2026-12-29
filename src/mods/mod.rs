@@ -48,6 +48,7 @@ use rc2k_core::programs::key::Digest;
 use rc2k_core::race::car_class::{self, Group};
 use rc2k_core::stage_edit::edits::EditList;
 use rc2k_core::stage_edit::merge::{ModLists, merge_with};
+use rc2k_core::strings::letters;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -2437,8 +2438,7 @@ pub fn text(id: u32) -> Vec<u8> {
     }
     if let Some((place, text)) = mod_car_text_of(id) {
         let car = menu_new_car(place);
-        let ansi =
-            |text: Option<String>| text.map_or_else(Vec::new, |t| crate::files::ansi_bytes(&t));
+        let ansi = |text: Option<String>| text.map_or_else(Vec::new, |t| letters::bytes_of(&t));
         return match text {
             // The class or the category after the name, as the game's cars have it in theirs.
             ModCarText::Name => car.map_or_else(Vec::new, |c| {
@@ -2473,7 +2473,7 @@ pub fn text(id: u32) -> Vec<u8> {
             None if k == listed.len() => crate::programs::made_rally::stage_name(n),
             None => None,
         };
-        return name.map_or_else(Vec::new, |name| crate::files::ansi_bytes(&name));
+        return name.map_or_else(Vec::new, |name| letters::bytes_of(&name));
     }
     if let Some((k, n)) = rc2k_core::strings::own::mod_drive_name_place(id) {
         return rallies()

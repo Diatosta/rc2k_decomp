@@ -5,8 +5,27 @@
 Everything that depends on the language is in three small files in `files/locale/`: the
 texts, a short set-up record, and the keyboard layout used when typing names.
 
-Numbers are little-endian. Text is one byte a character, in the code page of the language
-(Windows-1252 for the western European versions).
+Numbers are little-endian. Text is one byte a character, in the letters of the language's fonts
+([below](#the-letters)).
+
+## The letters
+
+A byte of a text is a place in the font sheets, so what letter it is depends on the sheets the
+language comes with:
+
+| Bytes | Western versions | Polish version |
+| --- | --- | --- |
+| `0x20` .. `0x7E` | ASCII | ASCII |
+| `0x80` .. `0x87` | not drawn (signs of Windows-1252) | `ą ć ę ł ń ś ź ż` |
+| `0x88` .. `0x8B` | not used by the texts | `ä ë š é` |
+| `0x90` .. `0x97` | not drawn | `Ą Ć Ę Ł Ń Ś Ź Ż` |
+| `0x9A` | not drawn | `Š` |
+| `0xA1` .. `0xFF` | Latin-1 | Latin-1 (`ó` and `Ó` are here) |
+
+The game takes the Polish letters when the language's `.loc` file is named `polish`, the western
+ones for every other name (`rc2k_core/src/strings/letters.rs`). They are for what is typed, shown,
+kept in the options file and handed to mods; paths are Windows-1252 in every version. Another
+release with letters of its own (none is known to us) needs a layout added there.
 
 ## The files
 
@@ -190,7 +209,7 @@ The pages this version adds to the original's (the controller axes page, the ext
 controller buttons page, the H shifter's switch, the button icons' and engine vibration settings and the hints beside the pictures) have texts that the language's `.txt` does not
 hold. They are in a file of their own for each language, named after its `.loc` file with
 `.rc2k.toml` in place of the ending: `PORTUGES.LOC` goes with `portuges.rc2k.toml`, `ENGLISH.LOC`
-with `english.rc2k.toml`. The files are in `assets/locale/` and are built into the program: the
+with `english.rc2k.toml`, `POLISH.LOC` with `polish.rc2k.toml`. The files are in `assets/locale/` and are built into the program: the
 game's folder is never read for them, so a copy of the game folder made with an older version
 (a phone, the web build) still shows the current texts, and a `.rc2k.toml` left in `files/locale`
 is ignored.
@@ -201,12 +220,12 @@ not have, is shown in English (a language without a file is noted in `rc2k.log`)
 
 The file is TOML in UTF-8, a `key = "text"` for each text; a key's dots stand for tables, so
 `axis_page.dead_zone = "dead zone"` may also be written `dead_zone = "dead zone"` under
-`[axis_page]`. The texts are converted to Windows-1252, the code page of the game's own. The
+`[axis_page]`. The texts are converted to [the letters](#the-letters) of the language's fonts. The
 English file, `assets/locale/english.rc2k.toml`, lists every key with its comment.
 **To add a language**, copy it, translate the texts, name it after the language's `.loc` file and
 list it in `LANGUAGES` in `rc2k_core/src/strings/own.rs`; a test checks every listed file's keys
 and texts, and that every character is one the game's fonts draw: every accented letter of the
-Western European languages, `ª`, `º`, `°` and `«»` are drawn; `€`, `…`, curly quotes, dashes, `×`, `±` and `½` are not
+Western European languages (in the Polish file the Polish letters too), `ª`, `º`, `°` and `«»` are drawn; `€`, `…`, curly quotes, dashes, `×`, `±` and `½` are not
 (the font sheets have no glyph for them), so write `...`, plain quotes and `-` instead.
 
 ## Code

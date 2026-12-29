@@ -241,10 +241,10 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   while the window is behind.
 - **Network settings** have "port" and "host password" rows ([Network play](Network-play)).
 - **Typing** (names, saved game, replay and set-up names, network settings, chat) takes any
-  character the Windows-1252 code page has, whatever the keyboard's layout (input methods work too;
+  letter the game's fonts have (the western European ones; in the Polish version the Polish ones too), whatever the keyboard's layout (input methods work too;
   the game's own keyboard layouts no longer type into fields).
 - **Language texts** this game adds to the original's come from one file per language,
-  `assets/locale/<language>.rc2k.toml`, built into the program, with English for a language that has none ([Language files](Language-files)).
+  `assets/locale/<language>.rc2k.toml`, built into the program, in English, Portuguese and Polish, with English for any other language ([Language files](Language-files)).
 - The fixed pauses between screens keep their length, but a key or a pad's button ends them and
   the window answers meanwhile; closing the window anywhere ends the game properly.
 - The Portuguese build's texts: the tyre change's title is no longer cut at its ends.
@@ -423,7 +423,7 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   that change something say what pressing them does next: the HUD button of a car ("show car 1's HUD" or "hide
   car 1's HUD"), and the speed button ("replay speed: half"). While a camera is being edited the label tells
   the keys of the edit. Nothing shows while a replay plays, and a video rendered from a replay has no label. The
-  texts are our own, in `english.rc2k.toml` and `portuges.rc2k.toml` (`viewer.tip_*`).
+  texts are our own, in the `.rc2k.toml` files (`viewer.tip_*`).
 - **Replays can be rendered to a video**, with its sound: the viewer's "render to video" button
   (a third row under its two rows of buttons, showing the snapshot button's camera) opens a dialog
   in the error dialog's style before anything is rendered. Its rows, changed with Left and Right

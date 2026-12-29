@@ -18,9 +18,9 @@
 
 use super::OptionsError;
 use super::model::{Bytes, Display, Kept, Options, Sound, Words};
-use crate::files::ansi::{ansi_bytes, ansi_text};
 use crate::menu::player::{ControlsBlock, Player};
 use crate::saves::entries::{BestTime, TIME_LEN};
+use crate::strings::letters;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -43,12 +43,12 @@ fn problem(what: impl std::fmt::Display) -> OptionsError {
 /// The text in `bytes` up to the first NUL.
 fn text_in(bytes: &[u8]) -> String {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    ansi_text(&bytes[..end])
+    letters::text_of(&bytes[..end])
 }
 
 /// `text` as the `len` bytes of a buffer, the rest zeros.
 fn buffer_of(text: &str, len: usize, what: &str) -> Result<Vec<u8>, OptionsError> {
-    let mut bytes = ansi_bytes(text);
+    let mut bytes = letters::installed().kept_bytes(text);
     if bytes.len() > len {
         return Err(problem(format!(
             "{what} is {} characters, its room {len}",

@@ -464,7 +464,7 @@ fn series_players(o: Owners<'static>, classes: ClassMask, scored: bool) -> Vec<S
             // The car of the player's own record: the standings have no row for the player
             // before the first rally's end.
             let mut player = SeriesPlayer::new(
-                rc2k_core::files::ansi::ansi_text(&bytes[..length]),
+                rc2k_core::strings::letters::text_of(&bytes[..length]),
                 super::game_tables::car_id_of(o, record.car_number),
             );
             // The player's own record: the flag, and the places over the rally (none before its

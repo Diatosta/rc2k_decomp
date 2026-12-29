@@ -30,7 +30,7 @@ pub(super) fn show_port_in_use(
 
 /// A text of the program's (in UTF-8) shown until a key is pressed.
 pub(crate) fn show_text(o: crate::owners::Owners<'static>, text: &str) -> Result<(), Refused> {
-    let text = rc2k_core::files::ansi::ansi_bytes(text);
+    let text = rc2k_core::strings::letters::bytes_of(text);
     show_frames(o, || {
         crate::menu::net_screens::message_frame::text_frame(o, &text)
     })

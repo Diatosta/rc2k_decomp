@@ -40,6 +40,7 @@ use rc2k_core::menu::launch::{
     REPLAY_SLOTS, Replay, ReplayLaunch, Stage, Then,
 };
 use rc2k_core::menu::starters::{Championship, Seats};
+use rc2k_core::strings::letters;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -528,7 +529,7 @@ fn find_replay(o: Owners<'static>, replay: &Replay) -> Result<u32, Refused> {
                     saved_replay(slot),
                 ))
                 .ok()?;
-                Some(format!("{slot} {}", crate::files::ansi_text(&name)))
+                Some(format!("{slot} {}", letters::text_of(&name)))
             })
             .collect();
         let listed = if saved.is_empty() {
@@ -605,7 +606,7 @@ fn not_there(what: &str, names: &[(String, Option<Vec<u8>>)]) -> ! {
 fn listing(names: &[(String, Option<Vec<u8>>)], which: Vec<usize>) -> String {
     let line = |i: usize| {
         let (label, name) = &names[i];
-        let name = crate::files::ansi_text(name.as_deref().unwrap_or_default());
+        let name = letters::text_of(name.as_deref().unwrap_or_default());
         if label.is_empty() {
             name.to_string()
         } else {
@@ -865,7 +866,7 @@ fn apply_tune(o: Owners<'static>, tune: &rc2k_core::menu::launch::Tune) -> Resul
         crate::service::apply_repairs::apply_repairs_unshown(menus, data)?;
     }
     let car = player.get();
-    let tyre = crate::files::ansi_text(&text(o, 0x4B0 + car.tyre)?).to_string();
+    let tyre = letters::text_of(&text(o, 0x4B0 + car.tyre)?).to_string();
     crate::program_log::log(&format!(
         "menu::launch: tune for player {}: tyre {} ({tyre}), gear ratio {}, ride height {}, stiffness {}, brake balance {}, steering {}",
         menus.screens.event.read().current_player + 1,

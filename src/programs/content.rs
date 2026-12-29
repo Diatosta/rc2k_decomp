@@ -12,14 +12,14 @@ use crate::strings::append_string_by_id::push_string;
 use rc2k_core::content::registry::{
     GAME_RALLIES, GAME_STAGES, GameCar, GameContent, GameStage, ModRows, Registry,
 };
-use rc2k_core::files::ansi::ansi_text;
 use rc2k_core::mods::rally::STAGES;
 use rc2k_core::race::car_def::{CARS, original_cars};
+use rc2k_core::strings::letters::text_of;
 
 /// A game text's words: the bytes in the game's code page, without the line ends and spaces the
 /// tables' strings carry.
 fn clean(bytes: &[u8]) -> String {
-    ansi_text(bytes).trim().to_owned()
+    text_of(bytes).trim().to_owned()
 }
 
 /// The names of the game's six rallies, in the game's order.

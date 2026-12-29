@@ -7,12 +7,14 @@
 //!
 //! A file is TOML, UTF-8, one `key = "text"` for each text, the key's dots standing for tables
 //! (`axis_page.dead_zone` is `dead_zone` in `[axis_page]`). `KEYS` names every key and the id a
-//! menu item gives for it. The texts are converted to Windows-1252 as the game's own are.
+//! menu item gives for it. The texts are converted to the letters of the language's fonts
+//! (`strings::letters`).
 //! A translator adds a language by writing a file, no code.
 //!
 //! Their string ids are past the language file's (`FIRST ..= LAST`); a menu item names one as it
 //! names a text of the file.
 
+use super::letters::Layout;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -1154,9 +1156,13 @@ pub(crate) const LANGUAGES: &[(&str, &str)] = &[
         "portuges",
         include_str!("../../../assets/locale/portuges.rc2k.toml"),
     ),
+    (
+        "polish",
+        include_str!("../../../assets/locale/polish.rc2k.toml"),
+    ),
 ];
 
-/// The texts of a language file, as Windows-1252 bytes by id.
+/// The texts of a language file, as bytes of the language's letters by id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct File {
     texts: HashMap<u32, Vec<u8>>,
@@ -1186,8 +1192,9 @@ fn flatten(
 }
 
 impl File {
-    /// A language file's texts. Refused: text that is not TOML, a value that is not a text.
-    pub fn parse(text: &str) -> Result<File, String> {
+    /// A language file's texts, as bytes of its fonts' `letters`. Refused: text that is not TOML,
+    /// a value that is not a text.
+    pub fn parse(text: &str, letters: Layout) -> Result<File, String> {
         let table: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
         let mut pairs = Vec::new();
         flatten(&table, "", &mut pairs)?;
@@ -1195,7 +1202,7 @@ impl File {
         for (key, text) in pairs {
             match KEYS.iter().find(|(known, _)| *known == key) {
                 Some(&(_, id)) => {
-                    file.texts.insert(id, crate::files::ansi::ansi_bytes(&text));
+                    file.texts.insert(id, letters.bytes(&text));
                 }
                 None => file.unknown.push(key),
             }
@@ -1214,7 +1221,7 @@ pub fn english() -> &'static File {
     static ENGLISH_TEXTS: OnceLock<File> = OnceLock::new();
     ENGLISH_TEXTS.get_or_init(|| {
         // The file is part of the program: a test keeps it parsing.
-        File::parse(ENGLISH).unwrap_or_default()
+        File::parse(ENGLISH, Layout::Western).unwrap_or_default()
     })
 }
 
@@ -1226,7 +1233,9 @@ pub fn for_language(name: &str) -> Option<&'static File> {
         LANGUAGES
             .iter()
             // A file that does not parse is kept out; a test keeps every one parsing.
-            .filter_map(|(name, text)| Some((*name, File::parse(text).ok()?)))
+            .filter_map(|(name, text)| {
+                Some((*name, File::parse(text, Layout::of_language(name)).ok()?))
+            })
             .collect()
     });
     parsed
@@ -1317,7 +1326,7 @@ mod tests {
 
     #[test]
     fn the_english_file_has_every_text() {
-        let file = File::parse(ENGLISH).unwrap();
+        let file = File::parse(ENGLISH, Layout::Western).unwrap();
         assert!(file.unknown.is_empty(), "{:?}", file.unknown);
         for (key, id) in KEYS {
             assert!(file.get(*id).is_some(), "english lacks {key}");
@@ -1328,7 +1337,7 @@ mod tests {
     #[test]
     fn every_shipped_file_has_known_keys_and_texts() {
         for (name, text) in LANGUAGES {
-            let file = File::parse(text).unwrap();
+            let file = File::parse(text, Layout::of_language(name)).unwrap();
             assert!(file.unknown.is_empty(), "{name}: {:?}", file.unknown);
             for (key, id) in KEYS {
                 assert!(file.get(*id).is_some(), "{name} lacks {key}");
@@ -1337,9 +1346,12 @@ mod tests {
     }
 
     #[test]
-    fn texts_are_windows_1252_and_fall_back_to_english() {
-        let portuguese =
-            File::parse("axes = \"eix\u{f5}s\"\nbogus = \"x\"\n[prompt]\nbutton = \"b\"").unwrap();
+    fn texts_are_in_the_fonts_letters_and_fall_back_to_english() {
+        let portuguese = File::parse(
+            "axes = \"eix\u{f5}s\"\nbogus = \"x\"\n[prompt]\nbutton = \"b\"",
+            Layout::Western,
+        )
+        .unwrap();
         assert_eq!(portuguese.unknown, vec!["bogus".to_string()]);
         assert_eq!(text(id::AXES, Some(&portuguese)), Some(&b"eix\xF5s"[..]));
         assert_eq!(text(id::PROMPT_BUTTON, Some(&portuguese)), Some(&b"b"[..]));
@@ -1350,22 +1362,25 @@ mod tests {
     }
 
     /// Every character of every shipped text is one the fonts draw: none vanishes, and none was
-    /// turned into a `?` for lack of a place in Windows-1252.
+    /// turned into a `?` for lack of a place in its letters.
     #[test]
     fn every_shipped_text_can_be_drawn() {
         let mut problems = Vec::new();
         for (name, text) in LANGUAGES {
+            let letters = Layout::of_language(name);
             let table: toml::Table = text.parse().unwrap();
             let mut pairs = Vec::new();
             flatten(&table, "", &mut pairs).unwrap();
             for (key, value) in pairs {
-                let bytes = crate::files::ansi::ansi_bytes(&value);
-                if crate::files::ansi::ansi_text(&bytes) != value {
-                    problems.push(format!("{name} {key}: not in Windows-1252: {value:?}"));
+                let bytes = letters.bytes(&value);
+                if letters.text(&bytes) != value {
+                    problems.push(format!(
+                        "{name} {key}: not in its fonts' letters: {value:?}"
+                    ));
                 }
-                let lacking: String = crate::strings::font_coverage::missing(&bytes)
+                let lacking: String = crate::strings::font_coverage::missing(letters, &bytes)
                     .iter()
-                    .map(|&code| crate::files::ansi::ansi_text(&[code]))
+                    .map(|&code| letters.letter(code))
                     .collect();
                 if !lacking.is_empty() {
                     problems.push(format!("{name} {key}: no glyph for {lacking:?}"));
@@ -1385,8 +1400,8 @@ mod tests {
 
     #[test]
     fn a_value_that_is_not_a_text_is_refused() {
-        assert!(File::parse("axes = 3").is_err());
-        assert!(File::parse("axes = ").is_err());
+        assert!(File::parse("axes = 3", Layout::Western).is_err());
+        assert!(File::parse("axes = ", Layout::Western).is_err());
     }
 
     #[test]

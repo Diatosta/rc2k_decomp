@@ -5,6 +5,7 @@
 //! and a stale file there is ignored. A language with no built-in file shows English.
 
 use crate::errors::BadInput;
+use rc2k_core::strings::letters::{Layout, install};
 
 const LOCALE_PATTERN: &[u8] = b"files\\%locale\\*.loc";
 
@@ -35,12 +36,19 @@ pub fn game_language_name() -> String {
     }
 }
 
-/// Picks the built-in own texts of the installed language for `own_text`.
+/// Takes the letters of the installed language's fonts (`rc2k_core::strings::letters`): before
+/// anything that turns a text into the game's bytes, the mods' and the options' among them.
+pub fn take_letters() {
+    install(Layout::of_language(&game_language_name()));
+}
+
+/// Picks the built-in own texts of the installed language for `own_text`, and its letters.
 pub fn load(strings: &crate::strings::owner::Strings) -> Result<(), BadInput> {
     let file = match locale_file_name()? {
         None => None,
         Some(name) => {
             let language = language_name(&name);
+            install(Layout::of_language(&language));
             let file = rc2k_core::strings::own::for_language(&language);
             if file.is_none() {
                 crate::program_log::log(&format!(

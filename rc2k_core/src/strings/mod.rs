@@ -5,6 +5,7 @@ pub mod case;
 pub mod font_coverage;
 pub mod format;
 pub mod language;
+pub mod letters;
 pub mod lexicon;
 pub mod nearest;
 pub mod own;
