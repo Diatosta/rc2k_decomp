@@ -12,8 +12,9 @@ Everything between the game and the machine is in two folders:
 `src/shell/` joins the two to the game: the screen and the window's frame, the films, the events as
 the game wants them.
 
-A port is mostly work in these two, plus a few places that choose per system. The two existing
-ports beyond the desktop, the Anbernic handheld and macOS, are the examples below.
+A port is mostly work in these two, plus a few places that choose per system. Two of the
+ports beyond the desktop, the Anbernic handheld and macOS, are the examples below; the others
+(Android, iOS, the browser) are on [Platforms](Platforms).
 
 ## How much SDL already covers
 

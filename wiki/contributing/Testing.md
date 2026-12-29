@@ -40,7 +40,6 @@ the variable each is skipped, or is marked ignored and run with `-- --ignored`:
 | Variable | Names | The test |
 | --- | --- | --- |
 | `RC2K_GAME_FILES` | the installed game's `files` folder (the one that holds `levels`) | every stage's course passes the checks a program's built course must pass (`programs::course`, ignored) |
-| `RC2K_LEVELS` | `files/levels` | counts the faces lying on each other in every stage, a measuring run (`stage_edit::overlaps`, ignored; add `--nocapture`) |
 | `RC2K_PCX_FILES` | the game's `files` folder | every 24-bit PCX decodes the same as a texture, as a screen and into a buffer of its own rows (`gfx::pcx`) |
 | `RC2K_GAME_DIR` | the game's folder | the characters the fonts do not draw are the listed ones (`strings::font_coverage`) |
 | `RC2K_SAVEDATA` | the `savedata` folder | every saved game goes through the save code's QR pictures and back (`saves::code`) |
