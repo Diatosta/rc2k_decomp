@@ -53,8 +53,8 @@ HUD handler that is drawn every frame:
 - A call that is abandoned in the middle of a function (it ran out of instructions or of time) leaves the program's
   memory half changed, so the instance is thrown away: a fresh instance of the same program is made for the next call
   and what the program held in memory is lost (its `init` runs again). The player is told once per program per run
-  (a notice that names the mod and the program: the call took too long and was stopped, the program was restarted and
-  lost what it held in memory) and the log says it every time. The restart does not clear the count: the pieces'
+  ("The mod *name*'s program *file* took too long in its *event* call and was stopped. It was restarted and lost what
+  it held in memory.") and the log says it every time. The restart does not clear the count: the pieces'
   failures, their reserves and the pieces switched off go on across instances. A piece's trap throws the instance away
   in the same way (its memory cannot be trusted), without that notice: the piece's own says it was switched off.
 - A stopped program is off for the mod until the mods are read again (the rescan on the Mods page, or a change of the

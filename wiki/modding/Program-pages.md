@@ -152,7 +152,7 @@ program says drives what is shown: a program that ignores a change shows the sam
 - `Nothing`: the page is built again.
 - `OpenPage(n)`: page `n` is put on top of the open ones and shown as it was left (the first time, from its first row). A page that is open already is gone
   back to, closing those opened after it (so a program that opens its home page from a deeper one does not pile pages up);
-  16 pages at most.
+  16 pages at most: a 17th stops the program ("has more than 16 pages open").
 - `ClosePage`: the page shown is closed and the one under it built again; when it is the first, the pages end and the
   rally modes menu (or the mod's entries on the Mods page) is shown.
 - `StartRace`, `ShowMessage`, `SetOwnSetting`, `OpenEditor`: as from a menu entry; after a race the page is built again,
@@ -160,7 +160,14 @@ program says drives what is shown: a program that ignores a change shows the sam
   ends back on that page, also when the player chose the main menu on the race's own screens: after the race's own
   result screens (the times, the review menu with the replay offer) the player is on the page, never in the single stage's
   next round (its stage choice is not offered again).
-- `OpenModSettings`: refused.
+- `OpenModSettings`: stops the program ("asked to open its settings from a page, which only the Mods page does").
+- `PickCar`, `ShowScreen`: as from a menu entry. `RepairParts`, `SetSetup`: on a page a service opened
+  ([Program races](Program-races)).
+- `SetGameOption`, `CaptureKey`, `LoadSlot`, `SaveSlot`, `PlayReplay`: only a page may answer these
+  ([The player's own options, keys and saves](Program-interface#the-players-own-options-keys-and-saves)).
+
+A program that opens a page and registered no `page.build` or `page.event` handler is stopped ("opened a page but
+registered no page.build handler").
 
 An entry of the mod's page in the Mods list can open pages too (`OpenPage` from its pick); Escape from the first page
 goes back to the entries. The sandbox limits hold: a `page.build` or `page.event` call is a menu call (20 million

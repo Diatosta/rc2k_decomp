@@ -66,6 +66,10 @@ In the game's folder:
 rc2k --new-mod speed_line --mod-name "Speed line" --program
 ```
 
+`--mod-author "Your name"` gives the manifest's `author` (left out: `author = "Unknown"`). The program takes the
+id's name as Rust takes a name: a `-` becomes `_`, and an id that does not begin with a letter gets `mod_` in front,
+so the built file of the mod `4x4-pack` is `programs/mod_4x4_pack.wasm`.
+
 The mods page's "new mod" row (with "with a program") and the stage editor's **New mod...** button make the same
 ([Making a mod](Making-a-mod#a-mod-with-a-program)):
 
@@ -317,6 +321,7 @@ call, in a menu or in a race. After a change, run the build script again and loo
 | `tools/programs/dash_hud` | pieces that replace the game's rev counter, gear and map: pictures, a picture the program paints, a font of the mod |
 | `tools/programs/race_probe` | a program that starts a race and shows how it ended |
 | `tools/programs/career_test` | a store, pages, races with upgrades and damage, the service between stages |
+| `tools/programs/championship_sample` | a championship of the mod's own rallies on the game's championship screens (a series) |
 | `tools/programs/markers` | an editor mode with a document: a tool, commands, a panel section, an overlay; a course builder that stands a pole at each marker |
 | `tools/programs/rebuild_test` | a course builder in two phases and the editor mode whose entries it applies: two programs that share a crate |
 | `tools/programs/connected_builder`, `connected_editor` | the connected rally |

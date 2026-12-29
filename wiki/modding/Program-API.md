@@ -12,7 +12,7 @@ does for it, and what a program in another language must do itself. A first prog
 
 The game runs one version of the API, `api = 1`. The `api` of the mod's `[[programs]]` table must be what the
 module's `rc2k_api` export answers. A larger number refuses the mod: `api 2 is newer than this game runs (it
-runs 1): the mod needs a newer game`. A mod built for a later game says so with `game = ">= x.y"` as well.
+runs 1): the mod needs a newer game`. So does a smaller one: `api 0 is not the one this game runs (it runs 1)`. A mod built for a later game says so with `game = ">= x.y"` as well.
 
 ## What the game gives: the imports
 
@@ -103,7 +103,7 @@ looks up a file: a mod's file first, then the game's own.
 | Kind | May read |
 | --- | --- |
 | Every program | its own mod's `programs/` folder: `programs/data.bin`. Never another mod's. For a mod whose editor document is kept in the player's store, the store's copy is what it reads. |
-| Course builder | `srclvls/levelNN/cdat00c` and `localdat` (the game's packed course is unpacked for it when no raw one is there); `files/levels/levelNN/localdat`; `files/maps/mapNN.sq`; the texture info files `files/a/textinfo`, `files/b/textinfo`, `files/m/markinfo`; the models `objNNNN.ro3` in `files/a`, `files/b`, `files/g/frnt`, `files/s/extr`; the stages of mods, `stages/<name>/cdat00c` and `localdat`. |
+| Course builder | `srclvls/levelNN/cdat00c` and `localdat` (the game's packed course is unpacked for it when no raw one is there); `files/levels/levelNN/localdat`; `files/maps/mapNN.sq`; the texture info files `files/a/textinfo`, `files/b/textinfo`, `files/m/markinfo`; the models `objNNNN.ro3` in `files/a`, `files/b`, `files/g/frnt`, `files/s/extr`; the stages of mods, `stages/<name>/cdat00c`, `localdat`, `map.sq` and `pacenotes.toml`. |
 | Interface program | nothing else. |
 
 Nothing may be read during `rc2k_init`: a read or a size there answers `NotAllowed`.
@@ -206,7 +206,7 @@ compiled engine takes 0.8 of them for each of its own (an allowance of 400 000 i
 reports a call's cost in them the same way. That rate is the lowest measured on the game's own programs, so a
 program has at least as much room on a desktop as elsewhere, usually much more (most code runs two to four of the
 interpreter's instructions for one operator, painting with bulk memory instructions about one): test a program near
-an allowance on a build of the other kind (`RC2K_PROGRAM_ENGINE=interpreter` on a desktop build). Between a course build's slices the game looks at the clock and at the player's cancel.
+an allowance on a build of the other kind (`RC2K_PROGRAM_ENGINE=interpreter` on a desktop build; the variable takes `interpreter` or `compiled`, and another word refuses every program). Between a course build's slices the game looks at the clock and at the player's cancel.
 Making a program's instance copies its data into its memory, and that is counted too, as `memory.init` would be, on
 every system and either engine, against an allowance of at least 50 million: far more than any module's data takes (a
 megabyte of it takes less than 2 million).
@@ -246,7 +246,7 @@ The limits of what an interface program answers (entries, pages, drawing command
 
 | What happens | What the game does |
 | --- | --- |
-| The module cannot be loaded: an import the game does not give, a feature it does not run, too much declared | The program is not started; the reason is in the log and on the mod's row of the debug window's Console tab. |
+| The module cannot be loaded: an import the game does not give, a feature it does not run, too much declared | The program is not started; the reason is in the log and on the mod's row of the debug window's Console tab. A feature that is off comes with the hint "(built with a newer Rust than the game takes? Use the version in the project's rust-toolchain.toml)": it is the usual cause. |
 | A course build fails, runs over or answers what the checks refuse | The race does not start: a message gives the reason. Nothing is put in its place. |
 | An interface program traps, runs out of memory, fails its start or answers what the checks refuse | The program is stopped at once, with a notice naming the mod. |
 | A HUD frame runs over, draws wrongly or its handler returns `Err` | That frame is skipped. The piece is switched off when 3 of its last 120 calls failed, when its reserve of instructions runs dry twice, or at once when its handler traps; the program goes on ([HUD pieces at the limit](Program-limits#hud-pieces-at-the-limit)). |
