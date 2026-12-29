@@ -131,18 +131,17 @@ pub fn is_bot(car: u32, players: u32, bots: u32) -> bool {
     car >= players && car < players + bots
 }
 
-/// The kinds of the bots' cars: `different` of the `candidates` (the kinds a bot may drive, in
-/// a fixed order the same on every machine; all of them when there are fewer), taken one after
-/// another from a place that depends on the host's own car kind, and round again for the bots
-/// past them.
-pub fn kinds(candidates: &[u32], host_kind: u32, bots: u32, different: u32) -> Vec<u32> {
-    let different = (different as usize).min(candidates.len());
-    if different == 0 {
+/// The kinds of the bots' cars: one after another of the `candidates` (the kinds a bot may drive,
+/// in a fixed order the same on every machine), from a place that depends on the host's own car
+/// kind, so that all the bots drive different cars while there are as many; round again for the
+/// bots past them.
+pub fn kinds(candidates: &[u32], host_kind: u32, bots: u32) -> Vec<u32> {
+    if candidates.is_empty() {
         return Vec::new();
     }
     let start = host_kind as usize % candidates.len();
     (0..bots as usize)
-        .map(|k| candidates[(start + k % different) % candidates.len()])
+        .map(|k| candidates[(start + k) % candidates.len()])
         .collect()
 }
 
@@ -270,18 +269,17 @@ mod tests {
     #[test]
     fn the_kinds_are_the_same_everywhere() {
         let candidates = [4, 9, 12];
-        assert_eq!(kinds(&candidates, 0, 2, 3), vec![4, 9]);
-        assert_eq!(kinds(&candidates, 7, 4, 3), vec![9, 12, 4, 9]);
-        assert!(kinds(&[], 3, 2, 3).is_empty());
-        // Seven bots drive as many different cars as the host asks for, round again.
+        assert_eq!(kinds(&candidates, 0, 2), vec![4, 9]);
+        assert_eq!(kinds(&candidates, 7, 4), vec![9, 12, 4, 9]);
+        assert!(kinds(&[], 3, 2).is_empty());
+        // Seven bots drive seven different cars where there are as many.
         let many = [1, 2, 3, 4, 5, 7, 8, 9];
-        assert_eq!(kinds(&many, 0, 7, 3), vec![1, 2, 3, 1, 2, 3, 1]);
-        assert_eq!(kinds(&many, 0, 7, 5), vec![1, 2, 3, 4, 5, 1, 2]);
-        assert_eq!(kinds(&many, 6, 4, 3), vec![8, 9, 1, 8]);
+        assert_eq!(kinds(&many, 0, 7), vec![1, 2, 3, 4, 5, 7, 8]);
+        assert_eq!(kinds(&many, 6, 4), vec![8, 9, 1, 2]);
         assert_eq!(any_seed(0xAB, 0x29, 0x0001_0203), 0xAB29_0203);
         assert_ne!(any_seed(1, 2, 3), any_seed(1, 3, 3));
-        // Fewer candidates than asked for: all of them.
-        assert_eq!(kinds(&candidates, 0, 5, 5), vec![4, 9, 12, 4, 9]);
+        // Fewer candidates than bots: round again.
+        assert_eq!(kinds(&candidates, 0, 5), vec![4, 9, 12, 4, 9]);
         assert!(pace_share(0) > pace_share(1) && pace_share(7) >= 0.6);
     }
 

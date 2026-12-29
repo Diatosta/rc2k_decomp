@@ -111,8 +111,9 @@ pub fn clear() {
 
 /// A race's sections, set up where the checkpoints are: the table the course carries, if it
 /// carries one (an offer, or the sections' file of its stage), read against the course. Refused:
-/// the sections are not right for the course (the reason in the log).
-pub fn set_up(race: &Race) -> Result<(), Refused> {
+/// the sections are not right for the course (the reason in the log); but a test drive then has
+/// the stage's own look, and its player is told why (`section_files::does_without`).
+pub fn set_up(race: &Race, networked: bool) -> Result<(), Refused> {
     clear();
     let finish = race.shared.vars().last_checkpoint;
     let own = race.course.stage_prefs.borrow().to_le_bytes();
@@ -120,8 +121,12 @@ pub fn set_up(race: &Race) -> Result<(), Refused> {
     let offered = state().offered.clone();
     let made = match offered {
         Some(sections) => Some(Sections::new(sections, finish)),
-        None => super::section_files::of_race(game_stage())
-            .map(|files| super::section_files::take(race, files, &own)),
+        None => match super::section_files::of_race(game_stage())
+            .map(|files| super::section_files::take(race, files, &own))
+        {
+            Some(Err(why)) if super::section_files::does_without(race, networked, &why) => None,
+            made => made,
+        },
     };
     // A race given a look of its own on a course with no table is one section for it.
     let made = match made {
@@ -190,6 +195,8 @@ pub(super) fn replace(race: &Race, table: Sections) -> Result<(), String> {
     kept.table = Some(table);
     kept.ledger = ledger;
     kept.applied = None;
+    // The race may have started without a table, its file not being right then.
+    ACTIVE.store(true, Ordering::Release);
     Ok(())
 }
 

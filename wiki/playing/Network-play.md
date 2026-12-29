@@ -188,15 +188,13 @@ stage bar apart: ahead of the players and, where there is road behind them, alte
   one after another. At the start every player is on the grid, so all share and the bots stand ahead of the grid.
 - The bots do not move to follow the players during the race.
 
-**The bots' cars.** The bots drive three different cars, chosen as the arcade chooses its opponents for the host's car.
-The host's two rows of the advanced page change that for the session
-([Running and options](Running-and-options#the-opponents-cars)):
+**The bots' cars.** Every bot drives a different car, taken from those the arcade could choose for the host's car. The
+host's "opponents" row of the advanced page changes that for the session
+([Running and options](Running-and-options#the-opponents-cars)): with "any car" they are drawn from all of the game's
+ordinary cars and the session's mods' cars, which every machine has (a cheat's car is one machine's alone and is not
+drawn). The lobby then says "bots: any car" at its top left, for every player to read.
 
-- "different opponent cars": 3 to 5. With seven bots and 3, the cars repeat.
-- "opponents": "as the original", or "any car": any of the game's ordinary cars and of the session's mods' cars, which
-  every machine has. A cheat's car is one machine's alone and is not drawn.
-
-The joiners' own settings count for nothing in the session.
+The row "different opponent cars" is the arcade's alone, and the joiners' own settings count for nothing in the session.
 
 **Pausing.** In a race with bots, a pause (the quit question, or the window losing focus) does not stop the race on
 that machine: the bots keep driving everywhere, in step with the host, so they do not jump when you come back. Your
@@ -209,7 +207,7 @@ through each other, players and bots alike: no contact, no push, no contact soun
 
 - Walls, objects and the ground stay solid.
 - A car near your own is drawn see-through, the more the nearer (solid from 14 m), so you see the road through it.
-- Every player reads "ghost: on" over the bots' label in the lobby, and a line under the top of the screen says so as
+- Every player reads "ghost: on" at the top left of the lobby, and a line under the top of the screen says so as
   the race starts.
 - The replay of such a race plays the same way.
 
