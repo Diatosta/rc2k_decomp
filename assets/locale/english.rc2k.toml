@@ -502,3 +502,8 @@ small_note = "\"Large codes\": fewer to read."
 camera_name = "Camera {} / {}: {}"
 camera_switch = "Left/Right: another camera"
 camera_switch_touch = "Slide left or right: another camera"
+
+# The installer's folder page, on a folder that is not empty.
+[install]
+not_empty = "This folder already has files in it."
+not_empty_help = "Choose an empty folder, or type the name of a new one."

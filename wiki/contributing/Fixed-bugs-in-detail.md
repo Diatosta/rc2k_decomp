@@ -1553,3 +1553,13 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: the game not starting with such a names file.
 - **Seen or read**: read in `settings::read_driver_names` and the names' block (`strings::owner`).
 - **Fix**: the block has room for every driver's name at its full length (a test holds the sum).
+
+## Installing into a folder with other files let the removal delete them
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. The installer took any folder, and the removal of everything deletes the installation's folder whole, with what was in it before.
+- **In game**: a folder of the player's own files gone after an uninstall.
+- **Seen or read**: read in `install::install_files` and `install::uninstall`.
+- **Fix**: before a byte is written the folder is looked at (`rc2k_core::install::destination`, tested), and one that holds anything but what the game's own installer or removal left there is refused on the folder page. The installer marks its folder at the start of the copy, so that a copy that was cancelled, failed or was cut off can be begun again. The mark was written into the folder installed from when that had a `var`, which then no longer opened the installer; it is no longer put there.
+- **Not changed**: a game installed earlier into a folder with other files. Move those files out before removing everything.

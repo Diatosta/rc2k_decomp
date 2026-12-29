@@ -17,6 +17,7 @@ pub(crate) mod start_checks;
 mod installer;
 // The list-menu pages:
 mod backdrop;
+mod destination;
 mod draw_pieces;
 mod folders;
 mod install_error;

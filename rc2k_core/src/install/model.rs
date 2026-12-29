@@ -16,6 +16,7 @@ use super::layout::Area;
 use super::layout::Piece;
 use super::pieces::Role;
 use crate::Invalid;
+use crate::strings::own::id as own;
 
 /// One of the installer's lists. The drive page has three, by the drives found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,6 +279,8 @@ pub enum PathProblem {
     BadFolder,
     /// There is not enough room where it would go.
     NoRoom,
+    /// Something is in the folder already.
+    NotEmpty,
 }
 
 /// What the pages depend on besides the answers.
@@ -393,6 +396,8 @@ fn folder_items(facts: &Facts) -> Vec<Item> {
         Item::text(0xAC, TextKind::Note),
         Item::text(0xAD, TextKind::Note),
         Item::text(0xAB, TextKind::Note),
+        Item::text(own::INSTALL_NOT_EMPTY as u16, TextKind::Note),
+        Item::text(own::INSTALL_NOT_EMPTY_HELP as u16, TextKind::Note),
     ]
 }
 
@@ -500,7 +505,12 @@ impl PageDef {
             List::Folder => {
                 let bad_hidden = facts.path_problem != PathProblem::BadFolder;
                 let room_hidden = facts.path_problem != PathProblem::NoRoom;
-                for (hidden, notices) in [(bad_hidden, 2..4), (room_hidden, 4..6)] {
+                let taken_hidden = facts.path_problem != PathProblem::NotEmpty;
+                for (hidden, notices) in [
+                    (bad_hidden, 2..4),
+                    (room_hidden, 4..6),
+                    (taken_hidden, 6..8),
+                ] {
                     if hidden {
                         for item in &mut self.items[notices] {
                             item.marks.hidden = true;
@@ -754,7 +764,7 @@ mod tests {
             (List::Language, 10),
             (List::Main, 4),
             (List::Drives8, 5),
-            (List::Folder, 6),
+            (List::Folder, 8),
             (List::NoRoom, 3),
             (List::Removal, 4),
         ];
@@ -845,7 +855,16 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(marks(&folder), [0, 0, 0x40, 0x40, 0, 0]);
+        assert_eq!(marks(&folder), [0, 0, 0x40, 0x40, 0, 0, 0x40, 0x40]);
+        let taken = build(
+            List::Folder,
+            &Facts {
+                path_problem: PathProblem::NotEmpty,
+                ..facts()
+            },
+        )
+        .unwrap();
+        assert_eq!(marks(&taken), [0, 0, 0x40, 0x40, 0x40, 0x40, 0, 0]);
     }
 
     #[test]
@@ -1019,7 +1038,7 @@ mod tests {
             },
         )
         .unwrap();
-        // The bad-folder notices (items 2 and 3) show, the no-room ones (4 and 5) are hidden.
+        // The bad-folder notices (items 2 and 3) show, the others' are hidden.
         let laid = page.lay_out();
         let roles: Vec<_> = laid.iter().map(|piece| piece.role).collect();
         assert_eq!(

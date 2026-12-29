@@ -164,6 +164,18 @@ pub fn finish() -> bool {
     opened
 }
 
+/// The bundle `begin` installed removed again: the copy of the game's files into it was stopped.
+pub fn abandon() {
+    let Some(app) = INSTALLED.get() else {
+        return;
+    };
+    let gone = std::fs::remove_dir_all(app);
+    crate::program_log::log(&format!(
+        "install: the unfinished application {} removed: {gone:?}",
+        app.display()
+    ));
+}
+
 /// Whether an installation was begun (the bundle is installed).
 pub fn installing() -> bool {
     INSTALLED.get().is_some()

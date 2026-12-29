@@ -505,6 +505,10 @@ pub mod id {
     pub const SAVE_CODE_CAMERA_SWITCH: u32 = FIRST + 0x181;
     /// The same line on a touch screen, where a slide sideways chooses another camera.
     pub const SAVE_CODE_CAMERA_SWITCH_TOUCH: u32 = FIRST + 0x182;
+    /// The installer's folder page, on a folder that holds something already: what is wrong and
+    /// what to do.
+    pub const INSTALL_NOT_EMPTY: u32 = FIRST + 0x189;
+    pub const INSTALL_NOT_EMPTY_HELP: u32 = FIRST + 0x18A;
     /// The advanced page's row that deletes everything saved, its question, the answers' labels, and what the player is told after
     /// the deletion (all went, or some could not be removed).
     pub const DELETE_DATA: u32 = FIRST + 0x1A0;
@@ -1120,6 +1124,8 @@ pub const KEYS: &[(&str, u32)] = &[
         "save_code.camera_switch_touch",
         id::SAVE_CODE_CAMERA_SWITCH_TOUCH,
     ),
+    ("install.not_empty", id::INSTALL_NOT_EMPTY),
+    ("install.not_empty_help", id::INSTALL_NOT_EMPTY_HELP),
     ("viewer.tip_render", id::VIEWER_TIP_RENDER),
     ("viewer.tip_editing", id::VIEWER_TIP_EDITING),
     ("viewer.tip_hud_show", id::VIEWER_TIP_HUD_SHOW),

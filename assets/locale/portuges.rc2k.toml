@@ -492,3 +492,8 @@ small_note = "\"Grandes\": menos códigos."
 camera_name = "Câmara {} / {}: {}"
 camera_switch = "Esq./Dir.: outra câmara"
 camera_switch_touch = "Deslizar para o lado: outra câmara"
+
+# The installer's folder page, on a folder that is not empty.
+[install]
+not_empty = "Esta pasta já tem ficheiros."
+not_empty_help = "Escolha uma pasta vazia ou escreva o nome de uma nova."

@@ -42,7 +42,8 @@ printf %s $! > "$RH/pid"
 sleep 3
 for i in $(seq 40); do timeout 5 "${R[@]}" state >/dev/null 2>&1 && break; sleep 1; done
 timeout 5 "${R[@]}" state >/dev/null || fail "game does not answer: $(tail -3 "$RH/rc2k.out")"
-rec() { find "$WINEPREFIX/drive_c" -iname install.cfg -path '*var*' 2>/dev/null | head -1; }
+# The record is there from the start of the copy; it says "installed" (1) at the end.
+rec() { find "$WINEPREFIX/drive_c" -iname install.cfg -path '*var*' -exec grep -l '^status=1[^0-9]*$' {} + 2>/dev/null | head -1; }
 for n in $(seq 1 12); do
   [ -n "$(rec)" ] && break
   # The installer ends once the installed game has started: a quick install may be done between pages.
