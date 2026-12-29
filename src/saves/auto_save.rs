@@ -275,8 +275,8 @@ pub fn save_progress(o: Owners<'static>) -> Result<(), Refused> {
     let path = Kind::Savegame.path(file);
     if crate::saves::write_savegame_slot::write_built(saves, &path)? == Written::Failed {
         crate::saves::not_saved::tell(
-            "the auto saved game",
-            &format!("its file {file} was not written"),
+            &crate::files::ansi_text(&path),
+            "the auto saved game was not written",
         );
     }
     // The load page's preview holds a slot's file in the buffer this has just used.
@@ -320,8 +320,8 @@ fn save_recorded(o: Owners<'static>) -> Result<(), Refused> {
     let name = save_name(o, crate::clock::packed_local_time::packed_local_time())?;
     if !crate::race::save_last_replay::save_last_replay_auto(o.race, o.system, file, &name)? {
         crate::saves::not_saved::tell(
-            "the auto replay",
-            &format!("its file {file} was not written"),
+            &crate::files::ansi_text(&Kind::Replay.path(file)),
+            "the auto replay was not written",
         );
     }
     refresh_replays(o)

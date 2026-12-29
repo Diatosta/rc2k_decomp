@@ -147,7 +147,7 @@ pub fn load(o: Owners<'static>) -> Result<Option<files::Source>, Refused> {
 /// The options as the file keeps them: with the game's own records, not those of mods that change
 /// play (which the stores hold while such mods are in force).
 fn game_options(o: Owners<'static>) -> Result<Options, Refused> {
-    crate::saves::game_records::as_the_game(o, || Ok(capture(o)?))
+    crate::saves::game_records::as_the_game(o, || capture(o))
 }
 
 /// The save: the new file always, the old one too when asked for. A file that cannot be
