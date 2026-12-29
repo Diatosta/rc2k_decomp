@@ -365,11 +365,8 @@ pub fn best_scores_caption(
                 .ok_or(BadInput("a series' best scores group no game page shows"))?;
             lists.page_titles_a[shown]
         };
-        let mut caption: Vec<u8> = page
-            .title
-            .chars()
-            .map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?'))
-            .collect();
+        // The title in the installed language's letters, as the page's heading has it.
+        let mut caption: Vec<u8> = rc2k_core::strings::letters::bytes_of(&page.title);
         caption.extend_from_slice(b": ");
         crate::strings::append_string_by_id::append_string_by_id(so, group_id, &mut |bytes| {
             caption.extend_from_slice(bytes);

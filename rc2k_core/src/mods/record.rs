@@ -258,6 +258,10 @@ pub struct Report {
     pub ask_changed: bool,
 }
 
+/// What a refusal calls a replay, and a saved game.
+pub const REPLAY: &str = "replay";
+pub const SAVED_GAME: &str = "saved game";
+
 /// What a file's mods are weighed against.
 #[derive(Clone, Copy, Debug)]
 pub enum Weigh<'a> {
@@ -403,6 +407,11 @@ impl Report {
     /// mod that changes how the game plays must be installed with the same behaviour files (a
     /// mod of looks only may be missing).
     pub fn refusal(&self) -> Option<String> {
+        self.refusal_of(REPLAY)
+    }
+
+    /// `refusal` for a file called `what` (`REPLAY`, `SAVED_GAME`): the words name it.
+    pub fn refusal_of(&self, what: &str) -> Option<String> {
         self.lines.iter().find_map(|line| {
             let record = &line.record;
             if line.standing.plays_the_same(record) || self.asked(line) {
@@ -413,15 +422,15 @@ impl Report {
                     here,
                     gone: Some(gone),
                 } => format!(
-                    "the replay was made with the mod `{}` {}, and in its files here (version {here}) {gone}",
+                    "the {what} was made with the mod `{}` {}, and in its files here (version {here}) {gone}",
                     record.id, record.version
                 ),
                 Standing::Changed { here, gone: None } => format!(
-                    "the replay was made with the mod `{}` {}, but its files here (version {here}) play differently",
+                    "the {what} was made with the mod `{}` {}, but its files here (version {here}) play differently",
                     record.id, record.version
                 ),
                 _ => format!(
-                    "the replay was made with the mod `{}` {}, which is not installed here",
+                    "the {what} was made with the mod `{}` {}, which is not installed here",
                     record.id, record.version
                 ),
             })
@@ -964,7 +973,15 @@ mod tests {
             .unwrap();
         assert!(why.contains("its stage `mod-track`"), "{why}");
         // A saved game weighs every mod.
-        assert!(check_with(&replay, &here, Weigh::Every).refusal().is_some());
+        let saved = check_with(&replay, &here, Weigh::Every);
+        assert!(saved.refusal().is_some());
+        // Its refusal names it as what it is.
+        let why = saved.refusal_of(SAVED_GAME).unwrap();
+        assert!(
+            why.starts_with("the saved game was made with the mod"),
+            "{why}"
+        );
+        assert!(saved.refusal().unwrap().starts_with("the replay was made"));
     }
 
     #[test]

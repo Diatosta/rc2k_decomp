@@ -1129,7 +1129,6 @@ macro_rules! plain_record {
 pub use crate::plain_record;
 
 plain_record!(
-    rc2k_core::strings::text::Font = 4 + 7 * 4,
     rc2k_core::memory::List = 4 * 4,
     rc2k_core::gfx::pixels::PixelFormat = 5 * 4,
     rc2k_core::screens::car_pages::CarDescription = 0x78,

@@ -117,6 +117,33 @@ A new entry goes at the top here, with one row in its group on [Fixed bugs](Fixe
 
 **Fix:** the bots have one authority until every human has finished or left: the host's machine while its car races, then the machine of the lowest-numbered player not yet done. Every machine works out who that is from the same facts (cars out of the race, players who left, records that say "raced"), the new authority sends the bots' messages from its own copies (already corrected by the host's), and the others take them from it only if their own machine agrees it is the authority (a message from anyone else is dropped, the first with a line in the log; the previous authority is still heard for a second after a handover). The host goes on to its results and the lobby as before. Races without bots, single-player and arcade races and replays are unchanged. Code: `src/net/bot_authority.rs`, `rc2k_core/src/net/bots.rs` (`authority`).
 
+## Accented letters in a player's name were lost online
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. A name was sent as text, but turned from and into the game's font as if every font had the same letters, and the name's cleaning dropped the bytes 0x80 to 0x9F, where the Polish font has some of its letters.
+- **In game**: a Polish player's name lost letters in the lobby, or showed others in their place; `/kick` with such a name found nobody.
+- **Seen or read**: told by a player, who sent a fix; read in `net::transport` and `strings::case::printable`.
+- **Fix**: the name is turned into text and back by the installed language's own letters, and a letter the font lacks is written without its mark (`rc2k_core::strings::letters`, tested).
+
+## Racing against a Clio closed a game that has no Clio
+
+*Fixed*: 2026-12-29.
+
+- **What**: the Renault Clio came with the game's update disc, and an edition without it (the Polish one) has none of the car's files. The menus there do not offer it, but a network race puts in whatever car the other player chose: its missing model had no shape to keep off the walls, and the race refused to go on.
+- **In game**: the game closed as the race started; in the lobby the Clio's place was empty.
+- **Seen or read**: seen, with a game of the Portuguese edition hosting for one of the Polish edition.
+- **Fix**: where the Clio's files are missing, a car with its model has the Renault Megane's looks and sounds and keeps its own figures (`rc2k_core::race::car_def::without_clio`, tested), so it also covers replays, bots and mods' cars made from the Clio.
+
+## A refused player was not told why
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. The host closed the connection as soon as its last message was written; what the other side had still sent made the system throw the message away before it was read.
+- **In game**: a joiner with a wrong password, or one turned away from a full session, could be told only that the connection was lost.
+- **Seen or read**: told by a player, who sent a fix; read in `net::dp_session`.
+- **Fix**: the side that ends a connection waits up to two seconds for the other to close it (`dp_session::wire::tell_and_end`).
+
 ## Network race: a player who left while the race loaded kept everyone waiting
 
 **What it is:** the waits for every player (the race's start, the host's call that starts it, the wait for every result) skip a player whose record is marked as left out, but in this version nothing marked one: a player who left after the race was set going and before it started (Escape while the stage loaded or while a mod's program built its course, or a lost connection) kept a row that never became "waiting".
@@ -1472,3 +1499,57 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: a player with a modded game in a slot who took in a code with a game for the same slot lost the modded game without having been shown its name.
 - **Seen or read**: read in the save code's gathering and its writing (`save_code::gather`, `save_code::apply`); not seen in the game.
 - **Fix**: the question's "now" column lists every slot's game, the own-format ones by their names too (`rc2k_core::saves::code::with_own_games`, tested). What a code carries is unchanged.
+
+## Auto-saved games with mods that change play kept one game and showed none
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. A game saved with mods that change play has only its own-format file (`autoN.rc2s`). The auto files' list read the original format's files alone, so every file read as empty: the next save always took the first, and the page had no name to show.
+- **In game**: one auto-saved game instead of ten, on a row with no name.
+- **Seen or read**: read in `saves::auto_save` and the saved game's writer; not seen in the game.
+- **Fix**: the list takes each file's head by the slot reader's rule, the own-format file's unless the original's is from a later minute (`rc2k_core::saves::own_savegame::head_to_take`, tested).
+
+## A save code part with a letter outside ASCII in its head ended the game
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. A part's head is twelve characters cut by bytes into its numbers; a head holding a letter of more than one byte was cut inside that letter, which ends the program.
+- **In game**: nothing with codes the game makes; a crafted code shown to the camera or pasted ended the game.
+- **Seen or read**: read in `rc2k_core::saves::code::parts`.
+- **Fix**: a head that is not plain ASCII is no part (tested).
+
+## A joiner could mark itself the host and set the race for everybody
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. Who sets the race was read from a mark in each player's own record, which every computer writes for itself. A welcome from the host that gave the joiner the host's own number was also taken.
+- **In game**: only with a program changed to do it.
+- **Seen or read**: read in `net::list_players`, `net::set_up_race`, `net::bots` and `net::dp_session::peer`.
+- **Fix**: the mark is taken off the record of any player who is not on the host's machine as the session knows it (`rc2k_core::net::record::Record::as_guest`, tested), and a welcome with a number below 2 is refused.
+
+## A joiner waiting for the race's start stayed on the loading screen when the host left
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. The wait for the start looked for a key, a called-off race and the start, never whether the session was still there.
+- **In game**: a still loading screen after the host has gone.
+- **Seen or read**: read in `net::lets_rally` beside the lobby's loop, which has the check.
+- **Fix**: the wait ends when the session is gone, as when the player gives up.
+
+## Installing into the folder the game is installed from emptied every file
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. The folder to install into was never compared with the folder installed from; each file was then made anew as its own copy, which empties it before it is read.
+- **In game**: the player's copy of the game's files destroyed.
+- **Seen or read**: read in `install::install_files` and `install::installer::copy_file`.
+- **Fix**: such a folder is refused as a folder that cannot be used, and a file is never copied onto itself, by whatever path it is named (`installer::same_place`, tested).
+
+## A names file with many long driver names ended the game as it started
+
+*Fixed*: 2026-12-29.
+
+- **What**: the original's block for the drivers' other names holds 4,152 bytes, and 180 names of 30 letters need 5,580. The original wrote past the block; this version refused the file and ended.
+- **In game**: the game not starting with such a names file.
+- **Seen or read**: read in `settings::read_driver_names` and the names' block (`strings::owner`).
+- **Fix**: the block has room for every driver's name at its full length (a test holds the sum).

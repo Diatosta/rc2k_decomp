@@ -11,9 +11,7 @@ use std::net::{Shutdown, TcpStream};
 use std::sync::Arc;
 #[cfg(any(test, steam_support))]
 use std::sync::{Condvar, Mutex};
-use std::time::Duration;
-#[cfg(any(test, steam_support))]
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// A connection to one machine. Reads give `Ok(0)` or an error once the other end is gone.
 pub trait Wire: Read + Write + Send {
@@ -46,6 +44,33 @@ impl Wire for TcpStream {
 
     fn set_write_timeout(&self, limit: Option<Duration>) -> std::io::Result<()> {
         TcpStream::set_write_timeout(self, limit)
+    }
+}
+
+/// How long a machine has to read the last frame it is sent and to end the connection.
+const LAST_FRAME_WAIT: Duration = Duration::from_secs(2);
+/// How many reads of what it still sends meanwhile are passed over.
+const LAST_FRAME_READS: usize = 64;
+
+/// The machine at `stream` is told `frame`, the last one. A connection ended right after a frame
+/// can be reset with the frame unread (on Windows, with a security program between the sockets),
+/// and the machine then shows a time-out in place of the reason it was sent. So the machine ends
+/// the connection itself, as it does on reading the frame; the caller ends it if it has not after
+/// `LAST_FRAME_WAIT`.
+pub(super) fn tell_and_end(stream: &mut Box<dyn Wire>, frame: &[u8]) {
+    if super::write_frame(stream, frame).is_err() {
+        return;
+    }
+    let until = Instant::now() + LAST_FRAME_WAIT;
+    let mut passed_over = [0u8; 256];
+    for _ in 0..LAST_FRAME_READS {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
+            return;
+        }
+        if !matches!(stream.read(&mut passed_over), Ok(1..)) {
+            return;
+        }
     }
 }
 

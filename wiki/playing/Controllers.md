@@ -7,9 +7,9 @@ SDL, so anything SDL knows as a joystick or gamepad can be used.
 
 ## Keyboard
 
-The menus use the arrow keys, Enter and Escape. In a race, each player drives with eleven keys
-(steering left and right, throttle, brake, and the buttons such as gear changes, handbrake and
-view). The keys are set per player in the game's options, on the "redefine keys" pages:
+The menus use the arrow keys, Enter and Escape. In a race, each player has twelve keys
+(steering left and right, throttle, brake, the buttons such as gear changes, handbrake and
+view, and the one that shows and hides the [names over the cars](Network-play#names-over-the-cars) online). The keys are set per player in the game's options, on the "redefine keys" pages:
 choose an action, then press the key for it. A key already used by another action swaps with
 it; a few reserved keys are not accepted.
 
@@ -139,12 +139,13 @@ The controls are on three pages (four with the H shifter switched on), turned by
 | Rows | Learnt with |
 | --- | --- |
 | steering, accelerate, brake | an axis. Steering takes the side it is turned to as right (an axis moved the other way is inverted). Accelerate and brake take a pedal from where it rests, or a side of an axis. |
-| steer left, steer right, accelerate, brake, gear up, gear down, handbrake, camera, pause, lights, reset car | a button or a hat direction |
-| gear 1 to gear 7 and reverse (with the H shifter on; they follow "reset car") | a button or a hat direction ([The H shifter](#the-h-shifter)) |
+| steer left, steer right, accelerate, brake, gear up, gear down, handbrake, camera, pause, lights, reset car, names (online) | a button or a hat direction |
+| gear 1 to gear 7 and reverse (with the H shifter on; they follow "names (online)") | a button or a hat direction ([The H shifter](#the-h-shifter)) |
 | the last page, "menus: ...": enter, back, up, down, left, right, third answer, Tab | a button or a hat direction: what the menus take from this controller |
 
 - An axis row and a button row of the same control both count.
-- The game has no wipers: the original reads no wipers key.
+- "names (online)" shows and hides the [names over the other players' cars](Network-play#names-over-the-cars). It has no
+  button until you learn one, and works for the first player.
 - **One input never drives two actions.** A button or hat direction learnt for a row that another row already has
   swaps places with it: the other row gets what the learnt row had, or nothing. The driving rows, the H shifter's
   gears and the menu controls are three groups, and each swaps inside itself. A driving action and a menu control

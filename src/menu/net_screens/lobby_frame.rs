@@ -329,11 +329,11 @@ fn draw_chosen_stage(
 }
 
 /// The car whose sprite the lobby shows for the car numbered `car`: a car a mod adds is shown as
-/// the model it is made from.
+/// the model it is made from, and a Clio as its stand-in where its files are missing.
 fn lobby_car(car: u32) -> u8 {
     match (car as usize).checked_sub(rc2k_core::race::car_def::CARS) {
         Some(added) => crate::mods::menu_new_car(added).map_or(0, |c| c.car.model as u8),
-        None => car as u8,
+        None => crate::race::active_cars::model_of(car) as u8,
     }
 }
 

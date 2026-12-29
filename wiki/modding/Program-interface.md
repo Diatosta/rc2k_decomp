@@ -756,10 +756,10 @@ The verbs never leave their work half done. What comes of one:
   | The sound pages' volumes | `general_volume`, `menu_music_volume`, `race_music_volume`, `race_effects_volume`, `menu_voices_volume`, `codriver_voice_volume`, `engine_volume`, `menu_effects_volume`, `film_volume` | 0 to 64 |
   | The sound pages' switches | `race_music`, `sound_in_background`, `dolby`, `channels` | 0 or 1 |
   | The sound pages' choice | `audio_quality` | 0 to 3 |
-  | The visual preferences | `mipmapping`, `buffering`, `lens_flare`, `reflections`, `car_shadows`, `headlights`, `rain_and_snow`, `smooth_frames` | 0 or 1 |
+  | The visual preferences | `mipmapping`, `buffering`, `lens_flare`, `reflections`, `car_shadows`, `headlights`, `rain_and_snow`, `smooth_frames`, `car_names` (the names over the cars of a network race) | 0 or 1 |
 
 - **`CaptureKey { action }`** starts the game's own key redefining for the action (`left`, `right`, `accelerate`,
-  `brake`, `gear_up`, `gear_down`, `handbrake`, `lights`, `camera`, `pause`, `reset`; the `Bindings` query lists them
+  `brake`, `gear_up`, `gear_down`, `handbrake`, `lights`, `camera`, `pause`, `reset`, `names`; the `Bindings` query lists them
   with their keys). The row of the widget that asked shows "press a key" while the game waits; the player's next
   key is taken (a key another action has swaps with it, a key the game keeps for itself is not taken and the
   wait goes on, Escape gives it up), the keys are kept, and the page is built again. Refused: an action the game has

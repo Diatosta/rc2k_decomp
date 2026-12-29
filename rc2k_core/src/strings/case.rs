@@ -68,7 +68,8 @@ impl CaseTable {
     }
 
     /// A name as it can be shown: at most `room - 1` characters of `text` (up to a NUL), leaving
-    /// out those whose low seven bits are under 0x20, in lower case unless `keep_case`; then the
+    /// out those whose low seven bits are under 0x20 (but the installed language's own letters
+    /// there, `strings::letters`), in lower case unless `keep_case`; then the
     /// NUL. `None` for a room of 0.
     pub fn printable(&self, text: &[u8], room: usize, keep_case: bool) -> Option<Vec<u8>> {
         let looked_at = room.checked_sub(1)?;
@@ -76,7 +77,7 @@ impl CaseTable {
             .iter()
             .take(looked_at)
             .take_while(|&&c| c != 0)
-            .filter(|&&c| c & 0x7F >= 0x20)
+            .filter(|&&c| c & 0x7F >= 0x20 || super::letters::installed().is_own(c))
             .map(|&c| if keep_case { c } else { self.lower(c) })
             .collect();
         out.push(0);

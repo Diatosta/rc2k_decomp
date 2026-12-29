@@ -107,9 +107,9 @@ In the main menu choose the network game, then host or join.
 | Item | What it is |
 | --- | --- |
 | Connection | The kind of connection: TCP/IP, or Steam when the library is there and the Steam client is running. |
-| Player's name | Your name in the lobby and the results. |
+| Player's name | Your name in the lobby, over your car and in the results. A letter the other player's font lacks shows there without its mark (Ł as L). |
 | Most players | The host's limit on how many may join: 8 at most. |
-| Host's address | For joining: the host's address. Leave it empty to look for games on the local network. |
+| Host's address | For joining: the host's address, the one the question on joining starts with. Leave it empty to look for games on the local network. |
 | Port | The port, as described above. |
 | Host password | For hosting only: the session needs this password to join (leave it empty for none). Shown as stars; choosing the row clears it for typing a new one (Escape keeps the old one). Kept in `var/rc2k.toml` (`[network] password`, readable text) so that it is there at the next start. |
 
@@ -120,7 +120,11 @@ session ends for everybody (it is not handed to another machine).
 
 ### Joining
 
-The program lists the sessions it finds. Choose a session to join it.
+Over TCP/IP the game first asks for the host's address, with the one used last already there: Enter goes on, Escape
+goes back. **Ctrl+V** pastes an address you copied (its first line), here and in every other field where you type. From a
+pad the question opens the on-screen keyboard. Over Steam nothing is asked.
+
+The program then lists the sessions it finds. Choose a session to join it.
 
 - **With no address given** it asks the whole local network (and this machine itself), and also every game Bonjour
   (mDNS) has heard of on the local network. A hosted game announces itself that way. So a phone on a network that
@@ -131,6 +135,7 @@ The program lists the sessions it finds. Choose a session to join it.
   typed as stars (on the on-screen keyboard from a pad; the question and the stars stand high on the screen so the
   keyboard, below them, covers neither). A wrong one asks again; Escape goes back to the list of sessions. Nothing
   about the right password is revealed to a joiner, and the joiner's answer is not kept.
+- **A refusal is told.** A wrong password, a full session or a closed one is said on the joiner's screen.
 - A session without a password is joined at once.
 
 ### The lobby
@@ -208,6 +213,19 @@ The row "different opponent cars" is the arcade's alone, and the joiners' own se
 **Pausing.** In a race with bots, a pause (the quit question, or the window losing focus) does not stop the race on
 that machine: the bots keep driving everywhere, in step with the host, so they do not jump when you come back. Your
 own car is held still (full brake and handbrake) until you answer. A race without bots is stopped by a pause.
+
+### Names over the cars
+
+In a race every other player's car has the player's name over it, in the colour of its marker on the map, and after
+the name the player's ping, as the lobby shows it. Over the host's car it is your own ping, as that is the one to the host.
+
+- A far car's name is smaller. Names that would cover each other are piled up, the race's leader on top.
+- Bots have no name, and neither has your own car.
+- **A key shows and hides them**: "names (online)", the last row of the keyboard page. At first it is the key right of
+  L: `;` on an English keyboard, Ç on a Portuguese one. A controller has the same row on its buttons
+  page, with no button at first ([Controllers](Controllers#the-buttons-page)). The choice is kept for the next start.
+- The replay of a network race shows the names too, without the pings, if they were on when you last raced. The key
+  itself works in races only.
 
 ### Ghost mode
 
@@ -311,6 +329,12 @@ with the address left empty (this machine is always asked) or set to `127.0.0.1`
 copy its own game folder, or they will share `var` and `savedata` (see "Two copies in one
 folder" on [Running and options](Running-and-options)). Each copy keeps the last race's replay
 in a file of its own.
+
+## Different editions of the game
+
+Players with different editions of the game's files can race each other. The Renault Clio came with the game's update
+disc, and some editions (the Polish one, for example) lack it: such a game shows another player's Clio as a Renault
+Megane. It drives the same, and its own player sees the Clio.
 
 ## If it does not work
 

@@ -145,6 +145,8 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 crate::platform::window_mode::set(crate::platform::window_mode::toggled());
                 super::screen::apply_window_mode();
             }
+            // The letter of a Ctrl shortcut is not typed too.
+            Event::Text(_) if input.devices.is_ctrl_shortcut() => {}
             Event::Text(text) => crate::input::typed_text::typed_by_keyboard(&text),
             Event::Key { scancode, down } => {
                 if down && matches!(scancode, 40 | 88) {
@@ -157,6 +159,12 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 // The key-down table starts at the pending key and is indexed by the game's key
                 // code (0xFF: down); a key that goes down, or repeats, is the pending key, as the
                 // key thread makes it.
+                if down
+                    && key == rc2k_core::input::scan_codes::V
+                    && input.devices.is_ctrl_shortcut()
+                {
+                    crate::input::typed_text::pasted(crate::platform::ffi::sdl_clipboard::text);
+                }
                 if down {
                     input
                         .devices

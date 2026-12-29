@@ -147,10 +147,7 @@ impl Session {
             // Another version of this protocol is told so (the machine shows its reason);
             // anything else is not a machine of this game and is dropped.
             if first.get(1..8) == Some(MAGIC_FAMILY) {
-                let _ = write_frame(
-                    &mut stream,
-                    &W::default().u8(REFUSE).u32(NetError::Version.code()).0,
-                );
+                refuse(&mut stream, NetError::Version);
             }
             return;
         }
@@ -159,22 +156,15 @@ impl Session {
         {
             // A wrong guess waits before it is answered: guesses cost a second each.
             std::thread::sleep(self.pace.wrong_guess);
-            let _ = write_frame(
-                &mut stream,
-                &W::default()
-                    .u8(REFUSE)
-                    .u32(NetError::InvalidPassword.code())
-                    .0,
-            );
+            refuse(&mut stream, NetError::InvalidPassword);
             return;
         }
         let (machine, welcome) = {
             let mut s = self.lock();
             if s.world.desc.flags & DPSESSION_JOINDISABLED != 0 {
-                let _ = write_frame(
-                    &mut stream,
-                    &W::default().u8(REFUSE).u32(NetError::NoNewPlayers.code()).0,
-                );
+                // Not under the lock: a machine that takes its time holds up nobody.
+                drop(s);
+                refuse(&mut stream, NetError::NoNewPlayers);
                 return;
             }
             let machine = s.next_machine;
@@ -558,6 +548,11 @@ impl Session {
             );
         }
     }
+}
+
+/// The machine on `stream` is told why it does not get in, and its connection ends.
+fn refuse(stream: &mut Box<dyn Wire>, why: NetError) {
+    wire::tell_and_end(stream, &W::default().u8(REFUSE).u32(why.code()).0);
 }
 
 /// A machine's round trip averaged with a new one, a quarter of it new. The stamp a machine gives

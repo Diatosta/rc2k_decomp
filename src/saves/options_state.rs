@@ -61,6 +61,7 @@ pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
     options.display.smooth_frames = crate::race::blend::smooth_on();
     options.display.hires = crate::render::hires::chosen();
     options.display.hires_memory = crate::render::hires::budget_mb();
+    options.display.car_names = crate::net::car_names::on();
     options.display.auto_save_replays = crate::saves::auto_save::replays_on();
     options.display.auto_save_progress = crate::saves::auto_save::progress_on();
     let opponents = crate::race::opponents::chosen();
@@ -152,6 +153,7 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
     crate::gfx::monitor_sizes::set_window(d.race_size.map(|[w, h]| (w, h)));
     // A video's frames between the ticks need the blend, whatever the options say.
     crate::race::blend::set_smooth(options.display.smooth_frames || crate::video::active());
+    crate::net::car_names::set_on(options.display.car_names);
     crate::saves::auto_save::set_replays_on(options.display.auto_save_replays);
     crate::saves::auto_save::set_progress_on(options.display.auto_save_progress);
     // A choice the file names that this program does not know is the original's.

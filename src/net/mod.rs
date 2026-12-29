@@ -25,6 +25,7 @@ pub(crate) mod bot_authority;
 pub(crate) mod bots;
 pub(crate) mod build_address;
 pub(crate) mod car_list;
+pub(crate) mod car_names;
 pub(crate) mod clear_car_state;
 pub(crate) mod clear_chat;
 pub(crate) mod close_if_host;

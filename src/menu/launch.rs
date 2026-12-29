@@ -254,10 +254,11 @@ impl Kept {
     }
 }
 
-/// A text as a NUL-padded field of `N` bytes.
+/// A text as a NUL-padded field of `N` bytes, in the installed language's letters.
 fn padded<const N: usize>(text: &str) -> [u8; N] {
+    let bytes = rc2k_core::strings::letters::name_bytes_of(text);
     let mut field = [0u8; N];
-    field[..text.len()].copy_from_slice(text.as_bytes());
+    field[..bytes.len()].copy_from_slice(&bytes);
     field
 }
 

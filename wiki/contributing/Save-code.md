@@ -94,7 +94,7 @@ In this order in the code:
 
 | Section | In the code | Replaces |
 | --- | --- | --- |
-| Saved games | Each slot's name and state (29,276 bytes, rearranged for packing: below) | The same slots, a game saved with mods in one of them too; other slots stay |
+| Saved games | Each slot's name and state (29,276 bytes, rearranged for packing: below). A cut or garbled file is left out, and the player told, as when the slots are read | The same slots, a game saved with mods in one of them too; other slots stay |
 | Car set-ups | Each slot's name and six values | The same slots; other slots stay |
 | Best times | Only the entries a player made (below), with the tyre change record | The importing game's players' entries; its made-up ones stay |
 

@@ -23,11 +23,14 @@ use rc2k_core::race::car_def::{
 };
 use rc2k_core::race::car_media::Slot;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, RwLock};
 
 /// The tables made from one list of patches.
 pub struct ActiveCars {
     patches: Vec<ModPatch>,
+    /// Whether they are those of a game without the Clio's files (`no_clio`).
+    without_clio: bool,
     /// The cars the mods add: the car numbered `34 + k` is `added[k]`.
     pub added: Vec<ModCar>,
     /// Every car in force, by number.
@@ -130,6 +133,21 @@ static MADE: Mutex<Vec<&'static ActiveCars>> = Mutex::new(Vec::new());
 /// The set in force; the game's own while nothing was put in force.
 static IN_FORCE: RwLock<Option<&'static ActiveCars>> = RwLock::new(None);
 
+/// Whether the Clio's files are not among the game's.
+static NO_CLIO: AtomicBool = AtomicBool::new(false);
+
+/// The game has not the Clio's files (an edition without the update disc): from now on, and in the
+/// set in force, another car's looks stand for it (`car_def::without_clio`).
+pub fn no_clio() {
+    NO_CLIO.store(true, Ordering::Relaxed);
+    let held = *IN_FORCE
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(set) = held {
+        put_in_force(&set.patches, &set.added);
+    }
+}
+
 fn made() -> MutexGuard<'static, Vec<&'static ActiveCars>> {
     MADE.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -137,18 +155,24 @@ fn made() -> MutexGuard<'static, Vec<&'static ActiveCars>> {
 
 /// The set of `patches` and `added`, made when it was not yet.
 fn set_of(patches: &[ModPatch], added: &[ModCar]) -> &'static ActiveCars {
+    let without_clio = NO_CLIO.load(Ordering::Relaxed);
     let mut made = made();
     if let Some(found) = made
         .iter()
-        .find(|a| a.patches == patches && a.added == added)
+        .find(|a| a.patches == patches && a.added == added && a.without_clio == without_clio)
     {
         return found;
     }
     // The mods' choice (`mods::choose`) leaves out what has no room.
-    let cars = cars_with_new(patches, added).expect("the mods' cars fit: their room was checked");
+    let mut cars =
+        cars_with_new(patches, added).expect("the mods' cars fit: their room was checked");
+    if without_clio {
+        rc2k_core::race::car_def::without_clio(&mut cars);
+    }
     // Leaked on purpose: see the module's text.
     let set: &'static ActiveCars = Box::leak(Box::new(ActiveCars {
         patches: patches.to_vec(),
+        without_clio,
         added: added.to_vec(),
         specs: CarSpecs::of(&cars),
         kinds: KindTables::of(&cars),

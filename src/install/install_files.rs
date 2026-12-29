@@ -169,6 +169,16 @@ pub(super) fn install_files(
     if i::folders::has_bad_name(&install.paths.installed.text()) {
         return Ok(Copied::BadFolder);
     }
+    // The folder the game is installed from: every file would be emptied as its own copy.
+    if crate::install::installer::same_place(
+        &install.paths.game_dir.text(),
+        &install.paths.installed.text(),
+    ) {
+        crate::program_log::log(
+            "install: the folder to install into is the folder the game is installed from",
+        );
+        return Ok(Copied::BadFolder);
+    }
     // The room where it goes, by the system's rules (`install::folders`).
     let folder = install.paths.installed.text();
     match <i::folders::Native as i::folders::Folders>::room(&folder, o.system) {

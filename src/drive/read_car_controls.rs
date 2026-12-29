@@ -1,6 +1,7 @@
 //! The work car's controls for this step: the keys (`input_words`) into the car's controls and
 //! the newly pressed keys; for a player's car (or any car in a network game) bit 3 flips
-//! `lights_on` and bit 5 changes the view (`drive::next_camera_view`, not while a replay plays); for a computer's car
+//! `lights_on`, bit 4 of this machine's first player's shows or hides the names over the cars and
+//! bit 5 changes the view (`drive::next_camera_view`, not while a replay plays); for a computer's car
 //! (`in_credits` set, or `run_kind` and `driver_kind` 2) `drive::drive_computer_car` supplies
 //! them. Refuses what `drive_computer_car` refuses (before anything).
 
@@ -11,7 +12,9 @@ use crate::errors::{BadInput, Refused};
 use crate::math::x87;
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
-use rc2k_core::drive::controls::{FLIP_BIT, VIEW_BIT, computer_drives, flipped, read_keys};
+use rc2k_core::drive::controls::{
+    FLIP_BIT, NAMES_BIT, VIEW_BIT, computer_drives, flipped, read_keys,
+};
 use rc2k_core::drive::replay_frames::plays_inputs;
 
 /// Does a computer drive this step?
@@ -95,6 +98,17 @@ pub fn read_car_controls(
         }
         // A replay's recorded change-view presses stay unplayed: the camera is the viewer's.
         let replay_plays = plays_inputs(race_owner.course.replay_mode());
+        let own_car = if network_game {
+            net.race_slot.player()
+        } else {
+            0
+        };
+        if pressed & NAMES_BIT != 0
+            && !replay_plays
+            && race_owner.shared.work().current_car == own_car
+        {
+            crate::net::car_names::turn();
+        }
         if pressed & VIEW_BIT != 0 && !replay_plays {
             let step = race_owner.shared.car().step_clock;
             let players = race_owner.shared.view().players;

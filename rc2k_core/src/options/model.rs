@@ -191,6 +191,10 @@ pub struct Display {
     /// file; left out for the program's own figure).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hires_memory: Option<u32>,
+    /// The other players' names stand over their cars in a network race and its replay (only in
+    /// the new file; on when missing).
+    #[serde(default = "on", skip_serializing_if = "is_on")]
+    pub car_names: bool,
     /// Each finished stage's replay is saved into the auto replays (only in the new file; off
     /// when missing).
     #[serde(default, skip_serializing_if = "is_off")]
@@ -304,6 +308,7 @@ impl Default for Display {
             hires_memory: None,
             auto_save_replays: false,
             auto_save_progress: false,
+            car_names: true,
             opponent_kinds: least_opponent_kinds(),
             opponents: 0,
             split_layout: 0,

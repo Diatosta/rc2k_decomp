@@ -178,7 +178,7 @@ rc2k --host --port 47700
 | --- | --- |
 | `--host` | Host a session. It takes no value. |
 | `--join` | The host to join: its name or its IPv4 number, with `:port` after it if the port is not the usual one. The session found at that address is joined as soon as it is listed; if the host is not up yet, the program waits for it (Escape gives up). |
-| `--name` | Your name in the lobby, up to 30 letters, digits, spaces or signs of ASCII. Without it, player 1's name. For this run only. |
+| `--name` | Your name in the lobby, up to 30 characters: ASCII and the accented letters of the game's languages. Without it, player 1's name. For this run only. |
 | `--port` | The TCP/IP port, 1 .. 65535, the same on every machine. Without it, the saved one (`port` in the `network` table of `var/rc2k.toml`) or 47624. For this run only; not saved. |
 | `--then` | As for a race: `menus` (the default) or `quit` when the lobby is left. |
 
@@ -448,7 +448,7 @@ the cars) is not changed there.
 
 | File | What it is |
 | --- | --- |
-| `var/rc2k.toml` | This program's options file: text, one table per area (`display`, `sound`, `network`, a table for each player and others), the values readable (names as texts, the saved connection as a GUID). Read at start, written when the options are saved. |
+| `var/rc2k.toml` | This program's options file: text, one table per area (`display`, `sound`, `network`, a table for each player and others), the values readable (names as texts, the saved connection as a GUID). Read at start, written when the options are saved. A file that is not valid text of this kind (a hand edit gone wrong) is told as damaged, copied to `var/rc2k.toml.damaged`, and written anew from the defaults at the next save. |
 | `var/ral.dat` | The original program's options file. Read only when `var/rc2k.toml` does not exist yet (its values are brought over and the new file is written at once), or with `--load-old-options`. Written only with `--save-old-options`. |
 | `var/ral.cfg` | Switches as `name=value` lines, read at start and never written by the game: the log level, skipping the films, physics tuning. |
 

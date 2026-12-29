@@ -1,5 +1,4 @@
-//! The keys on a redefine keys page: the current player's keys, places 0 to 7 and 9 to 11
-//! (place 8 is not drawn), each as the key's name, but at the place being redefined the cursor
+//! The keys on a redefine keys page: the current player's keys (`KEY_PLACES`), each as the key's name, but at the place being redefined the cursor
 //! while the text cursor's blink is on, else nothing. The player's keys are drawn, not the page's
 //! work copy: a key shows when the redefining ends. Refuses no current player and what the key's
 //! name refuses.
@@ -28,7 +27,7 @@ pub fn draw_redefined_keys(
     // (none at the place being redefined).
     use rc2k_core::screens::controls::KEY_PLACES;
     let row = KEY_PLACES.iter().position(|&p| Some(p as u32) == redefined);
-    let mut names: [Vec<u8>; 11] = Default::default();
+    let mut names: [Vec<u8>; 12] = Default::default();
     for (n, name) in names.iter_mut().enumerate() {
         if row != Some(n) {
             *name = append_key_name(o.string_owners(), o.input, keys[KEY_PLACES[n]] as u32)?.0;

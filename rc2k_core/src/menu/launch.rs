@@ -51,6 +51,7 @@ use super::flow::{Call, CarList, Game, Picture, PictureRead, Var};
 use super::leaving::Switch;
 use super::player::Participation;
 use crate::race::outcome::RaceOutcome;
+use crate::strings::letters::Layout;
 
 /// A choice given by name (as the game shows it, in its language) or by number (1-based).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -696,11 +697,14 @@ fn port_number(key: &str, value: &str) -> Result<u16, LaunchError> {
 fn player_name(value: &str) -> Result<String, LaunchError> {
     let name = value.trim();
     if name.is_empty()
-        || name.len() > NAME_LONGEST
-        || !name.bytes().all(|b| (0x20..0x7F).contains(&b))
+        || name.chars().count() > NAME_LONGEST
+        // The language installed is not known yet: a letter of either layout is a name's.
+        || !name.chars().all(|c| {
+            [Layout::Western, Layout::Polish].iter().any(|l| l.drawn(c).is_some())
+        })
     {
         return Err(LaunchError(format!(
-            "--name: `{value}` is not a name (1 to {NAME_LONGEST} letters, digits, spaces or signs of ASCII)"
+            "--name: `{value}` is not a name (1 to {NAME_LONGEST} letters, digits, spaces or signs of the game's fonts)"
         )));
     }
     Ok(name.to_string())
@@ -1259,7 +1263,10 @@ mod tests {
         assert!(refused(&["--host", "--port", "65536"]).contains("1 to 65535"));
         assert!(refused(&["--host", "--name", ""]).contains("--name"));
         assert!(refused(&["--host", "--name", &"x".repeat(31)]).contains("--name"));
-        assert!(refused(&["--host", "--name", "caf\u{e9}"]).contains("--name"));
+        assert!(refused(&["--host", "--name", "\u{436}"]).contains("--name"));
+        // A letter with a mark is one letter of the name.
+        assert_eq!(player_name(" Żółć ").ok().as_deref(), Some("Żółć"));
+        assert!(player_name(&"é".repeat(30)).is_ok() && player_name(&"é".repeat(31)).is_err());
         assert!(refused(&["--join", "a:1", "--port", "2"]).contains("give one"));
         assert!(refused(&["--join"]).contains("needs a value"));
         assert!(refused(&["--host", "--then", "later"]).contains("--then"));

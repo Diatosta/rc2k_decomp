@@ -29,8 +29,9 @@ pub fn read_keys(held_before: u32, keys: u32) -> Keys {
 }
 
 /// The bits a player's newly pressed keys act on: bit 3 flips `Car.lights_on` (a
-/// reading: the lights), bit 5 changes the camera's view.
+/// reading: the lights), bit 4 shows or hides the players' names, bit 5 changes the camera's view.
 pub const FLIP_BIT: u32 = 8;
+pub const NAMES_BIT: u32 = 0x10;
 pub const VIEW_BIT: u32 = 0x20;
 
 /// The flipped switch.

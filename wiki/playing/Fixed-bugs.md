@@ -97,6 +97,9 @@ how it was found and what the game does now.
 | [Cars warp and jerk in network races](Fixed-bugs-in-detail#cars-warp-and-jerk-in-network-races) | The other player's car jerked, and now and then jumped tens of metres back along the road. |
 | [A network client's dashboard is blurred](Fixed-bugs-in-detail#a-network-clients-dashboard-is-blurred) | A client's dashboard and other cockpit textures were visibly blurred compared with the host's. |
 | [Race messages lost their bytes when they arrived out of order](Fixed-bugs-in-detail#race-messages-lost-their-bytes-when-they-arrived-out-of-order) | A late message lost an update of the other car. |
+| [Accented letters in a player's name were lost online](Fixed-bugs-in-detail#accented-letters-in-a-players-name-were-lost-online) | A Polish or other accented name reached the lobby with letters missing or wrong, and `/kick` with that name found nobody. |
+| [Racing against a Clio closed a game that has no Clio](Fixed-bugs-in-detail#racing-against-a-clio-closed-a-game-that-has-no-clio) | An edition without the update disc (the Polish one) ended when another player's Clio joined the race. |
+| [A refused player was not told why](Fixed-bugs-in-detail#a-refused-player-was-not-told-why) | A joiner with a wrong password could be told only that the connection was lost. |
 | [A lobby kept showing after its session was gone](Fixed-bugs-in-detail#a-lobby-kept-showing-after-its-session-was-gone) | The joiner stayed in a lobby that no longer worked (a frozen list of players) instead of going back to the join screen. |
 | [The network lobby's total drawn at the wrong height](Fixed-bugs-in-detail#the-network-lobbys-total-drawn-at-the-wrong-height) | The totals of players still to finish sat a few pixels lower than the others'. |
 | [Escape on the sessions list said the session failed](Fixed-bugs-in-detail#escape-on-the-sessions-list-said-the-session-failed) | The message "session failed" came up after backing out of the list. |
@@ -104,6 +107,8 @@ how it was found and what the game does now.
 | [A network race's debug log told a finished player silent](Fixed-bugs-in-detail#a-network-races-debug-log-told-a-finished-player-silent) | Nothing; the log and the debug window's Network tab only. |
 | [Other players were hidden under the own marker on a network race's progress bar](Fixed-bugs-in-detail#other-players-were-hidden-under-the-own-marker-on-a-network-races-progress-bar) | Only the own arrow showed on the progress bar. |
 | [One computer driver's stuck check sent every other bot reversing in a network race](Fixed-bugs-in-detail#one-computer-drivers-stuck-check-sent-every-other-bot-reversing-in-a-network-race) | Once the host or some computer cars had finished, the others drove backwards into walls or stood still. |
+| [A joiner could mark itself the host and set the race for everybody](Fixed-bugs-in-detail#a-joiner-could-mark-itself-the-host-and-set-the-race-for-everybody) | Nothing with honest programs: a changed program that joined could set the stage, the direction, the opponents and the ghost mode on every computer. |
+| [A joiner waiting for the race's start stayed on the loading screen when the host left](Fixed-bugs-in-detail#a-joiner-waiting-for-the-races-start-stayed-on-the-loading-screen-when-the-host-left) | If the host left while the others were loading, their loading screen stood still until Escape. |
 
 ## Sound and music
 
@@ -161,6 +166,10 @@ how it was found and what the game does now.
 | [The best times file left open, and a short write passed](Fixed-bugs-in-detail#the-best-times-file-left-open-and-a-short-write-passed) | Nothing visible. A file left open could keep the next save from opening it on some systems; a full disk lost the best times with no word. |
 | [A saved game or set-up that could not be written kept its name in the list](Fixed-bugs-in-detail#a-saved-game-or-set-up-that-could-not-be-written-kept-its-name-in-the-list) | The list showed a saved game or set-up that was not there. |
 | [A save code's question showed a slot with a game saved with mods as empty](Fixed-bugs-in-detail#a-save-codes-question-showed-a-slot-with-a-game-saved-with-mods-as-empty) | Taking in a save code replaced a game saved with mods without its name ever being shown: the question listed its slot as holding nothing. |
+| [Auto-saved games with mods that change play kept one game and showed none](Fixed-bugs-in-detail#auto-saved-games-with-mods-that-change-play-kept-one-game-and-showed-none) | With a mod that changes play on, "auto-save progress" wrote every game over the same file, and the Auto page showed that row as empty. |
+| [A save code part with a letter outside ASCII in its head ended the game](Fixed-bugs-in-detail#a-save-code-part-with-a-letter-outside-ascii-in-its-head-ended-the-game) | Showing the camera a QR code made to look like a part of a save code could end the game. |
+| [Installing into the folder the game is installed from emptied every file](Fixed-bugs-in-detail#installing-into-the-folder-the-game-is-installed-from-emptied-every-file) | Typing `.` or the download folder's own path as the folder to install into left every game file there with no bytes, and the install said "Installed". |
+| [A names file with many long driver names ended the game as it started](Fixed-bugs-in-detail#a-names-file-with-many-long-driver-names-ended-the-game-as-it-started) | With a `var/name.cfg` naming more than about 130 drivers at the full 30 letters, the game ended at start-up. |
 
 ## Seen only with mods
 

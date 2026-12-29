@@ -71,6 +71,7 @@ pub const OPTIONS: &[OptionDef] = &[
     switch("headlights", OptionGroup::Visual),
     switch("rain_and_snow", OptionGroup::Visual),
     switch("smooth_frames", OptionGroup::Visual),
+    switch("car_names", OptionGroup::Visual),
 ];
 
 /// The option named `name`.
@@ -97,8 +98,7 @@ pub struct KeyAction {
     pub place: usize,
 }
 
-/// The driving keys' actions in the order of the game's keys pages. The twelve keys' ninth (the
-/// wipers) has no item on those pages and is not here.
+/// The keys' actions in the order of the game's keys pages.
 pub const KEY_ACTIONS: &[KeyAction] = &[
     KeyAction {
         id: "left",
@@ -143,6 +143,10 @@ pub const KEY_ACTIONS: &[KeyAction] = &[
     KeyAction {
         id: "reset",
         place: 11,
+    },
+    KeyAction {
+        id: "names",
+        place: crate::screens::controls::NAMES_PLACE,
     },
 ];
 

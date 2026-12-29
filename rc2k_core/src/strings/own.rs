@@ -239,6 +239,11 @@ pub mod id {
     /// What a joiner is asked at a locked session, and when its answer was wrong.
     pub const PASSWORD_PROMPT: u32 = FIRST + 0xD3;
     pub const PASSWORD_WRONG: u32 = FIRST + 0xD4;
+    /// What joining from the menu asks first: the host's address, and the keys below it.
+    pub const ADDRESS_PROMPT: u32 = FIRST + 0xDB;
+    pub const ADDRESS_HELP: u32 = FIRST + 0xDC;
+    /// The keys pages' row for the players' names over their cars.
+    pub const CAR_NAMES: u32 = CONTROL_ROWS + 14;
     /// The answer to hosting on a port another program holds ("{}" is the port's number).
     pub const PORT_IN_USE: u32 = FIRST + 0xD5;
     /// The notice that Steam has taken the controller (Steam Input is on for the application
@@ -721,6 +726,8 @@ pub const KEYS: &[(&str, u32)] = &[
     ("network.lock_mark", id::LOCK_MARK),
     ("network.password_prompt", id::PASSWORD_PROMPT),
     ("network.password_wrong", id::PASSWORD_WRONG),
+    ("network.address_prompt", id::ADDRESS_PROMPT),
+    ("network.address_help", id::ADDRESS_HELP),
     ("network.port_in_use", id::PORT_IN_USE),
     ("network.steam_input", id::STEAM_INPUT),
     ("network.steam_not_running", id::STEAM_NOT_RUNNING),
@@ -1047,6 +1054,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("control_rows.pause", id::CONTROL_ROWS + 11),
     ("control_rows.lights", id::CONTROL_ROWS + 12),
     ("control_rows.reset_car", id::CONTROL_ROWS + 13),
+    ("control_rows.names", id::CAR_NAMES),
     ("gear_rows.gear_1", id::GEAR_ROWS),
     ("gear_rows.gear_2", id::GEAR_ROWS + 1),
     ("gear_rows.gear_3", id::GEAR_ROWS + 2),
