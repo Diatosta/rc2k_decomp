@@ -7,7 +7,6 @@
 use rc2k_core::mods::MOST_FOLDER_DEPTH as MOST_DEPTH;
 use rc2k_core::mods::assess::{Accepted, Found, is_clutter, is_notes, judge};
 use rc2k_core::mods::fingerprint::Area;
-use rc2k_core::mods::install::{BYTES_MOST, FILES_MOST};
 use rc2k_core::mods::manifest::needs_newer_game;
 use rc2k_core::mods::overlay::{ARCHIVE_ENDING, key};
 use rc2k_core::mods::repair::Told;
@@ -511,14 +510,9 @@ pub fn assess_picked(path: &Path, folder: bool, base_len: usize) -> Result<Accep
     let id = rc2k_core::mods::manifest::Manifest::parse(&manifest)
         .map_err(|e| format!("mod.toml is not right: {e}"))?
         .id;
-    // A mod added from the page is also what a host could send: the network's limits.
-    let (bytes, files) = measure_source(&source)?;
-    if files > FILES_MOST {
-        return Err(format!("it holds more than {FILES_MOST} files"));
-    }
-    if bytes > BYTES_MOST {
-        return Err(format!("it holds more than {} MB", BYTES_MOST >> 20));
-    }
+    // The sizes a mod may have are those of a mod of the folder (`check_size`, in `one`): a set
+    // of large pictures is added from the page as it is copied in by hand. What a host can send
+    // is the network's own, smaller bound, told where a mod is offered.
     one(&source, id.as_str(), base_len)
 }
 
@@ -876,6 +870,20 @@ mod tests {
         );
         assert!(assess_picked(&root.join("any"), false, 0).is_err());
         assert!(assess_picked(&root.join("deep.zip"), true, 0).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_picked_mod_may_be_as_large_as_one_copied_in_by_hand() {
+        // More files than a host sends of one mod: the page adds it as the folder would hold it.
+        let root = scratch("picked_large");
+        let files = rc2k_core::net::mod_sync::FILES_MOST + 10;
+        write(&root.join("pack/mod.toml"), manifest("pack").as_bytes());
+        for n in 0..files {
+            write(&root.join(format!("pack/files/a/tx{n}.pcx")), &pcx_head());
+        }
+        let accepted = assess_picked(&root.join("pack"), true, 0).unwrap();
+        assert_eq!(accepted.manifest.id.as_str(), "pack");
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -8,6 +8,7 @@ the stage editor's own list is [Editor changes](Editor-changes).
 
 ## Changes
 
+- **The mods page adds a mod of any size**: "add a mod" took at most 32 MB and 2048 files, so a set of large pictures had to be copied into `mods` by hand. It now takes what the folder takes ([The mod folder](Mod-folder#sizes)); 32 MB and 2048 files remain what a host sends in a network game.
 - **A mod car's name may be 32 characters long** ([Car files](Car-files#new-cars)), where it was 21. The Blender add-on says when one is too long, where it used to cut it, and leaves out a class written at its end (`(A8)`): the menus write that.
 - **Several cars in one mod may have ids that begin the same**, as `first` and `first_gt`: exporting the first used to take the other's models and pictures out of `assets.toml`, and the game then refused the mod.
 - **The Blender add-on's tab Rally begins with a panel The car**: the car's name and the game's car it is made from, chosen from a list of names with their classes. The form of the car's pages shows the base car's figures in grey where the car has none of its own. The panel is there for a car modelled from nothing too ([Making a car](Making-a-car#the-cars-name-and-the-rest)).

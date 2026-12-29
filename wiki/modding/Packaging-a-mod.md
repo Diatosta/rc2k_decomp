@@ -67,8 +67,8 @@ mods page. A folder and a zip of one id in `mods` are both refused.
   choose "look in the mods folder again".
 - Then switch it on.
 
-The page's "add" takes a mod of at most **32 MB and 2048 files**. A bigger one (a set of large textures)
-goes in by hand.
+The page's "add" takes a mod of any size a mod in `mods` may have ([The mod folder](Mod-folder#sizes)); a host of a
+network game sends one only up to **32 MB and 2048 files**.
 
 ## Versions
 
