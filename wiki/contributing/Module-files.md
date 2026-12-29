@@ -9,8 +9,11 @@ through a small buffered stream.
 
 ## State
 
-The work buffers (a 64 KB scratch the loaders share, the open stream) are in
-`src/files/scratch.rs` and `src/files/stream.rs`, held by the `System` owner (`System::files`).
+The 64 KB scratch the loaders share is in `src/files/scratch.rs`, held by the `System` owner
+(`System::files`); the one open stream is a static of its own in `src/files/stream.rs`. Two more
+files matter: `mod_overlay.rs` (the files of the mods in force stand in for the game's of the same
+name, inside `resolve_path`) and `read_ahead.rs` (another thread reads files before the game
+opens them).
 
 ## Main entry points
 

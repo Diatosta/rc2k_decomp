@@ -38,9 +38,10 @@ Flat, one function per file. Groups: `car_*` and `*_sound.rs` (the cars), `*spot
 
 ## Calls and callers
 
-It calls only [`audio`](Module-audio)'s shared state and `math`. It is called by
-[`physics`](Module-physics) (the cars), [`menu`](Module-menu), [`race`](Module-race),
-[`drive`](Module-drive) and [`input`](Module-input).
+It hands its commands to [`audio`](Module-audio) and reads the race's, the menus' and the system's
+state. It is called by [`physics`](Module-physics) (the cars), [`menu`](Module-menu),
+[`race`](Module-race), [`drive`](Module-drive), [`input`](Module-input), [`effects`](Module-effects),
+[`net`](Module-net) and the mods' code.
 
 ## Related pages
 

@@ -35,7 +35,7 @@ plus the repairs and the slots. The rules (repair times, value ranges) are in
 
 ## Calls and callers
 
-It uses [`menu`](Module-menu)'s players and screen loop, [`input`](Module-input) for keys and
+It uses the players and cars of `game_data`, [`menu`](Module-menu)'s screen loop, [`input`](Module-input) for keys and
 [`files`](Module-files) for the slots. It is called from `menu`'s event flows and drawn by
 [`screens`](Module-screens).
 

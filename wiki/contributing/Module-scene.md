@@ -10,7 +10,7 @@ bookkeeping and the 3D scenes of the menus (the car carousel).
 
 ## State
 
-The owner is `Scene` (`src/scene/owner.rs`), in groups (`Drawing`, `Lights`, `Objects`) whose
+The owner is `Scene` (`src/scene/owner.rs`), in groups (`Drawing`, `Objects`, `Textures`, the light tables) whose
 parts are the `*_store.rs` files: objects and their faces and points, the texture tables, the
 light tables, the drawing's working memory. Each drawing thread has its own scratch
 (`src/scene/workers.rs`).

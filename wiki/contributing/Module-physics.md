@@ -40,7 +40,7 @@ the `*_store.rs` files (camera, contacts, gears, lit faces, ground search).
 Flat, one function per file (about 230). Groups by name: `*_contact*`, `face_*`, `ground*`
 (the course under and around the car), `gear*`, `engine_*`, `free_rev*` (drive train),
 `camera_*` and `ease_view_*` (cameras), `damage_*`, `cue_*` and `place_sound_*` (sounds),
-`count_*` (timers). `damage_model/` holds reference results for its tests.
+`count_*` (timers). `damage_model.rs` is the damage and wear model itself, with its frozen test results inside the file.
 
 ## Calls and callers
 
