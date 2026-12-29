@@ -22,6 +22,7 @@ use rc2k_core::screens::settings_pages::{
 };
 use rc2k_core::screens::settings_pages::{SPLIT_LEFT_CHARS, TABLE_GAP, split_columns};
 use rc2k_core::strings::format::{Pad, decimal};
+use rc2k_core::strings::letters;
 use rc2k_core::strings::own::id;
 use rc2k_program::page::{ColumnColor, ColumnKind, PageLayout};
 
@@ -178,7 +179,7 @@ fn set_page_selector(
     let Some(range) = range else {
         return set_apply_button(o, false, id::APPLY);
     };
-    let mut text = crate::files::ansi_bytes(range);
+    let mut text = letters::bytes_of(range);
     text.push(0);
     o.menus
         .text_buffers
@@ -417,7 +418,7 @@ fn draw_mods(
         let mut left = decimal(place as u32 + 1, Pad::None);
         left.push(b' ');
         let room = SPLIT_LEFT_CHARS.saturating_sub(left.len());
-        left.extend(crate::files::ansi_bytes(&shorten(&row.name, room)));
+        left.extend(letters::bytes_of(&shorten(&row.name, room)));
         let mut right = row
             .version
             .map(|version| format!("{version} - ").into_bytes())
@@ -431,7 +432,7 @@ fn draw_mods(
             && notes.len() < REFUSED_MOST
         {
             let note = format!("{}: {why}", row.id);
-            notes.push(crate::files::ansi_bytes(&shorten(&note, NOTE_CHARS)));
+            notes.push(letters::bytes_of(&shorten(&note, NOTE_CHARS)));
         }
     }
     if matches!(view, ModsView::List(_)) {
@@ -486,13 +487,13 @@ fn draw_mod_hud(
         for &row in &piece.def.options {
             let label = match row {
                 Row::Players => piece.def.name.clone(),
-                Row::Scale => String::from_utf8_lossy(&own(id::MODS_HUD_SIZE)).into_owned(),
-                Row::X => String::from_utf8_lossy(&own(id::MODS_HUD_ACROSS)).into_owned(),
-                Row::Y => String::from_utf8_lossy(&own(id::MODS_HUD_DOWN)).into_owned(),
+                Row::Scale => letters::text_of(&own(id::MODS_HUD_SIZE)),
+                Row::X => letters::text_of(&own(id::MODS_HUD_ACROSS)),
+                Row::Y => letters::text_of(&own(id::MODS_HUD_DOWN)),
             };
             values.push((
-                crate::files::ansi_bytes(&shorten(&label, SPLIT_LEFT_CHARS)),
-                crate::files::ansi_bytes(&choice.shown(row, piece.def.per_player)),
+                letters::bytes_of(&shorten(&label, SPLIT_LEFT_CHARS)),
+                letters::bytes_of(&choice.shown(row, piece.def.per_player)),
             ));
         }
     }
@@ -529,7 +530,7 @@ fn draw_mod_menu(
     let mut width = |text: &str| -> i32 {
         crate::text::measure_text::text_width(
             crate::gfx::typefaces::fonts::LIST,
-            &crate::files::ansi_bytes(text),
+            &letters::bytes_of(text),
             canvas,
         )
     };
@@ -537,14 +538,14 @@ fn draw_mod_menu(
     for row in &rows[shown] {
         let right = match (&row.locked, row.enabled) {
             (Some(reason), _) => Some(reason.clone()),
-            (None, false) => Some(String::from_utf8_lossy(&own(id::OFF)).into_owned()),
+            (None, false) => Some(letters::text_of(&own(id::OFF))),
             (None, true) => None,
         };
         let (left_room, right_room) = menu_text_room(right.is_some());
         values.push((
-            crate::files::ansi_bytes(&shorten_words_to_width(&row.label, left_room, &mut width)),
+            letters::bytes_of(&shorten_words_to_width(&row.label, left_room, &mut width)),
             right.map_or_else(Vec::new, |text| {
-                crate::files::ansi_bytes(&shorten_words_to_width(&text, right_room, &mut width))
+                letters::bytes_of(&shorten_words_to_width(&text, right_room, &mut width))
             }),
         ));
     }
@@ -559,11 +560,6 @@ fn draw_mod_menu(
     let under = shown_rows.saturating_sub(NOTES_BASE_ROWS);
     rc2k_core::screens::settings_pages::advanced_notes_below(&mut screen, &notes, under)?;
     Ok(())
-}
-
-/// The game's own text (Windows-1252 bytes) as text, to be shortened and encoded again.
-fn latin1(bytes: &[u8]) -> String {
-    bytes.iter().map(|&b| char::from(b)).collect()
 }
 
 /// A program's page: its title at the top right with the mod's name under it, a row for each line
@@ -641,7 +637,7 @@ fn draw_program_page(
             .map(|row| {
                 measure(
                     crate::gfx::typefaces::fonts::LIST,
-                    &crate::files::ansi_bytes(&row.left),
+                    &letters::bytes_of(&row.left),
                 )
             })
             .max()
@@ -657,8 +653,8 @@ fn draw_program_page(
         .collect();
     // The title, as long as its room, and the mod's line, each ending at the screen's right margin.
     let mut head = |font: crate::gfx::typefaces::FontId, text: &str, room: i32| -> (Vec<u8>, i32) {
-        let bytes = crate::files::ansi_bytes(&shorten_to_width(text, room, |t| {
-            crate::text::measure_text::text_width(font, &crate::files::ansi_bytes(t), canvas)
+        let bytes = letters::bytes_of(&shorten_to_width(text, room, |t| {
+            crate::text::measure_text::text_width(font, &letters::bytes_of(t), canvas)
         }));
         let at = PAGE_HEAD_RIGHT - crate::text::measure_text::text_width(font, &bytes, canvas);
         (bytes, at)
@@ -679,7 +675,7 @@ fn draw_program_page(
     let by_text = if view.mod_name.is_empty() {
         String::new()
     } else {
-        latin1(&own(id::PAGE_MOD)).replace("{}", &view.mod_name)
+        letters::text_of(&own(id::PAGE_MOD)).replace("{}", &view.mod_name)
     };
     let by = head(
         crate::gfx::typefaces::fonts::SMALL,
@@ -696,7 +692,7 @@ fn draw_program_page(
         .saturating_sub(crate::menu::advanced_items::FIRST_ROW_ITEM) as usize;
     let chosen_row = view.rows.get(chosen);
     let notes = match chosen_row.map(|row| row.shown.help.as_str()) {
-        Some(help) if !help.is_empty() => vec![crate::files::ansi_bytes(help)],
+        Some(help) if !help.is_empty() => vec![letters::bytes_of(help)],
         _ => vec![own(id::PAGE_HELP)],
     };
     let since_key = o
@@ -715,7 +711,7 @@ fn draw_program_page(
         _ => None,
     };
     let arrows = caption.map(|text| {
-        let bytes = crate::files::ansi_bytes(text);
+        let bytes = letters::bytes_of(text);
         let width = crate::text::measure_text::text_width(
             crate::gfx::typefaces::fonts::MEASURE,
             &bytes,
@@ -725,7 +721,7 @@ fn draw_program_page(
     });
     // The question's text, and the answer chosen with its width.
     let asked = view.asking.as_ref().map(|(question, yes)| {
-        let question = crate::files::ansi_bytes(question);
+        let question = letters::bytes_of(question);
         let answer = own(if *yes { id::YES } else { id::NO });
         let width = crate::text::measure_text::text_width(
             crate::gfx::typefaces::fonts::MEASURE,
@@ -782,11 +778,8 @@ fn page_line(
         room: i32,
         measure: &mut dyn FnMut(crate::gfx::typefaces::FontId, &[u8]) -> i32,
     ) -> Vec<u8> {
-        crate::files::ansi_bytes(&shorten_words_to_width(text, room, &mut |t: &str| {
-            measure(
-                crate::gfx::typefaces::fonts::LIST,
-                &crate::files::ansi_bytes(t),
-            )
+        letters::bytes_of(&shorten_words_to_width(text, room, &mut |t: &str| {
+            measure(crate::gfx::typefaces::fonts::LIST, &letters::bytes_of(t))
         }))
     }
     match &row.look {
@@ -872,7 +865,9 @@ fn page_line(
                 _ => None,
             };
             let right = match &row.act {
-                Act::Toggle { on, .. } => Some(latin1(&own(if *on { id::ON } else { id::OFF }))),
+                Act::Toggle { on, .. } => {
+                    Some(letters::text_of(&own(if *on { id::ON } else { id::OFF })))
+                }
                 _ if row.right.is_empty() => None,
                 _ => Some(row.right.clone()),
             };
@@ -891,7 +886,7 @@ fn page_line(
             {
                 return PageLine::Slider {
                     label: left,
-                    number: crate::files::ansi_bytes(&value.to_string()),
+                    number: letters::bytes_of(&value.to_string()),
                     percent: slider_percent(min, max, value),
                     grey,
                     marked: row.shown.highlight,
@@ -992,9 +987,7 @@ fn draw_mod_settings(
         let value = match &setting.shown {
             crate::mods::Shown::Switch(true) => own(id::ON),
             crate::mods::Shown::Switch(false) => own(id::OFF),
-            crate::mods::Shown::Text(text) => {
-                crate::files::ansi_bytes(&shorten(text, MOD_LINE_CHARS))
-            }
+            crate::mods::Shown::Text(text) => letters::bytes_of(&shorten(text, MOD_LINE_CHARS)),
         };
         texts.push((setting.label.clone(), value));
     }
@@ -1006,14 +999,14 @@ fn draw_mod_settings(
             .filter(|piece| crate::programs::hud::choice(piece).is_on())
             .count();
         extra.push((
-            latin1(&own(id::MODS_HUD)),
+            letters::text_of(&own(id::MODS_HUD)),
             filled(&own(id::MODS_HUD_COUNT), &[on, pieces.len()]),
         ));
     }
     // The row that opens the mod's menu entries, and how many there are.
     if entries > 0 {
         extra.push((
-            latin1(&own(id::MODS_MENU)),
+            letters::text_of(&own(id::MODS_MENU)),
             filled(&own(id::MODS_MENU_COUNT), &[entries]),
         ));
     }
@@ -1026,7 +1019,7 @@ fn draw_mod_settings(
     };
     let widest_label = texts
         .iter()
-        .map(|(label, _)| width(&crate::files::ansi_bytes(label)))
+        .map(|(label, _)| width(&letters::bytes_of(label)))
         .max()
         .unwrap_or(0);
     let widest_value = texts
@@ -1038,10 +1031,9 @@ fn draw_mod_settings(
     let values: Vec<(Vec<u8>, Vec<u8>)> = texts
         .iter()
         .map(|(label, value)| {
-            let label = shorten_words_to_width(label, columns.label_room, |t| {
-                width(&crate::files::ansi_bytes(t))
-            });
-            (crate::files::ansi_bytes(&label), value.clone())
+            let label =
+                shorten_words_to_width(label, columns.label_room, |t| width(&letters::bytes_of(t)));
+            (letters::bytes_of(&label), value.clone())
         })
         .collect();
     for slot in 0..values.len() {
@@ -1052,13 +1044,13 @@ fn draw_mod_settings(
     let mut notes = Vec::new();
     if let crate::mods::Status::Refused(why) = &row.status {
         for line in wrap_note(why, NOTE_CHARS, REFUSED_LINES) {
-            notes.push(crate::files::ansi_bytes(&line));
+            notes.push(letters::bytes_of(&line));
         }
     }
     // The reason has the description's room.
     let description = if refused { 0 } else { DESCRIPTION_LINES };
     for line in wrap_note(&row.description, NOTE_CHARS, description) {
-        notes.push(crate::files::ansi_bytes(&line));
+        notes.push(letters::bytes_of(&line));
     }
     if let Some(code) = &row.texts_in {
         let mut note = own(id::MODS_TEXTS_IN);
@@ -1068,7 +1060,7 @@ fn draw_mod_settings(
     // What was left out of the mod's files, the first of them in full.
     if let Some(why) = row.left_out.first() {
         for line in wrap_note(why, NOTE_CHARS, LEFT_OUT_LINES) {
-            notes.push(crate::files::ansi_bytes(&line));
+            notes.push(letters::bytes_of(&line));
         }
     }
     notes.push(own(if refused {

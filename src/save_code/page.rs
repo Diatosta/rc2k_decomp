@@ -64,7 +64,9 @@ struct Page {
 }
 
 fn own(o: Owners<'static>, n: u32) -> String {
-    rc2k_core::files::ansi::ansi_text(&crate::strings::append_string_by_id::own_text(o.strings, n))
+    rc2k_core::strings::letters::text_of(&crate::strings::append_string_by_id::own_text(
+        o.strings, n,
+    ))
 }
 
 fn own_with(o: Owners<'static>, n: u32, with: &str) -> String {

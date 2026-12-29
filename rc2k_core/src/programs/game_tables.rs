@@ -179,9 +179,9 @@ pub fn slots(kind: i64) -> Option<Vec<SlotRecord>> {
     }
 }
 
-/// The text of a name the game keeps in the Latin-1 of its fonts.
+/// The text of a name the game keeps in the letters of its fonts.
 pub fn name_text(bytes: &[u8]) -> String {
-    bytes.iter().map(|&b| char::from(b)).collect()
+    crate::strings::letters::text_of(bytes)
 }
 
 #[cfg(test)]

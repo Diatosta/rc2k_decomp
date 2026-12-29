@@ -55,6 +55,7 @@ how it was found and what the game does now.
 | [Right-aligned buttons drawn as two](Fixed-bugs-in-detail#right-aligned-buttons-drawn-as-two) | Wide right-aligned buttons had a second end piece and an extra button drawn over or beside them. |
 | [Enter did nothing on a player's name now and then](Fixed-bugs-in-detail#enter-did-nothing-on-a-players-name-now-and-then) | Enter on a name item occasionally seemed ignored; pressing it again worked. |
 | [The overall rally results held a large field to the wrong number](Fixed-bugs-in-detail#the-overall-rally-results-held-a-large-field-to-the-wrong-number) | With a field of more than 171 entries the page counted 81. |
+| [Polish letters could not be typed and were lost on this version's own pages](Fixed-bugs-in-detail#polish-letters-could-not-be-typed-and-were-lost-on-this-versions-own-pages) | In the Polish game "Łukasz Żółć" typed as a name came out as "ukasz ó", and a Polish letter was a `?` or missing in a mod's HUD and on the pages this version adds. |
 
 ## Replays
 

@@ -19,6 +19,7 @@ use crate::programs::{
 use rc2k_core::programs::interface::page_rows::{
     Event, Look, Row, TooDeep, Trail, screen_after, screen_caption, screen_rows, screens,
 };
+use rc2k_core::strings::letters;
 use rc2k_program::page::PageValue;
 use std::sync::{Mutex, MutexGuard};
 
@@ -177,7 +178,7 @@ pub fn view() -> Option<View> {
                 let mut row = open.rows[at].clone();
                 // The text typed so far, with the cursor.
                 if let Some(editing) = open.editing.as_ref().filter(|e| e.at == at) {
-                    row.right = rc2k_core::files::ansi::ansi_text(&editing.text) + "_";
+                    row.right = letters::text_of(&editing.text) + "_";
                 }
                 // The row whose widget asked for a key waits for it.
                 if open
@@ -723,7 +724,7 @@ fn begin_typing(slot: u8) -> bool {
     let Some((token, max)) = open.rows.get(at).and_then(Row::entry) else {
         return false;
     };
-    let mut text = crate::files::ansi_bytes(&open.rows[at].right);
+    let mut text = letters::bytes_of(&open.rows[at].right);
     text.truncate(usize::from(max));
     open.editing = Some(Editing {
         token,
@@ -865,7 +866,7 @@ pub(super) fn type_frame(
             Key::Enter => open.editing.take().map(|editing| {
                 (
                     editing.token,
-                    PageValue::Text(rc2k_core::files::ansi::ansi_text(&editing.text)),
+                    PageValue::Text(letters::text_of(&editing.text)),
                 )
             }),
             Key::None | Key::Other(_) => None,

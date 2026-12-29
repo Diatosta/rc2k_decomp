@@ -1445,3 +1445,12 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: in a network race with bots, once the host or some bots had finished or rolled, the bots still racing drove backwards into walls or stood still (seen on two stages).
 - **Seen or read**: seen in a race with a friend; read in `drive::drive_computer_car` and measured in the client's replay (the bots' last checkpoints and tilts), the cause worked out from the code.
 - **Fix**: in a network race each bot's stuck check and reversing are kept in its own slot (`rc2k_core::drive::computer_driver::recovery_turn`, tested: with a slot each a car that drives on is never sent reversing). Single-player and replays are unchanged: a network replay records the bots' states and does not drive them.
+
+## Polish letters could not be typed and were lost on this version's own pages
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. Every text was taken as Windows-1252, but the Polish release's fonts have the Polish letters at places of their own (0x80 to 0x9A). A typed letter Windows-1252 has not was dropped, and a game text passed through a page of this version, or handed to a mod's program, had its Polish letters turned into other signs, which came back as `?` or not at all.
+- **In game**: names, saved games and chat could not hold Polish letters, though the original took them; a mod's HUD that showed a player's name or the car's notices left the letters out, or was refused for a character the fonts have not.
+- **Seen or read**: seen by typing "Łukasz Żółć" as a player's name in the Polish version; the rest read in the code and seen in the game's pages.
+- **Fix**: the letters are those of the installed language's fonts (`rc2k_core::strings::letters`), for whatever is typed, shown, kept in the options file or handed to a mod; paths stay Windows-1252. The on-screen keyboard's accents page has the Polish letters, and names an older version saved are read as they were meant.

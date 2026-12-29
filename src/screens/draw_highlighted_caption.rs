@@ -47,7 +47,8 @@ pub fn draw_highlighted_caption(
         .flatten();
     let caption = match entry {
         Some(row) => {
-            let mut bytes = crate::files::ansi_bytes(&crate::menu::rally_modes::caption(&row));
+            let mut bytes =
+                rc2k_core::strings::letters::bytes_of(&crate::menu::rally_modes::caption(&row));
             bytes.push(0);
             bytes
         }

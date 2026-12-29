@@ -23,13 +23,10 @@ const CAPTIONS_FROM: usize = 6;
 /// as the highlighted item is.
 static FRONT: AtomicUsize = AtomicUsize::new(0);
 
-/// A caption's bytes (Windows-1252, a NUL at the end) as text.
+/// A caption's bytes (a NUL at the end) as text.
 fn text_of(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .take_while(|&&b| b != 0)
-        .map(|&b| char::from(b))
-        .collect()
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    rc2k_core::strings::letters::text_of(&bytes[..end])
 }
 
 /// The menu opens: every program in force is asked for its entries, the game's own captions given

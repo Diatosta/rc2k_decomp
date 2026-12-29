@@ -1,4 +1,6 @@
-//! The game's texts: bytes in the ANSI code page (Windows-1252) and the text they stand for.
+//! Texts as the system's ANSI functions take them: bytes in Windows-1252, for paths and whatever
+//! else goes to the system. The letters of what is shown are the installed language's
+//! (`strings::letters`).
 
 /// Windows-1252's characters for 0x80 .. 0x9F (the rest of the code page is Latin-1).
 const CP1252_HIGH: [char; 32] = [
@@ -6,58 +8,39 @@ const CP1252_HIGH: [char; 32] = [
     '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9D}', 'ž', 'Ÿ',
 ];
 
-/// The game's bytes as text, read the way the system's ANSI functions read them (the ANSI code
-/// page, Windows-1252).
-pub fn ansi_text(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .map(|&b| match b {
-            0x80..=0x9F => CP1252_HIGH[(b - 0x80) as usize],
-            _ => b as char,
-        })
-        .collect()
+/// The character of a byte.
+pub fn ansi_letter(byte: u8) -> char {
+    match byte {
+        0x80..=0x9F => CP1252_HIGH[usize::from(byte - 0x80)],
+        _ => char::from(byte),
+    }
 }
 
-/// Text as the game's bytes (Windows-1252, `ansi_text`'s inverse); a character the code
-/// page lacks becomes `?`, as Windows' conversion writes it.
-pub fn ansi_bytes(text: &str) -> Vec<u8> {
-    text.chars()
-        .map(|c| match c as u32 {
-            0..=0x7F | 0xA0..=0xFF => c as u8,
-            _ => CP1252_HIGH
-                .iter()
-                .position(|&h| h == c)
-                .map_or(b'?', |n| 0x80 + n as u8),
-        })
-        .collect()
-}
-
-/// The byte a typed character is in Windows-1252, if it has one (a control character has
-/// none: a text field does not take it).
-pub fn typed_byte(c: char) -> Option<u8> {
-    match c as u32 {
-        0x20..=0x7E | 0xA0..=0xFF => Some(c as u8),
+/// The byte of a character, if the code page has it.
+pub fn ansi_byte(letter: char) -> Option<u8> {
+    match u32::from(letter) {
+        0..=0x7F | 0xA0..=0xFF => Some(letter as u8),
         _ => CP1252_HIGH
             .iter()
-            .position(|&h| h == c && !('\u{80}'..='\u{9F}').contains(&h))
+            .position(|&h| h == letter)
             .map(|n| 0x80 + n as u8),
     }
+}
+
+/// Bytes as text, read the way the system's ANSI functions read them.
+pub fn ansi_text(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| ansi_letter(b)).collect()
+}
+
+/// Text as bytes (`ansi_text`'s inverse); a character the code page lacks becomes `?`, as
+/// Windows' conversion writes it.
+pub fn ansi_bytes(text: &str) -> Vec<u8> {
+    text.chars().map(|c| ansi_byte(c).unwrap_or(b'?')).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn typed_bytes() {
-        assert_eq!(typed_byte('a'), Some(b'a'));
-        assert_eq!(typed_byte('ç'), Some(0xE7));
-        assert_eq!(typed_byte('€'), Some(0x80));
-        assert_eq!(typed_byte('\n'), None);
-        assert_eq!(typed_byte('\u{7F}'), None);
-        assert_eq!(typed_byte('\u{81}'), None);
-        assert_eq!(typed_byte('\u{3B1}'), None);
-    }
 
     #[test]
     fn ansi_text_is_windows_1252() {

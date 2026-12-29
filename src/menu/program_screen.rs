@@ -529,7 +529,9 @@ pub fn item_text(id: u32) -> Vec<u8> {
         PROGRAM_REVIEW_LEAVE => Some(offer.leave),
         _ => None,
     });
-    words.map_or_else(Vec::new, |words| crate::files::ansi_bytes(&words))
+    words.map_or_else(Vec::new, |words| {
+        rc2k_core::strings::letters::bytes_of(&words)
+    })
 }
 
 /// Whether `item` is the review menu's first item (the game's "choose another stage") while a

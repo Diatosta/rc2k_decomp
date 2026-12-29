@@ -519,7 +519,7 @@ A drawing the game refuses is skipped, as above, and the reason is `returned a r
 | --- | --- |
 | `draws in font <n>, of the 2 there are` | `Font::Game(n)` is 0 or 1. |
 | `draws text in one of the game's fonts inside a round clip (only a font file of the mod is cut to a circle)` | A `Text` with `Font::Game` between a `ClipCircle` and its `EndClip`. Put the text after the `EndClip`, or use `Font::File`. |
-| `` draws the character U+<code>, which the game's fonts have not (ASCII and Latin-1 letters, digits, punctuation and spaces, each accented letter as one character) `` | A text in a game font has a character those fonts cannot draw. Use a font file of the mod (`Font::File`) for it. |
+| `` draws the character U+<code>, which the game's fonts have not (ASCII and Latin-1 letters, digits, punctuation and spaces, in a Polish game the Polish letters too, each accented letter as one character) `` | A text in a game font has a character those fonts cannot draw. Use a font file of the mod (`Font::File`) for it. |
 | `` draws a font "<file>", which is not a .ttf or .otf file of its programs/ folder (a path of lower-case letters, digits and _ - . with / between folders) `` | `Font::File` names something other than a `.ttf` or `.otf` in the mod's `programs/` folder. |
 | `` draws a picture "<file>", which is not a .png file of its programs/ folder (a path of lower-case letters, digits and _ - . with / between folders) `` | A `PictureRef::File` that is not a `.png` in `programs/`. |
 | `draws the picture <file>, which is not in the mod` (or `draws text in the font <file>, ...`) | No such file in the mod. |

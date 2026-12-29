@@ -13,6 +13,7 @@ use crate::platform::pointer;
 use crate::text::draw_text::{GameCanvas, draw_text_at};
 use rc2k_core::input::scan_codes;
 use rc2k_core::race::render_dialog::{Quality, VideoEncoder};
+use rc2k_core::strings::letters;
 use rc2k_core::strings::own::id;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -426,15 +427,12 @@ fn draw(
     let (w, h) = (view.width, view.height);
     // The background at the real size, the panel on the virtual screen.
     fill(o, [0, 0, view.screen.0, view.screen.1], SCREEN);
-    let own = |n: u32| {
-        rc2k_core::files::ansi::ansi_text(&crate::strings::append_string_by_id::own_text(
-            o.strings, n,
-        ))
-    };
+    let own =
+        |n: u32| letters::text_of(&crate::strings::append_string_by_id::own_text(o.strings, n));
     let measure = |s: &str| {
         width_of(
             fonts::LIST,
-            &rc2k_core::files::ansi::ansi_bytes(s),
+            &letters::bytes_of(s),
             &mut GameCanvas::new(o.gfx),
         )
     };
@@ -448,7 +446,7 @@ fn draw(
     let (left, top) = panel.origin();
     fill(o, [left, top, panel_w, panel_h], PANEL);
     let put = |text: &str, x: i32, y: i32, canvas: &mut GameCanvas| {
-        let mut bytes = rc2k_core::files::ansi::ansi_bytes(text);
+        let mut bytes = letters::bytes_of(text);
         bytes.push(0);
         let _ = draw_text_at(fonts::LIST, &bytes[..], x, y - TEXT_UP, canvas);
     };
