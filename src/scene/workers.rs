@@ -710,6 +710,7 @@ fn draw_parts(
     let scope_ref = &scope;
     // Run `n` of the others, on the thread it is called on, with its own noted drawing.
     let other = |n: usize| {
+        let _ends = EndsRun(n);
         set_index(n);
         let turn = PartTurn::new(scope_ref, n);
         let scratch = scratch_owner.claim_part(n, &turn);
@@ -742,6 +743,7 @@ fn draw_parts(
     };
     // Run 0, on the game's thread.
     let first_run = || {
+        let _ends = EndsRun(0);
         let turn = PartTurn::new(scope_ref, 0);
         let scratch = scratch_owner.claim_part(0, &turn);
         let view = scratch_owner.claim_view(slots[0], &turn);
@@ -1030,6 +1032,19 @@ impl Aside<'_> {
         if let Some(ran) = &self.ran {
             let _ = ran.recv();
             crate::scene::point_records::clear_written(&self.scratch.aside());
+        }
+    }
+}
+
+/// A part's run told as ended when its drawing panics: the runs after it wait for it before
+/// they take a random number, and would wait for ever, the game hung with the panic only in
+/// the log. A run that ends as it should says so itself, at its place in the order.
+struct EndsRun(usize);
+
+impl Drop for EndsRun {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            ended(self.0);
         }
     }
 }
