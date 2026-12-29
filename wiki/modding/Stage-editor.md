@@ -2,9 +2,11 @@
 
 *Category: [Modding](Modding)*
 
-The stage editor opens one of the game's stages with the car on the start line, a free camera (every opening, a mod's mode on a course its program builds included, starts it behind the car, as C puts it) and
-no race: no clock, no computer drivers, no results, and none of the race's HUD (countdown, clock,
-gauges, map). You pick faces of the stage with the mouse or a gamepad, read what they are, take them
+The stage editor opens one of the game's stages with the car on the start line, a free camera and no race: no clock,
+no computer drivers, no results, and none of the race's HUD (countdown, clock, gauges, map). The camera starts behind
+the car, as C puts it, at every opening (a mod's mode on a course its program builds included).
+
+You pick faces of the stage with the mouse or a gamepad, read what they are, take them
 away or put them back, move them (or a single corner), add faces and walls, change their textures, and
 save the changes into a [mod](Mods) as an edit list. The stage with that mod switched on loads with
 those faces gone, those points moved, those faces and walls added and those textures changed; with the
@@ -15,11 +17,9 @@ courses ([New stages](Stage-editor-stages#new-stages)).
 This page is the manual of the tool. The files it writes (the stage folder, `stage.toml`, the edit list, sections)
 are described on [Stages of a mod](Mod-stages).
 
-The editor's steps are deleting faces and objects, moving faces and corners, adding faces
-and walls, changing textures, and new stages. The editor is part of the builds that have the
-[debug window](The-debug-window) (the 64-bit desktop builds: it draws its panel with the same
-toolkit); the advanced page has no stage editor row on the handheld, the phones, the web build and
-the 32-bit Windows build.
+The editor is part of the builds that have the [debug window](The-debug-window): the 64-bit desktop builds (it draws
+its windows with the same toolkit). The advanced page has no stage editor row on the handheld, the phones, the web
+build and the 32-bit Windows build.
 
 ## The pages of the manual
 
@@ -38,6 +38,42 @@ the 32-bit Windows build.
 
 The same steps are in the help window (F1), under "How to use the editor": a list of topics on the left (the steps, the keys, the gamepad, and one topic for each mod mode that works on the course open) and the text of the one chosen on the right, in short points, with the keys in tables. F1 (or the Help button) opens on the topic of the tool that is up: Move, Add a face or a wall, New objects, Sculpt the ground, Lines (a wall line opens "Lines: walls and presets", a road line "Lines: roads and junctions") or the topic of the mod mode's tool. The long explanations of the Item panel live there: the panel keeps one dim line, marked (?), for each, and hovering it shows the rest. Every tooltip wraps at one width.
 
+1. **Open it.** Press Enter on the "stage editor" row of the advanced options ([Opening it](#opening-it)) for the list
+   of stages ("new stage" first, then the game's, then those of the mods in force) and choose one.
+2. **Fly.** W A S D, E up, Q down, Shift four times faster; the keypad + and - change the speed; the mouse wheel moves
+   the camera forward and back along the view; hold the right mouse button and move the mouse to turn
+   ([Flying](#flying)).
+3. **The whole stage.** M (or the button) shows every face of the stage at once from above; a click on the map puts the
+   camera there; M again goes back to the camera ([The whole stage](#the-whole-stage)).
+4. **Pick.** Click a face: the Item panel says what it is. Shift+click adds to the selection, a dragged box chooses
+   every face inside it, Tab switches between faces and corners ([Picking](#picking)).
+5. **Delete.** With a face picked, Del (or the button) deletes it ([Deleting faces](#deleting-faces)).
+6. **Move.** Drag an axis of the handle, or press G: the selection follows the mouse; X, Y or Z locks an axis and a
+   typed number is the distance in metres along it (Enter keeps it). The Item panel's coordinates take an exact place
+   ([Moving](#moving)).
+7. **Add a face.** Pick the New face tool (2), choose a texture, click the ground for each corner round the edge, then
+   click the first corner again to close the face, or press Enter or "Make the face"
+   ([Adding faces](#adding-faces)).
+8. **Add a wall.** Pick the Lines tool (4), click the ground along the wall point after point, choose its picture and
+   whether it is a Fence, a Wall, Stands or a Tree wall, and press Enter (Apply): see [Lines](Stage-editor-lines#lines).
+9. **Put an object.** Pick the New object tool (3), choose an object in its list, set the turn, click the ground: see
+   [New objects](Stage-editor-objects-and-pictures#new-objects).
+10. **Textures.** In the Textures window (K) click a texture to put it on the selected faces (and to use it for new
+    faces).
+11. **Save.** Name the mod (the Mod box of the shelf's Stage and mod group) and press Save (Ctrl+S).
+12. **Place the car.** P, then a click on the ground or the road ([Placing the car](#placing-the-car)).
+13. **New stage.** Choose "new stage" in the list, name it in the form and create it
+    ([New stages](Stage-editor-stages)).
+14. **Put it in a rally.** A stage of a mod appears in the menus only through a rally file of the mod. Open the
+    **Rallies** window (the shelf's Stage and mod group, or Ctrl+Space and "Rallies") and add the stage to a rally of
+    the mod: see [Rallies](Stage-editor-windows#rallies).
+15. **Try it.** **Test drive** (F9, the command palette, or step 6 of the
+    [next-step strip](Stage-editor-windows#the-next-step-strip)) saves the stage and races it as a time trial; Escape
+    comes back ([Test drive](Stage-editor-windows#test-drive)).
+16. **Race it.** A mod's stage is raced through a rally of the mod, not on its own: save the stage, make a rally with
+    it (step 14), close the editor, and choose the rally in the stage choice (a mod the editor made is switched on
+    already).
+
 ## Opening it
 
 1. In the game's menus choose Options, then "advanced". The first page's last row is "stage editor" (the builds
@@ -49,14 +85,17 @@ The same steps are in the help window (F1), under "How to use the editor": a lis
 
 Escape (or "back") leaves the list without opening a stage.
 
-The list holds every stage at once, twenty to a page, in two columns:
+The list holds every stage at once, twenty to a page, in two columns, in this order:
 
 | Rows | What they are |
 | --- | --- |
 | "New stage", the list's **first** row | Opens the editor on a blank flat stage, in the look of the last course of the game opened from the list, with the panel's new stage form already open ([New stages](Stage-editor-stages#new-stages)). |
 | The game's stages | Each with its course number; the first digit is the rally (`41 Clocaenog centro`). |
 | The stages of the mods in force | The stage and its mod (`Flat (sample)`). |
-| The targets of the mods' editor modes | The mode and the target of its document (`wales_fwd - Connected rally joins`), one for each file of the document's folder. A target opens the editor on that mode as the mods page does. A mod in an archive has none here: its own menus open them. |
+| The stages of refused mods that can be put right | "repair" and the stage: it opens in the editor, which says what is wrong. |
+| The targets of the mods' editor modes | The mode and the drive (`Joins: Wales, forwards`), one for each drive of a rally in force whose course the mode's mod builds, also one with nothing saved yet. A target opens the editor on that mode as the mods page does. A mod in an archive has none here: its own menus open them. |
+
+The list has 100 rows at most. When there are more, the stages to repair are left out first (the log says how many).
 
 | Input | Does |
 | --- | --- |
@@ -70,23 +109,34 @@ opens on next time.
 
 ### Leaving
 
-Escape, or the Close button, leaves for the menus and closes the panel's window. The
-[debug window](The-debug-window) stays as it was: open if it was open before the editor, closed if the editor
-opened it. Nothing is saved on leaving: the panel's button saves.
+The Close button leaves for the menus. So does Escape, once nothing is in hand or selected: Escape first closes the
+help window, gives up what is in hand (a grab, an armed "Pick...", a mod's tool) and lets go of the selection.
+
+- With edits not saved the editor asks first: **Save**, **Don't save** or **Cancel**.
+- The [debug window](The-debug-window) stays as it was: open if it was open before the editor, closed if the editor
+  opened it.
 
 The car stands still, there only to show a size: the keys that fly the camera are not the car's. Neither the car
 nor anything else of the race makes a sound while an editor is open; the sounds come back with the next race.
 
 ## Placing the car
 
-The car is never driven in the editor, but it can be put anywhere to see the stage from it. P (or "Place the car" on the tool shelf)
-enters place mode; a click on the scene puts the car on the ground under the click: standing on the face the click hit, at its
-height and on its slope with the wheels on it, and facing along the course at the nearest checkpoint of the route. Place mode then
-ends. C puts the camera behind the car where it now stands. P again or Escape leaves place mode without placing, and a gamepad's pick button at the cross
-places as a click does. A click on no face, on a wall or a fence, on a face the car does not drive on, or at a place the game
-finds no ground of that face under (past the stage's limits) is refused, with the reason in the status bar. The place is not saved
-in any document, and the next race starts on the start line as always. It works on a stage and on a mod's mode on a course a
-program builds (the connected rally's join editor). A mode that has a command on P keeps it: the button on the shelf then enters place mode.
+The car is never driven in the editor, but it can be put anywhere to see the stage from it.
+
+1. Press **P** (or "Place the car" on the tool shelf): place mode.
+2. Click the scene. The car is put on the ground under the click: standing on the face the click hit, at its height and
+   on its slope with the wheels on it, facing along the course at the nearest checkpoint of the route. Place mode then
+   ends. A gamepad's pick button at the cross places as a click does.
+3. Press **C** to put the camera behind the car where it now stands.
+
+P again or Escape leaves place mode without placing.
+
+- **Refused**, with the reason in the status bar: a click on no face, on a wall or a fence, on a face the car does not
+  drive on, at a place the game finds no ground of that face under (past the stage's limits), and a course with no
+  route to face along. A hidden face is not clicked: the click goes to what is behind it.
+- The place is not saved in any document, and the next race starts on the start line as always.
+- It works on a stage and on a mod's mode on a course a program builds (the connected rally's join editor). A mode that
+  has a command on P keeps it: the button on the shelf then enters place mode.
 
 ## Flying
 
@@ -122,7 +172,15 @@ The keypad's keys look along an axis with no perspective, as Blender's do (the m
 | E, Q | Slide the slice of the stage that is drawn along the way the view looks (into and out of the picture) |
 | Right mouse button held, mouse moved | Turn the view (it is then a "User" view) |
 
-The shelf's "Camera" group has the same as buttons (Front, Right, Top, Back, Left, Bottom, Perspective or Orthographic, Opposite side, with the keypad key in their tooltip) for a keyboard with no keypad, and the view's name ("Top ortho", "User persp") is at the top left. The scene is drawn with the same scale at every depth, so a road is as wide at the far end of a front view as at the near one; the eye is put behind the middle of the picture by half of the draw distance and the faces within the draw distance of it are drawn (the slice, which E and Q slide). The sky behind the faces is drawn as the eye sees it, in perspective, and the distance does not fade the scene (no fog). Picking, the box, the move handle, the corner snaps and the outlines work as they do in perspective; the selection's outlines and handle are drawn through the same view.
+- **Without a keypad**: the shelf's "Camera" group has the same as buttons (Front, Right, Top, Back, Left, Bottom,
+  Perspective or Orthographic, Opposite side, with the keypad key in their tooltip). The view's name ("Top ortho",
+  "User persp") is at the top left.
+- **The scale** is the same at every depth, so a road is as wide at the far end of a front view as at the near one.
+- **The slice.** The eye is put behind the middle of the picture by half of the draw distance, and the faces within the
+  draw distance of it are drawn. E and Q slide that slice.
+- **The sky** behind the faces is drawn as the eye sees it, in perspective, and the distance does not fade the scene
+  (no fog).
+- **Picking**, the box, the move handle, the corner snaps and the outlines work as they do in perspective.
 
 ### The second view
 
@@ -147,17 +205,17 @@ spot and a line runs to where the second view's eye is. A mod's editor mode (the
   millisecond of the processor's time a frame with the GPU renderer, where the main view takes about two, and about a tenth of the
   software renderer's frame rate, since the picture is small); F3 hides it.
 
-Whether it is shown, its corner and its size are kept in the interface settings ([above](Stage-editor-windows#size-of-the-interface-and-compact-mode)), so
+Whether it is shown, its corner and its size are kept in the [interface settings](Stage-editor-windows#size-of-the-interface-and-compact-mode), so
 it comes back as it was. F3 is a key the editor keeps (and Shift+F3 with it): a mod's tool or command may not take it.
 
 ## The work light
 
 A dark stage (a night look, a dusk section, a join built in the dark) is hard to work on: the faces are near black
-and the fog closes in. **Work light** (the Tools window's View group, or Alt+L; also in the command palette) lights
+and the fog closes in. **Work light** (the tool shelf's View group, or Alt+L; also in the command palette) lights
 the editor's picture: every face is drawn brighter, those dark by their own corner light too, the stage's tint gives
 way to plain light, and the fog thins. While it is on, a slider under it sets the brightness, from 10 to 100 per
-cent (50 to start with): at 100 the stage is in plain light, its darkest corners at half light, with no fog. Both
-renderers show it, in the stage editor and in a mod's mode such as the join editor.
+cent (50 to start with): at 100 the stage is in plain light, its darkest corners at half light, with no fog. Every
+renderer shows it, in the stage editor and in a mod's mode such as the join editor.
 
 It is only the view. Nothing of it is saved in the stage, the mod or the joins, and it marks nothing unsaved; a test
 drive (F9) and the race keep the stage's own light, and the Sections window's look and the corners' light are
@@ -166,7 +224,31 @@ back as it was.
 
 ## Reference pictures
 
-A picture can be laid on each side (front, back, right, left, top, bottom) to trace a road or a building from. The shelf's "Reference pictures" section lists every side, in any view, one fold-out each (the side the view is on comes first and opens by itself, and the others stay as they were), so that several pictures can be lined up from the perspective view too. A side's fold-out takes a picture file (a PNG, a JPEG or a PCX; a picture of more than 4096 pixels on a side is shrunk to that) typed or pasted as a path or chosen with the **Choose...** button, which opens the system's file picker (not shown where the system has none, as on the handheld). The picture is laid on the plane of that side: its middle (metres to the right and up of the view), its width in metres, its turn in degrees, its opacity and the place of its plane are set in the fold-out; "Middle at the view's" (in a view of that side) puts its middle at what the view looks at. The width, the turn, the middle and the plane are each one drag box shown with its unit ("3500.00 m", "90.0 deg"): drag it to change the figure live (0.05 m per pixel, 0.5 degree for the turn; Shift finer, Alt faster), or click it without moving (Ctrl+click works too) and type the number (Enter or Tab keeps it), and the opacity is a slider; every view shows the change at once. A picture stays where it is in the course: in the view of its side it moves and zooms with the view, and it is not shown in another side's view (or in perspective, unless the switch below asks). "Shown" hides it and "Delete" takes it off.
+A picture can be laid on each side (front, back, right, left, top, bottom) to trace a road or a building from.
+
+1. Open the shelf's "Reference pictures" group. It lists every side, in any view, one fold-out each. The side the view
+   is on comes first and opens by itself; the others stay as they were. So several pictures can be lined up from the
+   perspective view too.
+2. In a side's fold-out, type or paste the path of a picture file and press **Load**, or press **Choose...**, which
+   opens the system's file picker (not shown where the system has none, as on the handheld). The file is a PNG, a JPEG
+   or a PCX. A picture of more than 4096 pixels on a side is shrunk to that; a JPEG of more than 16384 pixels on a side
+   is refused.
+3. Place it. The picture is laid on the plane of that side:
+
+   | Field | What it is | Dragging the box |
+   | --- | --- | --- |
+   | the middle | metres to the right and up of the view. "Middle at the view's" (in a view of that side) puts it at what the view looks at | 0.05 m a pixel |
+   | the width | in metres ("3500.00 m"), 0.01 m at least | 0.05 m a pixel |
+   | the turn | in degrees ("90.0 deg") | 0.5 degree a pixel |
+   | "Plane at" | the place of its plane along the view's axis: the height of a top view's, the distance of a front view's | 0.05 m a pixel |
+   | the opacity | a slider | |
+
+   Drag a box to change its figure live (Shift finer, Alt faster), or click it without moving (Ctrl+click works too)
+   and type the number (Enter or Tab keeps it). Every view shows the change at once.
+
+- A picture stays where it is in the course: in the view of its side it moves and zooms with the view. It is not shown
+  in another side's view, or in perspective unless "Also in perspective" asks.
+- "Shown" hides it and "Delete" takes it off.
 
 **Where they are kept**: a picture may hold personal things, so reference pictures are never saved inside a mod, and no path of your machine is saved in one. When a picture is loaded the editor copies it (at most 192 MB) into this machine's own folder `var/editor/reference/<mod id, or game>/<place>/`, under a safe name (letters, digits, `-`, `_` and `.`; a taken name gets a number), and the list of what lies where (`references.toml`) is saved there with the edits (Ctrl+S). The place is `stage-<id>` for a stage of the mod, `level<NN>` for an edit of a game stage and `course-<mode>-<target>` for a mode's course. To read a changed picture again, load it again; deleting a picture deletes its copy. A `views.toml` found in a mod is refused (see [Mod stages](Mod-stages)): take it out of the mod's folder.
 
@@ -176,7 +258,11 @@ A picture is drawn one of two ways, chosen in the section.
 
 **Behind the faces** draws it in the 3D scene itself, as a textured polygon at the far end of the view with the depth test: the stage's faces hide it and it is seen where no face is (where the sky would be), and with the wireframe (Z) on it is seen over the faces, between the lines.
 
-**Also in perspective** lays the picture on its plane in the world (the "Plane at" field, the plane's place along the view's axis: the height of a top view's, the distance of a front view's) in the perspective views; the faces before the plane hide it, and with the wireframe on it is seen through them. The opacity counts in all of these. Both ways work with the GPU and the software renderers, and only in the editor (a race never draws them). The pictures are saved with the edits (Ctrl+S; the panel says "unsaved" while they are changed): for a stage of the game, in the edit list's folder as `srclvls/levelNN/cdat00c.views.toml`; for a stage of the mod's own, `stages/<name>/views.toml`; for the course a mod's mode builds, `editor/<mode>/<target>.views.toml`, all in the mod's folder. A picture inside the mod's folder is kept by its path relative to it; the picture files themselves are never copied or changed.
+**Also in perspective** lays the picture on its plane in the world (the "Plane at" field) in the perspective views; the
+faces before the plane hide it, and with the wireframe on it is seen through them.
+
+The opacity counts in all of these. Every way works with the GPU and the software renderers, and only in the editor (a
+race never draws them). Ctrl+S saves the list with the edits; the Item panel says "unsaved" while it is changed.
 
 ## The whole stage
 
@@ -195,7 +281,7 @@ the scenery and then the ground are left out, and the caption at the bottom says
 | Left mouse click (no move) | Put the fly camera there, 8 units over the stage's ground (the heading is kept, looking down a little), and go back to the camera view; a place with no ground of the stage is refused, with the reason in the panel |
 | Wheel | Zoom about the cursor |
 | Right mouse button held, mouse moved | Turn and tilt (from straight above to a high slant) |
-| W A S D | Pan (Shift: faster) |
+| W A S D | Pan (Shift: three times faster) |
 | E, Q | Zoom in, out |
 | Arrow keys | Turn (left, right) and tilt (up, down) |
 | R | Fit the whole stage again |
@@ -223,7 +309,8 @@ orange), and the outline of the top reference picture while it is shown.
 | Shift+M | Close it (the window's own close button too) |
 
 The window is moved by its title bar and resized by its corner like the others, and stays inside the display. Whether it
-is open is kept between runs in `var/rc2k_editor_map.toml`, its place and size in the debug UI's own settings.
+is open is kept between runs in `var/rc2k_editor_map.toml`, its place and size with the other windows' in
+`var/rc2k_editor_ui.toml` ([Where the windows stand](Stage-editor-windows#where-the-windows-stand)).
 
 ### A mode's places
 
@@ -251,10 +338,10 @@ With a gamepad connected a cross is drawn at the middle of the screen: it is the
 | Left stick | Fly forward / back and sideways |
 | Right stick | Turn the camera |
 | Right / left trigger | Up / down |
-| A | Pick the face (in the corner mode, the corner; with the new-face or wall tool, the corner or point) under the cross |
+| A | Pick the face (in the corner mode, the corner; with the New face tool, the corner) under the cross. With the Sculpt tool it only says that the tool is used with the mouse. |
 | X | The next face under the cross |
 | B | Delete the face, or put it back |
-| Y | Switches between moving faces and one corner (like Tab); with the new-face or wall tool, makes the face or the wall of the corners or points picked |
+| Y | Switches between moving faces and one corner (like Tab); with the New face tool, makes the face of the corners picked |
 | Left / right shoulder | Undo / redo |
 | D-pad | Nudge the selection by the step: left / right along x, up / down along z (not while a menu is open) |
 | Left / right stick press | Nudge down / up (y) |
@@ -262,11 +349,11 @@ With a gamepad connected a cross is drawn at the middle of the screen: it is the
 | Start | Save into the mod |
 | Back and Start together | Close |
 
-The panel has the same list under "Keys and gamepad".
+The help window (F1) has the same list in its topic "Gamepad".
 
 ## Picking
 
-A left click selects the face under the cursor, outlined in yellow in the scene. The panel says
+A left click selects the face under the cursor, outlined in yellow in the scene. The Item panel says
 what it is, in words:
 
 - the stage and the face's number in the stage's course file ([Course files](Course-files));
@@ -280,40 +367,92 @@ wall; one the car does not drive on is a fence when it stands upright and scener
 drives on is a road where its texture's surface is a hard one (tarmac, gravel, dust, cattle grid)
 and ground elsewhere.
 
-Several faces may lie along the line of sight: Alt+click again at the same place (or the panel's button) steps to the next one,
-farther along it. Objects are picked within a small sphere about where they stand. Shift+click adds
-the face under the cursor to the selection (or takes it out again): the move tool moves all of the
-selected faces.
+An object is picked anywhere on its model ([New objects](Stage-editor-objects-and-pictures#new-objects)). There is no
+limit to how many faces and markers are picked.
+
+### Clicks and the box
+
+| Do | Picks |
+| --- | --- |
+| Click | that one item (a face, or in corner mode a corner), and lets go of the others |
+| Shift+click | adds the face under the cursor to the selection, or takes it out again: the Move tool moves all of the selected faces |
+| Alt+click again at the same place (or the Item panel's button) | the next face under the cursor, farther along the line of sight. Shift+Alt+click keeps the other faces picked and swaps only the one it leaves |
+| Drag a box | every face inside it that faces the camera and is not hidden behind other faces |
+| Shift+drag, Ctrl+drag | adds what is not picked yet; lets go of what is inside |
+| Tab | switches between picking faces and picking corners |
+
+The box is drawn as a faint fill with a white line in a thin dark rim, and stays a moment, fading, after it is let go.
+Escape or a right click gives it up.
+
+### Picking corners
+
+- A box picks every corner place inside it: those at a face's surface and those up to a metre behind it. A plain drag
+  starts the picks again (and lets go of the faces clicked before).
+- **Delete deletes the faces whose corners are all picked**: a box round a sign takes the sign's faces, and an object
+  stands for the one corner it has. A ground face with only some of its corners picked stays. The status line says how
+  many faces went, or "no face has all its corners picked".
+- Shift+click also keeps the face of every corner clicked picked, for Hide and the other commands on picked faces.
+
+### A row: Ctrl+click
+
+As Blender's "pick shortest path":
+
+- With a face picked, Ctrl+click another face picks every face on the shortest way between the two over the edges
+  faces share (the way whose faces' centres lie nearest; deleted and hidden faces are not on it).
+- With a corner picked, in corner mode, Ctrl+click another corner picks every corner on the shortest way between them
+  along the edges of the faces.
+- Shift+Ctrl+click adds the row to what is picked instead of replacing it.
+
+Nothing is picked, and the status line says why, when no row of shared edges joins the two (or no face or corner is
+under the click).
+
+### A deleted face is not picked
+
+A deleted face is never picked by a click, a box, Alt+click or a Ctrl+click row. It stays in the view as a faint
+outline while "Deleted faces" is ticked (the shelf's View group), and what lies behind it is picked as if it were not
+there. To pick one (to see what it is, or to bring it back) use the **Deleted faces** group of the
+[outliner](Stage-editor-windows#the-outliner) (F4; the **Deleted (n)** button under that tick opens it): a click on a
+face picks it, and Put back (Del) brings it back.
+
+In a mod's mode, whose Delete makes an entry of the document, the face was deleted by the build: delete its entry, in
+the outliner's group of entries, to bring it back.
+
+### What stays picked
 
 What is picked stays picked through an edit, also one that numbers the faces anew: faces added or
 deleted, undo and redo, the stage made again (Save, Apply), and in a mod's mode (the connected
 rally's join editor) every rebuild an edit asks for. A face is found again by its number where the
 edit keeps it, else by where its corners stand; a picked corner is its face's same corner (so
 corners moved on one axis and then on another stay picked), else the corner standing at its place.
-A face the knife cut is followed by its pieces, and a cut undone picks the face again. Only what the
-edit deletes is let go.
+A face the knife cut is followed by its pieces, and a cut undone picks the face again.
+
+Only what the edit deletes is let go, so that no outline or panel is left of it. The status line says how many ("3
+picked faces not found again (deleted or moved off) and let go").
 
 ## Deleting faces
 
-Delete, or the panel's "Delete" button, deletes the picked face: it disappears from the
-stage at once and is drawn as a faint blue wireframe, a ghost, which can be clicked and put back
-with the same key or button. The ghosts can be hidden with the checkbox. Ctrl+Z undoes and Ctrl+Y
-redoes, any number of steps.
+Delete, or the Item panel's "Delete" button, deletes the picked face: it disappears from the
+stage at once and is drawn as a faint blue wireframe, a ghost. A ghost is not clicked: it is picked and put back from
+the outliner ([A deleted face is not picked](#a-deleted-face-is-not-picked)). The "Deleted faces" tick of the shelf's
+View group hides the ghosts. Ctrl+Z undoes and Ctrl+Y redoes, any number of steps.
+
+A stage whose every drawn face is deleted is still shown and edited (the car is not stepped while there is no ground,
+and the log says so); Apply of a road line builds the stage again from the lines.
 
 Drawn faces (ground, road, walls, fences) and **objects** (the signs, trees and the like that stand
 on the stage: their marker) are deleted. Checkpoints, cameras, lamps and sound spots are picked and
 described, and can be moved (a marker has one point), but not deleted: the route and the replay
 cameras depend on them. A drawn face goes at once; an object goes when the scene is made again (see
 "The scene made again" below), because the game makes its objects as the stage loads. A face the
-editor added is not deleted but deleted: it is gone from the list, and undo brings it back.
+editor added leaves no ghost: Delete takes it out of the edit list, and undo brings it back.
 
 ## Moving
 
 The move tool moves the points of what is chosen. The course's points are **shared**: a point is a
 place that the faces which meet at it all use, so moving a face moves its corners, and every other
-face that has one of those corners goes with them. The panel counts those faces and lists their numbers
-("faces that follow"), and they are outlined in orange in the scene, so nothing moves without
-being shown. (A ground point raised raises all the ground that meets at it: that is how the course is
+face that has one of those corners goes with them. The Item panel counts those faces and lists their numbers
+("3 other faces share these points and move with them (orange): ...", twelve numbers at most), and they are outlined in
+orange in the scene, so nothing moves without being shown. (A ground point raised raises all the ground that meets at it: that is how the course is
 built, one point for the faces that meet there. A corner a face shares with others cannot be moved for that
 face alone.)
 
@@ -329,8 +468,8 @@ right button gives a drag up. "Snap drags to the step" rounds a drag to a multip
 For exact moves, press **G** and lock an axis with X, Y or Z: a number typed then (digits, a minus first, one point;
 Backspace edits) is the distance in metres along that axis, whatever the mouse does, and the status line shows it; a
 click or Enter keeps the move, Escape or a right click gives it up. The Item panel's coordinates take an exact place
-(x, y up, z: the course's own axes). The arrow keys and Page Up / Down do not move the selection (they work the
-[right-click menu](Stage-editor-windows#the-command-palette-and-the-right-click-menu) instead); a gamepad's D-pad still nudges by the
+(x, y up, z: the course's own axes). The arrow keys and Page Up / Down do not move the selection: they work the
+[right-click menu](Stage-editor-windows#the-command-palette-and-the-right-click-menu). A gamepad's D-pad nudges by the
 **step** (the Move tool's field, in units, 0.5 at first), which also rounds a drag when "Snap drags to the step" is on.
 Each move is one step, and Ctrl+Z / Ctrl+Y undo and redo moves with the rest. A point moved back to where the stage
 has it leaves the list.
@@ -406,7 +545,8 @@ that edge too and is laid again as a triangle and a quad (or three triangles), s
 them (the Gaps view stays clean). The pieces are
 picked afterwards, ready for the Light section; the cut is one step of undo (undo picks the face again, redo its
 pieces). Escape or a right click puts the knife down. Refused, with the reason: a line that crosses none of the faces,
-a face crossed twice (bent in), a texture whose record cannot be read.
+a face crossed twice (bent in), a texture whose record cannot be read, a cut that would make pieces of more than 4096
+faces (those cut and those beside them).
 
 In a mod's mode that takes cuts (the connected rally's join editor) the cut is an entry of the mode's document,
 *Cut faces* (`[[join.knife]]`, see [Connected rally internals](Connected-join-editor#the-connected-rallys-join-editor)),
@@ -442,8 +582,8 @@ again shows them and they are picked.
 
 ## Adding faces
 
-The tools on the shelf (keys 1, 2) choose what a click in the scene does: **Move** (picking and moving, as above)
-and **New face**, which picks on the stage's drawn faces, nearest first (a face taken
+The tools on the shelf (keys 1 to 5: Move, Face, Object, Lines, Sculpt) choose what a click in the scene does.
+**Move** picks and moves, as above. **New face** (key 2) picks on the stage's drawn faces, nearest first (a face taken
 away is not picked), and shows what is picked in green. Walls are made with the [Lines](Stage-editor-lines#lines) tool.
 
 - **New face**: click for each corner in turn, round the edge: a triangle (three corners) or a quad
@@ -461,27 +601,50 @@ away is not picked), and shows what is picked in green. Walls are made with the 
   A texture clicked in the list while the New face tool is up is always the one new faces get, also when the stage's table lacks it
   (it is added to the table; select no face first).
 
-**The light of corners.** Each drawn face keeps a light for each of its four corners (0 dark to 255 full): the shade the corner is drawn
-with, which is how the stages' ground is shaded at the foot of walls and hills. The Item panel's "Light" section sets the light of the
-corners picked (Tab picks corners; with faces selected, every corner of them) to a value (the slider, which sets it when it is let go; keys [ and ] darken and lighten), or darkens or lightens
-it by a step (Darken, Lighten). A corner is a point, and every face that uses the point takes the change at its own corner there
-(the front light; the back light of a face drawn from both sides is not changed), so the shade stays even across the faces that meet;
-the section says the light the corners have now, or "mixed" with the least and the greatest. One press is one step of undo. The lights
-are saved in the edit list as `[[light]]` tables, one for each face (`face`, `from`: the four lights the file has, `to`: the four it
-gets), checked against the file as a look is; a list without any is read as one with none. In a mod's mode that builds the course the mode has its own
-entry kind (see [Mod programs](Connected-join-editor#the-connected-rallys-join-editor)) and the panel here refuses, saying so.
-In the connected rally's join editor the section also sets and clears the picked corners' **lamp light** (the light of a night
-stage's street lamps, added to a lamp-lit face's corners by an amount at each; *Lamp light of corners* entries, see
-[the join editor](Connected-join-editor#the-connected-rallys-join-editor)).
-
-**In a mod's mode every tool works.** In a course a mod's program builds (the connected rally's join editor) the tools of the stage editor all work as in a stage, and each of them is kept as entries of the mode's document instead of the stage's edit list: moving faces and single corners (with the handle, G or the coordinates), Del, Ctrl+J, Ctrl+T, the texture list, the switches, the Light section, the picture over a face, New face, the Lines tool (walls too), and New object (an object put; an object moved, turned or deleted as any face is, by picking it). A tool's step is one step of undo (two when one move takes faces and objects together). [Mod programs](Connected-join-editor#the-connected-rallys-join-editor) has the entries.
-
 New faces and walls look like **the new faces' look**: a texture (clicked in [the texture browser](Stage-editor-objects-and-pictures#the-texture-browser)), a type byte and switches.
 "Copy the picked face's look" takes all three from the face picked; a texture clicked in the browser, or "Use for new
-faces" under it, sets the texture. The panel names the texture's surface. A face or wall cannot be made before a
+faces" under it, sets the texture. The Item panel names the texture's surface. A face or wall cannot be made before a
 texture is chosen. What was made is selected, and one undo deletes a face or wall again whole
 (its points, faces and the ground's wall bits together). The new points and faces are numbered after the
-stage file's own, which the edit list keeps (see "The edit list").
+stage file's own, which the edit list keeps ([The edit list](Stage-editor-stages#the-edit-list)).
+
+## The light of corners
+
+Each drawn face keeps a light for each of its four corners (0 dark to 255 full): the shade the corner is drawn with,
+which is how the stages' ground is shaded at the foot of walls and hills. The Item panel's "Light" section sets the
+light of the corners picked (Tab picks corners; with faces selected, every corner of them):
+
+| Control | Does |
+| --- | --- |
+| the **Light** slider (0 to 255, 128 at first) | sets the light to its value when it is let go |
+| **Darken**, **Lighten**, or the keys [ and ] | darken or lighten by the step |
+| the **Step** slider | the step, 1 to 128 (16 at first) |
+
+- A corner is a point, and every face that uses the point takes the change at its own corner there, so the shade stays
+  even across the faces that meet. It is the front light: the back light of a face drawn from both sides is not changed.
+- The section says the light the corners have now, or "mixed" with the least and the greatest.
+- One press is one step of undo.
+- The lights are saved in the edit list as `[[light]]` tables, one for each face (`face`, `from`: the four lights the
+  file has, `to`: the four it gets), checked against the file as a look is. A list without any is read as one with
+  none.
+- In a mod's mode that builds the course the mode has its own entry kind
+  ([the join editor](Connected-join-editor#the-connected-rallys-join-editor)).
+- In the connected rally's join editor the section also sets and clears the picked corners' **lamp light**: the light
+  of a night stage's street lamps, added to a lamp-lit face's corners by an amount at each (*Lamp light of corners*
+  entries, see [the join editor](Connected-join-editor#the-connected-rallys-join-editor)).
+
+## In a mod's mode
+
+In a course a mod's program builds (the connected rally's join editor) the tools of the stage editor all work as in a
+stage. Each of them is kept as entries of the mode's document instead of the stage's edit list:
+
+- moving faces and single corners (with the handle, G or the coordinates);
+- Del, Ctrl+J, Ctrl+T, the texture list, the switches, the Light section, the picture over a face;
+- New face, the Lines tool (walls too), and New object (an object put; an object moved, turned or deleted as any face
+  is, by picking it).
+
+A tool's step is one step of undo (two when one move takes faces and objects together).
+[The join editor](Connected-join-editor#the-connected-rallys-join-editor) has the entries.
 
 ## Sculpting the ground
 
@@ -490,11 +653,12 @@ ground: a stage of the game (the edits are saved in a mod's edit list), a stage 
 Apply). The Item panel's Tool section sets how:
 
 - **Stroke.** *Drag up / down*: press on the ground and drag the mouse up to raise the ground in the circle, down to lower it; the ground
-  follows the mouse's height (Strength scales it) and the height reached is written beside the circle. *Brush*: hold the left button to
+  follows the mouse's height (**Strength**, 0.1 to 3, scales it: 1 is the normal pace) and the height reached is written beside the circle. *Brush*: hold the left button to
   raise the ground under the circle, Ctrl and the left button to lower it, and sweep the circle along. *Flatten*: hold the left button and
-  sweep: the ground is levelled to the height of the place first clicked, or to a height typed in the panel.
+  sweep: the ground is levelled to the height of the place first clicked, or to a height typed in the panel (tick
+  *Flatten to a typed height*).
 - **The circle.** A ring on the ground under the mouse shows the radius, and white dots the points that will move (the bigger the dot the
-  more of the stroke the point takes). The wheel sets the radius (1 to 300 m), Shift and the wheel in finer steps; Ctrl and the wheel
+  more of the stroke the point takes). The wheel sets the radius (1 to 300 m, 30 m at first), Shift and the wheel in finer steps; Ctrl and the wheel
   move the camera along the view as in the other tools.
 - **Curve.** How much of a stroke a point takes by its distance from the middle: *Smooth* (a rounded hill with a gentle foot), *Sphere* (a
   dome), *Sharp* (a peak) or *Linear* (a cone). The curves are whole-number maths, so the same stroke gives the same points on every machine.
@@ -505,7 +669,12 @@ Apply). The Item panel's Tool section sets how:
   road); the switches *Include the road* and *Include walls and fences* let them move too (the road then moves with the ground, and a bump on the road is
   one the car drives over: the scene's collision follows the moved points as for any moved face).
 - **Undo.** A stroke is one step (Ctrl+Z, Ctrl+Y); the points go into the edit list as moved points, the same as a hand move.
-  The right button or Escape gives up a stroke while it is held. In a mode of a mod that takes the editor's moves (the connected rally's join editor) a stroke is an entry of the mode's document, *Ground sculpted* (the places it moved and how far, in as many entries as the text of each holds, one undo step; a stroke of more than 4096 places is refused with the reason, a smaller circle does it); the objects on the ground follow as in any stage and the stroke is shown at once, the course made again from the entries a moment later. A stroke is not begun while the last one is still being made.
+  The right button or Escape gives up a stroke while it is held.
+- **In a mode of a mod** that takes the editor's moves (the connected rally's join editor) a stroke is an entry of the
+  mode's document, *Ground sculpted*: the places it moved and how far, in as many entries as the text of each holds, one
+  undo step. A stroke of more than 4096 places is refused with the reason: a smaller circle does it. The objects on the
+  ground follow as in any stage. The stroke is shown at once, and the course is made again from the entries a moment
+  later. A stroke is not begun while the last one is still being made.
 
 **Bumps.** The fourth stroke, *Bumps*, lays bumps over the ground: rolling land, mounds or hollows. It makes them from a noise
 (gradient noise in up to four layers, worked out with whole-number hashing and plain arithmetic), so the same settings and seed give the
@@ -514,7 +683,7 @@ same land on every machine; nothing about it is random or depends on the time. T
 - **Where.** *Box*: press on the ground and drag a box. *Outline*: click the ground at each corner; click the first corner again (a ring
   marks it) or press **Enter** to close it. *Brush*: hold the left button and sweep the circle (the wheel sets its radius, as for a stroke);
   more strokes add to the bumps shown. *Along a road* (a stage made with road lines): click a road, or beside it, for a band beside that
-  road, or press **Every road**; the band lies **From** and **To** metres beyond the edge of what the road lays (its surface, verges and
+  road, or press **Every road**; the band lies **From** and **To** metres (0 to 500) beyond the edge of what the road lays (its surface, verges and
   sidewalks), on **Both sides**, the **Left side** or the **Right side** (as the road line runs).
 - **How.** **Height** (0.1 to 30 m): the most a place rises or falls. **Size** (2 to 500 m): about the width of one bump. **Detail** (1 to 4):
   layers of bumps each half the size and half the height of the one before. **Seed**: another number, other bumps (**Next seed** adds 1).
@@ -560,7 +729,7 @@ from the moved points exactly as for a stage that had been made so: a wall moved
 the car where it now stands. (A "wall" of the game is the shared edge between a ground face whose
 switches have the one wall bit and another that has the other; the edge of the ground itself acts as
 a wall too.) The wall the editor adds is made so: its ground faces get the wall bits, and the game's own code
-(`rc2k_decomp`'s test) finds a probe crossing the line stopped by it, in either direction, and finds the same
+(in a test of the game's code) finds a probe crossing the line stopped by it, in either direction, and finds the same
 ground under it as without the wall. The upright fence faces above only draw. The editor does not run physics, so its own view does not
 show collision; race the stage with the mod on. A ground face given a wall bit stops a car at every edge it
 shares with a face that has the other bit (or both): marking a face for one wall can make another edge of it a
