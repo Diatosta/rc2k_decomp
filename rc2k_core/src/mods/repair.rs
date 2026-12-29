@@ -53,11 +53,6 @@ impl Fault {
             why,
         }
     }
-
-    /// Whether the stage editor can put it right.
-    pub fn mendable(&self) -> bool {
-        self.place != Place::Elsewhere
-    }
 }
 
 /// A stage of a mod as the checks found it.
@@ -76,38 +71,6 @@ pub struct Told {
     pub stages: Vec<Stage>,
     /// What is wrong, in the order the checks find it: the first is the refusal's reason.
     pub faults: Vec<Fault>,
-}
-
-impl Told {
-    /// What is wrong when the verdict on the mod is a refusal for `why`: the faults, with `why`
-    /// among them when it is none of theirs (a check of something else than stages and rallies).
-    pub fn refused_for(mut self, why: &str) -> Told {
-        if !self.faults.iter().any(|fault| fault.why == why) {
-            self.faults.insert(0, Fault::elsewhere(why.to_owned()));
-        }
-        self
-    }
-
-    /// The stages the player is offered to open: those the editor can put something right in, or
-    /// every one that opens when what is left is in the mod's rallies, which any stage's editor
-    /// changes.
-    pub fn offered(&self) -> Vec<&Stage> {
-        let opens = self.stages.iter().filter(|stage| stage.read.is_ok());
-        let faulty: Vec<&Stage> = opens
-            .clone()
-            .filter(|stage| {
-                self.faults
-                    .iter()
-                    .any(|f| f.mendable() && f.stage.as_deref() == Some(&stage.id))
-            })
-            .collect();
-        let rally = |f: &Fault| matches!(f.place, Place::Rally(_));
-        if faulty.is_empty() && self.faults.iter().any(rally) {
-            opens.collect()
-        } else {
-            faulty
-        }
-    }
 }
 
 /// The files of a stage the checks look in, by their names in its folder.
@@ -393,25 +356,16 @@ mod tests {
     use super::*;
     use crate::mods::assess::{Found, assess, judge};
     use crate::race::extended_course::{ExtraTexture, join};
-    use crate::race::faces::set_textures;
+    use crate::race::faces::store_textures;
     use crate::stage_edit::image::is_drawn;
-    use crate::stage_edit::look::Look;
-    use crate::stage_edit::new_stage::{FlatSpec, flat};
+
+    use crate::stage_edit::flat_course::flat_course;
 
     const MANIFEST: &str = "id = \"m\"\nname = \"M\"\nversion = \"1.0.0\"\nauthor = \"A\"\n";
     const STAGE: &str = "name = \"Flat\"\nbase = 41\n";
 
     fn image() -> CourseImage {
-        let look = Look {
-            texture: 3,
-            ..Look::default()
-        };
-        flat(FlatSpec {
-            road: look,
-            ground: look,
-            span: 20,
-        })
-        .unwrap()
+        flat_course()
     }
 
     /// The faults of a mod with a stage `flat` and the files `given`, which add to its files or
@@ -443,7 +397,9 @@ mod tests {
         match verdict {
             Ok(_) => assert!(told.faults.is_empty(), "{told:?}"),
             Err(why) => {
-                told = told.refused_for(&why);
+                if !told.faults.iter().any(|fault| fault.why == why) {
+                    told.faults.insert(0, Fault::elsewhere(why.clone()));
+                }
                 assert_eq!(told.faults[0].why, why, "the refusal is the first fault");
             }
         }
@@ -462,9 +418,9 @@ mod tests {
     }
 
     #[test]
-    fn a_sound_stage_has_no_fault_and_is_not_offered() {
+    fn a_sound_stage_has_no_fault() {
         let told = told(&[]);
-        assert!(told.faults.is_empty() && told.offered().is_empty());
+        assert!(told.faults.is_empty());
         assert_eq!(told.stages.len(), 1);
     }
 
@@ -482,7 +438,6 @@ mod tests {
         assert_eq!(stage.def.details.start, None);
         assert_eq!(stage.start.as_deref(), Some("25:00"));
         assert_eq!(stage.duration.as_deref(), Some("soon"));
-        assert_eq!(told.offered().len(), 1);
     }
 
     #[test]
@@ -525,7 +480,6 @@ mod tests {
             assert_eq!(places(&told), [Place::Elsewhere], "{text}");
             let why = told.stages[0].read.as_ref().unwrap_err();
             assert!(why.contains(wanted) && why.contains("text editor"), "{why}");
-            assert!(told.offered().is_empty());
         }
     }
 
@@ -545,7 +499,7 @@ mod tests {
             .collect();
         for &n in &drawn[..2] {
             image.faces[n][0] = 4;
-            set_textures(&mut image.faces[n], 300, 0).unwrap();
+            store_textures(&mut image.faces[n], 300, 0);
         }
         // The extended format with one texture: 256 is there, 300 is not.
         let extras = Extras {
@@ -599,7 +553,6 @@ mod tests {
         assert_eq!(places(&told), [Place::Details]);
         let why = told.stages[0].read.as_ref().unwrap_err();
         assert!(why.contains("m/barn"), "{why}");
-        assert!(told.offered().is_empty());
     }
 
     #[test]
@@ -640,7 +593,6 @@ mod tests {
         }
         let told = told(&[("rallies/r.toml", rally.into_bytes())]);
         assert_eq!(places(&told), [Place::Rally("r".to_owned())], "{told:?}");
-        assert_eq!(told.offered().len(), 1);
     }
 
     #[test]
@@ -650,6 +602,5 @@ mod tests {
             stage_toml("length_m = 7\n"),
         ]);
         assert_eq!(places(&told), [Place::Elsewhere, Place::Details]);
-        assert_eq!(told.offered().len(), 1);
     }
 }

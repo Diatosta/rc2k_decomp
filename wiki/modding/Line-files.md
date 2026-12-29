@@ -2,21 +2,21 @@
 
 *Category: [Modding](Modding)*
 
-The Lines tool of the [stage editor](Stage-editor) keeps what it draws as **lines**: walls, rows of poles, streams
-and roads, each a list of points on the ground and the settings the faces were made from. A line is saved as a
-`[[line]]` table of an [edit list](Mod-stages#the-edit-list), so a stage is edited again in a later session.
+The stage editor the game used to have ([Making a stage](Making-a-stage)) kept what its Lines tool drew as
+**lines**: walls, rows of poles, streams and roads, each a list of points on the ground and the settings the faces
+were made from. A line was saved as a `[[line]]` table of an [edit list](Mod-stages#the-edit-list)
+(`srclvls/level<NN>/cdat00c.edit.toml` for a game stage). Mods made with that editor hold such tables, and the game
+still reads them: **it builds nothing from a line** (what a line made is in plain `[[add_face]]` entries), but it
+checks every key, and a list with a wrong line is refused. Nothing writes a line any more; this page is the reference
+for reading and checking a file. Where it says "the editor", it means that removed editor, and what it did with a key.
 
-- The game builds nothing from a line: what a line made is in plain `[[add_face]]` entries.
-- A line is made and changed in the editor ([Lines, roads and streams](Stage-editor-lines)). This page is the reference
-  for reading and checking a file, or for a [mod program](Program-editor-modes) that writes one.
-
-**Where the lines are saved** (paths in the mod's folder):
+**Where the lines were saved** (paths in the mod's folder):
 
 | Stage | File | Its shape |
 | --- | --- | --- |
 | A stage of the game | `srclvls/level<NN>/cdat00c.edit.toml` | the stage's edit list |
 | A stage of a mod | `stage_lines/<stage>/lines.toml`, beside `lines.base` and `lines.laid` | a first line `# check <number>` (the check number of the stage's course), then an edit list |
-| A mode's document (the join editor) | `programs/lines/<target>.toml` | `format = 1`, `edits = "<the edit list's text as one string>"` and `[[built]]` rows (`line`, `entries`) |
+| A mode's document (the connected rally's lines) | `programs/lines/<target>.toml` | `format = 1`, `edits = "<the edit list's text as one string>"` and `[[built]]` rows (`line`, `entries`) |
 
 A list is at most 32 MB of text.
 
@@ -160,11 +160,12 @@ more. The line itself holds what is the whole line's:
 | --- | --- | --- | --- |
 | `ground` | a look | needed | The ground's picture beyond the verge, the whole line's (a section sets the ground's widths, fade and turn). |
 | `split_every` | at least 100 000 | needed | The spacing of the timed places along the main road. |
+| `junctions`, `corner_fill` | (retired) | | Earlier files chose between two junction builders with `junctions` (`"hubs"` or `"patch"`) and, for one of them, what a rounded corner showed with `corner_fill` (`"mirrored"` or `"arc"`). There is one builder now : both keys are read and passed over, the editor says so when it opens the file, and the next save writes the line without them. A stage whose main road had either is to be applied again: its junctions are laid as the builder lays them now. |
 | `main` | true / false | true | The stage's main road (the route, the timed places, the cameras and the map are its); false: a secondary road that joins the roads it meets. |
 | `gates` | true / false | true | The main road stands the game's posts at the start line, the splits and the finish. |
-| `ends` | `"past_points"` or `"at_points"` | `"past_points"` | The main road: where its start and finish lines are (below). Not written when it is `"past_points"`. |
-| `land_step` | 16 000, 8000, 4000, 2000 or 1000 | 16 000 | The size of the faces the land beside the roads is laid in (below). The **main road's** value is the stage's. Not written when it is 16 000. |
-| `land_reach` | 0 to 200 000 | 50 000; 20 000 at `land_step = 2000`; 10 000 at 1000 | How far past the roads' edges (where the verge ends) the land is laid at `land_step`; past it the land is laid as at 16 000, joined with no gap. 200 000 is all the land. The main road's value is the stage's. Written only when it was set. |
+| `ends` | `"past_points"` or `"at_points"` | `"past_points"` | The main road: `"at_points"`, the road ends at its first and last points and the run-up and run-out (7 checkpoints each) are inside the line, the start line a run-up after the first point and the finish a run-out before the last unless a point's `route_end` places them; `"past_points"`, the start line is on the first point, the finish on the last, and the road goes on straight past them for the run-up and run-out (how every road line was built before the choice; a file that does not say is this). A new road line of the editor is `"at_points"`. Not written when it is `"past_points"`. |
+| `land_step` | 16 000, 8000, 4000, 2000 or 1000 | 16 000 | The size, in millimetres, of the faces the land beside the roads is laid in; the **main road's** value is the stage's. 16 000 is the land as it was always laid (16 m squares, smaller where the land bends; a file that does not say is this); a smaller size lays the roads' own ground and the land past it out to `land_reach` in faces no larger, so the Sculpt tool and its bumps can shape it finely. Each halving takes about four times the faces. Not written when it is 16 000. |
+| `land_reach` | 0 to 200 000 | 50 000 | How far past the roads' edges (where the verge ends), in millimetres, the land is laid at `land_step`; past it the land is laid as at 16 000, joined with no gap. 200 000 is all the land. The main road's value is the stage's. Not written when it is 50 000. |
 | `section` | a section, below | none | Only on a road line with **no points**: its first section, which a first point would hold (with points it is refused: the first point holds it). |
 
 `ends`:
@@ -177,7 +178,7 @@ more. The line itself holds what is the whole line's:
 
 `land_step`: 16 000 lays the land in 16 m squares, smaller where the land bends. A smaller size lays the roads' own
 ground and the land past it out to `land_reach` in faces no larger, so the Sculpt tool and its bumps can shape it
-finely ([Land face size](Stage-editor-roads#land-face-size)). Each halving takes about four times the faces.
+finely. Each halving takes about four times the faces.
 
 **The older shape.** A file written before every road line had a first section has the looks on the line: `road` and `verge` (looks),
 `half_width` (500 to 10 000), `verge_width` (500 to 10 000), and `turns` and `fades` (as a section's). They are read as the road's first
@@ -224,7 +225,7 @@ edge straight out to `width`; a side **set to a height** (`height` and `ease`) g
 the verge's edge to the height over `ease`, and holds the height from there out to `width`. Either way the
 land ends there: an open edge, with no slope back to the flat height and nothing laid beyond it. Where the
 next section has other values the heights, the slope widths and the land widths ease into them over the run
-the widths ease over; see [The land beside the roads](Stage-editor-roads#the-land-beside-the-roads). A table with
+the widths ease over. A table with
 `height` but no `ease`, `ease` but no `height`, or `from` but neither is refused:
 
 | Key | Range | Default | Meaning |
@@ -267,11 +268,11 @@ width = 20000
 A section without them has land that follows the road on both sides, 48 m wide.
 
 **Retired keys.** Four keys of earlier files are read and passed over: a line of `rc2k.log` names the file, the line
-and the key, the editor says so when it opens the file, and the next save writes the line without them.
+and the key.
 
 | Key | Where | It was |
 | --- | --- | --- |
-| `junctions` | a road line | `"hubs"` or `"patch"`: the choice between two junction builders. There is one builder ([How a junction is laid](Stage-editor-junctions#how-a-junction-is-laid)) |
+| `junctions` | a road line | `"hubs"` or `"patch"`: the choice between two junction builders. There is one builder |
 | `corner_fill` | a road line | `"mirrored"` or `"arc"`: what a rounded corner showed |
 | `land` | a road line | `"banked"` or `"eased"`: every stage's land is one surface with its roads |
 | `ease` | a point's `land` | the distance to the flat ground: the land does not go down to the flat ground |
@@ -336,7 +337,7 @@ distance = 4000
 ### A place told which road runs through it (`[[junction]]`)
 
 Where two side roads cross, one of them runs through and the other is laid as its arm (the older line, the lower
-number, unless told). The editor's [Road network overlay](Stage-editor-windows#road-network) can tell a place which
+number, unless told). The editor's Road network overlay could tell a place which
 road runs through it; that is a `[[junction]]` table of the edit list, beside the `[[line]]` tables. It is kept
 through edits of other lines.
 

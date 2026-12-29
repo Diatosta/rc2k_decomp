@@ -49,4 +49,5 @@ done
 
 # The test mod of a mod that depends on another has the connected rally's joins beside its copy
 # of the builder.
+mkdir -p tools/programs/dep_test/mod/programs
 cp -R mods/connected/programs/joins mods/connected/programs/joins.toml tools/programs/dep_test/mod/programs/

@@ -63,14 +63,14 @@ player typed or, with no address, to the network's broadcast address and to its 
 
 | Offset | Size | Content |
 | --- | --- | --- |
-| 0 | 8 | The text `RC2KNET9`. |
+| 0 | 8 | The text `RC2KNETA`. |
 | 8 | 16 | The application's GUID. |
 
 A host with a session of that application answers the sender with:
 
 | Size | Content |
 | --- | --- |
-| 8 | `RC2KNET9`. |
+| 8 | `RC2KNETA`. |
 | 4 | u32: the TCP port to connect to. |
 | varies | The session's description. |
 
@@ -90,7 +90,7 @@ first byte of a frame says what it is.
 
 | First byte | Name | Direction | Rest of the frame |
 | --- | --- | --- | --- |
-| `01` | join | machine → host | `RC2KNET9`. Must be the first frame. The last character of the text is the protocol's version (`9`); a join that starts `RC2KNET` with another version is answered with a refuse (reason `0x887700E0`, not a DirectPlay number) and a host that ends the connection on the join is taken for an older version. |
+| `01` | join | machine → host | `RC2KNETA`. Must be the first frame. The last character of the text is the protocol's version (`A`, after `9`); a join that starts `RC2KNET` with another version is answered with a refuse (reason `0x887700E0`, not a DirectPlay number) and a host that ends the connection on the join is taken for an older version. |
 | `02` | welcome | host → machine | u32 your machine number; description; u32 count and that many (u32 id, player); u32 count and that many (u32 id, group). |
 | `03` | refuse | host → machine | u32 reason (a DirectPlay error number). Sent in place of the welcome when joining is off. |
 | `04` | request | machine → host | u32 request number; one operation (below). |
@@ -158,7 +158,7 @@ code still reads those.
 
 These are the bytes carried in send and deliver frames, and the data attached to players.
 
-### A player's data: 16 bytes
+### A player's data: 20 bytes
 
 Each machine keeps its player's state in the session as the player's data, and sets it again
 whenever it changes. Everyone therefore sees everyone's choice of car, readiness and results
@@ -167,15 +167,16 @@ without separate messages.
 | Offset | Size | Meaning |
 | --- | --- | --- |
 | 0 | 1 | State bits: `0x01` ready, `0x02` in the race and waiting for the others, `0x04` race done, `0x10` this player is the host, `0x80` not counted when the game asks "is everyone ...". |
-| 1 | 1 | Car. |
+| 1 | 1 | In the host's record: its settings of the computer drivers' cars. Bits 0 and 1: how many different cars they drive, less 3 (0 to 2). Bits 2 and 3: which cars (0 as the original chooses them, 3 any car; 1 and 2 are kept for choices to come). 0 is the original's. A byte that names no settings (a count of 6, another choice, a higher bit set) is read as 0. The original's record had the car here, in a byte. |
 | 2 | 1 | The car's colours. |
 | 3 | 1 | Nationality. |
 | 4 | 1 | Stage. |
-| 5 | 1 | Bit 0: the stage's direction. Bits 1 to 3, in the host's record: the number of computer drivers the host asks for (0 = none; see `0x62`). Bit 4, in the host's record: the bots start spread on the course like the arcade's opponents (clear: on the grid). The record's layout is unchanged, so the protocol's mark is too; older programs read only bit 0 and would put the bots on the grid. |
+| 5 | 1 | Bit 0: the stage's direction. Bits 1 to 3, in the host's record: the number of computer drivers the host asks for (0 = none; see `0x62`). Bit 4, in the host's record: ghost mode (the race's cars pass through each other). The bots always start spread on the course like the arcade's opponents. Programs before `RC2KNETA` read bit 4 as the way the bots start; the mark keeps them out. |
 | 6 | 1 | Race number. |
 | 7 | 1 | A random byte. |
 | 8 | 4 | u32: this player's time in the race. |
 | `0x0C` | 4 | u32: this player's running total. |
+| `0x10` | 4 | u32: the car, its number among the cars in force (the game's 34, then those the mods add: more than a byte holds). A record naming a car past those in force is read as car 0. |
 
 ### Messages by first byte
 
@@ -282,7 +283,7 @@ Host → machine, the welcome (shown in parts):
 01 00 00 00                 one player:
   01 00 00 00                 id 1
   04 00 00 00  41 6E 6E 61    name "Anna"
-  10 00 00 00  <16 bytes>     its data: the 16-byte record
+  14 00 00 00  <20 bytes>     its data: the 20-byte record
   01 00 00 00                 on machine 1
 00 00 00 00                 no groups
 ```
@@ -315,7 +316,7 @@ Later, in a race, the joined machine's player (id 2) sends its inputs to everyon
 interface the game's code calls), `rc2k_core/src/net/message.rs` and `messages.rs` (the
 game's messages by first byte), `rc2k_core/src/net/race.rs` (race message kinds, timing,
 arrival), `src/net/send_inputs.rs` (which of the car's values each kind carries),
-`rc2k_core/src/net/record.rs` (the player's 16 bytes), `rc2k_core/src/net/inbox.rs`,
+`rc2k_core/src/net/record.rs` (the player's 20 bytes), `rc2k_core/src/net/inbox.rs`,
 `src/net/frozen_formats.rs` (tests that pin these bytes).
 
 ### The order of a course a program builds

@@ -50,9 +50,6 @@ smallvec = { version = "1", features = ["const_generics"] }
 # compiled engine gives it, so a program's output is the same bytes on every machine.
 wasmi = { version = "=2.0.5", default-features = false, features = ["std", "stable", "validate", "auto-dispatch", "deterministic"] }
 
-# A JPEG read for the editors' reference pictures (scalar code only, no unsafe).
-zune-jpeg = { version = "0.4", default-features = false, features = ["std"] }
-
 # The compiling engine for mods' programs (`src/programs/compiled.rs`), the engine of the 64-bit
 # desktop machines (Linux, Windows and macOS on x86-64; macOS on Arm): Cranelift turns the module
 # into the machine's code. Only the compiler and the runtime, no component model, GC, WASI or cache.

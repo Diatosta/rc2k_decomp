@@ -20,12 +20,11 @@ pub fn features() -> WasmFeatures {
 
 /// The most globals a module may define.
 pub const MAX_GLOBALS: u32 = 1000;
-/// The most functions a module may define.
-pub const MAX_FUNCTIONS: u32 = 10_000;
-/// The most tables a module may define.
-pub const MAX_TABLES: u32 = 100;
-/// The most memories a module may define.
-pub const MAX_MEMORIES: u32 = 1;
+/// The most functions, tables and memories a module may define: the allowances' own, which the
+/// engines hold a module to as well.
+const MAX_FUNCTIONS: u32 = super::limits::MAX_FUNCTIONS;
+const MAX_TABLES: u32 = super::limits::MAX_TABLES as u32;
+const MAX_MEMORIES: u32 = super::limits::MAX_MEMORIES as u32;
 /// The most element segments a module may have.
 pub const MAX_ELEMENT_SEGMENTS: u32 = 1000;
 /// The most data segments a module may have (or announce in its data count).
@@ -126,6 +125,16 @@ mod tests {
                 (func (export "f") (result i32) i32.const 7))"#,
         ))
         .unwrap();
+    }
+
+    /// One table more than the allowance, which is the one the engines hold a module to.
+    #[test]
+    fn more_tables_than_the_engines_take_are_refused() {
+        let tables = "(table 1 funcref)".repeat(crate::programs::limits::MAX_TABLES + 1);
+        let why = check(&module(&format!("(module {tables})"))).unwrap_err();
+        assert!(why.contains("tables"), "{why}");
+        let tables = "(table 1 funcref)".repeat(crate::programs::limits::MAX_TABLES);
+        check(&module(&format!("(module {tables})"))).unwrap();
     }
 
     #[test]

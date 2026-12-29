@@ -23,28 +23,13 @@ pub fn draw_distance_settings(course: &Course) {
     let level = draw_distance_level(course.stage_prefs.borrow().draw_distance_level);
     let level = level as usize;
     let mut prefs = course.stage_prefs.borrow_mut();
-    prefs.grid_reach = view_reach(grid_reach(prefs.reach_by_level[level]));
+    prefs.grid_reach = grid_reach(prefs.reach_by_level[level]);
     prefs.fog_end = prefs.fog_end_by_level[level];
     prefs.fog_start = prefs.fog_start_by_level[level];
     prefs.fog_low = prefs.fog_low_by_level[level];
     prefs.fog_high = prefs.fog_high_by_level[level];
     prefs.nearer = prefs.nearer_by_level[level];
 }
-
-/// The grid's reach in force for a look's `reach`. A free camera (the editors') looks at the stage
-/// from any height, and the stage seen from above is cut off where a car's view ends: it sees as
-/// far as the grid and the fog table allow.
-pub fn view_reach(reach: u32) -> u32 {
-    if super::course_view::FREE_VIEW.load(std::sync::atomic::Ordering::Relaxed) {
-        reach.max(FREE_VIEW_REACH)
-    } else {
-        reach
-    }
-}
-
-/// The grid reach of a free camera: half the course grid's side, the most the grid holds (and the
-/// most the fog table has room for: its length is the view's depth, 32 to a reach, times 8).
-const FREE_VIEW_REACH: u32 = rc2k_core::race::frame::GRID_SIDE / 2;
 
 /// Samples the 64 x 64 byte map `map` bytes into `noise_bytes` at `car`'s camera place
 /// (`car.camera_position` x and z: the top byte the cell, the next two the fraction): the four
@@ -121,18 +106,8 @@ pub fn fog_table(
     // Between two looks of a course made of sections, the fog of the place of the car this view
     // shows (as its sky is).
     let follows_reach = length == rc2k_core::race::view::fog_length_of_reach(reach);
-    let (mut set, mut own_skies) =
+    let (set, own_skies) =
         crate::race::sections::fog_for(car.checkpoint, noise, &settings, level, follows_reach)?;
-    // An editor's work light thins the fog of what is drawn.
-    if let Some(work) = crate::scene::work_light::shown() {
-        for level in &mut set.table {
-            *level = work.fog_level(*level);
-        }
-        set.next = u32::from(work.fog_level(set.next as u8));
-        for sky in own_skies.iter_mut().flatten() {
-            sky.level = u32::from(work.fog_level(sky.level as u8));
-        }
-    }
     let mut fog = fog.borrow_mut();
     fog.far = set.far;
     fog.length = length;
@@ -690,9 +665,6 @@ fn draw_one_sky_under(
     crate::scene::glow_render_states::glow_render_states(ctx.part);
     ctx.view.light.borrow_mut().light_kind = LightKind::Off;
     ctx.view.object.borrow_mut().all_see_through = amount.unwrap_or(0);
-    // The sky is seen from the eye, in perspective, even in an orthographic view (the stage editors'):
-    // it is the background behind the stage's faces.
-    let ortho = std::mem::take(&mut ctx.view.polygon.window.borrow_mut().ortho_divisor);
     // The matrix is taken where its copy was left: past `made_object_matrix`.
     let drawn = crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,
@@ -701,7 +673,6 @@ fn draw_one_sky_under(
             DescribedMatrix::SkyCopy,
         )),
     );
-    ctx.view.polygon.window.borrow_mut().ortho_divisor = ortho;
     ctx.view.object.borrow_mut().all_see_through = 0;
     drawn
 }

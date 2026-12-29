@@ -1,42 +1,29 @@
 # rebuild_test
 
-**The sample of a course builder in two phases**, with the mode of the stage editor whose entries it applies: two
-programs that work together. The mode's commands hide, retexture and lift faces of the course and add quads; the
-builder makes the course and applies the edits to it, in the editor and in a race. To see it: options, mods, switch
-"Rebuild test" on, Enter on "Rebuild test", "menu entries", "Edit: Rebuild test, forwards"; click a face of the
-road, press 8 (it stands 1.5 m higher), then Ctrl+S. Race the rally "Rebuild test" (single rally or time trial):
-the face is lifted there too. The game's test `src/programs/rebuild_test.rs` runs the builder.
+**The sample of a course builder in two phases**: the builder makes the course, then applies the entries of the
+drive's document to it (faces hidden, retextured and lifted, quads added), and a race drives the result. The
+entries were made in a mode of the stage editor the game used to have; the game has no editor any more, so the
+mod's interface program still registers the mode (which names the document), the mode is never opened, and the
+document is written by hand. The game's test `src/programs/rebuild_test.rs` runs the builder.
 
 ## What the player sees
 
 - A rally "Rebuild test" in the single rally, the time trial and the arcade, with one stage: a stage of the
-  game, as a course the mod's course builder makes.
-- On the mods page, under "Rebuild test", an entry "Edit: Rebuild test, forwards". It opens the stage editor on
-  that course, in the mode "Rebuild test".
-
-In the mode, with faces picked, key 6 hides them, 7 gives them another texture and 8 lifts them by 1.5 m; with
-a corner picked, 9 adds a quad there. Each is an entry of the mode's document, with undo, redo and saving.
-
-A race on the rally drives the course with the saved edits: the faces hidden, retextured and lifted, the quads
-added.
+  game, as a course the mod's course builder makes, with the document's edits.
+- On the mods page, under "Rebuild test", an entry "Edit: Rebuild test, forwards". It used to open the stage
+  editor; it now shows the notice "the game has no editor to open rebuild_test:course (...) in".
 
 ## How to try it
 
 1. Build the programs (`tools/programs/build_mods.sh`) and copy `mods/rebuild_test` into the game's `mods`
    folder. A built game (`./build.sh <target>`) has it already.
-2. Start the game, go to options, mods, and switch "Rebuild test" on.
-3. **The editor.** Options, mods, Enter on "Rebuild test" (the mod's own page), "menu entries", then the entry
-   "Edit: Rebuild test, forwards". The editor opens on the course at its start line. Click a face of the road
-   to pick it, then press 8: the face stands 1.5 m higher. Pick others and press 7 for another texture, 6 to
-   hide them. The panel's section "Mod Rebuild test - Entries" lists the edits. Ctrl+Z takes the last one
-   back. Press 8 seven times on one face and the builder turns the seventh down (it allows 10 m): the editor
-   takes that entry back and says why in its status line. Ctrl+S saves the document to
-   `mods/rebuild_test/edits/rebuild_test__sample_fwd.toml`.
+2. To race an edited course, write the document `mods/rebuild_test/edits/rebuild_test__sample_fwd.toml` (the
+   kinds of entry are on [Editor modes](../../wiki/modding/Program-editor-modes.md#the-samples); the builder
+   lifts a face by 10 m at the most).
+3. Start the game, go to options, mods, and switch "Rebuild test" on.
 4. **The race.** Start a single rally (or a time trial), and on the stage page press Left or Right on the
-   rally's name until it says "Rebuild test". Start it as any stage: the course has the saved edits. The arcade
-   has it as a level after the game's six, driven the other way.
-
-The stage editor's own list of stages has the course too, as its last item.
+   rally's name until it says "Rebuild test". Start it as any stage: the course has the document's edits. The
+   arcade has it as a level after the game's six, driven the other way.
 
 ## The files
 

@@ -2,8 +2,8 @@
 //! `hold_car_revs` 0, `noise_seed` 0x12345678, `arcade_kind` 2 and `editor_mode` 0; runs
 //! `set_up_credits_race`, `set_up_arcade_cars` and `set_start_states`; sets `in_credits`; logs
 //! "INIT CREDITS - track", the stage, "car" and the car kinds (level 1); loads the stage, starts
-//! `roll_credits`, sets `after_credits` 0, plays the race, clears `in_credits` and tidies
-//! everything.
+//! `roll_credits`, sets `after_credits` 0, plays the race, clears `in_credits`, tidies
+//! everything and puts the menus' screen mode back.
 
 use crate::errors::Refused;
 use crate::logfile::log_int::log_int;
@@ -21,6 +21,8 @@ pub fn credits_race(race: &'static Race, o: crate::owners::Owners<'static>) -> R
     race.physics.split_tables_mut().arcade_kind = 2;
     race.shared.switches.borrow_mut().editor_mode = false;
     crate::race::set_up_credits_race::set_up_credits_race(race, &o)?;
+    // The demonstration is the original's: its three opponents, no ghost mode.
+    crate::race::opponents::clear(race);
     crate::race::race_cars::set_up_arcade_cars(race)?;
     crate::race::race_shell::set_start_states(race, &o.net.race_slot)?;
     race.shared.work_mut().in_credits = 1;
@@ -29,8 +31,7 @@ pub fn credits_race(race: &'static Race, o: crate::owners::Owners<'static>) -> R
     log_int(race.shared.vars().stage_number as i32, false, 1);
     crate::logfile::log_write::log_nul(word(1), false, 1);
     log_int(race.shared.vars().race_car_kinds[0] as i32, true, 1);
-    // The demonstration is drawn in the race's frame (the window's size), not the menus' 800 x 600;
-    // the tidying at its end puts the menus' mode back.
+    // The demonstration is drawn in the race's frame (the window's size), not the menus' 800 x 600.
     crate::race::race_shell::set_race_screen_mode(o.gfx, o.system);
     crate::race::stage_loading::load_stage(race, o)?;
     crate::race::frame_text::roll_credits(
@@ -45,5 +46,8 @@ pub fn credits_race(race: &'static Race, o: crate::owners::Owners<'static>) -> R
     race.shared.view_mut().after_credits = 0;
     crate::drive::play_race::play_race(race, o)?;
     race.shared.work_mut().in_credits = 0;
-    crate::race::race_end::tidy_everything(race, o)
+    crate::race::race_end::tidy_everything(race, o)?;
+    // Back to the menus' size, which the pictures of the screen after it are read for.
+    crate::shell::screen::set_menu_mode_now(o.gfx, o.system);
+    Ok(())
 }

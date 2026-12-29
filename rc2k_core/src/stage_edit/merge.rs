@@ -38,11 +38,6 @@ pub struct Merged {
     pub sources: BTreeMap<u32, Vec<usize>>,
 }
 
-/// The lists of `mods`, in their order, put together stage by stage.
-pub fn merge(mods: &[ModLists<'_>]) -> Merged {
-    merge_with(mods, &Assets::default())
-}
-
 /// `merge`, the lists' ids of added models and pictures turned into the numbers `assets` gives them.
 pub fn merge_with(mods: &[ModLists<'_>], assets: &Assets) -> Merged {
     let mut merged = Merged::default();
@@ -168,7 +163,7 @@ mod tests {
             "b",
             &[(41, text(41, &[3], &[11])), (42, text(42, &[9], &[]))],
         );
-        let merged = merge(&[a, b]);
+        let merged = merge_with(&[a, b], &Assets::default());
         assert!(merged.refused.is_empty(), "{:?}", merged.refused);
         let s41 = &merged.stages[&41];
         assert_eq!(s41.removed.keys().copied().collect::<Vec<_>>(), [1, 2, 3]);
@@ -190,7 +185,7 @@ mod tests {
             &[(42, text(42, &[6], &[])), (41, text(41, &[], &[10]))],
         );
         let fine = one("d", &[(41, text(41, &[8], &[]))]);
-        let merged = merge(&[a, same_face, same_point, fine]);
+        let merged = merge_with(&[a, same_face, same_point, fine], &Assets::default());
         assert_eq!(merged.refused.len(), 2);
         assert_eq!(merged.refused[0].0, 1);
         assert!(
@@ -220,7 +215,7 @@ mod tests {
         };
         let bad = one("b", &[(41, "format = 1\nstage = 41\nodd = 1\n".to_owned())]);
         let wrong = one("w", &[(41, text(42, &[1], &[]))]);
-        let merged = merge(&[unreadable, bad, wrong]);
+        let merged = merge_with(&[unreadable, bad, wrong], &Assets::default());
         assert_eq!(merged.refused.len(), 3);
         assert!(merged.refused[0].1.contains("not UTF-8"));
         assert!(merged.refused[1].1.contains(&key(41)));
@@ -257,7 +252,7 @@ mod tests {
         let b = one("b", &[(41, adding(41))]);
         let c = one("c", &[(41, changing(41, 5))]);
         let d = one("d", &[(41, changing(41, 5))]);
-        let merged = merge(&[a, b, c, d]);
+        let merged = merge_with(&[a, b, c, d], &Assets::default());
         assert_eq!(merged.refused.len(), 2);
         assert_eq!(merged.refused[0].0, 1);
         assert!(

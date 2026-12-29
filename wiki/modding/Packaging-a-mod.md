@@ -6,12 +6,11 @@ A folder is the way to make a mod and a `.zip` the way to give one away.
 
 ## Before zipping
 
-1. Set `name`, `author`, `description` and `version` in `mod.toml`. A mod the stage editor made has the
-   editor's own lines there ([mod.toml](Mod-manifest#the-manifest-the-stage-editor-writes)).
+1. Set `name`, `author`, `description` and `version` in `mod.toml`.
 2. Add `game = ">= x.y"` with the version of the game you made it on, so an older game says which version
    is needed instead of naming a key it does not know.
 3. List the mods yours needs in `depends`.
-4. Take out what is not the mod's: notes, sources, backups. **Every file in
+4. Take out what is not the mod's: notes, sources, backups (`.bak` files). **Every file in
    a mod counts**: a file the game does not know is taken as a data file, changes the fingerprint and
    puts the game's own records aside ([looks and behaviour](Mod-folder#looks-and-behaviour)). Only names
    that begin with a dot, `Thumbs.db`, `desktop.ini` and a `README.md` at the mod's root are not looked at; `.bak`, `.tmp`, `.lwo`
@@ -68,8 +67,8 @@ mods page. A folder and a zip of one id in `mods` are both refused.
   choose "look in the mods folder again".
 - Then switch it on.
 
-The page's "add" takes a mod of at most **32 MB and 2048 files**. A bigger one (a set of large textures)
-goes in by hand.
+The page's "add" takes a mod of any size a mod in `mods` may have ([The mod folder](Mod-folder#sizes)); a host of a
+network game sends one only up to **32 MB and 2048 files**.
 
 ## Versions
 
@@ -102,7 +101,7 @@ ships a repainted copy of one of its textures ships the game's picture.
 The formats are made so that a mod need not hold any of it:
 
 - an **edit list** holds only the changes to a stage, not the stage;
-- a **stage** made in the editor is a course of its own that names the game's textures by number;
+- a **stage** drawn from nothing is a course of its own that names the game's textures by number;
 - a **rally** names stages by number;
 - a **car file** names the car it is made from and the figures it changes;
 - a picture drawn from nothing replaces a texture as well as a repainted one does.

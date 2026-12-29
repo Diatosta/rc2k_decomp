@@ -3,10 +3,10 @@
 *Category: [Modding](Modding)*
 
 An interface program is a WebAssembly module that adds to the game's screens: entries in the Mods list, pieces of
-HUD in a race, entries in the rally modes menu, pages of its own, buttons in the debug window, and (in the stage editor) modes. This page and the four listed below are the reference for the
+HUD in a race, entries in the rally modes menu, pages of its own, buttons in the debug window. This page and the four listed below are the reference for the
 events it handles, the answers it gives and the limits the game holds it to, with two complete examples. The sandbox,
 the imports and the block format are on [Program API](Program-API); the first program is on
-[Mod programs](Mod-programs). The editor modes have their own page, [Program editor modes](Program-editor-modes).
+[Mod programs](Mod-programs). What is left of the editor modes (the game has no editor any more) is on [Program editor modes](Program-editor-modes).
 
 | Page | What it holds |
 | --- | --- |
@@ -31,7 +31,7 @@ changes the race.
 | The game's own question, welcome picture, choice of players, ring of objects, stage choice, stage page, itinerary, results table, driver's result page, banner, players' results, best times, best scores and review menu, with the program's words, picture and offer | `ShowScreen`, then `screen.closed` | The screens themselves ([Showing the game's screens](Program-pages#showing-the-games-screens)) |
 | A piece of HUD | `hud.frame` | Each frame of a race or a replay, for each player's view |
 | A section of the debug window | `debug.section` | The Teleport tab, in builds that have the debug window |
-| An editor mode | the editor events | The stage editor, in builds that have it |
+| An editor mode | none: the game has no editor, a mode is registered and never opened | A race reads the mode's documents ([Editor modes](Program-editor-modes)) |
 
 Every event of the list below is called by the game. What the game never called is not in the API (the events
 `profile.loaded`, `profile.closing` and `progress.changed`, the places `main.modes`, `single.rallies`,
@@ -140,7 +140,7 @@ game never sees a number. The methods:
 | `race_refused(f)` | `race.refused` | `fn(RaceRefusedIn) -> Result<Action, Failure>` |
 | `series_progress(races, f)` | `series.progress` | `fn(SeriesProgressIn) -> Result<Action, Failure>` |
 | `screen_closed(f)` | `screen.closed` | `fn(ScreenClosedIn) -> Result<Action, Failure>` |
-| `editor_mode(mode)` | the editor's events | an `EditorMode` ([Editor modes](Program-editor-modes)) |
+| `editor_mode(mode)` | none (never called) | an `EditorMode` ([Editor modes](Program-editor-modes)) |
 
 - `place` is a `Place` of the menu the entries go to (`Place::ModsPages`, `Place::RallyModes`, `Place::SavedGames`), and `"piece"` is a HUD
   piece's `id` in the manifest.
@@ -241,7 +241,7 @@ in an output is refused.
 | `race.refused` | 25 | presentation | `race_refused(f)` | when a `StartRace` the program gave cannot be started: it is told why and answers with one verb ([A refused start](Program-races#a-refused-start)) |
 | `series.progress` | 26 | presentation | `series_progress(races, f)` | where the game's championship would save a series the program started: before a service, at the end of each rally, and at the review's "save rally" ([A series of rallies](Program-races#a-series-of-rallies)) |
 | `screen.closed` | 27 | presentation | `screen_closed(f)` | when a game screen a program showed with `ShowScreen` is closed ([Showing the game's screens](Program-pages#showing-the-games-screens)) |
-| `course.build` | 64 | play | `course_builder!` (the other kind of program) | when a race or the editor builds a course |
+| `course.build` | 64 | play | `course_builder!` (the other kind of program) | when a race builds a course |
 
 What each is given and what it answers:
 
@@ -265,7 +265,7 @@ What each is given and what it answers:
 
 `course.build` belongs to the other kind of program, the course builder
 ([Program course builders](Program-course-builders)); an interface program cannot give a function for it. The event codes never
-change. The editor's events (32 to 42) are in [Program editor modes](Program-editor-modes#events).
+change. The codes 32 to 42 were the events of the stage editor the game used to have; the game never sends them now.
 
 ## Places and menu entries
 

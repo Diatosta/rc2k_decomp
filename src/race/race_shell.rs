@@ -4,7 +4,6 @@ use crate::race::owner::Race;
 use crate::race::owner_physics::Physics;
 use crate::race::owner_shared::RaceShared;
 use crate::race::trap::Trap;
-use rc2k_core::race::car_def::MAX_CARS;
 use rc2k_core::race::outcome::RaceOutcome;
 
 pub const KIND_ORDER_LEN: u32 = rc2k_core::race::cars::KIND_ORDER_LEN;
@@ -118,16 +117,20 @@ pub fn copy_league_table(
 }
 
 /// A kind's value for `set_start_states`: the start dword of the kind's record (the kind held
-/// to 0x21) when its limit (`CarSpecs.cars[0].engine_top`) is 0x1B58 or less, else 0.
+/// to the last car) when its limit (`CarSpecs.cars[0].engine_top`) is 0x1B58 or less, else 0.
 fn start_value(physics: &Physics, kind: u32) -> u32 {
     use rc2k_core::race::cars::{start_record, start_state_value};
-    let record = &physics.car_specs().cars[start_record(kind) as usize];
+    let cars = &physics.car_specs().cars;
+    let record = &cars[start_record(kind, cars.len())];
     start_state_value(record.engine_top, || record.drive_kind)
 }
 
 /// Whether a kind is one with its flag (`kind_has_views`) set (a car of the tables).
 fn flagged(race: &Race, kind: u32) -> bool {
-    (kind as usize) < MAX_CARS && race.kind_tables().kind_has_views[kind as usize] != 0
+    race.kind_tables()
+        .kind_has_views
+        .get(kind as usize)
+        .is_some_and(|&has| has != 0)
 }
 
 /// A block's camera view (`camera_view`) of 2 or 3 made 4.

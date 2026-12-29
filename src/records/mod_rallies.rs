@@ -732,7 +732,6 @@ impl StageTables {
             expect: None,
             may_differ: false,
             rules,
-            editor: None,
         }))
     }
 
@@ -1203,7 +1202,7 @@ mod tests {
             assert_eq!(t.original_slots[n], [30, 12, 0, 24, 6, 18][n]);
             assert_eq!(
                 t.drive_name_ids[n],
-                Some(rc2k_core::strings::own::MOD_FIRST + 0x80 + 6 + n as u32)
+                rc2k_core::strings::own::mod_drive_name_id(1, n)
             );
         }
     }

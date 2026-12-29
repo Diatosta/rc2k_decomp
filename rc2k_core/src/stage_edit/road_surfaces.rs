@@ -28,21 +28,6 @@ pub fn page_surface(kind: u8) -> Option<usize> {
     }
 }
 
-/// The surface (as `page_surface` counts it) most of a texture's four quarters `cells` are of,
-/// the quarters on no road surface left out; of surfaces as many quarters are of, the one the
-/// earliest such quarter is of. None when no quarter is on a road surface.
-pub(super) fn main_surface(cells: &[u8]) -> Option<usize> {
-    let surfaces: Vec<usize> = cells.iter().filter_map(|&c| page_surface(c)).collect();
-    let count = |s: usize| surfaces.iter().filter(|&&t| t == s).count();
-    let mut best: Option<usize> = None;
-    for &s in &surfaces {
-        if best.is_none_or(|b| count(s) > count(b)) {
-            best = Some(s);
-        }
-    }
-    best
-}
-
 /// Per cents (adding up to 100) from lengths of road on each surface: the largest remainders take
 /// the cents the whole numbers leave. None when there is no length.
 pub fn per_cents(lengths: [f64; 4]) -> Option<[u32; 4]> {
@@ -132,8 +117,7 @@ pub fn route_per_cents(image: &CourseImage, table: &[u32], info: &[u8]) -> Optio
 
 #[cfg(test)]
 mod tests {
-    use super::super::look::Look;
-    use super::super::new_stage::{FlatSpec, flat};
+
     use super::*;
 
     #[test]
@@ -170,50 +154,6 @@ mod tests {
             ];
             assert_eq!(per_cents(l).unwrap().iter().sum::<u32>(), 100, "{l:?}");
         }
-    }
-
-    fn road(texture: u16) -> FlatSpec {
-        FlatSpec {
-            road: Look {
-                kind: 4,
-                texture,
-                ..Look::default()
-            },
-            ground: Look {
-                kind: 4,
-                texture: 0x57,
-                ..Look::default()
-            },
-            span: 40,
-        }
-    }
-
-    #[test]
-    fn a_texture_is_of_the_surface_most_of_its_quarters_are() {
-        // Tarmac, gravel, dust (gravel), grass: gravel.
-        assert_eq!(main_surface(&[1, 2, 6, 5]), Some(1));
-        // Two of each: the first quarter's.
-        assert_eq!(main_surface(&[3, 1, 1, 3]), Some(2));
-        // Grass and water only: no road surface.
-        assert_eq!(main_surface(&[5, 5, 7, 0]), None);
-        // A grass quarter does not count: the tarmac quarter decides.
-        assert_eq!(main_surface(&[5, 5, 5, 1]), Some(0));
-    }
-
-    #[test]
-    fn a_route_on_one_texture_is_all_that_surface() {
-        let image = flat(road(0x44)).unwrap();
-        // Texture 0x44 is kind 7 in this table, a record of tarmac, gravel, gravel, gravel.
-        let mut table = vec![0u32; 0x60];
-        table[0x44] = 7;
-        let mut info = vec![0u8; 8 * KIND_RECORD];
-        info[7 * KIND_RECORD + 0x20..7 * KIND_RECORD + 0x24].copy_from_slice(&[1, 2, 2, 0x12]);
-        let lengths = route_lengths(&image, &table, &info);
-        assert!(lengths[0] > 0.0 && (lengths[1] - 3.0 * lengths[0]).abs() < 1e-6);
-        assert_eq!(lengths[2] + lengths[3], 0.0);
-        assert_eq!(route_per_cents(&image, &table, &info), Some([25, 75, 0, 0]));
-        // A texture the table has no record for counts for nothing.
-        assert_eq!(route_per_cents(&image, &table, &[]), None);
     }
 
     #[test]

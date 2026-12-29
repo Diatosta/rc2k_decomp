@@ -1711,18 +1711,8 @@ mod tests {
     /// A mod with a stage `flat` (a made course) and the files `given` (path, bytes), which add
     /// to its files or replace the one of the same path.
     fn with_stage(given: &[(&str, Vec<u8>)]) -> Result<Accepted, String> {
-        use crate::stage_edit::new_stage::{FlatSpec, flat};
-        let look = crate::stage_edit::look::Look {
-            texture: 3,
-            ..Default::default()
-        };
-        let course = flat(FlatSpec {
-            road: look,
-            ground: look,
-            span: 20,
-        })
-        .unwrap()
-        .pack();
+        use crate::stage_edit::flat_course::flat_course;
+        let course = flat_course().pack();
         let mut all: Vec<(&str, Vec<u8>)> = vec![
             (
                 "stages/flat/stage.toml",
@@ -1840,18 +1830,8 @@ mod tests {
     #[test]
     fn a_picture_of_its_own_the_course_names_must_be_in_the_stage_folder() {
         use crate::race::extended_course::{ExtraTexture, Extras, join};
-        use crate::stage_edit::new_stage::{FlatSpec, flat};
-        let look = crate::stage_edit::look::Look {
-            texture: 3,
-            ..Default::default()
-        };
-        let plain = flat(FlatSpec {
-            road: look,
-            ground: look,
-            span: 20,
-        })
-        .unwrap()
-        .pack();
+        use crate::stage_edit::flat_course::flat_course;
+        let plain = flat_course().pack();
         // A texture past 255 whose picture (902) is the stage's own.
         let extras = Extras {
             textures: vec![ExtraTexture {

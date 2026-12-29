@@ -25,8 +25,8 @@ pub(super) fn lobby_button(
     // The logic is in `rc2k_core::net::screens` (`lobby_button_style`, `next_button_x`).
     let mut style =
         screens::lobby_button_style(net.vars.own.state(), item, net.lobby().vals().after_race);
-    // The computer drivers' switch is the host's, and not for changing while ready.
-    if (item == screens::BOTS_ITEM || item == screens::START_ITEM)
+    // The computer drivers' and the ghost mode's switches are the host's, and not for changing while ready.
+    if (item == screens::BOTS_ITEM || item == screens::GHOST_ITEM)
         && (!net.vars.own.state().is_host() || net.vars.own.state().is_ready())
     {
         style.dim = true;

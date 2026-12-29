@@ -8,7 +8,6 @@ mod connected_documents;
 mod connected_golden;
 mod connected_joins_golden;
 mod connected_maps;
-mod connected_overlay;
 mod connected_route_bar;
 mod connected_twins;
 mod engines_alike;

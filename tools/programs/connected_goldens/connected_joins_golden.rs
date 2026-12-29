@@ -609,14 +609,6 @@ fn in_two_phases(source: &mut Mod, stages: &[StageInput]) -> Vec<u8> {
     program::run(source, &make(Some(&first), &after)).unwrap()
 }
 
-#[test]
-fn the_join_editors_mode_is_one_the_game_takes() {
-    let mode = rc2k_joined::editor_mode::mode();
-    rc2k_core::programs::editor::registration::check_mode(&mode, "connected")
-        .unwrap_or_else(|e| panic!("the mode is refused: {e}"));
-    assert_eq!(mode.kinds.len(), 25);
-}
-
 /// The second phase in the interpreter, on a target (`RC2K_TARGET`, `kielder_fwd` by default: the
 /// rally of the largest course): the same bytes as the native second phase that keeps the numbers,
 /// and how long it takes.

@@ -190,41 +190,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "program_editor_ops"
-path = "fuzz_targets/program_editor_ops.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "program_editor_payload"
-path = "fuzz_targets/program_editor_payload.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "program_editor_document"
-path = "fuzz_targets/program_editor_document.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "program_editor_overlay"
-path = "fuzz_targets/program_editor_overlay.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "program_editor_query"
-path = "fuzz_targets/program_editor_query.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "mod_zip"
 path = "fuzz_targets/mod_zip.rs"
 test = false

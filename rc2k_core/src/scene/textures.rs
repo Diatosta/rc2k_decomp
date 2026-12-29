@@ -9,8 +9,11 @@ use crate::Invalid;
 
 /// Textures, and texture slots.
 pub const SLOTS: u32 = 0x400;
-/// Places a texture can have.
-pub const PLACES: u32 = 0xFA0;
+/// Places a texture of the game's own pictures, or of a stage's, can have.
+pub const GAME_PLACES: u32 = 0xFA0;
+/// Places a texture can have: the game's, then those of the pictures that are parts of the cars mods
+/// add (a picture's place is its number).
+pub const PLACES: u32 = crate::mods::added::LAST_NUMBER + 1;
 /// The levels the sizes' table has.
 pub const LEVELS: u32 = 13;
 /// "Not needed", "not loaded", "no place".
@@ -29,7 +32,7 @@ pub enum Page {
 
 impl Page {
     /// The places a texture word's place may name, and the kinds it may name.
-    pub const PLACES: u32 = 0xFA0;
+    pub const PLACES: u32 = PLACES;
     pub const KINDS: u32 = 0x400;
     /// The word's top bit: it names a place.
     const PLACE_BIT: u32 = 0x8000_0000;
@@ -169,11 +172,17 @@ pub fn count_needs(
     Ok((t, last))
 }
 
-/// Each place's slot (`places`, all -1 first): for the slots from the last down, the
-/// texture it wants, if a texture, has a place, and that place, if one, gets the slot (so of
-/// two slots the lower stays). Gives the last number looked at.
-pub fn map_places(wanted: &[u32], texture_place: &[u32], places: &mut [u32]) -> u32 {
+/// Each place's slot (`places` and, for the places after them, `more_places`; all -1 first): for
+/// the slots from the last down, the texture it wants, if a texture, has a place, and that place,
+/// if one, gets the slot (so of two slots the lower stays). Gives the last number looked at.
+pub fn map_places(
+    wanted: &[u32],
+    texture_place: &[u32],
+    places: &mut [u32],
+    more_places: &mut [u32],
+) -> u32 {
     places.fill(NONE);
+    more_places.fill(NONE);
     let mut last = NONE;
     for (slot, &w) in wanted.iter().enumerate().rev() {
         last = w;
@@ -181,7 +190,12 @@ pub fn map_places(wanted: &[u32], texture_place: &[u32], places: &mut [u32]) -> 
             continue;
         }
         last = texture_place[w as usize];
-        if let Some(p) = places.get_mut(last as usize) {
+        let place = last as usize;
+        let found = match place.checked_sub(places.len()) {
+            None => places.get_mut(place),
+            Some(more) => more_places.get_mut(more),
+        };
+        if let Some(p) = found {
             *p = slot as u32;
         }
     }
@@ -195,8 +209,8 @@ pub struct LookUp {
     pub last_number: u32,
 }
 
-/// The slot a texture word names: -1 none; with the top bit a place (`place_slot`, below
-/// 0xFA0); else a kind's first slot (`first_slot`, below 0x400); a slot not below the slots
+/// The slot a texture word names: -1 none; with the top bit a place (`place_slot`, below `PLACES`);
+/// else a kind's first slot (`first_slot`, below 0x400); a slot not below the slots
 /// loaded (`slot_count`, read only then) none.
 pub fn look_up(
     word: u32,

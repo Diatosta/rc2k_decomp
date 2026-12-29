@@ -27,11 +27,26 @@ const OPEN_ALWAYS: u32 = 4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FileId(NonZeroU32);
 
-/// An open file: on the disk, or the bytes of a file read out of a mod's archive (which is
-/// only read).
+/// An open file: on the disk, or the bytes of a file held in memory (one read out of a mod's
+/// archive, or one read ahead: `files::read_ahead`), which is only read.
 enum Open {
     Disk(std::fs::File),
-    Archived(std::io::Cursor<Vec<u8>>),
+    Archived(std::io::Cursor<Bytes>),
+}
+
+/// A file's bytes in memory: this open's own, or shared with whoever read them ahead.
+enum Bytes {
+    Own(Vec<u8>),
+    Shared(Arc<[u8]>),
+}
+
+impl AsRef<[u8]> for Bytes {
+    fn as_ref(&self) -> &[u8] {
+        match self {
+            Bytes::Own(bytes) => bytes,
+            Bytes::Shared(bytes) => bytes,
+        }
+    }
 }
 
 fn not_on_disk() -> std::io::Error {
@@ -79,7 +94,7 @@ impl Open {
     fn len(&self) -> std::io::Result<u64> {
         match self {
             Open::Disk(f) => Ok(f.metadata()?.len()),
-            Open::Archived(c) => Ok(c.get_ref().len() as u64),
+            Open::Archived(c) => Ok(c.get_ref().as_ref().len() as u64),
         }
     }
 
@@ -167,11 +182,16 @@ fn open_with_reason(path: &[u8], mode: u32) -> Result<std::io::Result<FileId>, B
     };
     crate::remote::note_open(&resolved);
     let file = if mode == READ_EXISTING
+        && let Some(held) = crate::files::read_ahead::held(&resolved)
+    {
+        // A file read ahead on another thread: its bytes are here already.
+        Open::Archived(std::io::Cursor::new(Bytes::Shared(held)))
+    } else if mode == READ_EXISTING
         && let Some(archived) = crate::mods::read_archived(&resolved)
     {
         // A file the game reads out of a mod's archive: the bytes, unpacked now.
         match archived {
-            Ok(bytes) => Open::Archived(std::io::Cursor::new(bytes)),
+            Ok(bytes) => Open::Archived(std::io::Cursor::new(Bytes::Own(bytes))),
             Err(why) => {
                 crate::program_log::log(&format!("mods: {why}"));
                 return Ok(Err(std::io::Error::other(why)));

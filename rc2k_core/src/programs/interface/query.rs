@@ -5,8 +5,7 @@ use super::text::{check_id, check_text};
 use crate::programs::Refusal;
 use crate::programs::hud::text::first_unsupported;
 use rc2k_program::limits::{
-    MAX_DRAW_TEXT_CHARS, MAX_EDITOR_QUERY_ARG_BYTES, MAX_EDITOR_QUERY_ARGS, MAX_ID_BYTES,
-    MAX_QUERY_ARG_BYTES, MAX_QUERY_ARGS,
+    MAX_DRAW_TEXT_CHARS, MAX_ID_BYTES, MAX_QUERY_ARG_BYTES, MAX_QUERY_ARGS,
 };
 use rc2k_program::query::{QueryArgs, Topic};
 use std::fmt;
@@ -67,18 +66,6 @@ pub fn check_query(topic: u32, version: u32, args: &[u8]) -> Result<Query, Query
 /// Checks a query's arguments: no more bytes or arguments than the limits, ids that are plain.
 pub fn decode_query_args(bytes: &[u8]) -> Result<QueryArgs, Refusal> {
     decode_args(bytes, ORDINARY, |id| check_id("an id", id, MAX_ID_BYTES))
-}
-
-/// Checks the arguments of an editor query: as any query's, but a list query names thousands of
-/// numbers (`MAX_EDITOR_QUERY_ARGS`), so the bounds of the numbers and of the bytes are the
-/// editor's. What each topic takes of them is the topic's to check.
-pub fn decode_editor_query_args(bytes: &[u8]) -> Result<QueryArgs, Refusal> {
-    let bounds = ArgBounds {
-        bytes: MAX_EDITOR_QUERY_ARG_BYTES,
-        ids: MAX_QUERY_ARGS,
-        numbers: MAX_EDITOR_QUERY_ARGS,
-    };
-    decode_args(bytes, bounds, |id| check_id("an id", id, MAX_ID_BYTES))
 }
 
 /// The most bytes, ids and numbers the arguments of a query are.
@@ -199,29 +186,5 @@ mod tests {
             check_query(1, 1, &[1, 0, 9]),
             Err(QueryRefusal::BadArguments(_))
         ));
-    }
-
-    #[test]
-    fn arguments_are_held_to_their_limits() {
-        assert!(decode_query_args(&args(&[], &[])).is_ok());
-        assert!(decode_query_args(&args(&["Bad Id"], &[])).is_err());
-        let many_ids: Vec<&str> = vec!["a"; MAX_QUERY_ARGS + 1];
-        assert!(decode_query_args(&args(&many_ids, &[])).is_err());
-        assert!(decode_query_args(&args(&[], &[0; MAX_QUERY_ARGS + 1])).is_err());
-        assert!(decode_query_args(&args(&[], &[0; MAX_QUERY_ARGS])).is_ok());
-        assert!(decode_query_args(&vec![1; MAX_QUERY_ARG_BYTES + 1]).is_err());
-        // An editor query takes a list of numbers, and no more ids than any other.
-        let list = vec![7; MAX_EDITOR_QUERY_ARGS];
-        assert_eq!(
-            decode_editor_query_args(&args(&[], &list)).unwrap().ints,
-            list
-        );
-        assert!(decode_editor_query_args(&args(&[], &[0; MAX_EDITOR_QUERY_ARGS + 1])).is_err());
-        assert!(decode_editor_query_args(&args(&many_ids, &[])).is_err());
-        assert!(decode_editor_query_args(&vec![1; MAX_EDITOR_QUERY_ARG_BYTES + 1]).is_err());
-        let mut trailing = args(&["a"], &[]);
-        trailing.push(0);
-        assert!(decode_query_args(&trailing).is_err());
-        assert!(decode_query_args(&[]).is_err());
     }
 }

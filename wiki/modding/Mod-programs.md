@@ -11,15 +11,15 @@ project shows the same pages offline). The other pages of the section are the re
 | [The API](Program-API) | the fifteen functions, the exports, the blocks, every limit |
 | [Course builders](Program-course-builders) | a rally whose course a program builds from stages' files; the kept build; replays |
 | [Interface programs](Program-interface) | events, menu entries, the program's store, the debug window's section; [starting races](Program-races), [pages and the game's screens](Program-pages), [drawing and HUD pieces](Program-hud), [limits](Program-limits) |
-| [Editor modes](Program-editor-modes) | a mode of the stage editor with its own document |
+| [Editor modes](Program-editor-modes) | what is left of the modes of the stage editor the game used to have: a mode's documents, read for a race |
 | [The connected rally, internals](Connected-rally-internals) | how the largest program is made |
 
 ## The two kinds
 
 | Kind | `kind` in `mod.toml` | `api` | The game calls it | It answers |
 | --- | --- | --- | --- | --- |
-| Course builder | `"course_builder"` (when left out) | 1 | when a race starts on a rally that names it, and when an editor mode opens on its course | a whole course: faces, textures, objects, sections, timed places |
-| Interface program | `"interface"` | 1 | for each HUD frame, when the mod's page of the mods list opens, when the player picks one of its entries, in the stage editor | drawing commands, menu entries, one action after a pick, an editor mode's work |
+| Course builder | `"course_builder"` (when left out) | 1 | when a race starts on a rally that names it | a whole course: faces, textures, objects, sections, timed places |
+| Interface program | `"interface"` | 1 | for each HUD frame, when the mod's page of the mods list opens, when the player picks one of its entries | drawing commands, menu entries, one action after a pick |
 
 A course builder is a program that builds the course a race is driven on, from stages' files. A mod has at most
 one course builder and at most one interface program. One module may be both.
@@ -70,7 +70,7 @@ rc2k --new-mod speed_line --mod-name "Speed line" --program
 id's name as Rust takes a name: a `-` becomes `_`, and an id that does not begin with a letter gets `mod_` in front,
 so the built file of the mod `4x4-pack` is `programs/mod_4x4_pack.wasm`.
 
-The mods page's "new mod" row (with "with a program") and the stage editor's **New mod...** button make the same
+The mods page's "new mod" row (with "with a program") makes the same
 ([Making a mod](Making-a-mod#a-mod-with-a-program)):
 
 ```
@@ -299,7 +299,7 @@ for what the game answers.
 
 ### Working faster: `--mod-dev`
 
-Start the game with `--mod-dev --only-mod speed_line` (that mod, and only it, in force for the run, whatever the mods
+Start the game with `--mod-dev --only-mod speed_line` (that mod and the mods it needs, and no other, in force for the run, whatever the mods
 page says) and leave it running. It watches the `.wasm` files of the interface programs of the mods in folders, about
 once a second. One that changes is read again: its instance is dropped and made again from the new file at the next
 call, in a menu or in a race. After a change, run the build script again and look at the game.
@@ -322,9 +322,9 @@ call, in a menu or in a race. After a change, run the build script again and loo
 | `tools/programs/race_probe` | a program that starts a race and shows how it ended |
 | `tools/programs/career_test` | a store, pages, races with upgrades and damage, the service between stages |
 | `tools/programs/championship_sample` | a championship of the mod's own rallies on the game's championship screens (a series) |
-| `tools/programs/markers` | an editor mode with a document: a tool, commands, a panel section, an overlay; a course builder that stands a pole at each marker |
-| `tools/programs/rebuild_test` | a course builder in two phases and the editor mode whose entries it applies: two programs that share a crate |
-| `tools/programs/connected_builder`, `connected_editor` | the connected rally |
+| `tools/programs/markers` | a course builder that stands a pole at each marker of a document of entries; an interface program that registers the mode whose document it is (the mode's tool, commands, panel section and overlay are no longer called) |
+| `tools/programs/rebuild_test` | a course builder in two phases and the mode whose document's entries it applies: two programs that share a crate |
+| `tools/programs/connected_builder`, `connected_hud` | the connected rally: its road builder and its HUD piece |
 | `tools/programs/flat_report` | the game's test program, in the raw form: `read_file`, `progress`, `log`, a report, with the blocks written by hand |
 
 Each of these folders has a `README.md` that walks through the program's files and its code, function by function.

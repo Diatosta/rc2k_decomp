@@ -599,7 +599,6 @@ mods/<mod>/
 - `cars/<id>.toml` is written anew, but for what is not Blender's: the `[spec]`, `[flags]` and `[sheet]` you wrote in it, with
   the notes above them, and the `description` stay. Notes elsewhere in the file do not.
 - The car's file lists eight pictures: the car's images, then the last one repeated.
-- The model files are models of `assets.toml`, so they are in the stage editor's list of new objects too.
 
 The car's file, key by key, is on [Car files](Car-files#a-model-of-its-own-model).
 
@@ -638,8 +637,9 @@ pictures. It drives with its wheels, loses its parts and crumples in a crash.
 
 - **A bad file refuses the whole mod**, with the reason on the mods page. What the game checks is on
   [Car files](Car-files#what-the-game-checks-of-a-model).
-- **At most 6 added cars with a model of their own** can be in force together (the menus hold their pictures). A mod
-  that would go past that is left out with the reason. The game's cars given another model do not count.
+- **Any number of cars with a model of their own** can be in force together. In the menus a car's body and pictures
+  are loaded when it comes near the one shown, so they may appear a moment after its name
+  ([Car files](Car-files#many-cars-at-once)).
 - A car made from one of the special cars (23 to 32) keeps its parts in a crash, as they do, unless its file says
   `shows_parts = true` in [`[flags]`](Car-files#flags-how-the-car-is-treated).
 - A replay made with the car plays with the same model, as any mod's car does. The model files and pictures are part
@@ -732,7 +732,7 @@ The game reads the parts from the groups, so the model needs no table of its own
 | pictures that take mud | 4 |
 | `rc2k_shine`, `rc2k_shade` | 0 to 255 |
 | different directions of light of smooth faces | 4096 (more are rounded until they fit) |
-| added cars with a model of their own in force together | 6 |
+| added cars with a model of their own in force together | no limit ([Car files](Car-files#many-cars-at-once)) |
 
 ### What the exporter refuses
 

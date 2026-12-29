@@ -22,7 +22,12 @@ pub(super) fn next_view_at(
     let view = next_view(
         car.camera_view,
         || car.car_kind,
-        |car| kinds.kind_has_views[car as usize] != 0, /* by car */
+        |car| {
+            kinds
+                .kind_has_views
+                .get(car as usize)
+                .is_some_and(|&has| has != 0)
+        },
         || players,
     );
     car.camera_blend_view = view;

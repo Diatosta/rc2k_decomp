@@ -45,7 +45,6 @@ pub fn fill_own_player(
     // The logic is in `rc2k_core::net::record::own_record`.
     let player = slots.records[0].get();
     let own = record::own_record(
-        player.car_number as u8,
         player.gearing as u8,
         player.nationality as u8,
         race.shared.state.data().settings.stage as u8,
@@ -60,6 +59,9 @@ pub fn fill_own_player(
     let random = { race.shared.random.next_random() } as u8;
     net.vars.own.update(|r| {
         r.set_byte(record::RANDOM, random);
+        // The player's settings of the opponents: the race takes the host's.
+        r.set_byte(record::OPPONENTS, crate::race::opponents::chosen().byte());
+        r.set_car(player.car_number);
         r.set_race_time(0);
         r.set_total(0);
     });

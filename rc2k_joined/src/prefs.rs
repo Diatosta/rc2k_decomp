@@ -35,19 +35,7 @@ pub(crate) const FRAMES: usize = 8;
 const SKY_SLOT: usize = 1;
 /// The slots a stage's own table reaches: the markers' slots are 2 ..= 0x37.
 const TABLE_SLOTS: usize = LAST_OBJECT as usize + 1;
-/// The kinds the extra pictures are loaded as (the engine's texture numbers 0x140 .. 0x200 are
-/// the game's own for nothing else): the first, and how many there are.
-pub const EXTRA_FIRST_KIND: u32 = 0x140;
 pub const EXTRA_KINDS: usize = 0xC0;
-
-/// Whether `kind` is one of the `extras` pictures' kinds of a race (the first `extras` of
-/// `EXTRA_FIRST_KIND ..`). Only such a kind's picture can be a texture fade's sheet: the pictures
-/// of every other kind (the stage's own, the front end's) are read from their files whatever
-/// their number.
-pub fn is_extra_kind(kind: u32, extras: usize) -> bool {
-    kind.checked_sub(EXTRA_FIRST_KIND)
-        .is_some_and(|n| (n as usize) < extras.min(EXTRA_KINDS))
-}
 
 /// The entries of the three picture lists the game loads pictures for: 52 of the first list, 48 of
 /// the second and 7 of the third.
@@ -618,17 +606,6 @@ pub fn plan(
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn only_the_extra_pictures_kinds_are_extra() {
-        assert!(!is_extra_kind(0x13F, 5));
-        assert!(is_extra_kind(EXTRA_FIRST_KIND, 5));
-        assert!(is_extra_kind(EXTRA_FIRST_KIND + 4, 5));
-        assert!(!is_extra_kind(EXTRA_FIRST_KIND + 5, 5));
-        // The front end's kinds, whatever the race holds.
-        assert!(!is_extra_kind(0x258, EXTRA_KINDS));
-        assert!(!is_extra_kind(0x2BC, EXTRA_KINDS));
-        assert!(!is_extra_kind(EXTRA_FIRST_KIND, 0));
-    }
 
     use super::*;
     use crate::course::tests::straight;

@@ -18,7 +18,8 @@ use crate::race::kind_store::KindTables;
 use rc2k_core::mods::id::ContentId;
 use rc2k_core::physics::camera_view::OutsideView;
 use rc2k_core::race::car_def::{
-    CARS, CarDef, FIRST_REPLACED_RECORD, ModCar, ModPatch, cars_with_new, media_with_new,
+    CARS, CarDef, FIRST_OWN_RECORD, FIRST_REPLACED_RECORD, ModCar, ModPatch, cars_with_new,
+    media_with_new,
 };
 use rc2k_core::race::car_media::Slot;
 use std::sync::{Mutex, MutexGuard, RwLock};
@@ -58,26 +59,23 @@ impl ActiveCars {
             .map_or(number, rc2k_core::race::car_def::CarDef::shape)
     }
 
-    /// The place the menus' pictures and objects of car `number` have among the models: its base
-    /// car's (a car of the game with another model keeps its place), or 34 and the car's place among
-    /// the added cars with a model of their own.
-    pub fn front_place_of(&self, number: u32) -> u32 {
+    /// The place the menus' pictures and objects of car `number` have among the game's 34 models from
+    /// the menus' set-up on: its base car's (a car of the game with another model keeps its place).
+    /// None for a car a mod adds with a model of its own, which the menus hold only while it is near
+    /// the front (`menu::car_bodies`).
+    pub fn fixed_front_place_of(&self, number: u32) -> Option<u32> {
         match self.cars.get(number as usize).and_then(|car| car.own) {
-            Some(own) => own
-                .record
-                .checked_sub(FIRST_REPLACED_RECORD)
-                .unwrap_or(own.record - 1),
-            None => self.model_of(number),
+            Some(own) if own.record >= FIRST_OWN_RECORD => None,
+            Some(own) => own.record.checked_sub(FIRST_REPLACED_RECORD),
+            None => Some(self.model_of(number)),
         }
     }
 
-    /// The cars mods add that have a model of their own (not the one a mod gave their base car): their
-    /// numbers and models.
-    pub fn added_own_cars(
-        &self,
-    ) -> impl Iterator<Item = (u32, rc2k_core::race::car_model::OwnModel)> + '_ {
-        self.own_cars()
-            .filter(|(_, own)| own.record < FIRST_REPLACED_RECORD)
+    /// The model of car `number` when it is one a mod adds with a model of its own (not the one a mod
+    /// gave its base car).
+    pub fn added_own_model(&self, number: u32) -> Option<rc2k_core::race::car_model::OwnModel> {
+        let own = self.cars.get(number as usize)?.own?;
+        (own.record >= FIRST_OWN_RECORD).then_some(own)
     }
 
     /// The object kind that stands for `kind` in the menus: another one when `kind` is the body of a
@@ -189,11 +187,6 @@ pub fn has_other_picture_set(number: u32) -> bool {
     active().has_other_picture_set(number)
 }
 
-/// The place of car `number`'s pictures and object in the menus (`ActiveCars::front_place_of`).
-pub fn front_place_of(number: u32) -> u32 {
-    active().front_place_of(number)
-}
-
 /// The place of the light record of the shape of car `number` (`ActiveCars::shape_of`).
 pub fn shape_of(number: u32) -> u32 {
     active().shape_of(number)
@@ -291,16 +284,17 @@ mod tests {
         assert_eq!(set.specs.cars[34].engine_top, 9000);
         assert_eq!(set.specs.cars[35].engine_top, 9100);
         assert_eq!(&set.specs.cars[34].name[..5], b"34 X ");
-        for table in [
-            |k: &KindTables| k.known_object_kinds,
-            |k: &KindTables| k.car_file_numbers,
-            |k: &KindTables| k.kind_light_records,
-            |k: &KindTables| k.car_icon_numbers,
-        ] {
+        let tables: [fn(&KindTables) -> &Vec<u32>; 4] = [
+            |k| &k.known_object_kinds,
+            |k| &k.car_file_numbers,
+            |k| &k.kind_light_records,
+            |k| &k.car_icon_numbers,
+        ];
+        for table in tables {
             assert_eq!(table(&set.kinds)[34], table(&set.kinds)[5]);
             assert_eq!(table(&set.kinds)[35], table(&set.kinds)[0x21]);
-            // The rows after the cars there are stay empty.
-            assert_eq!(table(&set.kinds)[36], 0);
+            // A table has a row for each car in force, and none after.
+            assert_eq!(table(&set.kinds).len(), 36);
         }
         // The game's cars are the same with or without them.
         let plain = set_of(&[], &[]);

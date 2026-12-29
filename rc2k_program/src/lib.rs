@@ -101,7 +101,7 @@
 //!
 //! | Kind | Made with | Does |
 //! | --- | --- | --- |
-//! | Interface program ([`kind::Kind::Interface`]) | [`interface_program!`] | menu entries, pages, HUD pieces, races, modes of the stage editor |
+//! | Interface program ([`kind::Kind::Interface`]) | [`interface_program!`] | menu entries, pages, HUD pieces, races |
 //! | Course builder ([`kind::Kind::CourseBuilder`]) | [`course_builder!`] | builds the course a race is driven on, from stages' files ([`event::Event::CourseBuild`]) |
 //!
 //! # Where to read next
@@ -131,7 +131,7 @@
 //! | [`results`], [`service`] | how a race ended, and the service between a rally's stages |
 //! | [`query`] | the topics a program may ask the game about, and their records |
 //! | [`debug`] | a mod's section of the debug window |
-//! | [`editor`] | modes of the stage editor |
+//! | [`editor`] | modes of the stage editor (no longer used by the game: only a mode's documents are read) |
 //! | [`builder`], [`built`], [`course`], [`pairing`] | what a course builder is given and makes |
 //! | [`limits`] | every limit, as a constant |
 //! | [`error`] | why a call to the game failed |

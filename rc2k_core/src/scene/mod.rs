@@ -1,6 +1,7 @@
 //! The scene: its objects, textures, lights and view.
 
 pub mod car_icons;
+pub mod car_pool;
 pub mod carousel;
 pub mod distance;
 pub mod face_drop_rules;
@@ -32,4 +33,3 @@ pub mod texture_levels;
 pub mod textures;
 pub mod trig;
 pub mod view_window;
-pub mod work_light;

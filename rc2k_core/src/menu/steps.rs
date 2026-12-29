@@ -245,19 +245,6 @@ pub fn kept_stage(stage: u32, stages: u32) -> u32 {
     stage.clamp(1, stages.max(1))
 }
 
-/// A list's pages (0 .. `pages`) on (past the last to 0) or back (below 0 to the last): a list
-/// that ends at its last entry on the replays' screen.
-pub fn list_page(page: u32, up: bool, pages: u32) -> u32 {
-    let last = pages.saturating_sub(1);
-    if up {
-        if page >= last { 0 } else { page + 1 }
-    } else if page == 0 || page > last {
-        last
-    } else {
-        page - 1
-    }
-}
-
 /// `menu::flip_gearing`'s text: string 0x221 when the switch is then 0, else 0x21F.
 pub fn gearing_switch_text(switch: u32) -> u32 {
     if switch == 0 { 0x221 } else { 0x21F }
@@ -446,16 +433,6 @@ mod tests {
             ),
             (6, 2, 6)
         );
-    }
-
-    #[test]
-    fn a_list_wraps_at_its_last_page() {
-        assert_eq!(list_page(0, true, 3), 1);
-        assert_eq!(list_page(2, true, 3), 0);
-        assert_eq!(list_page(0, false, 3), 2);
-        assert_eq!(list_page(1, false, 3), 0);
-        assert_eq!(list_page(0, true, 1), 0);
-        assert_eq!(list_page(0, false, 1), 0);
     }
 
     #[test]

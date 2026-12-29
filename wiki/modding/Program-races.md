@@ -17,7 +17,7 @@ A pick (`menu.pick`, `page.event`) answers with one verb. The closed list:
 | `OpenModSettings` | Yes: the mod's own settings page. |
 | `SetOwnSetting { id, value }` | Yes. |
 | `StartRace(spec)` | The race the description names: its course, mode, cars, start state, modifiers and opponents (below, with what is refused). |
-| `OpenEditor { mode, target }` | Yes, in builds that have the stage editor (below). |
+| `OpenEditor { mode, target }` | Taken and not done: the game has no editor (below). |
 | `SetSetup { setup, value }` | From `page.event`, on a page opened by `rally.service`: one of the car's setups (`setup` 0 to 5: gear ratio 0 to 4, tyre 0 to 5, ride height, suspension stiffness, brake balance, steering sensitivity, each 0 to 100) is set. A setup or value that is none is refused ("sets the setup N to V, which is not a setup's value"). |
 | `PickCar(picker)` | From `menu.pick`, `page.event` or `car.picked`: the game's own car choice screen opens with the program's cars ([The car choice](#the-car-choice)); the program is told the outcome with `car.picked`. |
 | `SetGameOption { name, value }` | From `page.event` only ([The player's own options, keys and saves](Program-interface#the-players-own-options-keys-and-saves)): one of the game's options (the `GameOptions` query lists them) is set as the game's options pages set it. |
@@ -46,12 +46,10 @@ Rights: an event with `ActionRights::None` may return `Nothing` only; `stage.fin
 `menu.pick`, `page.event`, `car.picked`, `race.refused` and `screen.closed` may return any verb (the five verbs of the
 player's own options, keys and saves only from `page.event`). A verb outside the rights is refused.
 
-`OpenEditor` opens the stage editor on a mode of the mod's own program and a target. It is allowed from `menu.pick`,
-`page.event`, `car.picked`, `race.refused` and `screen.closed`, never from a race's events. `mode` must be the id of a mode the mod's own program registered (`modid:name`); `target` is 1 to 48
-of `a-z 0-9 _ -`. Anything else stops the program ("asked to open the editor on ..., which is not a mode of its
-own"). A build without the stage editor shows "this build has no stage editor". A mode without a course builder
-(`ModeCourse::OwnStage`) gives the notice "The editor does not open: the mode has no course of its own to open"; the other
-modes open after their course is built. See [Program editor modes](Program-editor-modes#opening-a-mode).
+`OpenEditor` used to open the stage editor on a mode of the mod's own program and a target. The game has no editor
+any more: the answer is still checked (`mode` an id, `target` 1 to 48 of `a-z 0-9 _ -`; anything else stops the
+program), and the player is shown the notice "<mod>: the game has no editor to open <mode> (<target>) in", which
+is in the log too. See [Program editor modes](Program-editor-modes).
 
 A `StartRace` description (`StartSpec`) holds the mode, the course (a whole rally by its id, one stage of a rally by its
 id and number, a stage by its number alone, a list of stages, or a course a course builder program builds), 1 to 4

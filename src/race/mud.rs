@@ -17,7 +17,7 @@ const MUD_LEN: u32 = 0x1_0000;
 /// The car number held to the cars in the tables (signed), its entry of `car_file_numbers`.
 pub fn car_file_number(kinds: &KindTables, car: u32) -> u32 {
     // Logic in `rc2k_core::race::cars::table_entry`.
-    let n = rc2k_core::race::cars::table_entry(car);
+    let n = rc2k_core::race::cars::table_entry(car, kinds.car_file_numbers.len());
     kinds.car_file_numbers[n]
 }
 

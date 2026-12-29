@@ -7,7 +7,6 @@
 use rc2k_core::mods::MOST_FOLDER_DEPTH as MOST_DEPTH;
 use rc2k_core::mods::assess::{Accepted, Found, is_clutter, is_notes, judge};
 use rc2k_core::mods::fingerprint::Area;
-use rc2k_core::mods::install::{BYTES_MOST, FILES_MOST};
 use rc2k_core::mods::manifest::needs_newer_game;
 use rc2k_core::mods::overlay::{ARCHIVE_ENDING, key};
 use rc2k_core::mods::repair::Told;
@@ -511,14 +510,9 @@ pub fn assess_picked(path: &Path, folder: bool, base_len: usize) -> Result<Accep
     let id = rc2k_core::mods::manifest::Manifest::parse(&manifest)
         .map_err(|e| format!("mod.toml is not right: {e}"))?
         .id;
-    // A mod added from the page is also what a host could send: the network's limits.
-    let (bytes, files) = measure_source(&source)?;
-    if files > FILES_MOST {
-        return Err(format!("it holds more than {FILES_MOST} files"));
-    }
-    if bytes > BYTES_MOST {
-        return Err(format!("it holds more than {} MB", BYTES_MOST >> 20));
-    }
+    // The sizes a mod may have are those of a mod of the folder (`check_size`, in `one`): a set
+    // of large pictures is added from the page as it is copied in by hand. What a host can send
+    // is the network's own, smaller bound, told where a mod is offered.
     one(&source, id.as_str(), base_len)
 }
 
@@ -594,33 +588,6 @@ fn carriers(root: &Path) -> Result<Carriers, String> {
 /// what is installed there.
 pub fn names(root: &Path) -> Result<Vec<String>, String> {
     Ok(carriers(root)?.into_keys().collect())
-}
-
-/// What to do about a stage of a mod that is an archive, which the editor cannot save into.
-#[cfg(debug_ui)]
-const UNPACK: &str = "its mod is a .zip, which the editor cannot save into: unpack it into a folder of the mods folder and take the .zip away";
-
-/// What is wrong with the mod `name` of `root`, read now, as the stage editor is told of it: every
-/// fault of its stages and rallies, and the refusal's reason when it is none of theirs. None: the
-/// game takes the mod.
-#[cfg(debug_ui)]
-pub fn faults(root: &Path, name: &str, base_len: usize) -> Option<Told> {
-    let mut told = Told::default();
-    let archive = root.join(format!("{name}{ARCHIVE_ENDING}"));
-    let verdict = if archive.exists() && root.join(name).is_dir() {
-        Err(both_there(name))
-    } else {
-        open_source(root, name).and_then(|source| {
-            let verdict = judged(&source, name, base_len, &mut told);
-            if matches!(source, Source::Archive(..)) {
-                for stage in &mut told.stages {
-                    stage.read = Err(UNPACK.to_owned());
-                }
-            }
-            verdict
-        })
-    };
-    verdict.err().map(|why| told.refused_for(&why))
 }
 
 /// The refusal of a name that both a folder and an archive have.
@@ -711,24 +678,6 @@ mod tests {
     pub(super) fn write(path: &Path, text: &[u8]) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
-    }
-
-    #[cfg(debug_ui)]
-    #[test]
-    fn what_is_wrong_with_one_mod_is_told_to_the_editor() {
-        let root = scratch("faults");
-        write(&root.join("good/mod.toml"), manifest("good").as_bytes());
-        assert!(faults(&root, "good", 0).is_none());
-        write(&root.join("bad/mod.toml"), manifest("bad").as_bytes());
-        write(&root.join("bad/stages/s/stage.toml"), b"name = \"S\"");
-        let told = faults(&root, "bad", 0).unwrap();
-        assert_eq!(told.stages.len(), 1);
-        assert!(told.stages[0].read.is_err() && !told.faults.is_empty());
-        // Nothing the editor can do for a name that a folder and an archive have.
-        write(&root.join("bad.zip"), b"");
-        let told = faults(&root, "bad", 0).unwrap();
-        assert!(told.stages.is_empty() && told.faults[0].why.contains("remove one"));
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -876,6 +825,47 @@ mod tests {
         );
         assert!(assess_picked(&root.join("any"), false, 0).is_err());
         assert!(assess_picked(&root.join("deep.zip"), true, 0).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A mod in an archive gives a program its pictures, sounds and models as a mod in a folder
+    /// does: only the names the editor's store can hold are looked for there first.
+    #[test]
+    fn an_archive_mod_reads_its_own_files_of_any_kind() {
+        let root = scratch("own_archive");
+        write(
+            &root.join("m.zip"),
+            &zip_of(&[
+                ("mod.toml", manifest("m").as_bytes()),
+                ("programs/page.png", b"picture"),
+                ("programs/sounds/go.wav", b"sound"),
+            ]),
+        );
+        let place = super::super::OwnPlace {
+            id: "m".to_owned(),
+            archive: Some(Archive::open(&root.join("m.zip")).unwrap()),
+            root: None,
+        };
+        assert_eq!(place.read("programs/page.png"), Ok(b"picture".to_vec()));
+        assert_eq!(place.read("programs/sounds/go.wav"), Ok(b"sound".to_vec()));
+        assert_eq!(
+            place.read("programs/none.png"),
+            Err(super::super::OwnError::NotThere)
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_picked_mod_may_be_as_large_as_one_copied_in_by_hand() {
+        // More files than a host sends of one mod: the page adds it as the folder would hold it.
+        let root = scratch("picked_large");
+        let files = rc2k_core::net::mod_sync::FILES_MOST + 10;
+        write(&root.join("pack/mod.toml"), manifest("pack").as_bytes());
+        for n in 0..files {
+            write(&root.join(format!("pack/files/a/tx{n}.pcx")), &pcx_head());
+        }
+        let accepted = assess_picked(&root.join("pack"), true, 0).unwrap();
+        assert_eq!(accepted.manifest.id.as_str(), "pack");
         std::fs::remove_dir_all(root).unwrap();
     }
 

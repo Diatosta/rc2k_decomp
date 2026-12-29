@@ -413,9 +413,21 @@ def split_missing(folder, media, icons):
     return kept, [None] * len(icons) if gone else list(icons), missing + gone
 
 
-def assets_text(old, car_id, models, pictures, extra_pictures=()):
+def other_cars(folder, stem):
+    """The text of all the mod's files of cars but `cars/<stem>.toml`."""
+    mine, texts = os.path.join(folder, "cars", *(stem + ".toml").split("/")), []
+    for inside, _, files in os.walk(os.path.join(folder, "cars")):
+        for path in (os.path.join(inside, file) for file in sorted(files) if file.endswith(".toml")):
+            if path != mine:
+                with open(path, encoding="utf-8") as f:
+                    texts.append(f.read())
+    return "\n".join(texts)
+
+
+def assets_text(old, car_id, models, pictures, extra_pictures=(), others=""):
     """`assets.toml` with the blocks of this car's assets (names beginning `<car_id>_`) replaced by the new ones, in
-    the place of the first of them (at the end when there was none), the other blocks kept as they were."""
+    the place of the first of them (at the end when there was none), the other blocks kept as they were. Another car's
+    id may begin the same (`first`, `first_gt`): what the other cars' files (`others`) name is theirs."""
     ours = "".join('\n[[model]]\nname = "%s"\n' % name for name in models)
     ours += "".join('\n[[picture]]\nname = "%s"\n' % name for name in pictures)
     parts, placed = [], False
@@ -425,7 +437,8 @@ def assets_text(old, car_id, models, pictures, extra_pictures=()):
             if line.strip().startswith("name"):
                 name = line.split("=", 1)[1].strip().strip('"')
                 break
-        if not name.startswith(car_id + "_"):
+        is_ours = name in models or name in pictures or name.startswith(car_id + "_") and '"%s"' % name not in others
+        if not is_ours:
             parts.append("\n[[" + block.rstrip() + "\n")
         elif not placed:
             parts.append(ours)
@@ -800,6 +813,10 @@ def _self_test():
     assert '[sounds]\nrevs = "m/r.wav"' in text and 'pages = ["a", "b", "c", "d"]' in text and "throttle" not in text
     _self_test_targets(wheels)
     assert assets_text("", "x", [], [], ["ic"]).count('name = "ic"') == 1
+    # Another car's id may begin with this one's: its assets stay, this one's old ones go.
+    two = '[[model]]\nname = "x_body"\n\n[[model]]\nname = "x_gt_body"\n\n[[picture]]\nname = "x_old"\n'
+    kept = assets_text(two, "x", ["x_body"], ["x_new"], others='body = "x_gt_body"\n')
+    assert kept.count("x_gt_body") == kept.count("x_body") == kept.count("x_new") == 1 and "x_old" not in kept, kept
     # Shine, shade and a normal for each corner are written and read back; equal normals are written once.
     up, side = (0.0, 1.0, 0.0), (1.0, 0.0, 0.0)
     round_face = {"corners": [(0, 0, 0), (1, 0, 0), (2, 0, 0)], "place": 0, "group": 0, "normal": up,
@@ -1375,13 +1392,14 @@ if bpy:
             pages.exported(collection, is_new_car(stem))
             path = os.path.join(folder, "assets.toml")
             old = open(path).read() if os.path.exists(path) else ""
+            others = other_cars(folder, stem)
             with open(path, "w") as f:
-                f.write(assets_text(old, car_id, list(files), names, [n for n in (icon, icon_mask) if n]))
+                f.write(assets_text(old, car_id, list(files), names, [n for n in (icon, icon_mask) if n], others))
             manifest = os.path.join(folder, "mod.toml")
-            if not os.path.exists(manifest):
+            if not os.path.exists(manifest) or not os.path.getsize(manifest):
                 mod_id = assets.clean_name(os.path.basename(folder))
                 with open(manifest, "w") as f:
-                    f.write('id = "%s"\nname = "%s"\nversion = "1.0.0"\nauthor = "unknown"\n' % (mod_id, name))
+                    f.write('id = "%s"\nname = "%s"\nversion = "1.0.0"\nauthor = "unknown"\n' % (mod_id, car_name(collection, car_id)))
             self.report({"INFO"}, "cars/%s.toml written in %s" % (stem, folder))
             exported = {ROLES[group] for (group, variant, _, _), _, _ in pieces if not variant}
             missing = [part for part in ("interior", "windows", "bonnet", "front_bumper", "rear_bumper")

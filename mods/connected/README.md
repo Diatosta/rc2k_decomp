@@ -1,8 +1,8 @@
 # connected
 
 The connected rally: six drives, each of six of the game's stages joined into one long road with generated road
-between them. It is the largest sample mod. It has a course builder program, an interface program, a rally of
-"drives" and a mode of the stage editor that work together. This page says what the player sees and how to try
+between them. It is the largest sample mod. It has a course builder program, an interface program (a HUD piece) and a
+rally of "drives" that work together. This page says what the player sees and how to try
 it. How the mod works is in [Connected rally, internals](../../wiki/contributing/Connected-rally-internals.md).
 
 ## What the player sees
@@ -25,8 +25,6 @@ it. How the mod works is in [Connected rally, internals](../../wiki/contributing
 - A "Route bar" on the HUD instead of the game's progress bar: a window of the course with the car a third in,
   and a thin bar of the whole.
 - The mod's name, its setting and its HUD piece are in English and Portuguese (`lang/en.toml`, `lang/pt.toml`).
-- On the mods page, one entry for each drive and way ("Joins: Connected: Wales, forwards") opens the stage editor in
-  the join editor.
 
 ## How to try it
 
@@ -36,10 +34,6 @@ it. How the mod works is in [Connected rally, internals](../../wiki/contributing
 3. **The race.** Start a single rally (or a time trial), and on the stage page press Left or Right on the
    rally's name until it says "Connected". Pick a drive. The first time, the game shows "building the route"
    while the course builder joins the six stages; the next time the kept course loads quickly.
-4. **The join editor.** Options, mods, Enter on "Connected rally" (the mod's own page), "menu entries", then an
-   entry such as "Joins: Connected: Wales, forwards". The stage editor opens on that drive's course in the join
-   editor. Its status line names the keys: Ctrl+J merges places, Del deletes faces, Ctrl+T gives a picture.
-   Ctrl+S saves the drive's document.
 
 ## The files
 
@@ -48,28 +42,25 @@ mods/connected/                     the mod: what the game loads
   mod.toml                          the manifest: a setting, two programs, a HUD piece
   rallies/connected.toml            the rally: six drives, each a course a program builds
   programs/joins.toml               the builder's file of hand-fixed joins (only the format, in comments)
-  programs/joins/<drive>_fwd.toml   the join editor's document of a drive, driven forwards
+  programs/joins/<drive>_fwd.toml   the joins document of a drive, driven forwards: hand work on its joins
   programs/joins/<drive>_back.toml  and driven backwards (twelve files: manx, scotland, wales, ireland, kielder, jimclark)
-  programs/lines/<drive>_<way>.toml the lines (walls, fences) drawn in the join editor, where a drive has any
   programs/connected_builder.wasm   the course builder (built, not kept in git)
-  programs/connected_editor.wasm    the interface program with the editor mode (built, not kept in git)
+  programs/connected_hud.wasm       the interface program with the route bar (built, not kept in git)
 ```
 
-The twelve documents hold the hand work done in the join editor for this mod: merged corners, faces taken away, pictures
-changed where the stages meet. Saving in the join editor writes over them. The format of
-an entry is in the wiki.
+The twelve documents hold the hand work done on this mod's joins: merged corners, faces taken away, pictures
+changed where the stages meet. They were made with a join editor the game no longer has, and are now changed in a
+text editor; the format of an entry is in the wiki.
 
-The programs' source is `tools/programs/connected_builder/` and `tools/programs/connected_editor/`. Their READMEs,
+The programs' source is `tools/programs/connected_builder/` and `tools/programs/connected_hud/`. Their READMEs,
 [the course builder's](../../tools/programs/connected_builder/README.md) and
-[the join editor's](../../tools/programs/connected_editor/README.md), walk through the manifest, the rally and
-the code, function by function, and say how to build them and how to start a mod like it. The road builder both
-programs use is the crate `rc2k_joined` at the root of the repository.
+[the HUD piece's](../../tools/programs/connected_hud/README.md), walk through the manifest, the rally and
+the code, function by function, and say how to build them and how to start a mod like it. The road builder is the crate `rc2k_joined` at the root of the repository.
 
 ## Wiki
 
 - [Connected rally, internals](../../wiki/contributing/Connected-rally-internals.md): the builder
-- [The join editor](../../wiki/modding/Connected-join-editor.md): the editor mode and its documents
+- [The joins documents](../../wiki/modding/Connected-joins-documents.md): the hand work a drive's document holds
 - [Course builders](../../wiki/modding/Program-course-builders.md)
-- [Editor modes](../../wiki/modding/Program-editor-modes.md)
 - [Rallies and cars](../../wiki/modding/Mod-rallies-and-cars.md): the drives
 - [Mod programs](../../wiki/modding/Mod-programs.md), [The API](../../wiki/modding/Program-API.md), [Settings and variants](../../wiki/modding/Mod-settings.md)

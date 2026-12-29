@@ -356,15 +356,15 @@ picture.
 | `--mod-dev` | For mod authors: watch the program files (`.wasm`) of the interface programs of the mods in folders (looked at about once a second); one that changes is loaded again at its next call, in the menus or in a race, and the mod's store is kept. A mod in a zip is not watched, and neither is any other file. A build that fails shows its own notice. See [Testing a mod](Testing-a-mod#6-for-program-authors). |
 | `--pointer <mouse \| touch>` | How the pages are laid out for this run: for a mouse and the keys, or for a finger (taller buttons with more room between them, hints that name the slides instead of the keys). Without it the options file's `pointer` is used, and without that the build's own: `touch` on the phones and tablets, `mouse` elsewhere. On a desktop build `touch` only shows the touch layout (the taps themselves are taken by touch builds only); the mouse and the keys still work. Any other value stops the program before anything loads. |
 | `--allow-another` | Start although another copy of the program already runs in this folder. Without it the second copy stops at once with a message that names this switch. |
-| `--no-mods` | Safe mode: no mod is read or put in force for this run (no program, picture, stage, rally, car, HUD piece or menu entry of any mod), so the game is as shipped. The mods page shows the saved list switched off for the run and refuses changes (as it does adding, removing and the stage editor), with "safe mode: started with --no-mods"; a replay, saved game or network game that needs a mod is refused with its reason. The saved list and mod settings are not changed, so the next start without it is as before. Does not go with `--only-mod`. See [Mods](Mods#safe-mode). |
-| `--only-mod <id>` | Only that mod is in force for this run, whatever the mods page says; the saved list is not changed. |
+| `--no-mods` | Safe mode: no mod is read or put in force for this run (no program, picture, stage, rally, car, HUD piece or menu entry of any mod), so the game is as shipped. The mods page shows the saved list switched off for the run and refuses changes (as it does adding and removing), with "safe mode: started with --no-mods"; a replay, saved game or network game that needs a mod is refused with its reason. The saved list and mod settings are not changed, so the next start without it is as before. Does not go with `--only-mod`. See [Mods](Mods#safe-mode). |
+| `--only-mod <id>` | Only that mod, with the mods it needs (its `depends`), is in force for this run, whatever the mods page says; the saved list is not changed. |
 | `--new-mod <id>` | Makes a new mod and ends, without opening the window: the folder `mods/<id>/` with its `mod.toml` and a `README.md`. The id is lower-case letters, digits, `_` and `-`. Nothing that is there is written over: an id that is taken (a folder or a zip) is refused. Run it in the game's folder. What was made and what to do next is printed (on Windows in a message box when the program was not started from a terminal). See [Making a mod](Making-a-mod#starting-a-new-mod). |
 | `--mod-name <name>` | With `--new-mod`: the mod's name on the mods page. Without it, the id. |
 | `--mod-author <name>` | With `--new-mod`: the author the manifest names. Without it, `Unknown`. |
 | `--program` | With `--new-mod`: the mod has a program. A Rust project that builds it is made in `mod_sources/<id>/` in the game's folder, with a build script. Building needs Rust from [rustup](https://rustup.rs) and nothing else. |
 | `--project-dir <folder>` | With `--new-mod --program`: the project is made in that folder (which must be empty or not there, and not inside `mods`) instead of `mod_sources/<id>/`. |
 | `--check-mod <id>` | Reads the mod `mods/<id>` as a start of the game does, with that mod and the mods it needs in force, starts its programs, prints the log's lines about it and ends, without a window or sound. The exit code is 0 when the game takes the mod, 1 when the mod is refused or a program of it stops, 2 when the check could not be made (no such switch value, not the game's folder). It can run while the game is open; it changes no option and no mod's store, and writes its log to `rc2k_check.log`. See [Testing a mod](Testing-a-mod#check-a-mod-from-the-command-line). |
-| `--measure-stage <file>` | With `--stage` and `--mode single`: the stage is driven by the game's computer driver with no window or sound and on a clock of its own (a hundredth of a second a step, nothing drawn), the stage times at its splits and finish are written into the file (a line `ok` with the times, a line `stuck` with the checkpoints it got stuck at for good, each as `checkpoint@stretch`, the stretch being how many timed places the car had crossed), and the program ends. The stage editor's "Time the stage" starts it (once in a car of each class as the single rally drives the stage, `--car`, and once, with `--stage-set arcade`, as the arcade does); the same stage always gives the same times. Nothing is saved: records, options and the game's data stay as they were. |
+| `--measure-stage <file>` | With `--stage` and `--mode single`: the stage is driven by the game's computer driver with no window or sound and on a clock of its own (a hundredth of a second a step, nothing drawn), the stage times at its splits and finish are written into the file (a line `ok` with the times, a line `stuck` with the checkpoints it got stuck at for good, each as `checkpoint@stretch`, the stretch being how many timed places the car had crossed), and the program ends. To time a stage for every class, run it once in a car of each class (`--car`) and once with `--stage-set arcade`; the same stage always gives the same times. Nothing is saved: records, options and the game's data stay as they were. |
 | `--stage-id <id>` | With `--measure-stage` and `--only-mod`: the stage of that mod to drive (its folder's name in `stages/`). The run lists it as the first stage of a rally of its own, so `--stage 7-1` chooses it. |
 | `--instance <1 .. 8>` | Run as that numbered instance of the folder, beside the others, with nothing written by two at once: its own lock (`rc2k.lock`, `rc2k.lock.<n>`; a taken one stops the start), log (`rc2k-<n>.log`) and, from 2 up, its own `var` and `savedata` folders in `instances/<n>/` (the options, best times, saved games, replays, snapshots, the game's log and the debug window's layout). The first start of an instance copies the folder's `var` files (not the game's log) so it begins with the same options; its `savedata` begins empty. Shared and read only: the game's `files`, films and languages. Shared and to be told apart by the player: the network port (give each hosting instance its own with `--port`), the controllers and the sound device. `--instance 1` is the folder's own folders. |
 | `--game-data <folder \| zip>` | Where to take the game's data from when the program's folder has none. Without it, the first-run page opens (see below). |
@@ -445,6 +445,21 @@ The layouts are on [Options files](Options-files) and [Settings files](Settings-
 
 *The last three items are this game's own: "avançado" (advanced), "código de gravação" (save code) and "mods". The picture is of the game in Portuguese; the pages look the same in every language.*
 
+### The opponents' cars
+
+Two rows of the advanced page's second part say which cars the computer drivers of the arcade and of a network
+race drive. Both start as the original game has them, and a change counts from the next race.
+
+| Row | Values | What it does |
+| --- | --- | --- |
+| different opponent cars | 3 (the original's), 4, 5 | How many different cars the opponents drive. When fewer cars can be drawn, the race has as many as there are. |
+| opponents | as the original, any car | "As the original": the game's own cars near yours in its order of cars, drawn as the original draws them. "Any car": any car you could choose yourself for the arcade, the mods' cars and a cheat's car while its cheat is on. In the arcade each new go at a level draws other cars, and they stay your rivals for all the level's stages. |
+
+- With 3 and "as the original" an arcade race has exactly the original's opponents.
+- A network race takes the host's two rows ([Network play](Network-play)).
+- A replay keeps what its race had, whatever the rows say when it is watched.
+- In `var/rc2k.toml`: `opponent_kinds` (3 to 5) and `opponents` (0 as the original, 3 any car) in `[display]`, left out while they are the original's.
+
 The options menu's **Save code** page shows the player's saved games, car set-ups and best times as text and as QR codes, copies it,
 and takes one in from the clipboard or a camera: [Save code](Save-code).
 
@@ -487,8 +502,12 @@ In the web build the page's address sets them: `?env=NAME=VALUE`, repeated for e
 
 Builds made with the `remote` feature (for automated tests, see [Testing](Testing)) read a few
 more: `RC2K_REMOTE`, `RC2K_REMOTE_STICK`, `RC2K_HELD_RACE`, `RC2K_SPEED`, `RC2K_SLOW_FRAMES`,
-`RC2K_SHOT_CLOCKS`, `RC2K_HELD_SHOTS`, `RC2K_MANGLE`, `RC2K_LOAD_TIMES`, `RC2K_LOSE_FRAMES` and
-`RC2K_FAIL_RENDERER`. Ordinary builds ignore them.
+`RC2K_SHOT_CLOCKS`, `RC2K_HELD_SHOTS`, `RC2K_MANGLE`, `RC2K_LOAD_TIMES`, `RC2K_LOSE_FRAMES`,
+`RC2K_FAIL_RENDERER`, and for a `--measure-stage` run `RC2K_MEASURE_PACE` (the speed the
+computer driver wants round the bends, in per cent of the game's, 50 to 400) and
+`RC2K_MEASURE_TRACE` (a file that gets a line for each step of the stage: the stage time, the
+car's place, its speed along and across itself, throttle, brake, gear, the surface under its
+first wheel, its checkpoint). Ordinary builds ignore them.
 
 ## The logs
 

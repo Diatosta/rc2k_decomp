@@ -72,10 +72,6 @@ pub const MAX_LOG_LINE_BYTES: usize = rc2k_program::limits::MAX_LOG_LINE_BYTES;
 /// The longest game path a program may name.
 pub const MAX_PATH_BYTES: usize = rc2k_program::limits::MAX_PATH_BYTES;
 
-/// The most builds the cache keeps, and the most bytes they may take together.
-pub const MAX_CACHED_BUILDS: usize = 8;
-pub const MAX_CACHE_BYTES: u64 = 1 << 30;
-
 const _: () = {
     assert!(MAX_MEMORY <= MAX_DECLARED_MEMORY);
     assert!(MAX_READ_BYTES <= MAX_TOTAL_READ_BYTES);

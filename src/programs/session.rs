@@ -2,7 +2,7 @@
 //! into it when the mods in force change, the developer watch (`--mod-dev`), and the notices it
 //! raises, shown over the race while they are fresh.
 
-use super::interface::{CallResult, EventCall, InterfaceHost, OverlayResult, Spec, Status};
+use super::interface::{CallResult, EventCall, InterfaceHost, Spec, Status};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -96,24 +96,6 @@ pub(crate) fn start_now(o: crate::owners::Owners<'static>, mod_id: &str) -> Opti
     with(|host| host.start_now(mod_id, &mut |id| crate::programs::answers::take(o, id)))
 }
 
-/// The editor modes of every mod that registered some, with the mod's id.
-pub(crate) fn editor_modes(
-    o: crate::owners::Owners<'static>,
-) -> Vec<(String, rc2k_program::editor::mode::ModeSpec)> {
-    with(|host| {
-        let mut sources = |id: &str| crate::programs::answers::take(o, id);
-        let mods = host.mods_with_modes(&mut sources);
-        mods.into_iter()
-            .flat_map(|id| {
-                host.editor_modes(&id, &mut sources)
-                    .into_iter()
-                    .map(move |mode| (id.clone(), mode))
-                    .collect::<Vec<_>>()
-            })
-            .collect()
-    })
-}
-
 /// The editor modes of the mod `mod_id`, its program started first if it was waiting; none when it
 /// has no interface program or it is off.
 pub(crate) fn mod_editor_modes(
@@ -130,65 +112,10 @@ pub(crate) fn running_mod_editor_modes(
     with(|host| host.running_editor_modes(mod_id))
 }
 
-/// Calls the mod's editor handler for an overlay's drawing (`InterfaceHost::call_overlay`).
-#[cfg_attr(
-    not(debug_ui),
-    allow(
-        dead_code,
-        reason = "only the editor, which builds with the debug UI, uses it"
-    )
-)]
-pub(crate) fn call_overlay(
-    o: crate::owners::Owners<'static>,
-    mod_id: &str,
-    handler: u32,
-    input: &rc2k_program::editor::overlay3::OverlayIn,
-    snapshot: std::sync::Arc<rc2k_core::programs::editor::queries::EditorSnapshot>,
-) -> OverlayResult {
-    with(|host| {
-        host.call_overlay(mod_id, handler, input, snapshot, &mut |id| {
-            crate::programs::answers::take(o, id)
-        })
-    })
-}
-
-/// Calls the mod's editor handler for any editor event (`InterfaceHost::call_editor`).
-#[cfg_attr(
-    not(debug_ui),
-    allow(
-        dead_code,
-        reason = "only the editor, which builds with the debug UI, uses it"
-    )
-)]
-pub(crate) fn call_editor<T>(
-    o: crate::owners::Owners<'static>,
-    mod_id: &str,
-    handler: u32,
-    event: rc2k_program::editor::event::EditorEvent,
-    call: &rc2k_program::editor::calls::EditorCallIn,
-    snapshot: std::sync::Arc<rc2k_core::programs::editor::queries::EditorSnapshot>,
-    decode: impl FnOnce(&[u8]) -> Result<T, String>,
-) -> crate::programs::interface::EditorCall<T> {
-    with(|host| {
-        host.call_editor(
-            mod_id,
-            handler,
-            event,
-            call,
-            snapshot,
-            &mut |id| crate::programs::answers::take(o, id),
-            decode,
-        )
-    })
-}
-
 /// The name of the mod, for what the editor shows of its modes.
 #[cfg_attr(
     not(debug_ui),
-    allow(
-        dead_code,
-        reason = "only the editor, which builds with the debug UI, uses it"
-    )
+    allow(dead_code, reason = "only the debug window names the mod")
 )]
 pub(crate) fn mod_name(mod_id: &str) -> Option<String> {
     host().as_ref().and_then(|h| h.mod_name(mod_id))

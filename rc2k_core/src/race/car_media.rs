@@ -289,12 +289,20 @@ pub(crate) fn wave_facts(head: &[u8]) -> Result<(u32, u32, u16, u16), String> {
             }
             b"data" => {
                 let (channels, rate, bits) = format.ok_or("its data comes before its fmt chunk")?;
+                if channels == 0 {
+                    return Err("its fmt chunk says it has no channel".into());
+                }
                 let frame = usize::from(channels) * usize::from(bits / 8).max(1);
                 return Ok(((length / frame) as u32, rate, channels, bits));
             }
             _ => {}
         }
-        at += 8 + length;
+        // A length that would pass the end of what a size can hold ends the search, as one past
+        // the head does.
+        let Some(next) = at.checked_add(8).and_then(|next| next.checked_add(length)) else {
+            break;
+        };
+        at = next;
     }
     Err("no data chunk in its first bytes".into())
 }
@@ -337,6 +345,19 @@ mod tests {
         f.extend(b"data");
         f.extend((frames * u32::from(channels) * u32::from(bits) / 8).to_le_bytes());
         f
+    }
+
+    /// A head that says it has no channel, or whose chunk is as long as a size can hold, is
+    /// refused: neither stops the program.
+    #[test]
+    fn a_wave_of_no_channel_or_of_an_endless_chunk_is_refused() {
+        let why = wave_facts(&wave(0, 22_050, 16, 100)).unwrap_err();
+        assert!(why.contains("no channel"), "{why}");
+        let mut endless = b"RIFF\0\0\0\0WAVEjunk".to_vec();
+        endless.extend((u32::MAX - 7).to_le_bytes());
+        endless.extend([0; 32]);
+        let why = wave_facts(&endless).unwrap_err();
+        assert!(why.contains("no data chunk"), "{why}");
     }
 
     fn media(sounds: &str, pictures: &str) -> Result<CarMedia, String> {

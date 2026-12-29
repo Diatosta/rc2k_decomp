@@ -165,7 +165,6 @@ pub fn event(event: &PolledEvent) -> bool {
 pub fn renderer_going() {
     GUI.with(|gui| {
         if let Some(gui) = gui.borrow_mut().take() {
-            crate::editor::forget_thumbnail_pages();
             for (_, texture) in gui.textures {
                 texture.sdl.destroy();
             }
@@ -194,10 +193,8 @@ pub fn draw(owners: &crate::owners::Owners<'static>, renderer: Renderer, window:
         if w <= 0 || h <= 0 {
             return;
         }
-        // Sizes with the screen, so that the menus' 480 lines are not filled; while the stage
-        // editor is open its own interface settings decide.
-        let scale =
-            crate::editor::font_scale(h as f32).unwrap_or_else(|| (h as f32 / 720.0).max(0.7));
+        // Sizes with the screen, so that the menus' 480 lines are not filled.
+        let scale = (h as f32 / 720.0).max(0.7);
         if gui.scaled_for != scale {
             gui.context.style_mut().set_font_scale_main(scale);
             gui.scaled_for = scale;
@@ -209,8 +206,6 @@ pub fn draw(owners: &crate::owners::Owners<'static>, renderer: Renderer, window:
         io.set_display_size([w as f32, h as f32]);
         io.set_display_framebuffer_scale([pw as f32 / w as f32, ph as f32 / h as f32]);
         io.set_delta_time(delta);
-        // The stage editor's texture browser has its thumbnails made between frames.
-        crate::editor::feed_thumbnails(&mut gui.context);
         let frame = gui.context.begin_frame();
         crate::debug::ui::build(owners, frame.ui());
         let pending = frame.render(&gui.consumer);

@@ -138,7 +138,7 @@ The program lists the sessions it finds. Choose a session to join it.
 
 ![The lobby with one player: the stage's name at the top left, the mods in force at the top right, the player's row with a car and two times, and two rows of buttons at the bottom](images/network-lobby.png)
 
-*The buttons, left to right: "partida: grelha" (start: grid), "bots: não" (bots: off), "definições" (settings); under them "conversação" (chat), "escolha etapa" (choose stage), "escolha carro" (choose car), "começar" (start). The picture is of the game in Portuguese; the pages look the same in every language.*
+*The picture is out of date: its leftmost button, "partida: grelha" (start: grid), is now the ghost mode button ("fantasma: não", ghost: off), and the bots always start spread on the course. The buttons, left to right: the ghost mode button, "bots: não" (bots: off), "definições" (settings); under them "conversação" (chat), "escolha etapa" (choose stage), "escolha carro" (choose car), "começar" (start). The picture is of the game in Portuguese; the pages look the same in every language.*
 
 Everyone chooses a car. The host chooses the stage, and its name is shown at the top left of everybody's lobby.
 
@@ -155,8 +155,8 @@ Everyone chooses a car. The host chooses the stage, and its name is shown at the
   it).
 - **The second row of buttons**, above the bottom row. Up and down change between the two rows, left and right move
   along one.
-  - **bots** and **start** are the host's switches for computer drivers ([below](#bots-computer-drivers)). The other
-    players do not have them: they read the bots' label instead.
+  - **bots** and **ghost** are the host's switches for computer drivers and for ghost mode
+    ([below](#bots-computer-drivers)). The other players do not have them: they read the labels instead.
   - **settings** (always shown) opens the options of the menu after a stage (audio, display, advanced, and the
     players' details) and returns to the lobby. The cars' specifications are left out, as the lobby has its own car
     button. What the race fixes is not changed there.
@@ -172,7 +172,7 @@ All machines must run the same version of the program.
 
 ### Bots (computer drivers)
 
-The host's second row has a button that reads "bots: off", "bots: 1" .. "bots: 7", between "start" and "settings".
+The host's second row has a button that reads "bots: off", "bots: 1" .. "bots: 7", between "ghost" and "settings".
 
 - The host presses it to change the number (Enter). It cannot be changed while the host is ready.
 - Every player, the host and the joiners, reads the number in a label on the line of the table's headings, between
@@ -182,14 +182,8 @@ The host's second row has a button that reads "bots: off", "bots: 1" .. "bots: 7
 - They drive as the arcade's opponents do. The race ends for you when your own car has finished.
 - The bots are not shown on the map disc or the stage bar (players only).
 
-**Start: grid or arcade.** The button left of "bots" (host only) chooses where the bots start.
-
-| Button | The bots |
-| --- | --- |
-| "start: grid" (the default) | are on the grid with the players |
-| "start: arcade" | are spread on the course as the arcade's opponents are, half a sector of the stage bar apart: ahead of the players and, where there is road behind them, alternately behind |
-
-With "start: arcade":
+**Where the bots start.** The bots start spread on the course as the arcade's opponents are, half a sector of the
+stage bar apart: ahead of the players and, where there is road behind them, alternately behind.
 
 - The first bot is half a sector ahead of the grid. When the road ahead is too short for them all, they stand closer
   together.
@@ -197,9 +191,30 @@ With "start: arcade":
   one after another. At the start every player is on the grid, so all share and the bots stand ahead of the grid.
 - The bots do not move to follow the players during the race.
 
+**The bots' cars.** The bots drive three different cars, chosen as the arcade chooses its opponents for the host's car.
+The host's two rows of the advanced page change that for the session
+([Running and options](Running-and-options#the-opponents-cars)):
+
+- "different opponent cars": 3 to 5. With seven bots and 3, the cars repeat.
+- "opponents": "as the original", or "any car": any of the game's ordinary cars and of the session's mods' cars, which
+  every machine has. A cheat's car is one machine's alone and is not drawn.
+
+The joiners' own settings count for nothing in the session.
+
 **Pausing.** In a race with bots, a pause (the quit question, or the window losing focus) does not stop the race on
 that machine: the bots keep driving everywhere, in step with the host, so they do not jump when you come back. Your
 own car is held still (full brake and handbrake) until you answer. A race without bots is stopped by a pause.
+
+### Ghost mode
+
+The button left of "bots" (host only) reads "ghost: off" (the default) or "ghost: on". With it on, the race's cars pass
+through each other, players and bots alike: no contact, no push, no contact sound or damage between cars.
+
+- Walls, objects and the ground stay solid.
+- A car near your own is drawn see-through, the more the nearer (solid from 14 m), so you see the road through it.
+- Every player reads "ghost: on" over the bots' label in the lobby, and a line under the top of the screen says so as
+  the race starts.
+- The replay of such a race plays the same way.
 
 ### The race
 

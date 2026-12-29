@@ -43,13 +43,11 @@ impl DriverKind {
     }
 }
 
-/// The cars the per-car tables hold (file numbers, kinds, car records): the game's and the most
-/// cars mods add.
-pub const TABLE_CARS: u32 = crate::race::car_def::MAX_CARS as u32;
-
-/// A car's entry in the per-car tables: the car held to 0 ..= `TABLE_CARS - 1` (signed).
-pub fn table_entry(car: u32) -> usize {
-    (car as i32).clamp(0, TABLE_CARS as i32 - 1) as usize
+/// A car's entry in the per-car tables (file numbers, kinds, car records), which hold `cars`
+/// cars (the game's and those mods add; one at least): the car, read signed, held to them.
+pub fn table_entry(car: u32, cars: usize) -> usize {
+    let last = cars.saturating_sub(1);
+    usize::try_from(car as i32).map_or(0, |car| car.min(last))
 }
 
 /// The MF Boyota's file number, and the number its windscreen's files have (the rain's and the
@@ -207,9 +205,9 @@ impl Message {
 /// A car record's limit past which its start value is 0.
 pub(crate) const START_LIMIT: u32 = 0x1B58;
 
-/// The car record a kind's start value comes from: the kind held to the last car.
-pub fn start_record(kind: u32) -> u32 {
-    kind.min(TABLE_CARS - 1)
+/// The car record a kind's start value comes from: the kind held to the last of `cars` cars.
+pub fn start_record(kind: u32, cars: usize) -> usize {
+    (kind as usize).min(cars.saturating_sub(1))
 }
 
 /// A record's start value: its value unless its limit is past `START_LIMIT`, then 0.
@@ -430,9 +428,10 @@ pub fn arcade_number(number: u32, first: u32, second: Option<u32>) -> u32 {
     n
 }
 
-/// An arcade car's type drawn from noise: (the product's low half, its high half 0 ..= 2).
-pub fn arcade_type_draw(noise: u32, car: u32) -> (u32, u32) {
-    let p = noise.rotate_right(car & 0x1F) as u64 * 3;
+/// An arcade car's type drawn from noise among `kinds` types (the original's three): (the
+/// product's low half, its high half 0 .. `kinds`).
+pub fn arcade_type_draw(noise: u32, car: u32, kinds: u32) -> (u32, u32) {
+    let p = noise.rotate_right(car & 0x1F) as u64 * kinds as u64;
     (p as u32, (p >> 32) as u32)
 }
 
@@ -475,10 +474,13 @@ mod tests {
 
     #[test]
     fn tables_and_kinds() {
-        assert_eq!(table_entry(u32::MAX), 0);
-        assert_eq!(table_entry(5), 5);
-        assert_eq!(table_entry(0x30), 0x2F);
-        assert_eq!(table_entry(0x8000_0000), 0);
+        assert_eq!(table_entry(u32::MAX, 0x30), 0);
+        assert_eq!(table_entry(5, 0x30), 5);
+        assert_eq!(table_entry(0x30, 0x30), 0x2F);
+        assert_eq!(table_entry(0x30, 400), 0x30);
+        assert_eq!(table_entry(399, 400), 399);
+        assert_eq!(table_entry(70_000, 400), 399);
+        assert_eq!(table_entry(0x8000_0000, 0x30), 0);
         let f = |carry, zero| KindCheckFlags { carry, zero };
         assert_eq!(kind_past_table(0x16), f(false, false));
         assert_eq!(kind_past_table(0x17), f(true, true));
@@ -550,7 +552,8 @@ mod tests {
                 age: 0
             }
         );
-        assert_eq!(start_record(0x40), TABLE_CARS - 1);
+        assert_eq!(start_record(0x40, 0x30), 0x2F);
+        assert_eq!(start_record(0x40, 400), 0x40);
         assert_eq!(start_state_value(0x1B59, || unreachable!()), 0);
         assert_eq!(start_state_value(0x1B58, || 9), 9);
         assert_eq!(held_split(false, 5), 0);
@@ -583,8 +586,10 @@ mod tests {
         assert_eq!(arcade_number(3, 3, Some(4)), 5);
         assert_eq!(arcade_number(3, 4, Some(3)), 4);
         assert_eq!(arcade_number(3, 3, None), 4);
-        assert_eq!(arcade_type_draw(0x8000_0000, 0), (0x8000_0000, 1));
-        assert_eq!(arcade_type_draw(1, 1), (0x8000_0000, 1));
+        assert_eq!(arcade_type_draw(0x8000_0000, 0, 3), (0x8000_0000, 1));
+        assert_eq!(arcade_type_draw(1, 1, 3), (0x8000_0000, 1));
+        assert_eq!(arcade_type_draw(0xFFFF_FFFF, 0, 5), (0xFFFF_FFFB, 4));
+        assert_eq!(arcade_type_draw(0, 7, 5), (0, 0));
         assert_eq!(arcade_swap_draw(0xFFFF_FFFF, 4), (0xFFFF_FFFC, 3));
     }
 

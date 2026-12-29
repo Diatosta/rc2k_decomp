@@ -30,7 +30,7 @@ pub fn set_face(race: &crate::race::owner::Race, n: usize, value: u32) {
     };
     *entry = value;
 }
-pub const FACES: u32 = 0xC000;
+pub const FACES: u32 = rc2k_core::scene::objects::FACES;
 /// The file as read: +4 points, +8 faces, +0xC normals, +0x2C the points.
 pub fn file(
     race: &crate::race::owner::Race,

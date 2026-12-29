@@ -8,7 +8,6 @@ use crate::menu::owner::Menus;
 use crate::scene::textures::SLOTS;
 
 const KIND: usize = 0x2BC;
-const ENTRIES: u32 = 0x100;
 
 /// Updates the carousel pictures for the four entries given: each entry's picture (the
 /// first dword of its record) is wanted and shown; the held pictures that are still wanted stay
@@ -29,7 +28,7 @@ pub fn update(
     let mut wanted = [0u32; 4];
     let mut record = 0;
     for (n, &entry) in entries.iter().enumerate() {
-        if entry >= ENTRIES {
+        if entry >= crate::menu::lists_store::most_list_entries() {
             return Err(BadInput("a carousel entry past the records"));
         }
         // The list is a run of record pointers, one dword per entry.
@@ -40,7 +39,7 @@ pub fn update(
             return Err(BadInput("a carousel entry without its record"));
         }
         // A car a mod adds shows the pictures of its model, or its own.
-        wanted[n] = crate::race::active_cars::front_place_of(
+        wanted[n] = crate::menu::car_bodies::front_place_of(
             crate::game_data::cars_store::description(cars, record)?.car,
         );
     }
@@ -48,7 +47,7 @@ pub fn update(
     show(menus, scene, wanted)
 }
 
-/// Makes the pictures of the four cars' places `wanted` (`active_cars::front_place_of`) the ones
+/// Makes the pictures of the four cars' places `wanted` (`menu::car_bodies::front_place_of`) the ones
 /// the carousel holds: see `update`.
 pub fn show(
     menus: &Menus,

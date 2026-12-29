@@ -106,6 +106,8 @@ pub(super) fn cars_of_race(
         arcade: crate::race::arcade_level::record(&race.shared.vars()),
         // Each car teleported in the race goes in as it is put (`drive::teleport`).
         teleports: Vec::new(),
+        // The opponents' settings and ghost mode, when they are not the original's.
+        rules: crate::race::opponents::record(race),
     };
     // Only the mods whose files or settings decided this race, by what it was set up with: an
     // edit to another mod, or its being missing, does not stop the replay.

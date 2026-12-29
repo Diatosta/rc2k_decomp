@@ -37,14 +37,12 @@ as the rows' height and 320 pixels of width allow and in the picture's own propo
 side; a picture whose file is missing, is not a PNG, or is too large stops the program with the reason (the mod's
 page of refusals), and a page with a picture outside `programs/` or a number out of range is refused when it is built. A picture is drawn on
 the screen where its first row is: on a page of several screens put it in the header (before the `Divider`) or at a screen's
-start, since the rows a screen cuts off from it are blank on the next. The stage editor's panel names a picture in text.
+start, since the rows a screen cuts off from it are blank on the next.
 
 A `State` names a token that a widget, list item or table row has (once; otherwise the page is refused): `enabled: false`
 makes the row grey and the moves pass it (any widget), `highlight` draws it in the player's own row's colour (a table row in the own row's font of the game's tables; any other row in its own size, the menu rows'), `tick` draws a
 switch as the options checklist's tick or cross instead of "on" and "off", and a non-empty `help` replaces the keys' line
-under the rows while the row is the one chosen. A non-empty `tip` is the **tooltip** of the row's control: the stage
-editor's panel (a mode's section, [Program editor modes](Program-editor-modes)) shows it, wrapped, when the pointer rests on the button,
-switch, number, slider, entry, choice, question or list or table row, in the style and after the delay of the editor's own tooltips;
+under the rows while the row is the one chosen. A non-empty `tip` is a **tooltip** of the row's control, which the stage editor's panel used to show;
 the game's own screens have no pointer and use `help`. Leave it empty for none. It is a paragraph of at most 240 characters
 (no new line, nothing a screen could be fooled by, as any text), is not counted in the page's text characters, and may be a `text:<key>`
 of the mod's texts. A tip over the length refuses the page. Say first what the control is for, then at most a sentence or two
@@ -83,8 +81,7 @@ of the rows are unique within the table (0 is no token).
 A number's `min`, `max`, `step` and `value` are whole counts of the least unit shown: 12.50 with 2 decimals is 1250. A
 page has at most 64 widgets, 512 list items in all and 4096 characters of text; labels are at most 64 characters; a
 widget's token is its own in the page, a list's items each have their own within the list, and a table's rows
-theirs within the table (0: none). The same widgets are the stage
-editor's panel sections ([Program editor modes](Program-editor-modes#tools-commands-panels-and-overlays)), where they are shown.
+theirs within the table (0: none).
 
 ### Texts of a program
 

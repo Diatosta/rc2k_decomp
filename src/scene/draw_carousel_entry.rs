@@ -27,7 +27,11 @@ use rc2k_core::scene::carousel::{CARS_RING, RingGeometry, own_place_number, ring
 
 // ---- game data ----
 
-pub(crate) const ENTRIES: u32 = 0x100;
+/// The entries a carousel has kinds for: more than any of the game's own menus has, and the cars
+/// the mods in the menus add to a list of cars.
+pub(crate) fn entries() -> u32 {
+    crate::menu::lists_store::most_list_entries()
+}
 /// The kinds that have their own places (`own_places` holds 73 records: a kind
 /// below this limit but past them is refused).
 pub(crate) const OWN: u32 = 0x88;
@@ -73,7 +77,7 @@ fn settings(
     row: u32,
 ) -> Result<Settings, BadInput> {
     let screens = &menus.screens;
-    if entry >= ENTRIES {
+    if entry >= entries() {
         return Err(BadInput("a carousel entry past the table"));
     }
     let ring = {
@@ -173,6 +177,10 @@ pub fn draw_carousel_entry(
     }
     let view_scale = f64::from(view.polygon.window.borrow().view_scale);
     let set = settings(shared, scene, menus, view_scale, entry, row)?;
+    // A car whose body is not there yet is not drawn.
+    if crate::menu::car_bodies::body_is_missing(set.kind, set.object) {
+        return Ok(());
+    }
     view.object.borrow_mut().place = set.place;
     if let Some(size) = set.size {
         view.object.borrow_mut().size = size;

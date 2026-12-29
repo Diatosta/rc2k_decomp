@@ -43,9 +43,12 @@ pub fn set_all_plates(
     }
     let mut at = CAR_PICTURE_KINDS;
     for car in 0..cars {
-        let place =
-            rc2k_core::scene::kinds::known_place(shared.vars().race_car_kinds[car as usize]);
-        for picture in race.kind_tables().car_pictures[place] {
+        let car_pictures = &race.kind_tables().car_pictures;
+        let place = rc2k_core::scene::kinds::known_place(
+            shared.vars().race_car_kinds[car as usize],
+            car_pictures.len(),
+        );
+        for picture in car_pictures[place] {
             pictures[at] = picture;
             at += 1;
         }

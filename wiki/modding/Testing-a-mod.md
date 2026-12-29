@@ -149,7 +149,7 @@ in the log (`fingerprint 3f9a...`). A replay or a saved game keeps it, and a hos
 
 | In the fingerprint (changes play) | Not in it (looks only) |
 | --- | --- |
-| Course files: `srclvls/`, `files/levels/`, everything in `stages/` (also a stage's pictures), but for the editor's reference pictures | Pictures and screens (`.pcx`, `.png`, `.bun`) outside `stages/` and `pictures/` |
+| Course files: `srclvls/`, `files/levels/`, everything in `stages/` (also a stage's pictures) | Pictures and screens (`.pcx`, `.png`, `.bun`) outside `stages/` and `pictures/` |
 | Car models (`files/b/*.ro3`) and scenery models (`files/a/`, `files/s/extr/`, `models/*.ro3`) | Sounds (`.wav`), tunes (`files/music/`), films, maps (`files/maps/`) |
 | Data files: everything else, including `rallies/*.toml`, `cars/*.toml`, `assets.toml` | Menu models (other `.ro3`), language files (`files/locale/`) |
 | The mod's course builders (`.wasm`) and the pictures of added assets (`pictures/`) | `mod.toml`, an interface program, `.lwo` and `.ro4` files |

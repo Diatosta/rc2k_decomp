@@ -63,19 +63,6 @@ impl Hit {
             Hit::Flashes => "flashes",
         }
     }
-
-    /// What the response does, in a few words.
-    pub fn describe(self) -> &'static str {
-        match self {
-            Hit::None => "a car passes through it",
-            Hit::Solid => "a wall: the car is stopped and damaged",
-            Hit::Shakes => "the car passes and the object shakes",
-            Hit::Falls => "the car passes and knocks the object away along the ground",
-            Hit::Rises => "the car passes and the object tilts up for a moment",
-            Hit::Touches => "the car passes and only the sound is made",
-            Hit::Flashes => "a wall that also blinks when the car is fast",
-        }
-    }
 }
 
 /// What is tried against the car.
@@ -96,13 +83,6 @@ impl Reach {
         match self {
             Reach::Centre => "centre",
             Reach::Outline => "outline",
-        }
-    }
-
-    pub fn describe(self) -> &'static str {
-        match self {
-            Reach::Centre => "only the place the object stands on is tried against the car",
-            Reach::Outline => "every point of the object's model is tried against the car",
         }
     }
 }

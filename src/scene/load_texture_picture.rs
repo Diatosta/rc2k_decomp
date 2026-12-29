@@ -57,6 +57,21 @@ fn write_digits(name: &mut [u8], at: usize, digits: &[u8]) -> Result<(), BadInpu
     Ok(())
 }
 
+/// The names of the two files `load_texture_picture` opens for picture `number` (the picture and
+/// its second one), not a car's gravel picture.
+pub fn picture_file_names(
+    course: &crate::race::owner_course::Course,
+    number: u32,
+) -> Result<(Vec<u8>, Vec<u8>), BadInput> {
+    write_names(course, number)?;
+    let paths = course.level_paths();
+    let (name, second) = paths.picture_names()[folder(number, false)];
+    Ok((
+        name.text("a texture folder")?,
+        second.text("a texture folder's second name")?,
+    ))
+}
+
 /// The size (width, height) of picture `number`'s file, as `load_texture_picture` reads it for a
 /// texture of the course (not a car's gravel picture); `None` when it cannot be read or is no PCX.
 pub fn picture_size(

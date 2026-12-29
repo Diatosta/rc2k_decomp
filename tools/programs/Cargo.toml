@@ -11,7 +11,7 @@ members = [
     "career_test",
     "championship_sample",
     "connected_builder",
-    "connected_editor",
+    "connected_hud",
     "damage_hud",
     "dash_hud",
     "flat_report",

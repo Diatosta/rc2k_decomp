@@ -7,7 +7,7 @@
                                          --software forces the rasteriser (RC2K_RENDERER=software)
     remote.py key Return [ms]            a key press (SDL's scancode names); ctrl+S a chord with Ctrl held
     remote.py text Rafael Gonçalves      text typed as SDL's text input gives it (into a field being edited)
-    remote.py uitext TEXT                text typed into a field of the debug window's panels (the stage editor's)
+    remote.py uitext TEXT                text typed into a field of the debug window's panels
     remote.py down W / up W              a key held
     remote.py pad a [ms]                 a gamepad button (menus)
     remote.py mouse X Y [1|3 down|up]    the mouse moved to a place of the window, with a button (1 left, 3 right) pressed or released there
@@ -23,8 +23,10 @@
     remote.py shot name                  the next frame to <folder>/shots/name.png
     remote.py window W H / wshot name    the window's size set / the window's own pixels (side space of the menus) to shots/name.png
     remote.py time n                     the arcade's countdown set to n
+    remote.py ghost on|off               ghost mode for this machine's races, the one in hand and those started after (cars pass through each other, near ones see-through)
     remote.py clock n                    the race clock set to n hundredths of a second
     remote.py state                      frames, race flag, menu, item, speed, time, place, cars, the surface kind under the car's five ground points (5 is water), and the arcade figures: countdown, place, the stand counters of a failed drive train and of no time, the drive train failed, the outcome word
+    remote.py pace start / pace          the time between frames counted from now / told: how many frames, the slowest, how many over 33 ms, the slowest few as ms@frame
     remote.py carplace                   the first car's place in the race (metres: x, height, z)
     remote.py damage                     the player's car's damage words as the race has them (the parts a service repairs; the engine first, the tyres last)
     remote.py setup                      the player's car's setups as the race has them (tyre, brake balance, ride height, stiffness, steering, gear ratio)
@@ -54,49 +56,8 @@
     remote.py netdrop MS                 this machine's race messages held back for MS ms (a network race)
     remote.py netbad                     the next race message with a limited field is sent with an impossible value
     remote.py nethealth                  the network race's totals, a line a player
-    remote.py editor MOD MODE TARGET     the stage editor opened on a mode of a mod and a target its program builds the course of, from any menu
     remote.py ending finale|demo         the arcade finale or the credits' demonstration run as the menus run them (tests of their screen size)
-    remote.py editorlist                 the stage editor's list of stages opened from any menu (a key then chooses: Return takes the one marked)
-    remote.py editorcam X Y Z YAW PITCH  the open editor's camera put at a place (metres), looking along yaw / pitch (degrees; yaw 0 looks along +z)
-                                         (the text of the Tools panel's "Copy view" is these five numbers: `editorcam "X Y Z YAW PITCH"` goes back to it)
-    remote.py editorat X Y Z / editorpoint N   the window's pixels of a place (metres) / of a point of the course (and its place), once the editor has drawn a frame
-    remote.py editorray X Y                    the view's ray (origin and direction, metres) through a pixel of the window
-    remote.py editorpick X Y                   the faces under a pixel of the window, nearest first: number, class, type byte, switches, place (metres)
-    remote.py editorbelow X Z                  the faces a ray straight down meets at a place (metres), as editorpick lists them
-    remote.py editorgaps X Z R   the gaps in red within R metres of a place (x, z): the face and the ends of each stretch
-    remote.py editoroverlaps X Z R|all   the pairs of faces lying on each other within R metres of a place (x, z), or over the whole course: how many, the time, the first few (upper face, lower face, area, place)
-    remote.py editornear X Z R                 the drawn faces with a corner within R metres of a place (x, z): how many, the first few with class and heights
-    remote.py editorface N / editorsound   a face's textures, the picture over's opacity at its corners, switches and corners (points, metres, window), its own picture corners when it has them / the first car's engine sound (distance, volume factor)
-    remote.py editorfades                how many faces have a fade sheet's texture or a second picture blended along the face, and where some are (metres)
-    remote.py editorcar                  the first car's place (metres), heading, pitch and roll (degrees)
-    remote.py editorcheckpoint N         the camera put behind checkpoint N of the route, looking along it (the sections' preview follows); the checkpoint's place
-    remote.py editorsections             the sections the editor holds, the checkpoint the camera is at, and whether the look shown is the preview's
-    remote.py editorpace [set DIR N KEY VALUE | add DIR AT CALL | remove DIR N | before-start | list DIR on|off | swap | import | suggest | take DIR all|N,N.. [replace] | undo | redo]
-                                         the pace notes the editor holds, or a change of them (DIR forward|backward, N from 1)
-    remote.py editorobject KIND          the New object tool up with the object of that kind chosen (as a click on its picture)
-    remote.py editorline N               the Lines tool up with line N the one being edited (Return then applies it)
-    remote.py editorline point N [M] | button section | button sidewalks-both | button reverse | button ends-on|ends-off | button start-here|start-off|finish-here|finish-off | button relay|relay-yes | button wallway (the snapped wall's way: its length and places) | button junction t|fork|crossroads|square-corner [left|right] | pick TARGET | give N | attach start|end [ROAD] (a wall line's: the Nth wall end offered) | attach-offers start|end (a wall line's, with their distances) | detach start|end | height M|clear|M slope   a point of the line (or points N to M) chosen / the chosen point's section started / a junction of the palette placed on the chosen point / a Pick... button pressed (line-road, section-verge, ...)
-    remote.py editorobjects [KIND|all [COUNT]]     the objects on the course (face, kind, turn, place, window pixels), the nearest the camera first
-    remote.py editorslot N               the scene's object slot N: the kind loaded into it and how many faces its model has
-    remote.py editornewscene on|off      the next second phases of a mod's program shown by a new scene whatever they did (the fallback path), or not
-    remote.py editorscene                the scene's faces against the editor's image: how many show another look or corners, and the first few
-    remote.py editorput TEXTURE          the texture put on the selected faces (as a click on it in the browser)
-    remote.py editoraddpicture FILE      a picture file added to the stage as a texture (like the browser's button; made like the texture chosen last)
-    remote.py editoraddasset ID          a picture a mod adds, by its id (mod/name), added as a texture like the one chosen last, with the surface the mod names
-    remote.py editortarget own|over      the next texture put goes on the faces' own picture or on the picture over it (the browser's radio buttons)
-    remote.py editorchoose KIND          a texture of the game chosen by its kind, as a click on it in the list (added to the course's table first when it lacks it)
-    remote.py editorpicture BUTTON       a Picture section button pressed (turn-left, turn-right, flip-along, flip-across, lay-along, from-above, repeat-2, repeat-half, mirror-across[-off], mirror-up-down[-off], shift-left/right/up/down)
-    remote.py editormap [open|close]     the map window opened or closed; where its picture lies on the window (x y w h in pixels), its view and the camera's place on it
-    remote.py editormakepicture [save]   the Stage details "Make the map" button pressed (the map shown on the question), or written at once with save
-    remote.py editordetails [set FIELD TEXT | save]  the Stage details: what is typed and whether it is saved; a field typed (description, length, temperature, start, total, or arcade as numbers with commas); or the window's "Save the details" pressed
-    remote.py editorrepair [press N | go N | picture NUMBER PATH]  the Repair window: what is wrong with the stage, one line a fault; the button of fault N pressed; its place gone to; or the file typed for the missing picture NUMBER (press N then puts it in)
-    remote.py editornewstage NAME        a copy of the open stage made as the new stage NAME of the mod, as the New stage form's Create does
-    remote.py editormeasure [start|cancel]  the Stage details "Measure with the game's driver": started or stopped; the answer says how it stands (running and its percent, failed and why, or the measured times and the fields they filled)
-    remote.py quit                       the game asked to close as its window's close button does, and left running: the editor asks first when something is unsaved (stop ends it whatever it answers)
-    remote.py editorinfo                 the editor's camera, tool, mode, picks, whether the stage is saved ("save: saved", "unsaved", "unsaved, asked about (...)" while the question before closing is up, or "being written") and message
-    remote.py editorbumps [KEY VALUE ..] the Sculpt tool's Bumps stroke up, its settings set as the Item panel sets them (place box|outline|brush|road,
-                                         shape rolling|mounds|hollows, height, size, detail, seed, edge, clear, radius, side both|left|right, from, to,
-                                         bandedge); the answer says the settings and how many points the bumps shown move
+    remote.py quit                       the game asked to close as its window's close button does, and left running (stop ends it whatever it answers)
     remote.py log [n]                    the game's log, last n lines
     remote.py alive                      exit 0 while the program runs, 1 once it has ended (works on a build without the `remote` feature)
     remote.py stop                       quits, then ends it
@@ -657,7 +618,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('steer', 'follow', 'counting', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'damage', 'setup', 'lit', 'cars', 'carplace', 'time', 'clock', 'chat', 'renderer', 'debugui', 'nettab', 'netdrop', 'netbad', 'nethealth', 'ending', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editoroverlaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorpace', 'editorobject', 'editorline', 'editorobjects', 'editorslot', 'editorscene', 'editornewscene', 'editorput', 'editortarget', 'editorpicture', 'editoraddpicture', 'editoraddasset', 'editorchoose', 'editormap', 'editormakepicture', 'editormeasure', 'editorbumps', 'editordetails', 'editornewstage', 'editorrepair', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('steer', 'follow', 'counting', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'pace', 'damage', 'setup', 'lit', 'cars', 'carplace', 'time', 'ghost', 'clock', 'chat', 'renderer', 'debugui', 'nettab', 'netdrop', 'netbad', 'nethealth', 'ending', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

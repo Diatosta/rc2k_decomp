@@ -45,22 +45,6 @@ pub fn put_lights(face: &mut FaceBytes, lights: [u8; 4]) {
     face[at::LIGHTS..at::LIGHTS + 4].copy_from_slice(&lights);
 }
 
-/// The corners of a drawn face as the light bytes number them: the point each of its four corners
-/// is at (the fourth of a triangle is its third).
-pub fn corner_points(face: &FaceBytes) -> [u32; 4] {
-    std::array::from_fn(|k| dword(face, at::CORNERS + 4 * k))
-}
-
-/// The light bytes of a corner that has none.
-pub const NO_LIGHT: u8 = 0xFF;
-
-/// The switches bit of a face the car does not drive on.
-pub const NOT_DRIVEN_ON: u16 = 0x80;
-/// The switches bits that make the border between two faces a wall: a probe passing between two
-/// faces that have both bits between them has met a wall.
-pub const WALL_A: u16 = 0x400;
-pub const WALL_B: u16 = 0x800;
-
 /// A drawn face's look: what an edit can change without moving its corners.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -72,16 +56,6 @@ pub struct Look {
     pub switches: u16,
     pub second_kind: u8,
     pub second_texture: u16,
-}
-
-/// The switches of a drawn face the editor names (bits of its switches word).
-pub mod switch {
-    /// A solid wall: a car crossing it meets a wall (both bits).
-    pub const SOLID_WALL: u16 = 0xC00;
-    /// The car does not drive on it.
-    pub const NO_DRIVE: u16 = 0x80;
-    /// The wheels take it as a wet surface (its grip), whatever its texture is.
-    pub const WET: u16 = 0x1000;
 }
 
 impl Look {
@@ -100,42 +74,6 @@ impl Look {
         store_textures(face, self.texture, self.second_texture);
         face[at::SWITCHES..at::SWITCHES + 2].copy_from_slice(&self.switches.to_le_bytes());
         face[at::SECOND_KIND] = self.second_kind;
-    }
-
-    /// The look with the texture changed: both triangles take it when the face has a second
-    /// texture of its own.
-    pub fn with_texture(mut self, texture: u16) -> Self {
-        self.texture = texture;
-        if self.second_texture != 0 {
-            self.second_texture = texture;
-        }
-        self
-    }
-
-    /// The look with only the first picture changed (a second picture over it stays).
-    pub fn with_first_texture(mut self, texture: u16) -> Self {
-        self.texture = texture;
-        self
-    }
-
-    /// The look with `texture` as the picture over the face's own, laid the way the face's own is.
-    pub fn with_second(mut self, texture: u16) -> Self {
-        self.second_texture = texture;
-        self.second_kind = self.kind & 7;
-        self
-    }
-
-    /// The look without a picture over the face's own.
-    pub fn without_second(mut self) -> Self {
-        self.second_texture = 0;
-        self.second_kind = 0;
-        self
-    }
-
-    /// The look with `bits` of the switches set.
-    pub fn with_switches(mut self, set: u16, clear: u16) -> Self {
-        self.switches = (self.switches & !clear) | set;
-        self
     }
 }
 
@@ -206,31 +144,6 @@ mod record_hex {
 /// Where an object's record keeps its yaw (a turn is 256) and the ground face it stands on.
 pub const OBJECT_YAW: usize = 8;
 pub const OBJECT_GROUND: usize = 0x3C;
-/// Where an object's record keeps how far it leans (a turn is 256) and the heading of the line it
-/// leans about (a turn is 256): a record of no lean leaves both 0.
-pub const OBJECT_LEAN: usize = 0xC;
-pub const OBJECT_LEAN_HEADING: usize = 0x10;
-/// Where an object's record keeps its size, in sixteenths of the model as it is modelled.
-pub const OBJECT_SIZE: usize = 0x18;
-/// Where an object's record keeps how far it stands from its point (three whole numbers, 16.16
-/// fixed point): the game's stages leave it 0, a race moves it when a car knocks the object.
-pub const OBJECT_SHIFT: usize = 0x30;
-
-/// The yaw an object's record has (a turn is 256).
-pub fn object_yaw(record: &FaceBytes) -> u8 {
-    record[OBJECT_YAW]
-}
-
-/// The ground face an object's record says it stands on.
-pub fn object_ground(record: &FaceBytes) -> u32 {
-    u32::from_le_bytes([
-        record[OBJECT_GROUND],
-        record[OBJECT_GROUND + 1],
-        record[OBJECT_GROUND + 2],
-        record[OBJECT_GROUND + 3],
-    ])
-}
-
 /// The object slots after the stage table's own (the course's table gets kinds of models there: an
 /// object a mod's program puts for a model no stage has takes one).
 const EXTRA_SLOTS: [std::ops::RangeInclusive<u8>; 6] = [
@@ -262,6 +175,39 @@ pub fn is_object(face: &FaceBytes) -> bool {
             || EXTRA_SLOTS.iter().any(|slots| slots.contains(&face[1])))
 }
 
+/// The light byte of a corner no light reaches: what a face made for a test is lit with.
+#[cfg(test)]
+pub const NO_LIGHT: u8 = 0xFF;
+
+/// Looks and faces made for the tests.
+#[cfg(test)]
+impl Look {
+    /// The look with the texture changed: both triangles take it when the face has a second
+    /// texture of its own.
+    pub fn with_texture(mut self, texture: u16) -> Self {
+        self.texture = texture;
+        if self.second_texture != 0 {
+            self.second_texture = texture;
+        }
+        self
+    }
+
+    /// The look with `texture` as the picture over the face's own, laid the way the face's own is.
+    pub fn with_second(mut self, texture: u16) -> Self {
+        self.second_texture = texture;
+        self.second_kind = self.kind & 7;
+        self
+    }
+
+    /// The look without a picture over the face's own.
+    pub fn without_second(mut self) -> Self {
+        self.second_texture = 0;
+        self.second_kind = 0;
+        self
+    }
+}
+
+#[cfg(test)]
 impl AddedFace {
     /// A face with `look` over `points`, taking the light rows of `like` (a face of the stage
     /// that is lit the way the new one should be) or the game's plain ones.
@@ -284,17 +230,9 @@ impl AddedFace {
             over_picture: None,
         }
     }
+}
 
-    /// A new object: a copy of the record `like` (an object of the same slot the stage has) set
-    /// at `point` with `yaw`, standing on the ground face `ground`.
-    pub fn object(like: &FaceBytes, point: u32, yaw: u8, ground: u32) -> Self {
-        let mut record = *like;
-        record[4..8].copy_from_slice(&point.to_le_bytes());
-        record[OBJECT_YAW] = yaw;
-        record[OBJECT_GROUND..OBJECT_GROUND + 4].copy_from_slice(&ground.to_le_bytes());
-        Self::of(&record)
-    }
-
+impl AddedFace {
     /// How many corners name points: one for an object, three for a triangle, else four.
     pub fn corners(&self) -> usize {
         if self.marker.is_some() {
@@ -402,66 +340,11 @@ impl AddedFace {
     pub fn needs_rest(&self) -> bool {
         self.rest.is_some()
     }
-
-    /// The added face face `n` of `image` is: its record, with the picture corners it carries.
-    pub fn of_image(image: &super::image::CourseImage, n: usize) -> Option<Self> {
-        let face = image.faces.get(n)?;
-        let key = n as u32;
-        Some(Self {
-            picture: image.pictures.get(&key).copied(),
-            over_picture: image
-                .pictures
-                .get(&(key | crate::race::extended_course::OVER_PICTURE))
-                .copied(),
-            ..Self::of(face)
-        })
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_look_is_read_and_put_back() {
-        let mut face = [0u8; FACE];
-        let look = Look {
-            kind: 8,
-            texture: 157,
-            switches: 0x0480,
-            second_kind: 3,
-            second_texture: 9,
-        };
-        look.put(&mut face);
-        assert_eq!(Look::of(&face), look);
-        assert_eq!(face[2..4], [0x80, 0x04]);
-        // A texture change follows the second triangle only where it has one.
-        assert_eq!(look.with_texture(5).second_texture, 5);
-        let plain = Look {
-            second_texture: 0,
-            ..look
-        };
-        assert_eq!(plain.with_texture(5).second_texture, 0);
-        assert_eq!(look.with_switches(WALL_A, 0x80).switches, 0x0400);
-    }
-
-    #[test]
-    fn an_added_face_round_trips_through_its_record() {
-        let look = Look {
-            kind: 8,
-            texture: 3,
-            switches: NOT_DRIVEN_ON,
-            ..Look::default()
-        };
-        let face = AddedFace::new(look, [10, 11, 12, 13], None);
-        assert!(!face.is_triangle());
-        assert_eq!(face.lights, [NO_LIGHT; 4]);
-        let bytes = face.to_bytes();
-        assert_eq!(AddedFace::of(&bytes), face);
-        let triangle = AddedFace::new(look, [10, 11, 12, 12], Some(&bytes));
-        assert!(triangle.is_triangle());
-        assert_eq!(triangle.lights, face.lights);
-    }
 
     #[test]
     fn every_byte_of_an_added_face_s_record_round_trips() {

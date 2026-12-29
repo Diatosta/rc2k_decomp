@@ -62,8 +62,8 @@ pub fn measure(points: &mut [[u32; 3]]) -> Option<Measures> {
 pub const SLOTS: u32 = 0x100;
 
 /// The first object slot of the models mods' programs show on the rally modes menu's ring: after the
-/// slots of the cars with a model of their own (0xF4 to 0xF9).
-pub const FIRST_MODEL_SLOT: u32 = 0xFA;
+/// slots of the cars with a model of their own (`car_pool::SLOTS`).
+pub const FIRST_MODEL_SLOT: u32 = super::car_pool::SLOTS.end;
 
 /// The textures a list holds at most.
 pub const MOST_TEXTURES: usize = 0x100;
@@ -129,20 +129,29 @@ pub fn folder(kind: u32) -> usize {
         .unwrap_or(FOLDER_ENDS.len())
 }
 
-/// The four characters written over a name's `????`: thousands, hundreds, tens, units (above
-/// 9999 the thousands byte runs past '9').
+/// The four characters written over a name's `????`: thousands, hundreds, tens, units. From 10000
+/// on the thousands are a letter, `a` for ten (the numbers of the cars' parts mods add,
+/// `mods::added::LAST_NUMBER` at most, go that far; the game's own stay below 4000): a name the
+/// mods' files alone are found by. Past the letters the byte runs on, as the 1999 game's did past '9'.
 pub fn number_digits(kind: u32) -> [u8; 4] {
+    let thousands = kind / 1000;
+    let first = if thousands < 10 {
+        (thousands as u8).wrapping_add(b'0')
+    } else {
+        ((thousands - 10) as u8).wrapping_add(b'a')
+    };
     [
-        (kind / 1000) as u8,
-        (kind % 1000 / 100) as u8,
-        (kind % 100 / 10) as u8,
-        (kind % 10) as u8,
+        first,
+        (kind % 1000 / 100) as u8 + b'0',
+        (kind % 100 / 10) as u8 + b'0',
+        (kind % 10) as u8 + b'0',
     ]
-    .map(|digit| digit.wrapping_add(b'0'))
 }
 
-/// The faces' table and the listed faces' room (`LIST_ROOM`).
-pub const FACES: u32 = 0xC000;
+/// The faces' table: the original's 0xC000 faces, which the menus' own objects nearly fill, and room
+/// for the bodies of the cars mods add that the menus hold beside them (`car_pool`). The listed faces'
+/// room (`LIST_ROOM`).
+pub const FACES: u32 = 0x1_0000;
 pub const LIST_ROOM: u32 = 0x1000;
 
 /// The object's `count` faces from `first` on (`face(n)` the table's entry), every one

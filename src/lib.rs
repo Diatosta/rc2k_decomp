@@ -9,17 +9,12 @@
 use rc2k_base::{errors, math, memory, program_log, strings};
 // The platform is its own crate too; its modules keep their paths here.
 use rc2k_platform as platform;
-// The JPEG reader serves the editors' reference pictures alone: a build without the editors has it
-// as a dependency all the same.
-#[cfg(not(debug_ui))]
-use zune_jpeg as _;
 
 mod audio;
 mod clock;
 mod debug;
 mod draw_calls;
 mod drive;
-mod editor;
 mod effects;
 mod error_dialog;
 mod fatal;

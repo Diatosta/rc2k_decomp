@@ -7,7 +7,7 @@
 //! direction the file does not list, a stage without the file, a stage of the game and a course a
 //! program built keep the course's own codes. Refused (back to the menus, the reason in the log): a
 //! file the route cannot take, which the mod's check (`mods::assess`) refuses before a race can
-//! begin, so only a course changed since (the stage editor's) meets it.
+//! begin, so only a course changed since meets it.
 
 use crate::errors::{Recover, Refused};
 use crate::race::owner::Race;
@@ -57,10 +57,6 @@ pub(super) fn apply(race: &Race) -> Result<(), Refused> {
     let (faces, route) = route_of(race)?;
     let codes = match place(notes, &route) {
         Ok(codes) => codes,
-        // The stage editor loads the stage again after each Apply, with the notes as last saved: a
-        // road made again (its start or finish moved) may leave a note past the route's new end.
-        // The editor moves its notes with their road and checks them when the stage is saved (and
-        // so before a test drive), so its load keeps the course's own codes meanwhile.
         // Notes the mods' check found do not fit the route are left out, as the mod's page says.
         Err(why)
             if stage
@@ -71,13 +67,6 @@ pub(super) fn apply(race: &Race) -> Result<(), Refused> {
         {
             crate::program_log::log(&format!(
                 "race::pace_file: {id} {}: left out (they do not fit the route): {why}",
-                direction.key()
-            ));
-            return Ok(());
-        }
-        Err(why) if crate::editor::active() => {
-            crate::program_log::log(&format!(
-                "race::pace_file: {id} {}: the saved notes do not fit the course being edited, left out of this load: {why}",
                 direction.key()
             ));
             return Ok(());

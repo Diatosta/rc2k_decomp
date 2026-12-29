@@ -372,6 +372,7 @@ pub fn begin(o: Owners<'static>, key: &str, offer: &Offer) -> Result<(), String>
             .as_mut()
             .ok_or_else(|| "the mods are not known".to_owned())?;
         s.folders = folders;
+        s.menu_cars = None;
         s.session = Some(Aside {
             original: original.clone(),
         });

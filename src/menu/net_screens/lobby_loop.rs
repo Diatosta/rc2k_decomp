@@ -178,6 +178,10 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<LobbyEnd, Refused> {
                         crate::menu::in_game_options_items::show_in_game_options(o.menus)?;
                         crate::menu::in_game_options_items::hide_car_specs(o.menus)?;
                         crate::menu::in_game_options_loop::run(o)?;
+                        // The advanced page may have changed the opponents' settings, which
+                        // the others read from the host's record.
+                        crate::net::bots::publish_own_opponents(net);
+                        crate::net::list_players::refresh_players(net)?;
                         restore_background(o)?;
                         moved = true;
                     }
@@ -186,8 +190,8 @@ pub(super) fn lobby_loop(o: Owners<'static>) -> Result<LobbyEnd, Refused> {
                         crate::net::bots::cycle_own_setting(net)?;
                         moved = true;
                     }
-                    screens::START_ITEM if net.vars.own.state().is_host() => {
-                        crate::net::bots::toggle_own_start(net)?;
+                    screens::GHOST_ITEM if net.vars.own.state().is_host() => {
+                        crate::net::bots::toggle_own_ghost(net)?;
                         moved = true;
                     }
                     screens::SAVE_REPLAY_ITEM if net.lobby().vals().replay_kept => {

@@ -509,8 +509,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         f64::from(CAR.position.bits_at(0) as i32) / 65536.0,
         f64::from(CAR.position.bits_at(1) as i32) / 65536.0,
         f64::from(CAR.position.bits_at(2) as i32) / 65536.0,
-        // The camera's place (metres), heading and pitch (degrees): what a test puts the editor's
-        // camera at to compare the race's view with the editor's.
+        // The camera's place (metres), heading and pitch (degrees).
         f64::from(CAR.camera_position[0].to_bits() as i32) / 65536.0,
         f64::from(CAR.camera_position[1].to_bits() as i32) / 65536.0,
         f64::from(CAR.camera_position[2].to_bits() as i32) / 65536.0,
@@ -583,6 +582,19 @@ fn run(o: &Owners<'static>, line: &str) {
             set_driven_time_left(o.race, course, n);
             "ok".to_string()
         }),
+        // Ghost mode for this machine's races, so a test can see cars pass through each other
+        // and be drawn see-through without a network session (which alone sets it for
+        // players): switched in the race in hand, and kept for the races started after it,
+        // whose replays then keep it (a replay's header is written as its race starts).
+        ("ghost", [on @ ("on" | "off")]) => {
+            let on = *on == "on";
+            LOCAL_GHOST.store(on, std::sync::atomic::Ordering::Relaxed);
+            o.race
+                .shared
+                .ghost_cars
+                .store(on, std::sync::atomic::Ordering::Relaxed);
+            Some("ok".to_string())
+        }
         // The race clock put at a time (in hundredths), so a test can see times past an hour.
         ("clock", [n]) => n.parse().ok().map(|n: u32| {
             set_driven_stage_time(o.race, course, n);
@@ -642,7 +654,7 @@ fn run(o: &Owners<'static>, line: &str) {
             Some("ok".to_string())
         }
         // Text typed at the window as SDL's text event gives it: taken by a field of the debug
-        // window (the stage editor's panel) that is being edited.
+        // window that is being edited.
         ("uitext", words) if !words.is_empty() => {
             sdl_input::push_text_event(&words.join(" "));
             Some("ok".to_string())
@@ -727,6 +739,12 @@ fn run(o: &Owners<'static>, line: &str) {
             return;
         }
         ("state", []) => Some(state(o, course)),
+        // The frames' pace: `pace start` begins the count, `pace` tells it so far.
+        ("pace", ["start"]) => {
+            *pace() = Some(Pace::default());
+            Some("ok".to_string())
+        }
+        ("pace", []) => pace().as_ref().map(Pace::report),
         ("lit", []) => Some(lit_faces(o, course)),
         // Each race car's checkpoint and place (x, z), for the network bots' checks.
         ("cars", []) => Some(
@@ -834,38 +852,6 @@ fn run(o: &Owners<'static>, line: &str) {
         }
         // The Network tab's figures as one line a player (for the checks of two copies).
         ("nethealth", []) => Some(crate::net::health::with(|h| h.summary().join(" | "))),
-        // The stage editor's list of stages opened, from whatever menu is up (a key then chooses),
-        // as the advanced page's row does (`tools/remote.py editorlist`).
-        ("editorlist", []) => Some(
-            crate::editor::open_stage_list()
-                .map_or_else(|why| format!("error: {why}"), |()| "ok".to_string()),
-        ),
-        // The stage editor opened on a mode of a mod and a target its program builds the course of,
-        // from whatever menu is up (`tools/remote.py editor MOD MODE TARGET`).
-        ("editor", [mod_id, mode, target]) => Some(
-            crate::editor::open_program_mode(mod_id, mode, target)
-                .map_or_else(|why| format!("error: {why}"), |()| "ok".to_string()),
-        ),
-        // The open stage editor asked: the camera put somewhere, where a place or a point is on
-        // the window, what is picked (`tools/remote.py editorcam | editorat | editorpoint | editorinfo`).
-        (
-            "editorcam" | "editorat" | "editorray" | "editorpick" | "editorbelow" | "editornear"
-            | "editorgaps" | "editoroverlaps" | "editorpoint" | "editorface" | "editorfades"
-            | "editorcar" | "editorsound" | "editorinfo" | "editorcheckpoint" | "editorsections"
-            | "editorpace" | "editorobject" | "editorline" | "editorobjects" | "editorslot"
-            | "editorscene" | "editornewscene" | "editorput" | "editortarget" | "editorpicture"
-            | "editoraddpicture" | "editoraddasset" | "editorchoose" | "editormap"
-            | "editormakepicture" | "editormeasure" | "editorbumps" | "editordetails"
-            | "editornewstage" | "editorrepair",
-            words,
-        ) => {
-            let mut question = vec![&command["editor".len()..]];
-            question.extend(words.iter().copied());
-            match crate::editor::probe(id, &question) {
-                Ok(()) => return,
-                Err(why) => Some(format!("error: {why}")),
-            }
-        }
         // The game's clock speed at any moment (the debug window's game speed, 1 to 16).
         ("speed", [n]) => n
             .parse::<u32>()
@@ -1012,6 +998,9 @@ pub fn poll(o: &Owners<'static>, course: &Course) {
     note_screen(o.menus, o.gfx, course);
     let now = Instant::now();
     note_slow_frame(o.race, o.gfx, course, now);
+    if let Some(pace) = pace().as_mut() {
+        pace.note(o.gfx.drawing.draw_surface.frames.get(), now);
+    }
     super::follow::pump(&driven_car(o.race, course), course.in_race());
     let clock = crate::clock::tick_count::tick_count(&o.system.session.picture_clock);
     pending().releases.retain(|(when, release)| {
@@ -1036,9 +1025,60 @@ pub fn poll(o: &Owners<'static>, course: &Course) {
             .lines()
             .for_each(|line| run(o, line));
     }
-    if let Some((id, answer)) = crate::editor::probe_answer() {
-        reply(&id, &answer);
+}
+
+/// The time between frames since `pace start`: how smoothly a screen runs while a test holds a key
+/// (`tools/remote.py pace`).
+#[derive(Default)]
+struct Pace {
+    /// The frame counted last and when it was seen.
+    last: Option<(u32, Instant)>,
+    /// Each frame's number and the milliseconds since the frame before it.
+    frames: Vec<(u32, f32)>,
+}
+
+/// A frame slower than this many milliseconds is counted as slow: two frames of a 60 Hz screen.
+const SLOW_FRAME_MS: f32 = 33.0;
+/// How many of the slowest frames a report names.
+const SLOWEST_NAMED: usize = 12;
+
+impl Pace {
+    /// A pump at `now` with `frame` frames drawn so far.
+    fn note(&mut self, frame: u32, now: Instant) {
+        match self.last {
+            Some((seen, _)) if seen == frame => {}
+            Some((_, before)) => {
+                let ms = now.duration_since(before).as_secs_f32() * 1000.0;
+                self.frames.push((frame, ms));
+                self.last = Some((frame, now));
+            }
+            None => self.last = Some((frame, now)),
+        }
     }
+
+    /// The count of frames, the slowest, how many were slow and the slowest few with their numbers.
+    fn report(&self) -> String {
+        let mut slowest = self.frames.clone();
+        slowest.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let slow = self.frames.iter().filter(|f| f.1 > SLOW_FRAME_MS).count();
+        let named: Vec<String> = slowest
+            .iter()
+            .take(SLOWEST_NAMED)
+            .map(|(frame, ms)| format!("{ms:.1}@{frame}"))
+            .collect();
+        format!(
+            "frames={} slowest_ms={:.1} over_{SLOW_FRAME_MS}ms={slow} slowest={}",
+            self.frames.len(),
+            slowest.first().map_or(0.0, |f| f.1),
+            named.join(",")
+        )
+    }
+}
+
+fn pace() -> std::sync::MutexGuard<'static, Option<Pace>> {
+    static PACE: Mutex<Option<Pace>> = Mutex::new(None);
+    PACE.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// With `RC2K_SLOW_FRAMES=<ms>`, a log line for each pump in a race that comes more than
@@ -1162,6 +1202,13 @@ static RECORDS_COUNT_ANYWAY: std::sync::atomic::AtomicBool =
 /// Whether a race the computer drove counts for the records all the same (`counting on`).
 pub fn records_count_anyway() -> bool {
     RECORDS_COUNT_ANYWAY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static LOCAL_GHOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this machine's own races are in ghost mode (`ghost on`).
+pub fn local_ghost() -> bool {
+    LOCAL_GHOST.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// A held race was asked for (`RC2K_HELD_RACE`, remote builds).
@@ -1410,15 +1457,6 @@ pub fn pace_call(car: u32, checkpoint: u32, group: u32) {
         crate::program_log::log(&format!(
             "pace call: car {car} checkpoint {checkpoint} group {group}"
         ));
-    }
-}
-
-/// With `RC2K_SOUND_LOG`: what the stage editor's pace notes window plays of the co-driver's
-/// recordings ("editor speech: <what>").
-#[cfg(debug_ui)]
-pub fn editor_speech(what: &str) {
-    if std::env::var_os("RC2K_SOUND_LOG").is_some() {
-        crate::program_log::log(&format!("editor speech: {what}"));
     }
 }
 

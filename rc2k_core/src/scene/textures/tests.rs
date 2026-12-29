@@ -67,10 +67,20 @@ fn places() {
     wanted[0] = 8;
     place_of[7] = 0x20;
     place_of[8] = PLACES;
-    let mut places = vec![0u32; PLACES as usize];
-    assert_eq!(map_places(&wanted, &place_of, &mut places), PLACES);
+    let mut places = vec![0u32; GAME_PLACES as usize];
+    assert_eq!(map_places(&wanted, &place_of, &mut places, &mut []), PLACES);
     assert_eq!(places[0x20], 3);
     assert_eq!(places.iter().filter(|&&p| p != NONE).count(), 1);
+    // A place past the game's is the second table's, counted from its start; one past both is none's.
+    wanted[5] = 9;
+    place_of[9] = GAME_PLACES + 2;
+    let mut more = vec![0u32; 3];
+    map_places(&wanted, &place_of, &mut places, &mut more);
+    assert_eq!(more, [NONE, NONE, 5]);
+    assert_eq!(places.iter().filter(|&&p| p != NONE).count(), 1);
+    place_of[9] = GAME_PLACES + 3;
+    map_places(&wanted, &place_of, &mut places, &mut more);
+    assert_eq!(more, [NONE; 3]);
 }
 
 #[test]
@@ -137,7 +147,7 @@ fn look_ups() {
             last_number: 4
         }
     );
-    assert_eq!(l(0x8000_0FA0).last_number, 0xFA0);
+    assert_eq!(l(0x8000_0000 | PLACES).last_number, PLACES);
     assert_eq!(l(0x400).texture, NO_TEXTURE);
     assert_eq!(
         l(7),

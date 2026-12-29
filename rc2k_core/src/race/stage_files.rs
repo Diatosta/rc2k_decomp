@@ -57,12 +57,6 @@ pub fn picture_list(size: Option<(u32, u32)>) -> PictureList {
     }
 }
 
-/// The animation frames' table: eight bytes a texture, each a texture (0 .. 255).
-pub const FRAMES_AT: usize = 0x6D0;
-/// The speeds' table: a byte a texture.
-pub const SPEEDS_AT: usize = 0xF98;
-/// The tints' table: a dword a texture.
-pub const TINTS_AT: usize = 0x1BCC;
 /// The grid's reach at each draw distance level: five dwords (`race::view::grid_reach` of the level's
 /// is the reach a view takes).
 pub const REACH_BY_LEVEL_AT: usize = 0x1FD4;
@@ -111,25 +105,9 @@ impl StagePrefsFile {
         self.dword(TEXTURE_KINDS_AT + 4 * n)
     }
 
-    /// The grid's reach at each draw distance level, as the file has them.
-    pub fn reach_by_level(&self) -> [u32; LEVELS] {
-        std::array::from_fn(|n| self.dword(REACH_BY_LEVEL_AT + 4 * n))
-    }
-
     /// The texture kinds, in order.
     pub fn texture_kinds(&self) -> [u32; TEXTURE_KINDS] {
         std::array::from_fn(|n| self.texture_kind(n))
-    }
-
-    /// How texture `n` (below `TEXTURE_KINDS`) is drawn: its tint, speed and the eight frames of its
-    /// animation (as the stage's textures).
-    pub fn texture_traits(&self, n: usize) -> (u32, u8, [u8; 8]) {
-        let frames = std::array::from_fn(|k| self.bytes[FRAMES_AT + 8 * n + k]);
-        (
-            self.dword(TINTS_AT + 4 * n),
-            self.bytes[SPEEDS_AT + n],
-            frames,
-        )
     }
 
     /// The pictures the stage loads (the places of its three lists that are read, those that are not
@@ -173,13 +151,6 @@ impl StagePrefsFile {
         Ok(())
     }
 
-    /// The kind of object slot `slot` (0 for none), or `None` for a slot the table has no place for.
-    pub fn slot_kind(&self, slot: u8) -> Option<u32> {
-        OBJECT_TABLE_SLOTS
-            .contains(&usize::from(slot))
-            .then(|| self.dword(SLOT_KINDS_AT + 4 * usize::from(slot)))
-    }
-
     /// Slot `slot` made to hold object kind `kind`. Refused: a slot the table has no place for.
     pub fn set_slot_kind(&mut self, slot: u8, kind: u32) -> Result<(), Invalid> {
         if !OBJECT_TABLE_SLOTS.contains(&usize::from(slot)) {
@@ -202,16 +173,6 @@ impl StagePrefsFile {
             PICTURE_LISTS_B_AT + 0x100,
         ][list];
         Some(first + 4 * usize::from(kind - range.start))
-    }
-
-    /// The picture the lists give texture kind `kind` (0 for none), or `None` for a kind they give
-    /// no place.
-    pub fn skin(&self, kind: u16) -> Option<u32> {
-        let at = Self::skin_at(kind)?;
-        Some(match self.dword(at) {
-            u32::MAX => 0,
-            picture => picture,
-        })
     }
 
     /// `picture` put in the place the lists give texture kind `kind`, if the place is free (0 or
@@ -465,29 +426,6 @@ mod tests {
         }
         a_full.add_pictures(&[(174, large)]).unwrap();
         assert_eq!(a_full.dword(PICTURE_LISTS_B_AT), 174);
-    }
-
-    #[test]
-    fn objects_of_an_extended_course_fill_slots_and_free_picture_places() {
-        let mut p = StagePrefsFile::from_held(&vec![0; PREFS_SIZE]).unwrap();
-        p.set_slot_kind(9, 77).unwrap();
-        p.set_dword(PICTURE_LISTS_B_AT + 4 * 5, 600);
-        let extras = Extras {
-            object_slots: vec![(3, 123), (9, 124)],
-            skins: vec![(0x12, 311), (0x45, 322), (0x80 + 7, 333)],
-            ..Extras::default()
-        };
-        p.add_objects(&extras).unwrap();
-        assert_eq!((p.slot_kind(3), p.slot_kind(9)), (Some(123), Some(124)));
-        // A free place takes its picture; the place that holds one keeps it.
-        assert_eq!(p.skin(0x12), Some(311));
-        assert_eq!(p.skin(0x45), Some(600));
-        assert_eq!(p.skin(0x80 + 7), Some(333));
-        // A place the lists do not have, and a slot the table does not have, are refused.
-        assert_eq!(p.skin(0x35), None);
-        assert!(p.put_skin(0x35, 1).is_err());
-        assert!(p.set_slot_kind(0x38, 1).is_err());
-        assert_eq!(p.slot_kind(0), None);
     }
 
     #[test]

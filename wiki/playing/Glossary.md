@@ -120,24 +120,18 @@ the game; both are listed.
 | drive | A course a program builds from stages' files, raced as one stage. |
 | program | A WebAssembly module of a mod, run in a sandbox. |
 | course builder | A program that builds the course a race is driven on, from stages' files: one function, given the rally's stages and arguments, that returns the course ([Course builders](Program-course-builders)). It is play: its module is in the fingerprint. |
-| interface program | A program that draws HUD, adds menu entries or an editor mode. It is presentation: not in the fingerprint. |
+| interface program | A program that draws HUD or adds menu entries and pages. It is presentation: not in the fingerprint. |
 | handler | One function of an interface program for one event: it is given the event's record and returns the event's answer. The program lists its handlers in `init` and may change the list while it runs ([Interface programs](Program-interface)). The crate gives each a number the game calls it by; the program never sees it. |
 | piece | A part of the HUD an interface program draws, listed in the manifest. |
 | place | A named list of the menus a program may add entries to. |
-| editor mode | A mode of the stage editor that a program brings, with a document of its own. |
-| document | The entries an editor mode keeps for one target, saved as a file. |
+| editor mode | A mode a program brought to the stage editor the game used to have. It is still registered, never opened; a race reads its documents ([Editor modes](Program-editor-modes)). |
+| document | The entries of a mode for one target (a drive of a rally), a file a course builder's race is built from. |
 
-## The stage editor
+## Stages of mods
 
 | Word | Meaning |
 | --- | --- |
-| tool shelf | The bar at the editor's left: the tools, Save, Undo, Redo, Help and Close, and groups that fold ([windows](Stage-editor-windows#the-shelf-the-status-bar-and-the-rest)). |
-| Item panel | The window at the editor's right: what is picked, or the line being edited, with its settings ([windows](Stage-editor-windows#the-item-panel)). |
-| line | Points laid on the ground that a wall, a row of poles, a stream or a road is built along ([lines](Stage-editor-lines#lines)). |
-| Apply | The button that builds what a line describes; it replaces what the line made before, as one step of undo. |
-| road line | A line that is the middle of a road. A stage's first road line is its main road: the route, the cameras and the map are its ([the road line](Stage-editor-roads#the-road-line)). |
-| verge | The strip of ground along each side of a road, between the road's edge and the land beyond. |
-| hand work | Faces changed by hand after a line made them; Apply keeps them ([hand work](Stage-editor-roads#hand-work-kept-by-apply)). |
+| line | A `[[line]]` table of an edit list: points laid on the ground that the stage editor the game used to have built a wall, a row of poles, a stream or a road along. The game checks it and builds nothing from it ([Line files](Line-files)). |
 | base stage | The game's stage that a mod's stage is driven as: its texts, map, weather and class times ([Stages of a mod](Mod-stages)). |
 
 ## Sound

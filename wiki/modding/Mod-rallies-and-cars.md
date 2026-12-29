@@ -21,8 +21,6 @@ belong to the mod's fingerprint (see [Mod folder](Mod-folder)); where they show 
   ``rallies/tour.toml: unknown field `speed`, expected one of ...``. A key that is needed and missing is refused the
   same way (``missing field `name` ``).
 
-The [stage editor](Stage-editor-windows#rallies)'s Rallies window writes rally files of the first form below (one to six stages), after the game's own reader has accepted them, so a stage made in the editor can be put in a rally with the stage names listed and reordered, without editing the file by hand.
-
 A rally has one of three forms. They exclude each other.
 
 | Form | Keys | Menus show |
@@ -64,7 +62,7 @@ Refusals, quoted:
 `` `arcade.pace_first` is 1.2: a pace share is 0.6 to 1 ``,
 `` `arcade.pace_last` (0.8) is above `arcade.pace_first` (0.6): the first on the grid is the strongest ``,
 `` `arcade.clock` is 3: a share of the clock is 0.25 to 2 ``.
-The stage editor's Rallies window has the four fields (blank is the game's level's and the game's clock). For a rally
+For a rally
 of drives the table holds for every drive, and a drive's own `[drive.arcade]` (the same keys) sets what that drive's
 level has instead, key by key ([below](#drive-a-rally-of-six-drives)).
 
@@ -212,7 +210,7 @@ join joins two different stages):
 
 A stage that comes again is another copy of the stage, laid at a place of its own in the course, so a course of 64 stages
 may have only a few of the game's. The builder joins them by generated road; how the joins are named (by stage and end,
-so that a join that comes again is one join) is on [The connected rally, internals](Connected-join-editor#how-a-join-is-named).
+so that a join that comes again is one join) is on [The connected rally's joins documents](Connected-joins-documents#how-a-join-is-named).
 
 A stage of a mod is built as its own files (`stages/<name>/cdat00c`, its `localdat` over the base stage's, its `map.sq`)
 and is driven as its base stage (its times, rally and difficulty are the base stage's, so a course should not also hold
@@ -220,14 +218,14 @@ the game stage the mod stage is based on). The mod with the stage must be in `de
 courses in the game's own format only: a stage whose `cdat00c` is in the extended format is refused with
 ``the stage `flat` is a course in the extended format, which this builder does not join (only courses in the game's own format)``.
 
-**The drive's document.** A course builder that lets the player shape a drive by hand (the connected rally's join
-editor, [The connected rally, internals](Connected-join-editor#the-connected-rallys-join-editor)) keeps one
+**The drive's document.** A course builder that reads hand work on a drive (the connected rally's,
+[its joins documents](Connected-joins-documents)) has one
 document for each drive and way. The game names it from the drive: `document` when the file gives one, else
 `<mod>__<rally>` (a rally with a `[course]`) or `<mod>__<rally>__<n>` (the `n`th `[[drive]]`, from 1), cut to fit with
-eight hexadecimal digits of a hash when it is longer than 43 bytes; then the way. A `[[drive]]` has two documents, `_fwd` (the
-simulation's way) and `_back` (the arcade's); a `[course]` rally has one, `_back` when every stage of it is reversed,
-else `_fwd`. The name never comes from the stages in the drive, so a mod
-may reorder or change them and keep its documents. Give `document` only to keep a document a drive already has. Two drives may not share a document (the made names join the mod, rally and drive with `__`, so a rally id with `__` in it can clash with another's): when the mods are read the later drive is left out of the editor's list of targets, with a notice naming the two rallies.
+eight hexadecimal digits of a hash when it is longer than 43 bytes; then the way. A `[[drive]]` has two
+documents, `_fwd` (the simulation's way) and `_back` (the arcade's); a `[course]` rally has one, `_back` when every
+stage of it is reversed, else `_fwd`. The name never comes from the stages in the drive, so a mod
+may reorder or change them and keep its documents. Give `document` only to keep a document a drive already has. Two drives may not share a document (the made names join the mod, rally and drive with `__`, so a rally id with `__` in it can clash with another's): when the mods are read the later drive is left out of the list of drives' documents, with a notice naming the two rallies.
 
 Refusals of `program` and `args`, quoted:
 
@@ -306,10 +304,10 @@ A file with other than six drives is refused:
 | stages of a rally | 1 to 6 (2 to 64 for a rally with a `[course]`) |
 | drives of a rally | exactly 6, each with 2 to 64 stages |
 | `course.args` | at most 16; names 1 to 64 characters of `a-z 0-9 _`; numbers, switches and `"@setting"`s |
-| rallies of all mods in force | 256 |
+| rallies of all mods in force | 248 |
 
-A mod whose rallies do not fit after the mods before it is left out with
-`its N rallies do not fit: the mods before it add M and the game has room for 256 in all`.
+The 248 is the room for the rallies' names: a mod whose rallies do not fit after the mods before it is left out with
+`its N rallies do not fit: the mods before it add M and the game has room for 248 in all`.
 
 ### Where a rally shows
 
@@ -592,10 +590,9 @@ game = ">= 0.1"
 depends = { connected = ">= 1.0", hills_pack = ">= 1.0" }
 ```
 
-The mod's page on the mods list (and the stage editor's list of modes) then offers "Joins: Three lands, forwards" and
-"Joins: Lands and hills, forwards": the join editor opens on the built course of that drive, and what the player
-changes is saved in the document named above (in the mod's folder; for a zipped mod, under `var/mods/connected/documents/`). With no hand joins yet the builder lays its
-own, as it does for the connected rally.
+Hand work on a drive goes in the document named above, `programs/joins/<document>.toml` in the connected mod's
+folder ([The connected rally's joins documents](Connected-joins-documents)). With no document the builder lays its
+own joins, as it does for the connected rally.
 
 **Six drives, 36 stages.** Mod `my_rallies`, file `rallies/six_drives.toml`. Each drive builds a course from the six
 stages of one group with the builder of the mod `connected`, so the manifest has
@@ -736,9 +733,9 @@ course = 76
 | `cars/<mod>/<car>.toml` | the same for a car another mod adds |
 | `cars/<id>.toml`, an id that is not only digits | adds a car made from one of the game's |
 
-All change play. At most 14 new cars exist over all mods in force (`its N new cars do not fit: the mods before it
-add M and the game has room for 14 in all`). A new car's name and description lines have text ids of their own, apart
-from the rallies' 256. Every key, range and message is on [Car files](Car-files). One complete file of each:
+All change play. Any number of new cars can be in force over all mods
+([Car files](Car-files#many-cars-at-once)). A new car's name and description lines have text ids of their own, apart
+from the rallies' 248. Every key, range and message is on [Car files](Car-files). One complete file of each:
 
 <!-- example: car name=07 -->
 

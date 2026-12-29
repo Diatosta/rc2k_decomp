@@ -35,7 +35,7 @@ and **no field says "damage", "shadow" or "solid" on its own**: a car is hurt by
 | --- | --- | --- |
 | `0x1C` | `hit` and `reach` | The contact kind, below. |
 | `0x24`, low four bits | `sound` | The sound of a touch, 0 .. 11. |
-| `0x22`, u16 | `fades_at` | The distance, in the game's units (a unit is what the editor shows as one), beyond which the object is not drawn; 0 for always. |
+| `0x22`, u16 | `fades_at` | The distance, in the game's units, beyond which the object is not drawn; 0 for always. |
 | `0x1D`, `0x1F`, `0x20` | (not named) | The simpler kind drawn from afar, the lighting, and how the object is turned when drawn. |
 
 The contact kind makes two choices. **Reach**: *centre* kinds try only the place the object stands on against the
@@ -57,8 +57,8 @@ cone that are given the same kind need not behave alike, because what the car co
 the whole model. A response that has only one reach (`falls`, `rises`, `touches`) refuses the other by name. The record is
 one table for the whole game, read each time a stage is set up: it is not kept per stage, so a stage cannot give an
 object a different record from another stage's. (A mod could be made to name an override per stage; that is not built.)
-The game's own kinds are read-only in the stage editor; a model a mod adds names these properties in `assets.toml` or in
-the editor's Item panel ([Adding models and pictures](Adding-models-and-pictures)).
+A model a mod adds names these properties in `assets.toml`
+([Adding models and pictures](Adding-models-and-pictures)).
 
 ## Overall layout
 
@@ -157,7 +157,7 @@ It also measures how far the object reaches from its upright axis, which the dra
 decide whether the object is in view.
 
 The game stops with an error if all objects together need more points or faces than it has
-room for (it has room for `0xC000` (49152) faces in a stage).
+room for (it has room for `0x10000` (65536) faces in a stage; the original had `0xC000`).
 
 ## A made-up example
 
