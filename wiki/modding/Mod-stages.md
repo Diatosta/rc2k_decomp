@@ -512,6 +512,8 @@ An unknown key anywhere in the file refuses it.
 - `[[object_picture]]`: `picture` or `asset`. Lists a picture the stage loads besides its own.
 - `[[texture]]`: `kind`, `record`. Makes a texture of the stage's own, numbered 256, 257 ... in the entries' order.
 - `[[line]]`: see [Lines](#lines). The lines of the removed stage editor (fences, walls, rows of objects, roads).
+- `[[junction]]`: `road`, `way_mm`, `runs_through`. A place where lines' roads meet, told which road runs through
+  it ([Line files](Line-files#a-place-told-which-road-runs-through-it-junction)).
 
 Details of the keys:
 

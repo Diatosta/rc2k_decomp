@@ -100,7 +100,7 @@ Opened from the controller page.
 | --- | --- |
 | one for each axis the controller has (up to six) | a live bar of where the axis is now, as the race takes it. A centred axis fills from the middle to the side it leans, a pedal or trigger from the left. Return opens the axis's page. |
 | "wheel" | yes or no. Set from SDL's type at first; left and right change it. |
-| "full rotation" (a wheel only) | 900 degrees at first, in steps of 10. |
+| "full rotation" (a wheel only) | 900 degrees at first, in steps of 10, from 90 to 1800. |
 
 - A gamepad's axes are the left stick x and y, the right stick x and y and the two triggers.
 - The rows are packed: "wheel" comes straight after the last axis the controller has, and the highlight skips what is

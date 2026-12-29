@@ -109,7 +109,7 @@ In the main menu choose the network game, then host or join.
 | --- | --- |
 | Connection | The kind of connection: TCP/IP, or Steam when the library is there and the Steam client is running. |
 | Player's name | Your name in the lobby and the results. |
-| Most players | The host's limit on how many may join. |
+| Most players | The host's limit on how many may join: 8 at most. |
 | Host's address | For joining: the host's address. Leave it empty to look for games on the local network. |
 | Port | The port, as described above. |
 | Host password | For hosting only: the session needs this password to join (leave it empty for none). Shown as stars; choosing the row clears it for typing a new one (Escape keeps the old one). Kept in `var/rc2k.toml` (`[network] password`, readable text) so that it is there at the next start. |
@@ -319,6 +319,8 @@ in a file of its own.
   until the confirm that opened them is let go, and a message needs a new press, so this should
   not happen; if it does, send `rc2k.log`: it says when a
   network screen opens and ends and when a pad button is held and repeating.
+- A car that warps or jumps: look in `rc2k.log` for `net: player N (name) sends 72 input messages a second
+  against our 60: the clocks run +20% apart`. The two machines' games run at different speeds.
 - No session listed: check the firewall and the port on the host; over the internet, give the
   host's address rather than leaving it empty (a broadcast does not leave the local network).
   With the address left empty the search also asks every peer of your Tailscale network (when the
