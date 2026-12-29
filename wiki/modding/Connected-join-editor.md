@@ -13,7 +13,9 @@ Wales, forwards"), builds the drive's course with the mod's own builder
 (`tools/programs/connected_builder`,
 10 to 25 s the first time) and opens the stage editor on it.
 
-**What the builder joins.** Any list of 2 to 64 stages of the game and of mods, in the order the rally file lists them
+### What the builder joins
+
+Any list of 2 to 64 stages of the game and of mods, in the order the rally file lists them
 ([Rallies and cars](Mod-rallies-and-cars#course-a-course-a-program-builds); a mod's own connected rally is a worked
 example there). A stage of the game is named by its course number in the documents' joins and reports, a stage of a
 mod by its id in the documents (`night`; `night#1` the second time the course drives it) and, for the builder's
@@ -22,13 +24,17 @@ in the course. The builder lists the stages first among the course's sources, in
 editor knows the order. With no document of hand work yet the builder lays its automatic joins, and the editor opens
 on that course and saves the document when the player does.
 
-**Going to a join.** The mode lists the course's joins as its places ([Program editor
+### Going to a join
+
+The mode lists the course's joins as its places ([Program editor
 modes](Program-editor-modes#places)): "Join 41-42" for each join in the order driven ("Join 41-42 (2)" when the course
 takes that join again), seen from the first stage's finish looking 30 m on along the route (`RouteFrame::join_view`),
 with the count of the document's entries filed under it (`join_places_of`, as a build applies them). The editor lists
 them under "Go to a join" in the Item panel, marks them on its map and goes through them with PageDown and PageUp.
 
-**The documents.** A document belongs to a drive and a way, not to its stages: `programs/joins/<name>.toml` in the
+### The documents
+
+A document belongs to a drive and a way, not to its stages: `programs/joins/<name>.toml` in the
 mod's files, which is where the editor saves it for a mod in a folder; for a zipped mod the player's own is kept under `var/mods/connected/documents/`. The name is `document` of the drive's `[course]` in the
 rally file with `_fwd` or `_back` added; the six drives of the connected rally name `manx`, `scotland`, `wales`,
 `ireland`, `kielder` and `jimclark`, so a document saved as `wales_fwd` is still Wales forwards. A drive with no
@@ -78,7 +84,9 @@ entry whose `join_ends` the course does not have (a join with other ends) is not
 (`programs/joins.toml`, the editor's block) a `[[join]]` has the same: `stages = [41, 42]` with `ends = "start_start"`,
 or with `direction` (not both) for the old two.
 
-**Stages of mods in a document.** A mod's stage is named by its id, never by the number the builder gives it
+### Stages of mods in a document
+
+A mod's stage is named by its id, never by the number the builder gives it
 for the run (its place in the course), so reordering the rally file, or adding a stage before it, cannot make saved
 hand work point at another stage. An entry has `join` or `join_id` (not both), `join_to` or `join_to_id`, and for the
 kinds that act on a stretch of road beside a stage's end `stage` or `stage_id`; a face's name says `stage night face
@@ -110,7 +118,9 @@ A document is a rally driven one way, of the kinds of entries a rally's joins ha
 | Barrier run, Road's land, Wall of trees, Light of the land | before the build | shape the road and what stands beside it (the first phase; a change shows once the course is built again: **Build the course again** in the Entries section) |
 
 
-**The entries the course is built from.** Each is about a stretch of the road beside a stage's end at a join: the
+### The entries the course is built from
+
+Each is about a stretch of the road beside a stage's end at a join: the
 `stage` whose end it is at (`stage_id` for a mod's stage), the `side` of the route (`left` or `right`, in the
 direction driven) and `from` and `to`, metres along the road from that end (written in millimetres in the document).
 The Joins section's buttons (and the same commands in the editor's menus) make one for the 20 m of road about the
@@ -214,7 +224,9 @@ puts every point of the course at each place up or down by its distance (the fac
 objects the editor made follow the ground are places of the entry too), then the faces the builder made are named by
 their centres as they now are. A place that no point of the course is at leaves the entry out with a note.
 
-**A turn or a scale of a selection.** The stage editor's R (and R then S) moves each corner place of the picked faces
+### A turn or a scale of a selection
+
+The stage editor's R (and R then S) moves each corner place of the picked faces
 by a distance of its own; the call `MovedEach` (the `MOVE_CORNERS` bit) carries each place and its distance, and the
 places of the objects among the picked faces with theirs. The program writes it with the entry kinds a move already
 has, as one undo step: a *Move a corner* entry (`[[join.corner]]`) for each corner of a drawn face at each
@@ -222,7 +234,9 @@ place, the faces named as the entries before them leave them (as a move of a few
 object (named by where it stands, its turn kept). So "Build the course again" makes the same turn or scale, and no
 new entry kind was needed. A step of more than 2046 corners and objects is refused with the reason.
 
-**The stage editor's tools in the mode.** All of the stage editor's own tools work in a course the mode builds: what a
+### The stage editor's tools in the mode
+
+All of the stage editor's own tools work in a course the mode builds: what a
 tool makes is said to the mode (`editor.translate`) and its program writes it as entries of the document, so the
 document stays the one source of the course and a rebuilt first phase keeps the edits. Besides the bits above
 (`TEXTURE`, `SWITCHES`, `LIGHT`, `OVER`, `HIDE`, `MOVE_CORNERS`) the mode asks for `ADD_FACES` (any tool that adds
@@ -246,7 +260,9 @@ is, without making the scene again. A model or a picture a mod adds is written i
 The entries are applied in the order they were made, whatever their kinds and joins, so that an entry made after
 another that moved an object names it where it stood then.
 
-**An object's stance.** The stage editor's lean and size (R then X, Z or S; the Item panel's Lean, Lean heading and
+### An object's stance
+
+The stage editor's lean and size (R then X, Z or S; the Item panel's Lean, Lean heading and
 Size sliders) make an *An object's stance (turn, lean, size)* entry for each object (`[[join.stance]]`, kind 24, applied
 to the finished course as the other entries of objects are, so it shows in place): the object's name, `turn` (degrees
 about the vertical), `lean` (0 to 180 degrees from upright), `heading` (degrees, the heading of the level line it leans
@@ -360,7 +376,9 @@ opacity is within a few of what is asked). The fade runs from 0 at the first pla
 (`rc2k_program::editor::fade::along`, the rule the stage editor uses too). The faces the entries name are marked
 "picture over" and "faded". Every edit is of the whole selection, however many faces that is, and one step of undo.
 
-**Light shafts.** The Face tool's **Light shaft** (the host edit bit `LOOKS`, call `Looks`) makes *Look of faces (a
+### Light shafts
+
+The Face tool's **Light shaft** (the host edit bit `LOOKS`, call `Looks`) makes *Look of faces (a
 light shaft)* entries (`[[join.faces_look]]`, kind 25): the faces, and the whole look the editor worked out for them,
 as the stage editor gives it in one step: `type_byte` (the face's own picture's type byte: its corner order in the low
 three bits, a shaft's bit 8 drawn from both sides), `texture` (the kind of its own picture, 0 for none: a shaft has
@@ -386,7 +404,9 @@ face = 40110
 kind = 3
 ```
 
-**Lamp light.** In this mode the Light section also has **Set lamp light** (with its field, 1 to 255) and **Clear
+### Lamp light
+
+In this mode the Light section also has **Set lamp light** (with its field, 1 to 255) and **Clear
 lamp light**, and says what lamp light is and how much the picked corners have (host edit bit `LAMP`, call `LampTo` of
 `editor.translate`; 0 clears). Lamp light is the light of a night stage's street lamps: a lamp-lit face adds the
 stage's two lamp colours to its corners' light by an amount at each corner (see "Lamp light at lit stage ends" on
@@ -415,7 +435,9 @@ corner = 1
 
 and the same entry with `to = 0` takes it off those corners again.
 
-**A selection in few entries.** A command is not held to a number of faces: the mode asks the game about all of them
+### A selection in few entries
+
+A command is not held to a number of faces: the mode asks the game about all of them
 in a handful of questions (the list queries of [Program editor modes](Program-editor-modes)) and keeps them in few
 entries. Up to 12 faces (or corners) are named each on its own, as above, so a small edit reads plainly and a
 *Delete a face* entry can be taken back alone. More are packed in **runs**: a text that lists faces named the same
