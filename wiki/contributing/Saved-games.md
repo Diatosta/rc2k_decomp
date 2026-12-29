@@ -200,7 +200,7 @@ Code: `src/saves/write_savegame_slot.rs`, `src/saves/gather_savegame.rs`,
 
 ## Categories
 
-A championship with a car of a mod's own category lends each such category
+A championship with a car of a mod's own category (or a mod's A8 car in the first championship) lends each such category
 20 of the 180 drivers, from the classes that championship does not show: drivers 0 .. 79 in the first championship, 90 on
 in the A8 one. Categories are numbered 4 to 7 in the order of the players who first need them. The file has those numbers in
 the class fields of the players and drivers and nothing else of them; what a number stands for is worked out from the

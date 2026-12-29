@@ -1,7 +1,8 @@
 //! The drivers of the categories in the game's two championships.
 //!
 //! A car can say it races in a category that is none of the game's classes
-//! (`race::car_class::Category`). Each such group that a player drives in has `DRIVERS` rivals of its
+//! (`race::car_class::Category`), and a mod's A8 car can be driven in the first championship,
+//! which has no A8 class. Each such group that a player drives in has `DRIVERS` rivals of its
 //! own for the event. The championship's 180 drivers stay 180: the group borrows them from the
 //! classes the championship at hand never shows (the 90 of the A8 in the first championship,
 //! the 90 of the other three classes in the A8 one).
@@ -34,15 +35,22 @@ pub fn is_ranked(class: u32, grouped: bool) -> bool {
 }
 
 /// The groups drivers are borrowed for, the first `FIRST_GROUP`, when the players race in
-/// `players`.
-pub fn borrowed(players: &[Group]) -> Vec<Group> {
+/// `players`; `a8`: in the A8 championship.
+pub fn borrowed(players: &[Group], a8: bool) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
     for group in players {
-        if group.category().is_some() && !groups.contains(group) {
+        if needs_drivers(group, a8) && !groups.contains(group) {
             groups.push(group.clone());
         }
     }
     groups
+}
+
+fn needs_drivers(group: &Group, a8: bool) -> bool {
+    match group {
+        Group::Category(_) => true,
+        Group::Class(class) => *class == A8 && !a8,
+    }
 }
 
 /// The class number a player of `group` has in an event with the `groups` borrowed for; none for
@@ -99,8 +107,12 @@ pub fn stage_time(group: &Group, indices: &[u32], class_times: [u32; CLASSES]) -
 }
 
 /// How the classes a saved game holds agree with what its players' cars race in: the groups it
-/// has borrowed drivers for, or why it is refused. `players` are what the cars race in, `saved` the players' classes
+/// has borrowed drivers for. `players` are what the cars race in, `saved` the players' classes
 /// and `drivers` the drivers' as the file has them.
+///
+/// A game saved before a mod's A8 car had drivers of its own in the first championship has that
+/// player in the A8 class still and nothing borrowed; it goes on that way. Anything else that
+/// does not agree is refused.
 pub fn saved_groups(
     players: &[Group],
     saved: &[u32],
@@ -117,7 +129,7 @@ pub fn saved_groups(
             Ok(Vec::new())
         };
     }
-    let groups = borrowed(players);
+    let groups = borrowed(players, a8);
     let players_agree = players.len() == saved.len()
         && players
             .iter()
@@ -184,18 +196,25 @@ mod tests {
     #[test]
     fn categories_and_classes_mix_in_any_order_of_the_players() {
         let players = [group("A6"), group("N2000"), group("A8"), group("n2000")];
-        let groups = borrowed(&players);
-        assert_eq!(groups, [group("N2000")]);
+        let groups = borrowed(&players, false);
+        assert_eq!(groups, [group("N2000"), group("A8")]);
         let classes = |players: &[Group], groups: &[Group]| -> Vec<Option<u32>> {
             players.iter().map(|g| class_in_event(g, groups)).collect()
         };
         assert_eq!(
             classes(&players, &groups),
+            [Some(2), Some(4), Some(5), Some(4)]
+        );
+        // In the A8 championship the A8 is the event's own class.
+        let groups = borrowed(&players, true);
+        assert_eq!(groups, [group("N2000")]);
+        assert_eq!(
+            classes(&players, &groups),
             [Some(2), Some(4), Some(0), Some(4)]
         );
         // With the game's own cars nothing is borrowed.
-        assert!(borrowed(&[group("A7"), group("A5")]).is_empty());
-        assert!(borrowed(&[group("A8")]).is_empty());
+        assert!(borrowed(&[group("A7"), group("A5")], false).is_empty());
+        assert!(borrowed(&[group("A8")], true).is_empty());
         assert_eq!(class_in_event(&group("S1600"), &groups), None);
     }
 
@@ -236,9 +255,11 @@ mod tests {
             saved_groups(&players, &[1, 4], &good, false),
             Ok(vec![group("N2000")])
         );
-        // A game with no category.
+        // A game with no category, and one with a mod's A8 car from before it had drivers.
         let own = own_classes();
         assert_eq!(saved_groups(&[group("A7")], &[1], &own, false), Ok(vec![]));
+        let with_a8 = [group("A7"), group("A8")];
+        assert_eq!(saved_groups(&with_a8, &[1, 0], &own, false), Ok(vec![]));
         // The category is not the saved one, a player's class or a driver's is another.
         assert!(saved_groups(&players, &[1, 1], &own, false).is_err());
         assert!(saved_groups(&[group("A7"), group("A7")], &[1, 4], &good, false).is_err());

@@ -290,7 +290,8 @@ What a category of its own does:
   that other mods use too.
 - A saved championship goes on only with the category it was saved with. If the car's file names another one since, the
   game says so and does not load it.
-- `A8` lets a car into the A8 championship.
+- `A8` lets a car into the A8 championship. An A8 car in the first championship, which has no A8 class, has 20 places of
+  its own there as a category has.
 
 ### What its pages say: `[sheet]`
 

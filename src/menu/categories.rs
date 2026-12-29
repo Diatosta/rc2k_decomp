@@ -4,7 +4,7 @@
 //! (`borrow`), a loaded one takes the groups its drivers have (`resume`), and the drivers are
 //! the game's again when it is over or left (`around_championship`).
 //!
-//! With no player in a category nothing is
+//! With no player in a category (nor in an A8 car in the first championship) nothing is
 //! borrowed and every table is made as without this.
 
 use crate::errors::{BadInput, Refused};
@@ -143,7 +143,7 @@ fn put_in_force(groups: Vec<Group>, a8: bool) -> Result<(), BadInput> {
 /// players are of their groups.
 pub(super) fn borrow(menus: &Menus, data: &GameData, a8: bool) -> Result<(), Refused> {
     let players = players(menus, data)?;
-    let groups = rules::borrowed(&players);
+    let groups = rules::borrowed(&players, a8);
     put_in_force(groups.clone(), a8)?;
     if groups.is_empty() {
         return Ok(());
@@ -261,7 +261,12 @@ mod tests {
         let _g = crate::test_support::test_lock();
         let menus = crate::test_support::own::menus();
         let before = drivers(data);
-        let records: Vec<_> = data.slots.records.iter().map(|r| r.get()).collect();
+        let records: Vec<_> = data
+            .slots
+            .records
+            .iter()
+            .map(crate::game_data::players_store::PlayerRecord::get)
+            .collect();
         let count = menus.screens.event.read().player_count;
         let end = data.cars.drivers.read().end;
         let new = [
@@ -335,6 +340,28 @@ mod tests {
             )
             .unwrap_err();
             assert_eq!(class_count(), FIRST_GROUP);
+        });
+    }
+
+    #[test]
+    fn an_a8_car_in_the_first_championship_has_a8_rivals() {
+        with_players(&[AN_A8_CAR], |menus, data| {
+            let before = drivers(data);
+            around_championship(
+                || {
+                    borrow(menus, data, false)?;
+                    assert_eq!(classes(data, 1), [4]);
+                    assert_eq!(borrowed_name(4).as_deref(), Some("A8"));
+                    assert_eq!(class_time(4, [10, 20, 30, 40]), Some(10));
+                    // The rivals keep their own cars.
+                    let now = drivers(data);
+                    assert!((0..20).all(|n| now[n] == (4, before[n].1)));
+                    assert_eq!(now[20..], before[20..]);
+                    Ok(())
+                },
+                data,
+            )
+            .unwrap();
         });
     }
 
