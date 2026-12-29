@@ -80,6 +80,8 @@ mods: settings in force: wales.fog=true, wales.laps=3
 ```
 
 A program is listed too, for example `mods: wales program programs/build.wasm 1a2b3c4d (212 KB, api 1, course_builder)`.
+A stage that no rally of the mods in force names writes `mods: <id>: the stage <stage> is in no rally, so the stage
+choice does not offer it: name it in a file of rallies/`; the mod is taken all the same (a program may race it).
 Changes to a setting write `mods: <id>: setting <setting> is <value>`. A stopped program writes
 `mods: <id>: interface program stopped: <reason>` and shows a notice over the race. A mod that is on the list but
 whose folder is gone writes `mods: <id> is on the list but its folder is not there`.
@@ -104,7 +106,7 @@ setting's values is refused when the mod is read ([Mod settings](Mod-settings)).
 
 1. **Race it.** Pick what the mod gives: its stage in the stage choice (a stage is offered only
    through a rally that names it, the mod's own or another mod's: a mod with a stage and no rally
-   shows nothing there), its rally in the stage choice or the arcade's
+   shows nothing there, and the log says so), its rally in the stage choice or the arcade's
    level choice (after the game's six levels), its cars in the car choice. Play a short race, or one stage.
 2. **Save a replay** of the race and watch it. A race made with mods keeps them with the replay: each mod, its version,
    its fingerprint and the areas it has files in.
