@@ -31,13 +31,13 @@ use rc2k_core::install::state::InstallState;
 /// which costs far more than the copying.
 const FRAME_GAP: std::time::Duration = std::time::Duration::from_millis(66);
 
-/// Whether only the game's folders go into the installation (on macOS the application holds
-/// the game's files, not the readmes and the manual).
+/// Whether only the game's folders go into the installation (on macOS its folder is the
+/// application's data, not a place to read the readmes and the manual in).
 const ONLY_GAME_FOLDERS: bool = cfg!(target_os = "macos");
 
 /// The captions shown for the copy stopped: both of an error, the cancel message alone for a cancel.
 fn message(o: crate::owners::Owners<'static>, captions: &[Caption]) -> Result<Copied, Refused> {
-    // On macOS the half-made application is no game: it goes. What is in the folder stays, and
+    // On macOS the application without a game goes again. What is in the folder stays, and
     // the next installation goes over it (`install::destination`).
     #[cfg(target_os = "macos")]
     crate::install::mac_bundle::abandon();
@@ -91,11 +91,11 @@ fn copy_tree(
     // The folder is marked as an installation under way before anything else is put in it: a copy
     // that is cancelled, fails or is cut off can then be begun again in it.
     crate::install::record::mark_begun(&install.paths.installed.text())?;
-    // On macOS the program's own bundle is installed, the game's files going inside it.
+    // On macOS the program's own bundle is installed as the application.
     #[cfg(target_os = "macos")]
     {
-        let support = crate::files::host_path_text(&install.paths.installed.text());
-        crate::install::mac_bundle::begin(&support)
+        let game = crate::files::host_path_text(&install.paths.installed.text());
+        crate::install::mac_bundle::begin(&game)
             .map_err(|reason| InstallError::Application { reason })?;
     }
     let installed = install.paths.installed.text();
@@ -235,7 +235,6 @@ pub(super) fn install_files(
         error.log_or_refuse()?;
         return message(o, &ERROR_MESSAGES);
     }
-    // On macOS only the game's files go into the application.
     if crate::files::state::directory_is_set(1) && !ONLY_GAME_FOLDERS {
         copy_readme_and_manual(install)?;
     }

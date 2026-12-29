@@ -57,7 +57,7 @@ is not. These are taken too, as only the game's own files are in them:
 | --- | --- |
 | An install that was cancelled, failed or was cut off | the new install goes over it |
 | What "remove the game but keep the saved games" left | the saves, the settings and the mods stay and are used |
-| macOS: Application Support after the application went to the Bin | the same |
+| macOS: the Application Support folder of a version that kept the game's files in the application, after that went to the Bin | the same |
 
 An installed game is not installed over: [update it](#updating-the-game), or remove it first.
 
@@ -80,7 +80,7 @@ far it is); its layout and its limits (no zip of 4 GB or more, no password) are 
 | --- | --- |
 | Windows | chosen on the installer's drive and folder pages |
 | Linux | `$XDG_DATA_HOME/rally-championship` (usually `~/.local/share/rally-championship`) |
-| macOS | `~/Library/Application Support/Rally Championship` (what the game writes); the application itself is `/Applications/Rally Championship.app`, or `~/Applications/Rally Championship.app` when the user cannot write to `/Applications` |
+| macOS | `~/Library/Application Support/Rally Championship` (the game's files and what the game writes); the application itself is `/Applications/Rally Championship.app`, or `~/Applications/Rally Championship.app` when the user cannot write to `/Applications` |
 
 ### The menu entries
 
@@ -98,19 +98,18 @@ macOS has none: the installed application is the entry (see below).
 The installer, run from its bundle `Rally Championship.app`:
 
 1. Copies the bundle to `/Applications` (to `~/Applications` when that cannot be written).
-2. Puts the game's `files` inside the copy (`Contents/Resources/files`).
-3. Frees the copy of the quarantine mark and signs it again ad hoc (`codesign --force --deep --sign -`, which
-   ships with macOS).
-4. Registers it with Launch Services, so Launchpad shows it with the icon and the name "Rally Championship".
-5. Opens it, and ends.
+   When it runs from one of these already, it stays as it is.
+2. Puts the game's `files` in the folder chosen, `~/Library/Application Support/Rally Championship`.
+3. Frees the copy of the quarantine mark, and registers it with Launch Services, so Launchpad shows it with the
+   icon and the name "Rally Championship".
+4. Opens it, and ends.
 
-What the game writes (`var`, `savedata`, the logs) is kept in `~/Library/Application Support/Rally
-Championship`: the bundle is not written to while the game runs. A program that does not run from a bundle
-installs as on Linux.
+What the game writes (`var`, `savedata`, the logs) and the `mods` are in the same Application Support folder. The
+application holds the program alone and is never written to, so it can be moved, replaced or removed like any other.
+A program that does not run from a bundle installs as on Linux.
 
-Moved, a bundle that holds `Contents/Resources/files` still runs from its new place: it always
-reads its files from itself and writes in Application Support. A bundle placed next to a game
-folder (`files`, `var`, `savedata` beside it) runs in that folder.
+An application with the game's `files` in the folder beside it runs in that folder. When another folder is chosen
+in the installer, the application is put into it, beside the game.
 
 The folder field of the installer's folder page shows a path longer than the box by its end,
 with "..." in place of the start.
@@ -169,28 +168,27 @@ Close the game first. The saved games, the options and the mods stay.
 | --- | --- |
 | Windows | Copy the new `rc2k.exe` and `SDL3.dll` over the ones in the game's folder |
 | Linux, Steam Deck | Copy the new `rc2k` over the one in the game's folder |
-| macOS | [Below](#updating-on-macos): **do not drag the new application over an installed one** |
+| macOS | Drag the new `Rally Championship.app` over the one in Applications. The first time, coming from the release of 28 December 2026 or an older one: [below](#updating-on-macos) |
 | Anbernic RG34XXSP | [Its section](#anbernic-rg34xxsp-knulli) |
 | iPhone, iPad | [Updating on iOS](iOS#updating) |
 
 ### Updating on macOS
 
-The installed application holds the game's data (`Contents/Resources/files`). Putting the new application
-in its place deletes that data, and the game must then be installed again from the CD's files. Replace only the program
-inside it. With the new `Rally Championship.app` in Downloads, in Terminal:
+The releases up to 28 December 2026 kept the game's files (`Contents/Resources/files`) inside the application, and
+putting a newer application in its place deletes them. Such a game needs one more step, once:
 
-```sh
-APP="/Applications/Rally Championship.app"
-cp "$HOME/Downloads/Rally Championship.app/Contents/MacOS/rc2k" "$APP/Contents/MacOS/rc2k"
-xattr -dr com.apple.quarantine "$APP"
-codesign --force --deep --sign - "$APP"
-```
+1. Leave the old application where it is. Open the new `Rally Championship.app` from Downloads. It finds the old one
+   and copies the game's files to `~/Library/Application Support/Rally Championship`, beside the saved games.
+2. When the game's menu is there, close the game.
+3. Drag the new application over the old one in Applications.
 
-- Make a copy of the installed application first: these steps have not been tried on a Mac yet.
-- When the game was installed for one user only, the application is in `~/Applications`: use
-  `APP="$HOME/Applications/Rally Championship.app"`.
-- macOS may ask to let Terminal change applications (System Settings, Privacy & Security, App Management).
-- An application kept in the game's folder, beside `files` and `var`, holds no data: replace it whole.
+From then on, dragging the new application over the old one is all an update takes.
+
+- `rc2k.log` in the Application Support folder says that the files were copied, or why they could not be. When they
+  could not, the game plays them from the old application: do not replace that one.
+- When the old application was replaced first, its files are gone: the program asks for the game, which is then
+  [installed again](#installing-from-the-cds-files). The saved games, the options and the mods stay.
+- An application kept in the game's folder, beside `files` and `var`, never held them: replace it.
 
 ## Removing the game
 
@@ -198,9 +196,9 @@ Use "Uninstall Rally". It starts the installed program with the switch `-u`, whi
 whether to remove everything, to remove the game but keep the saved games, or to cancel. The
 menu entries are removed too.
 
-On macOS, remove the game by moving `Rally Championship.app` to the Bin (the saved games stay
-in Application Support until that folder is deleted), or run `Rally Championship.app/Contents/MacOS/rc2k -u`,
-which asks the same questions and removes the application too.
+On macOS, run `Rally Championship.app/Contents/MacOS/rc2k -u` in Terminal, which asks the same questions and removes
+the application too. Or move `Rally Championship.app` to the Bin; the game's files, the saved games and the mods then
+stay in `~/Library/Application Support/Rally Championship` until that folder is deleted.
 
 **Remove everything** deletes the game's whole folder. An older version of the installer took a folder that already held
 other files: if yours does, move them out first.

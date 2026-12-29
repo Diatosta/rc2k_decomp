@@ -15,7 +15,8 @@ cd /home/sam/games/rally        # your game's folder
 ./rc2k                          # Linux; on Windows, rc2k.exe
 ```
 
-On macOS, open `Rally Championship.app`; it works in the folder that holds the bundle.
+On macOS, open `Rally Championship.app`; it runs in
+`~/Library/Application Support/Rally Championship`, or in the folder that holds it when the game's `files` are there.
 
 The program opens its window, plays the opening films and shows the main menu. It starts
 quickly: the pauses the 1999 program made while starting (waiting on the sound card, timing
