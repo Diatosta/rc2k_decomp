@@ -509,6 +509,8 @@ pub mod id {
     /// what to do.
     pub const INSTALL_NOT_EMPTY: u32 = FIRST + 0x189;
     pub const INSTALL_NOT_EMPTY_HELP: u32 = FIRST + 0x18A;
+    /// A debug tool drove, moved or froze the car: the race does not count for the records.
+    pub const RACE_NOT_COUNTED: u32 = FIRST + 0x18B;
     /// The advanced page's row that deletes everything saved, its question, the answers' labels, and what the player is told after
     /// the deletion (all went, or some could not be removed).
     pub const DELETE_DATA: u32 = FIRST + 0x1A0;
@@ -1124,6 +1126,7 @@ pub const KEYS: &[(&str, u32)] = &[
         "save_code.camera_switch_touch",
         id::SAVE_CODE_CAMERA_SWITCH_TOUCH,
     ),
+    ("dialog.race_not_counted", id::RACE_NOT_COUNTED),
     ("install.not_empty", id::INSTALL_NOT_EMPTY),
     ("install.not_empty_help", id::INSTALL_NOT_EMPTY_HELP),
     ("viewer.tip_render", id::VIEWER_TIP_RENDER),

@@ -16,7 +16,7 @@ ImGui, and adds a few pages of its own.
 | Ctrl+F9 | puts the computer driver at the players' wheels, or gives them back (the Driving tab) |
 | Ctrl+F10 | doubles the game's speed (1x, 2x, 4x, 8x, 16x, then 1x again) |
 
-The freeze is also a tick box in the window. While the window has the keyboard (a filter box
+The freeze is also a tick box in the window. A race that was frozen, even for a moment, does not count ([Races that do not count](#races-that-do-not-count)). While the window has the keyboard (a filter box
 is being typed in, for example) the game does not see those keys.
 
 The window's size, place and open tabs are remembered in `var/imgui.ini`.
@@ -40,7 +40,7 @@ The window's size, place and open tabs are remembered in `var/imgui.ini`.
 | Dumps | Tables the developers' pages dumped in hexadecimal (league tables and the like). |
 | Profiler | Where a frame's time goes: the developers' own timed items, and this program's timings of the frame's stages. Costs nothing while the window is closed. |
 | GPU | Tick boxes that each remove one kind of GPU work from the next frames (fog, alpha test, texture lookups, blending ...), to see what it costs in frame rate. The picture is wrong while a box is ticked; that is the point. |
-| Kstar modes | The developers' special display modes, one section each: the car's faces by group, the camera's record, a car's light places, the road's height around the car, the sun's place on the screen, the course seen from above. |
+| Kstar modes | The developers' special display modes, one section each: the car's faces by group, the camera's record, a car's light places, the road's height around the car, the sun's place on the screen, the course seen from above. The car's place can be kept there and gone back to with "Go", after which the race does not count. |
 | Switches | The variables the developers cycled with the numeric keypad, as controls, each with a note on what reads it; also the light switch the developers held the O key for (objects of light kind 2 lit without their strength), which the key no longer does in a race. |
 | Driving | Two switches for any moment of a race: **computer drives** (the game's own computer driver takes the players' cars; off gives the keys back at once) and **game speed** (1x to 16x in whole steps). See below. |
 | Teleport | The line of checkpoints drawn on the plan with the car on it: a click puts the player's car on the nearest checkpoint, at rest and facing along the line (at its last step before the replay's next second). Also a checkpoint number with a Go button and the start of the stage. The race then does not count. See below. |
@@ -49,7 +49,7 @@ The window's size, place and open tabs are remembered in `var/imgui.ini`.
 | Effects | The effects code's own debug page (rain, snow, spray, windscreen). |
 | Dyno | A graph of the current car: drive force by speed for each gear, the drag, the gearbox's shift points and an acceleration test. Measured once per car; the car's state is put back afterwards. |
 | Players | Buttons that write each player's record and each car's state to the game's log, as two of the developers' dumps did. |
-| Network | A network game's connection (TCP/IP with its host and port, or Steam with the lobby; hosting or joined) and a table with a row for each player: the round trip to their machine (latest, average and worst, in ms), the messages that come each second by kind (`JGSM`, `PGSM`, `XGSM`, others), how long ago the last came, the longest gap, bytes, messages refused, how far the shown car was from the place the last position message gave (metres), the jumps and glides that corrected it, and the share by which their game clock runs fast or slow against this machine's. Two graphs show the round trips and the gaps of the last 30 seconds. A button holds this machine's race messages back for 3 seconds, to see how the others take a player going quiet. See below. |
+| Network | A network game's connection (TCP/IP with its host and port, or Steam with the lobby; hosting or joined) and a table with a row for each player: the round trip to their machine (latest, average and worst, in ms), the messages that come each second by kind (`JGSM`, `PGSM`, `XGSM`, others), how long ago the last came, the longest gap, bytes, messages refused, how far the shown car was from the place the last position message gave (metres), the jumps and glides that corrected it, and the share by which their game clock runs fast or slow against this machine's. Two graphs show the round trips and the gaps of the last 30 seconds. A button holds this machine's race messages back for 3 seconds, to see how the others take a player going quiet; this machine's race then does not count. See below. |
 | Screens | Screens of the game that no menu leads to (the best times of each section of a stage), opened at the next menu frame. |
 | Console | The mods found at start (state, what each holds, its fingerprint, the reason a refused one was refused) and the last 400 lines of the program's log: [Mods](Mods). |
 | Developers | The settings and races of the developers' own front end, a quick menu that came before the real menus: a test course, the finish sequence, the credits, the last replay. |
@@ -57,6 +57,21 @@ The window's size, place and open tabs are remembered in `var/imgui.ini`.
 
 Next to the tabs is a "Probe points" box: ticked, it marks in the race where the physics asks
 for the height of the ground under the car.
+
+## Races that do not count
+
+A race in which one of the window's tools drove, moved or stopped the player's car is no fair race, so
+nothing is kept from it:
+
+- **computer drives** (Ctrl+F9), at any moment;
+- a **teleport**, or "Go" to a kept place on the Kstar tab;
+- the **freeze** (Ctrl+F12);
+- in a network race, **holding the race messages back**.
+
+The player gets no time (as one who did not finish, in a championship too), no splits, no record figure and no
+arcade points from the race: no best time, stage record or best score comes from it, the game's or a mod's. The
+replay can still be saved. When the menus are back the game says so, once in each run of the program. Looking at the
+tabs, the game's speed and the pictures' switches change nothing.
 
 ## Driving: the computer at the wheel and the game's speed
 

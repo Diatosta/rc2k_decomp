@@ -211,8 +211,8 @@ fn give_player(p: &mut Player, data: &RaceData, side: &Side) {
 fn give_side(p: &mut Player, data: &RaceData, side: &Side) {
     give_player(p, data, side);
     give_outcome(p, data.result(side.k));
-    // A race the computer drove for the player (the debug window's "computer drives") leaves no
-    // time, record figure or split times.
+    // A race the computer drove for the player, or a debug tool moved or froze the car in, leaves
+    // no time, record figure or split times.
     if !crate::drive::pilot::counts(side.k as u32) {
         p.drop_uncounted_result();
     }

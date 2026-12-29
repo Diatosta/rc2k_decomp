@@ -26,7 +26,8 @@ pub fn tab(ui: &Ui) {
     for (car, name) in [(0, "first"), (1, "second")] {
         if !crate::drive::pilot::counts(car) {
             ui.text(format!(
-                "The computer drove the {name} car in this race: it does not count"
+                "The computer drove the {name} car in this race, or a tool moved or froze it: it does \
+                 not count"
             ));
         }
     }

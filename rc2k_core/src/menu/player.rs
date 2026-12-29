@@ -610,7 +610,8 @@ impl Player {
         }
     }
 
-    /// A race the computer drove for the player does not count: no time, no seconds figure
+    /// A race the computer drove for the player, or a debug tool moved or froze the car in, does
+    /// not count: no time, no seconds figure
     /// (the stage record's) and no times at the splits (the best time's line) are kept from it.
     /// The player stays in the event, with no time as a player who did not finish has.
     pub fn drop_uncounted_result(&mut self) {

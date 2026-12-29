@@ -1,7 +1,7 @@
 //! The computer driver at a player's wheel (the debug window's "computer drives"): what the
 //! driver's controls become as the input words a player's device gives (the words a replay's tape
 //! keeps, so that the race replays as it was driven), and whether a race still counts for the
-//! records after it.
+//! records after it or after another of the debug window's tools.
 
 use crate::drive::controls::RESET_KEY;
 use crate::drive::inputs::{pack_inputs, unpack_inputs};
@@ -115,14 +115,15 @@ impl Stalls {
 /// The cars a race has (the car tables').
 const CARS: u32 = 8;
 
-/// The cars the computer drove at any moment of a race.
+/// The cars whose race does not count for the records: the computer drove them at some moment, or
+/// a debug tool moved or froze them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DrivenCars(u32);
 
 impl DrivenCars {
     pub const NONE: Self = Self(0);
 
-    /// Car `car` driven by the computer this step.
+    /// Car `car`'s race does not count from now on.
     pub fn note(&mut self, car: u32) {
         if car < CARS {
             self.0 |= 1 << car;
@@ -130,15 +131,38 @@ impl DrivenCars {
     }
 
     /// Whether car `car`'s race counts for the records, the times and the splits kept: only if
-    /// the computer never drove it.
+    /// it was never noted.
     pub fn counts(&self, car: u32) -> bool {
         car >= CARS || self.0 & (1 << car) == 0
+    }
+}
+
+/// The cars this machine's players drive, which a tool that stops the whole race touches at once:
+/// the one of `net_player` in a network race (the others are driven on their own machines), else
+/// the first `players` (two on a split screen).
+pub fn own_cars(net_player: Option<u32>, players: u32) -> std::ops::Range<u32> {
+    match net_player {
+        Some(own) => own..own.saturating_add(1),
+        None => 0..players.min(CARS),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tool_that_stops_the_race_touches_this_machines_cars() {
+        assert_eq!(own_cars(None, 1), 0..1);
+        assert_eq!(own_cars(None, 2), 0..2);
+        assert_eq!(own_cars(None, 0), 0..0);
+        assert_eq!(own_cars(None, u32::MAX), 0..CARS);
+        assert_eq!(own_cars(Some(3), 1), 3..4);
+        // Noted, they and no others are out of the records.
+        let mut cars = DrivenCars::NONE;
+        own_cars(Some(3), 1).for_each(|car| cars.note(car));
+        assert!(!cars.counts(3) && cars.counts(0) && cars.counts(4));
+    }
 
     #[test]
     fn the_words_are_what_a_tape_gives_back() {

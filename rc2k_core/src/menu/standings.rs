@@ -134,6 +134,31 @@ pub fn arcade_points(places: u32, position: u32) -> u32 {
         .wrapping_mul(1000)
 }
 
+/// What an arcade stage adds to the player's score.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ArcadeScore {
+    /// For the place.
+    pub points: u32,
+    /// For the time left on the clock.
+    pub time_bonus: u32,
+    /// The stage's seconds figure.
+    pub extra: u32,
+}
+
+impl ArcadeScore {
+    /// What is kept of it: all, or nothing from a race that does not count for the records, so
+    /// that the level's best scores hold only what was driven.
+    pub fn kept(self, counts: bool) -> ArcadeScore {
+        if counts { self } else { ArcadeScore::default() }
+    }
+
+    pub fn sum(self) -> u32 {
+        self.points
+            .wrapping_add(self.time_bonus)
+            .wrapping_add(self.extra)
+    }
+}
+
 /// A list's entries after `shown` moved down one, up to and with the end mark at `end`.
 pub fn remove_at(list: &mut [u32], shown: usize, end: usize) {
     list.copy_within(shown + 1..=end, shown);
@@ -457,6 +482,18 @@ mod tests {
         remove_at(&mut l, 1, 3);
         assert_eq!(l, [1, 3, u32::MAX, u32::MAX, 9]);
         assert_eq!(arcade_points(6, 2), 5000);
+    }
+
+    #[test]
+    fn an_arcade_stage_that_does_not_count_scores_nothing() {
+        let score = ArcadeScore {
+            points: 5000,
+            time_bonus: 320,
+            extra: 1170,
+        };
+        assert_eq!(score.sum(), 6490);
+        assert_eq!(score.kept(true), score);
+        assert_eq!(score.kept(false).sum(), 0);
     }
 
     #[test]

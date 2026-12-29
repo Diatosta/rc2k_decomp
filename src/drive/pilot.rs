@@ -60,7 +60,7 @@ pub fn force_pedals(words: Option<(u32, u32)>) {
 /// in the race.
 static OWN_STATE: Mutex<Option<Box<DriverState>>> = Mutex::new(None);
 
-/// The cars the computer drove in the race so far.
+/// The cars whose race does not count, so far.
 static DRIVEN: Mutex<DrivenCars> = Mutex::new(DrivenCars::NONE);
 
 /// Whether the computer drives the players' cars.
@@ -108,12 +108,35 @@ pub fn new_race() {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = (0, 0, 0);
 }
 
-/// Whether car `car`'s race counts for the records: the computer never drove it.
+/// Whether car `car`'s race counts for the records: the computer never drove it, and no debug tool
+/// moved or froze it.
 pub fn counts(car: u32) -> bool {
     DRIVEN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .counts(car)
+}
+
+/// `note_uncounted` for a debug tool that drove, moved or froze the car: the player is told too, once
+/// in the run, when the race is over and the menus are back.
+pub fn note_tool(car: u32, why: &str) {
+    note_uncounted(car, why);
+    if !counts(car) {
+        crate::notices::notice_own_later(
+            "race-not-counted",
+            rc2k_core::strings::own::id::RACE_NOT_COUNTED,
+            "",
+        );
+    }
+}
+
+/// `note_tool` for every car this machine's players drive, for a tool that stops the whole race.
+pub fn note_tool_on_own_cars(race: &Race, net: &crate::net::owner::Net, why: &str) {
+    let net_player = net.race_slot.is_on().then(|| net.race_slot.player());
+    let players = race.shared.view().players;
+    for car in rc2k_core::drive::computer_at_wheel::own_cars(net_player, players) {
+        note_tool(car, why);
+    }
 }
 
 /// Car `car`'s race does not count for the records from now on, for `why` (logged the first time).
@@ -220,7 +243,7 @@ pub fn take_wheel(race: &Race, net: &crate::net::owner::Net) -> Result<(), Refus
         return Err(BadInput("no checkpoints for the computer's driving").into());
     }
     let car = shared.work().current_car;
-    note_uncounted(car, "the computer drove");
+    note_tool(car, "the computer drove");
     // The driver runs on its own copy of the computer driver's state, swapped in for the call:
     // the race's computer cars share that state's first slot (their stuck checks count every
     // driven car's steps), and the viewer, which reads this car's words from the tape, never

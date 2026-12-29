@@ -1554,6 +1554,16 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **Seen or read**: read in `settings::read_driver_names` and the names' block (`strings::owner`).
 - **Fix**: the block has room for every driver's name at its full length (a test holds the sum).
 
+## A race stopped or moved by the debug window counted
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. A race the computer drove or in which the car was teleported was kept out of the records; one that was frozen (Ctrl+F12), in which the Kstar tab's "Go" put the car at a kept place, or in which the Network tab held the messages back, was not. The arcade gave its points, time bonus and extra for any of them.
+- **In game**: a stage stopped before each bend to look ahead could take the best time.
+- **Seen or read**: read in `debug::overlay`, `debug::kstar`, `debug::network` and `menu::arcade_steps`.
+- **Fix**: each of them marks this machine's cars (`drive::pilot::note_tool`; which cars in `rc2k_core::drive::computer_at_wheel::own_cars`, tested), as the teleport does, and an arcade stage of a marked race scores nothing (`rc2k_core::menu::standings::ArcadeScore`, tested). The player is told once, when the menus are back.
+- **Not changed**: a mod's program is told the race's time as before, as of a race the computer drove.
+
 ## Installing into a folder with other files let the removal delete them
 
 *Fixed*: 2026-12-29.

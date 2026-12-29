@@ -420,6 +420,7 @@ host_left = "The host {} left: the session has ended"
 refused = "This car cannot be chosen."
 
 [dialog]
+race_not_counted = "A debug tool drove, moved or froze your car in that race, so it does not count: no time, score or record is kept from it."
 error = "Rally Championship has stopped"
 notice = "Notice"
 quit = "Quit"

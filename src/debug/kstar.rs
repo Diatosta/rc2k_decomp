@@ -15,6 +15,7 @@ use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
 use crate::race::view_vars_store::ViewRecord;
 use crate::scene::owner::Scene;
+use rc2k_core::drive::replay_frames::plays_inputs;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
@@ -294,7 +295,11 @@ fn kept_places(race: &Race, ui: &Ui) {
             car.position = kept.position;
             car.car_heading = kept.heading;
             car.camera_view = kept.camera_view;
+            drop(blocks);
             *last = n;
+            if !plays_inputs(race.course.replay_mode()) {
+                crate::drive::pilot::note_tool(0, "put at a kept place:");
+            }
         }
         ui.same_line();
         if ui.button("Forget") {
