@@ -117,7 +117,9 @@ fn holders(root: &Path, id: &str) -> Result<Vec<PathBuf>, String> {
         Err(e) => return Err(format!("{}: {e}", root.display())),
     };
     let mut found = Vec::new();
-    for entry in listing.flatten() {
+    for entry in listing {
+        // An entry that cannot be read may be the mod's: none is passed over.
+        let entry = entry.map_err(|e| format!("{}: {e}", root.display()))?;
         let name = entry.file_name().to_string_lossy().into_owned();
         if is_clutter(&name) {
             continue;
@@ -151,10 +153,9 @@ fn copy_tree(from: &Path, to: &Path, depth: usize) -> Result<(), String> {
         return Err("folders too deep".to_owned());
     }
     std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
-    for entry in std::fs::read_dir(from)
-        .map_err(|e| e.to_string())?
-        .flatten()
-    {
+    for entry in std::fs::read_dir(from).map_err(|e| e.to_string())? {
+        // An entry that cannot be read fails the copy: a mod is copied whole or not at all.
+        let entry = entry.map_err(|e| format!("{}: {e}", from.display()))?;
         let name = entry.file_name();
         if is_clutter(&name.to_string_lossy()) {
             continue;
