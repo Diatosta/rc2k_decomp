@@ -1454,3 +1454,12 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: not known with the game's own files. A mod's WAV file saved by a sound editor that writes its tags after the data ended with a click or a short burst of noise.
 - **Seen or read**: read in the stream's start and its refill (`audio::stream`); not seen in the game.
 - **Fix**: the stream takes the `data` chunk's own length from the file's header and reads no further (`rc2k_core::audio::samples::stream_data_length`, `AudioStream::take`, both tested). Raw data with no header is still read to the file's end.
+
+## Polish letters could not be typed and were lost on this version's own pages
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. Every text was taken as Windows-1252, but the Polish release's fonts have the Polish letters at places of their own (0x80 to 0x9A). A typed letter Windows-1252 has not was dropped, and a game text passed through a page of this version, or handed to a mod's program, had its Polish letters turned into other signs, which came back as `?` or not at all.
+- **In game**: names, saved games and chat could not hold Polish letters, though the original took them; a mod's HUD that showed a player's name or the car's notices left the letters out, or was refused for a character the fonts have not.
+- **Seen or read**: seen by typing "Łukasz Żółć" as a player's name in the Polish version; the rest read in the code and seen in the game's pages.
+- **Fix**: the letters are those of the installed language's fonts (`rc2k_core::strings::letters`), for whatever is typed, shown, kept in the options file or handed to a mod; paths stay Windows-1252. The on-screen keyboard's accents page has the Polish letters, and names an older version saved are read as they were meant.

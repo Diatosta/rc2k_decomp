@@ -94,7 +94,7 @@ fn steam_note() -> Option<Vec<u8>> {
             &why.chars().take(STEAM_REASON_MOST).collect::<String>(),
         ),
     };
-    let mut line = rc2k_core::files::ansi::ansi_bytes(&text);
+    let mut line = rc2k_core::strings::letters::bytes_of(&text);
     line.push(0);
     Some(line)
 }

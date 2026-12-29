@@ -22,6 +22,7 @@ use crate::owners::Owners;
 use crate::platform::pointer;
 use crate::text::draw_text::{GameCanvas, draw_text_at};
 use rc2k_core::input::scan_codes;
+use rc2k_core::strings::letters;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -107,7 +108,7 @@ fn ready() -> Option<Owners<'static>> {
 
 /// The own text `id` in the language in use, as text.
 fn own(o: Owners<'static>, id: u32) -> String {
-    rc2k_core::files::ansi::ansi_text(&crate::strings::append_string_by_id::own_text(
+    letters::text_of(&crate::strings::append_string_by_id::own_text(
         o.strings, id,
     ))
 }
@@ -161,7 +162,7 @@ pub fn fatal(text: &str) {
         crate::platform::os::message_box(
             crate::platform::os::Icon::Warning,
             b"Rally Championship",
-            &rc2k_core::files::ansi::ansi_bytes(text),
+            &letters::bytes_of(text),
         );
     }
 }
@@ -397,7 +398,7 @@ fn draw(
     let measure = |s: &str| {
         width_of(
             fonts::LIST,
-            &rc2k_core::files::ansi::ansi_bytes(s),
+            &letters::bytes_of(s),
             &mut GameCanvas::new(o.gfx),
         )
     };
@@ -426,7 +427,7 @@ fn draw(
     fill(o, [left, top, panel_w, panel_h], PANEL);
     let all_drawn = Cell::new(true);
     let put = |text: &str, x: i32, y: i32, canvas: &mut GameCanvas| {
-        let mut bytes = rc2k_core::files::ansi::ansi_bytes(text);
+        let mut bytes = letters::bytes_of(text);
         bytes.push(0);
         if draw_text_at(fonts::LIST, &bytes[..], x, y - TEXT_UP, canvas).is_err() {
             // The fonts are not built yet (a start-up that failed early).

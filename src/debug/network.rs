@@ -129,7 +129,7 @@ fn table(o: &Owners<'static>, ui: &Ui, h: &Health, now: u64) {
             .net
             .vars
             .player_block(n as u32)
-            .map(|b| rc2k_core::files::ansi::ansi_text(&b.name.text()))
+            .map(|b| rc2k_core::strings::letters::text_of(&b.name.text()))
             .unwrap_or_default();
         ui.text(if n == own {
             format!("{name} (this machine)")

@@ -400,10 +400,10 @@ impl PlayerState {
     }
 }
 
-/// A name's bytes (Windows-1252, to the first NUL) as text.
+/// A name's bytes (the game's letters, to the first NUL) as text.
 pub fn name_text(name: &[u8]) -> String {
     let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-    crate::files::ansi::ansi_text(&name[..end])
+    crate::strings::letters::text_of(&name[..end])
 }
 
 /// What a state holds, to be shown.

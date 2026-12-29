@@ -39,7 +39,8 @@ Limits of a list:
     punctuation: a letter is drawn as a capital, an accented one as its capital too (`é` as `É`; `ß` and `ÿ` as
     themselves). The characters that can be drawn are those of ASCII (printable, and the space) and of Latin-1 (`¡`
     to `ÿ`, with the no-break space drawn as a space), which covers Portuguese, Spanish, French, German, Italian and
-    the other western European languages; text in UTF-8 as usual, each accented letter as one character (`é`, not `e`
+    the other western European languages; in a Polish game the Polish letters (`ą ć ę ł ń ś ź ż`) can be drawn too, and
+    a player's name may have them; text in UTF-8 as usual, each accented letter as one character (`é`, not `e`
     and a combining accent). A text with any other character (a letter outside Latin-1 such as `ž` or `ő`, a Cyrillic
     or Greek letter, the euro sign, a combining mark, a control character) is refused with the character's code,
     never drawn with a stand-in glyph; the same holds for a `TextWidth` text. The letters take the colour and its

@@ -14,6 +14,7 @@ use crate::owners::Owners;
 use crate::race::owner::Race;
 use crate::race::render_row::{mods_selected, render_selected};
 use rc2k_core::race::render_dialog::Part;
+use rc2k_core::strings::letters;
 
 /// The lower row's buttons (the third row is as far below it as it is below the upper).
 pub const LOWER_ROW: std::ops::RangeInclusive<u32> = 13..=25;
@@ -152,7 +153,7 @@ pub fn draw_mods_label(o: Owners<'static>) -> Result<(), Refused> {
     let Some(place) = row_place(race)? else {
         return Ok(());
     };
-    let text = rc2k_core::files::ansi::ansi_text(&crate::strings::append_string_by_id::own_text(
+    let text = letters::text_of(&crate::strings::append_string_by_id::own_text(
         o.strings,
         rc2k_core::strings::own::id::VIEWER_MODS,
     ));
@@ -197,7 +198,7 @@ pub fn draw_mods_label(o: Owners<'static>) -> Result<(), Refused> {
     };
     crate::gfx::notice_text::draw_in(
         o,
-        &rc2k_core::files::ansi::ansi_bytes(&text),
+        &letters::bytes_of(&text),
         area,
         place.top as i32 + 4,
         strength,

@@ -859,7 +859,7 @@ fn rivals(so: crate::strings::append_string_by_id::StringOwners<'_>, physics: &P
             physics.split_tables().rival_names[n].to_file(),
             &mut |run| name.extend_from_slice(run),
         );
-        ui.text(name.iter().map(|&b| char::from(b)).collect::<String>());
+        ui.text(rc2k_core::strings::letters::text_of(&name));
         ui.table_next_column();
         ui.text(time(physics.split_tables().rival_scaled[n]));
         ui.table_next_column();

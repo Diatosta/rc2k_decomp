@@ -2,6 +2,8 @@
 //! keys moved with the cross or stick, and what pressing a key does. Three pages of characters
 //! (letters, symbols, accented letters), each in lower or upper case where that means anything.
 
+use crate::strings::letters::{self, Layout};
+
 /// Keys in each of the four character rows.
 pub const COLUMNS: usize = 10;
 /// The rows: four of characters and one of the command keys.
@@ -9,13 +11,27 @@ pub const ROWS: usize = 5;
 
 const LETTERS: [&[u8; COLUMNS]; 4] = [b"1234567890", b"qwertyuiop", b"asdfghjkl-", b"zxcvbnm._@"];
 const SYMBOLS: [&[u8; COLUMNS]; 4] = [b"1234567890", b"!?*#$%&()/", b"+=:;,'\"<>\\", b"-_.@[]{}~^"];
-/// Windows-1252: the accented letters (lower case; `upper` gives the capitals) and a few signs.
-const ACCENTS: [&[u8; COLUMNS]; 4] = [
+/// The accented letters of the western fonts, in lower case, and a few signs.
+const WESTERN_ACCENTS: [&[u8; COLUMNS]; 4] = [
     b"\xE1\xE0\xE2\xE3\xE4\xE5\xE6\xE7\xF1\xDF",
     b"\xE9\xE8\xEA\xEB\xED\xEC\xEE\xEF\xFD\xFF",
     b"\xF3\xF2\xF4\xF5\xF6\xF8\xFA\xF9\xFB\xFC",
     b"\xA1\xBF\xAB\xBB\xA9\xA3\xB0\xBA\xAA\xA7",
 ];
+/// Those of the Polish fonts: the language's own letters (`ąćęłńóśźż`) first.
+const POLISH_ACCENTS: [&[u8; COLUMNS]; 4] = [
+    b"\x80\x81\x82\x83\x84\xF3\x85\x86\x87\xDF",
+    b"\xE1\xE0\xE2\xE4\xE5\xE6\xE7\xE9\xE8\xEA",
+    b"\xEB\xED\xEE\xEF\xF1\xF4\xF6\xF8\xFA\xFC",
+    b"\x8A\xFD\xF9\xFB\xAB\xBB\xA9\xA3\xB0\xA7",
+];
+
+fn accents(letters: Layout) -> [&'static [u8; COLUMNS]; 4] {
+    match letters {
+        Layout::Western => WESTERN_ACCENTS,
+        Layout::Polish => POLISH_ACCENTS,
+    }
+}
 
 /// The command keys' row, left to right.
 pub(crate) const COMMANDS: [Key; 6] = [
@@ -30,7 +46,7 @@ pub(crate) const COMMANDS: [Key; 6] = [
 /// What a key of the grid is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
-    /// A character, as its Windows-1252 byte.
+    /// A character, as its byte in the installed language's letters.
     Char(u8),
     Shift,
     /// The symbols page, or back to the letters from it.
@@ -70,16 +86,6 @@ pub struct Osk {
     pub page: Page,
 }
 
-/// The capital of a Windows-1252 letter (ASCII and the accented ones); other bytes as they are.
-pub fn upper(c: u8) -> u8 {
-    match c {
-        b'a'..=b'z' => c - 0x20,
-        // à .. þ but ÷; ß and ÿ have no capital of their own in the code page's upper half.
-        0xE0..=0xFE if c != 0xF7 => c - 0x20,
-        _ => c,
-    }
-}
-
 impl Osk {
     /// The number of keys in a row.
     pub fn width(row: usize) -> usize {
@@ -89,14 +95,15 @@ impl Osk {
     /// The key at a place of the grid.
     pub fn key_at(&self, row: usize, col: usize) -> Key {
         if row < 4 {
+            let letters = letters::installed();
             let table = match self.page {
                 Page::Letters => LETTERS,
                 Page::Symbols => SYMBOLS,
-                Page::Accents => ACCENTS,
+                Page::Accents => accents(letters),
             };
             let c = table[row][col % COLUMNS];
             let cased = self.shifted && self.page != Page::Symbols;
-            Key::Char(if cased { upper(c) } else { c })
+            Key::Char(if cased { letters.upper(c) } else { c })
         } else {
             COMMANDS[col % COMMANDS.len()]
         }
@@ -153,7 +160,7 @@ impl Osk {
         }
     }
 
-    /// The text a command key is drawn with (Windows-1252); none for a character key.
+    /// The text a command key is drawn with; none for a character key.
     pub fn label(&self, key: Key) -> &'static [u8] {
         match key {
             Key::Char(_) => b"",
@@ -231,10 +238,13 @@ mod tests {
     }
 
     #[test]
-    fn capitals() {
-        assert_eq!(upper(b'a'), b'A');
-        assert_eq!(upper(0xE3), 0xC3);
-        assert_eq!(upper(0xF7), 0xF7);
-        assert_eq!(upper(b'1'), b'1');
+    fn every_language_has_its_letters_once_each() {
+        assert!(accents(Layout::Polish)[0].starts_with(&Layout::Polish.bytes("ąćęłńóśźż")));
+        for layout in [Layout::Western, Layout::Polish] {
+            let mut keys: Vec<u8> = accents(layout).iter().copied().flatten().copied().collect();
+            keys.sort_unstable();
+            keys.dedup();
+            assert_eq!(keys.len(), 4 * COLUMNS, "{layout:?}");
+        }
     }
 }

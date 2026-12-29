@@ -40,13 +40,13 @@ it (see [The front end](The-front-end)).
 While a text field is being edited (a player's name, a saved game's, replay's or set-up's name,
 the network settings and the lobby's chat line, the installer's folder) SDL's text input is on
 (`input::typed_text`, `src/input/typed_text.rs`). The characters SDL reports go into a queue as
-Windows-1252 bytes (a character the code page lacks is dropped) and each field takes them from
+bytes of [the language's letters](Language-files#the-letters) (a character the fonts lack is dropped) and each field takes them from
 it, keeping its own rules: its length, its width in its font, the cheats on the fourth player's
 name. Escape, Enter, Delete and Backspace still come as keys; the scan codes of printable keys
 are not read while text input is on, so no letter comes twice; a printable key that arrives as a
 key alone (before text input has started, a few frames after the field opens) types nothing.
 Any keyboard layout or input method SDL knows therefore types, accented letters included (the
-characters Windows-1252 has: e, c, a with their accents; others are dropped). The game's own
+characters the language's fonts have: e, c, a with their accents, in the Polish version the Polish letters; others are dropped). The game's own
 layout tables (`input::key_to_char`, `src/input/layouts.rs`, with the language, see
 [Language files](Language-files)) do not type into fields; they serve the yes/no questions
 and the key names. While a field is edited SDL is told where it is (`SDL_SetTextInputArea`: a band

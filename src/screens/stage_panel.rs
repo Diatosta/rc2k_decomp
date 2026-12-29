@@ -18,6 +18,7 @@ use crate::strings::units::units;
 use crate::text::draw_string_by_id::draw_string_by_id_at;
 use crate::text::draw_text::Canvas;
 use rc2k_core::screens::stage_panel::StagePageView;
+use rc2k_core::strings::letters;
 
 // ---- game data ----
 
@@ -178,9 +179,10 @@ pub(super) fn draw_stage_body_in(
     let class_times = record
         .record(&o.system.records().stage_tables())?
         .class_times();
-    let own_description = own.description.as_deref().map(|text| {
-        rc2k_core::mods::drive_figures::description_text(&rc2k_core::files::ansi::ansi_bytes(text))
-    });
+    let own_description = own
+        .description
+        .as_deref()
+        .map(|text| rc2k_core::mods::drive_figures::description_text(&letters::bytes_of(text)));
     let entry = || -> Result<Entry, Refused> {
         // By name: past the pack's 36 entries the number reads on into what follows it
         // (`trakpak_entry::Track::get`), and every field here may be reached so.
@@ -335,7 +337,7 @@ fn drive_page(
         .and_then(|chosen| crate::race::course_splits::built_length(&chosen.course_key()))
         .map(hundredths_of_a_mile);
     let text = match view.description {
-        Some(text) => rc2k_core::files::ansi::ansi_bytes(text),
+        Some(text) => letters::bytes_of(text),
         None => {
             let mut line = crate::strings::append_string_by_id::own_text(
                 o.strings,

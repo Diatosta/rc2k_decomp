@@ -112,7 +112,7 @@ pub fn tick(net: &Net) {
             let Ok(block) = net.vars.player_block(n) else {
                 return (String::new(), None);
             };
-            let name = rc2k_core::files::ansi::ansi_text(
+            let name = rc2k_core::strings::letters::text_of(
                 block
                     .name
                     .text()

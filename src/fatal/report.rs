@@ -92,7 +92,7 @@ pub(super) fn report_now(context: Option<&Context>) {
     // report's text. The player is told before the report asks the game to quit (a quitting game shows
     // nothing).
     if code & rc2k_core::fatal::FATAL != 0 && REPORTED.get() != 1 {
-        let details = rc2k_core::files::ansi::ansi_text(&text_from_game(context));
+        let details = rc2k_core::strings::letters::text_of(&text_from_game(context));
         // The player reads plain words where there are some; the code and the rest are the log's.
         let told = super::missing::told(code);
         log(&format!("fatal::report: {}", details.replace("\r\n", "; ")));

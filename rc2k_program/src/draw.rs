@@ -163,7 +163,7 @@ pub enum Font {
     /// One of the game's own fonts, by number: 0 is the font of the race's messages in its own
     /// colours, 1 the same letters in a brighter palette. The game has
     /// [`GAME_FONTS`](crate::limits::GAME_FONTS) of them; another number refuses the drawing.
-    /// They hold ASCII and the Latin-1 letters and draw every letter as its capital; a text
+    /// They hold ASCII and the Latin-1 letters (in a Polish game the Polish letters too) and draw every letter as its capital; a text
     /// with another character is refused. The command's `color` tints the letters.
     /// Texts in these fonts are drawn after the rest of the piece, over it.
     Game(u8),
