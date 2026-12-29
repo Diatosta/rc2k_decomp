@@ -36,11 +36,11 @@ show the last tick exactly.
 
 1. the platform's events are handled;
 2. the 3D scene is begun (`scene::begin_scene`);
-3. `race::draw_race_scene` draws everything in the world and over it;
+3. `race::draw_race_scene` gives the race's sounds their turn for the frame, then draws
+   everything in the world and over it;
 4. the scene is ended (`scene::end_scene`);
-5. the race's sounds get their turn for the frame;
-6. `race::show_frame` adds the last 2D bits (the frame rate, the credits' text) and shows the
-   picture.
+5. `race::show_frame` adds the last 2D bits (the credits' text, the frame rate, a mod's texts and
+   the game's notices) and shows the picture.
 
 `draw_race_scene` (`src/race/draw_race_scene.rs`) first prepares what all views share: which
 cars are shown, the textures this frame needs, the cars' mud, the map's scroll. Then it draws
@@ -250,11 +250,13 @@ render states, point records and changes to the view are put together in the lis
 face draws from the view's set-up and from what it makes itself, never from what the face before
 it left, so the commands are the ones one thread notes.
 
-Environment variables exist for checking this: `RC2K_MIRROR_BESIDE=0` draws the mirror
-after its view again, `RC2K_DRAW_SERIAL` runs the parts one after another on the game's
+Environment variables exist for checking this: `RC2K_MIRROR_BESIDE=0` draws all the parts
+one after another (unless the advanced page's thread count is set), `RC2K_PLAYERS_BESIDE=0` the
+split screens one after another, `RC2K_CAR_PART=0` the car with its view, `RC2K_DRAW_SERIAL` runs the parts one after another on the game's
 thread while keeping their separate states, and `RC2K_FACE_RUNS=0` draws the course's faces on
-the view's thread alone (a number cuts every list into that many runs; with `RC2K_DRAW_SERIAL`,
-4096 makes every face a run of its own, the check that no face depends on the one before). The type-level rules that keep the threads apart
+the view's thread alone (a number cuts every list into at most that many runs; with threads it is held to the spare
+scratches, with `RC2K_DRAW_SERIAL` it is not, and 4096 then makes every face a run of its own,
+the check that no face depends on the one before). The type-level rules that keep the threads apart
 are described in [Threads and shared state](Threads-and-shared-state).
 
 ## Where to look

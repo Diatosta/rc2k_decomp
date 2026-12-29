@@ -34,7 +34,7 @@ plain typed fields (`src/input/types.rs`):
 | Item | File | What it does |
 | --- | --- | --- |
 | `input_thread` | `src/input/input_thread.rs` | The input thread's routine. |
-| `input_tick` | `src/input/input_tick.rs` | One turn of it: reads the devices, steps the force feedback, counts the key clock. |
+| `input_tick` | `src/input/input_tick.rs` | One turn of it: runs a command the game asked for, or else reads the devices and passes them their effect changes (`input_thread` counts the key clock). |
 | `take_key` | `src/input/take_key.rs` | Gives the menus the pending key, if any. |
 | `copy_keys`, `repeat_keys` | `src/input/keys.rs` | The held-key table and key repeat. |
 | `MenuPad` | `src/input/menu_pad.rs` | A gamepad in the menus: buttons become the keys they stand for. |

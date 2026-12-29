@@ -124,13 +124,15 @@ A single rally shows the pattern; the others add to it.
    repaired, set-ups at their defaults.
 2. **Cars.** Each player chooses a car on the car screen (`src/menu/select_car_loop.rs`).
 3. **Round after round:**
-   - the stage is chosen or shown (`src/menu/select_stage_loop.rs`,
-     `src/menu/next_stage_loop.rs`);
-   - `menu::run_event_races` makes the computer drivers' times (`menu::calc_cpu_times`) and
-     runs the race for each player in turn (see [A race, step by step](A-race-step-by-step));
-   - the results pages are shown (`src/menu/overall_stage_results_loop.rs` and its relatives);
-   - best times are checked and entered (`src/menu/keep_stage_best.rs`,
-     `src/menu/enter_record_entry.rs`).
+   - the stage is chosen (`src/menu/select_stage_loop.rs`);
+   - the car is repaired and the race is run (see [A race, step by step](A-race-step-by-step));
+   - the result is shown, then a review menu.
+
+   A championship adds: the next stage shown (`src/menu/next_stage_loop.rs`), the computer
+   drivers' times (`menu::run_event_races`, `menu::calc_cpu_times`), the results pages
+   (`src/menu/overall_stage_results_loop.rs` and its relatives) and best times entered
+   (`src/menu/keep_stage_best.rs`, `src/menu/enter_record_entry.rs`). A time trial enters best
+   times too.
 4. **End.** A "yes" to leaving, or the last stage, ends the event and the flow returns to the
    menu it was started from.
 
@@ -183,8 +185,8 @@ are listed in [Running and options](Running-and-options). Here is the path they 
    compared in English whatever language the game runs in, without case, spaces or punctuation;
    a whole name wins over a part of one. A name that fits nothing, or several things, ends the
    program with a message that lists the choices.
-5. It then runs the ordinary flow of the event (`--mode`: `rounds::single_rally` or
-   `single_rally_split`, `rounds::time_trial_one` or `time_trial_split`) on a wrapper around the
+5. It then runs the ordinary flow of the event (`--mode`: `rounds::single_rally`,
+   `single_rally_split` or `single_rally_split_many` by the number of players, `rounds::time_trial_one` or `time_trial_split`) on a wrapper around the
    menus' `Game`, called `Launched`. The wrapper answers the car choices and the stage choice
    (the single rally's or the time trial's stage screen) from the launch the first time the flow
    asks, leaving exactly what the car and stage screens leave when a choice is confirmed.

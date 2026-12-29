@@ -37,7 +37,7 @@ ending in a zero byte, not Rust strings. The rules without state are in
 
 ## Calls and callers
 
-It reads through [`files`](Module-files) and `settings`. It is used wherever text is shown:
+It reads no files itself (its crate cannot): [`language`](Module-small-modules) and `settings` read them and fill it. It is used wherever text is shown:
 [`screens`](Module-screens), [`menu`](Module-menu), [`install`](Module-install),
 [`net`](Module-net), [`race`](Module-race), [`text`](Module-text).
 

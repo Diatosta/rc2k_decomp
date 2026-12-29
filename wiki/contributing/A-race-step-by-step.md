@@ -75,7 +75,7 @@ that a race can be repeated exactly.
 for every picture drawn:
 
 1. **Clock and window.** The clock is read. If the window is not the active one, the race
-   pauses.
+   pauses; a network race goes on without the keys.
 2. **Input update.** `update_input` (`src/input/keys.rs`) turns the key states into "pressed
    this frame".
 3. **Escape**, or a player's pause binding going down (a pad's START sends Escape), asks
@@ -151,8 +151,8 @@ Three parts of `physics::car_physics_step` matter for the race rather than for t
 - **Pace notes** (`physics::pace_notes_step`): looking a distance ahead that grows with speed,
   the co-driver's calls for the checkpoints coming up are queued as speech.
 
-A car stuck for seven seconds is put back on the road by itself
-(`physics::reset_when_stuck`).
+A player's car stuck for seven seconds is put back on the road by itself
+(`physics::reset_when_stuck`); a network race's computer cars have a rule of their own.
 
 ### After the cars
 
@@ -193,7 +193,10 @@ the race's variables, and loads the stage exactly as a race does. Then it runs t
 `replay_step`. The differences are few:
 
 - at the first step of each block the stored state is loaded over the cars, and
-- each step the two players' inputs come from the block instead of from the devices.
+- each step the recorded cars' inputs (up to eight cars) come from the block instead of from
+  the devices, and
+- a car the recording machine did not drive (a network game's other cars) is put where the
+  replay says after each step (`drive::replay_v2_step`).
 
 Everything else, the physics included, runs for real. The random numbers (which roadside
 objects light up, the camera cuts, the mud, the particles) start from the replay's own seed, so

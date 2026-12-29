@@ -17,7 +17,8 @@ the interfaces this one uses are on [Course builders](Program-course-builders) a
 
 `tools/programs/connected_builder/` is the road builder of the connected rally (`rc2k_joined`) as a course builder
 program: the input names a rally's stages (the game's course numbers) and the way they are driven, the program reads
-their files, the texture info, the object models and the joins file of its mod (`programs/joins.toml`) through `read`,
+their files, the texture info, the object models and the joins file of its mod (`programs/joins.toml`) and the drive's join document
+(`programs/joins/<target>.toml`) through `read`,
 and answers with one course in which the stages are joined by generated road. It is the same code the game
 ran natively: the golden test (`tools/programs/connected_goldens/connected_golden.rs`) builds all six rallies, both ways, natively and in
 the program, and the two output blocks are the same bytes. A build takes 36 to 73 s in the interpreter (up to 391 000
@@ -51,11 +52,11 @@ the texture table against the faces, sheet rows inside the sheet, map places on 
 The road's land ends at the road's wall: from the ground's edge to the wall's foot it is one row of faces, one face
 across (its picture is laid once over the whole face, as over the floor behind the wall; cut into 8 m faces it was
 repeated
-too often and made many needless triangles) while the shoulder is no wider than twice the stages' faces (16 m). Wider
+too often and made many needless triangles) while the shoulder is no wider than one and a half times the stages' faces (12 m). Wider
 than
 that, one face would stretch the picture into streaks (a shoulder of 30 m), so it is the fewest equal faces none wider
 than
-16 m (never narrower than the stages' 8 m), the stations not needed meeting at the wall's foot, each as high as the
+12 m (never narrower than the stages' 8 m), the stations not needed meeting at the wall's foot, each as high as the
 stage's
 land is at that distance. After the roads and the cut ends are made, a
 land corner of the builder's own that lies at the foot of a wall (the road's own, or the stage's wall or fence it
@@ -473,7 +474,7 @@ others), so the two pictures do not meet in a straight seam along a wall that is
 ### The road's walls are the stage's own rows too
 
 A strip also holds the stage's **walls** beside each of its rows, per side (`Strip::walls`). A face stands when it is
-not driven on, leans less than about 24 degrees, rises more than 0.8 m, runs at least 6 m along the route within
+not driven on, leans less than about 14 degrees (its normal's height share is under 0.25), rises more than 0.8 m, runs at least 6 m along the route within
 30 m of it on one side (a face of 2 m or more counts too where an end of its foot lies within half a metre of
 such a face's: a wall's last face, cut short at the stage's line, is still the wall), and runs along the road (its foot moves across the route by at most half of what it runs
 along it: a hedge between two fields does not count). The faces of a row within 1.5 m of the nearest one's distance are

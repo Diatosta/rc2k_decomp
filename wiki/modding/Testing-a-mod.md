@@ -102,7 +102,9 @@ setting's values is refused when the mod is read ([Mod settings](Mod-settings)).
 
 ## 3. Race, replay, saved game
 
-1. **Race it.** Pick what the mod gives: its stage in the stage choice, its rally in the stage choice or the arcade's
+1. **Race it.** Pick what the mod gives: its stage in the stage choice (a stage is offered only
+   through a rally that names it, the mod's own or another mod's: a mod with a stage and no rally
+   shows nothing there), its rally in the stage choice or the arcade's
    level choice (after the game's six levels), its cars in the car choice. Play a short race, or one stage.
 2. **Save a replay** of the race and watch it. A race made with mods keeps them with the replay: each mod, its version,
    its fingerprint and the areas it has files in.
@@ -115,13 +117,14 @@ setting's values is refused when the mod is read ([Mod settings](Mod-settings)).
    - A mod that *changes play* (it has files in the courses, car models, scenery models or data files, a course builder,
      a setting that changes play, added pictures) is refused: the replay is not opened and the message
      ``the replay was made with the mod `<id>` <version>, which is not installed here`` is written to the log as
-     `replay refused: ...`. The same happens if the mod is installed with other behaviour files:
+     `replay refused: ...` and shown as the notice `This replay cannot be played here: ...`. The same happens if the mod is installed with other behaviour files:
      ``the replay was made with the mod `<id>` <version>, but its files here (version <v>) play differently``. A
      different version with the same behaviour files is fine.
 5. **The replay checker.** In the replay viewer, the **mods** button lists the replay's mods: `Unmodified` or `Made with
    N mod(s):`, and for each mod its version, `looks only` or `changes play` (with the areas, and `settings`), and how
    this install stands: `installed here, the same`, `not installed here`, `version <v> here, with other files` or
-   `version <v> here (plays the same)`. A rally of a mod shows its content id `<mod>:<rally>`.
+   `version <v> here (plays the same)`. A rally of a mod shows its content id `<mod>:<rally>`, and a stage of a mod
+   the line `Made on the stage <mod>:<stage> of a mod`.
 6. **A saved game.** Save in a game made with the mod, switch the mod off, load: the saved game puts its own mods in
    force, the menus included, and the player's list comes back when you leave. A mod that changes play and is not
    installed (or has other files) refuses the load with the notice `This saved game cannot be loaded here: <reason>.`

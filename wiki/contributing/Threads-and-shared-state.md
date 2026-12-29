@@ -21,7 +21,7 @@ It is the page to read before changing anything that more than one thread touche
 | Shutdown | `threading::request_quit_in` and its siblings (`src/threading/request_quit.rs`) | `threading::shutdown_thread` | Waits up to three seconds for the input, audio and network threads to end. |
 | Drawing helpers | `src/scene/workers.rs` (a thread pool) | parts of a frame | Draw a view, a mirror, the player's car or a run of the course's faces at the same time as the game thread draws another part. |
 | Rasteriser | `src/render/software.rs` (a thread pool) | tiles of the picture | The software renderer's triangle filling, split over the cores. |
-| GL and GL batches | `src/render/gles.rs` | the handheld's renderer | One holds the OpenGL ES context and talks to the driver; one prepares batches a part ahead (`src/render/gl_batching.rs`). |
+| GL and GL batches | `src/render/gles.rs` | the OpenGL renderer (the handheld's, the web's, and a PC's when chosen or with no usable GPU API) | One holds the OpenGL ES context and talks to the driver; one prepares batches a part ahead (`src/render/gl_batching.rs`). |
 | Sound mixer | SDL | `rc2k_platform/src/sound.rs` | SDL calls in when the output needs more sound. |
 | Helpers | various | | A watchdog for the fault reporter (Windows), a safety net after the window is closed (`src/shell/events.rs`), the handheld's profiler when asked for. |
 
@@ -45,8 +45,10 @@ One flag ends everything: `flags.quitting` in the session state (`System` owner)
 `request_quit`, which also starts the shutdown thread. Every loop looks at the flag:
 
 - the input, audio and network threads leave their loops and end;
-- the menus' screen loop, the race loop and the film player leave and unwind back to
-  `system::main_loop`, which saves the options and best times.
+- the menus' screen loop and the race loop save the options and best times and end the program
+  there (`standalone::leave_on_close`): they do not return, because a screen left half way would
+  break what follows it;
+- the film player stops the film.
 
 Closing the window sets the same flag (`src/shell/events.rs`). If some loop fails to notice
 within a grace period, the program ends anyway, without saving, rather than hang.
@@ -94,15 +96,16 @@ the inside; in debug builds it checks that the caller really is the game thread
 | The network inboxes | a lock; the game copies them out under it (`net::copy_received`) | receive thread (store), game thread (apply) |
 | A large table, such as the best times | `Owned<T>::with` lends it for one step (`rc2k_base/src/memory/owned.rs`) | mostly the game thread |
 | The game's log file | a lock in `src/logfile/` | every thread that logs |
-| The handles of threads and events | a table under a mutex (`rc2k_platform/src/sync.rs`) | all |
+| Each event and thread handle | its own mutex and condition variable (`rc2k_platform/src/sync.rs`) | all |
 
 The rule of thumb in the code: hold a lock for a short copy in or out, never across a wait or
 a call into another subsystem.
 
 ### 4. Records shared by raw copy
 
-A few records are copied whole between the audio thread and the game thread (a voice, a
-channel, a stream player): `Shared<T>` in `rc2k_base/src/memory/session.rs`. Byte-wise copies between
+A few records are copied whole between the audio thread and the game thread (the stream
+players, the audio options): `SharedRecord` (`src/audio/store.rs`). The voices and the mixer's
+channels are not shared: they belong to the audio thread. Byte-wise copies between
 shared memory go through `rc2k_base/src/memory/shared_memory.rs`, which copies through atomics so that
 a copy racing a write is still defined behaviour.
 
@@ -138,7 +141,7 @@ draws it:
 
 - the software rasteriser cuts the target into tiles and gives each tile to one pool thread;
   tiles do not overlap, so no pixel has two writers;
-- on the handheld, the game thread sends each part's commands through a channel to the batching
+- in the OpenGL renderer, the game thread sends each part's commands through a channel to the batching
   thread, which sends batches on to the GL thread. Only the GL thread touches the GL context.
 
 ## The audio output
