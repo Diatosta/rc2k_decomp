@@ -72,7 +72,9 @@ impl rc2k_core::saves::defaults::Source for GameSource<'_> {
     }
 
     fn checkpoint_count(&mut self, stage: u32) -> u32 {
-        self.race.shared.work().checkpoint_counts[stage as usize]
+        // A stage past the table has no checkpoints, which is refused.
+        let counts = self.race.shared.work().checkpoint_counts;
+        counts.get(stage as usize).copied().unwrap_or(0)
     }
 
     fn log(&mut self, piece: rc2k_core::saves::defaults::Piece) {
