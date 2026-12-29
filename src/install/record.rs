@@ -5,6 +5,7 @@
 //! installation. Started from somewhere that is no installation (a CD), there is no record to
 //! find: the installer offers a new installation.
 
+use crate::install::install_error::InstallError;
 use rc2k_core::install::state::InstallState;
 use std::io;
 use std::path::Path;
@@ -91,6 +92,22 @@ pub(crate) fn read_installed(install: &crate::install::owner::Install) {
         return;
     };
     names.source.set(&folder);
+}
+
+/// The installation folder `folder` (in the system's one form) marked as an installation under
+/// way: its record, made before anything else is put in the folder.
+pub(super) fn mark_begun(folder: &str) -> Result<(), InstallError> {
+    crate::install::folders::make_folder(&format!("{folder}var"))?;
+    let path = format!("{folder}{FILE}");
+    let record = InstallRecord {
+        status: InstallState::Working.record_status(),
+    };
+    record
+        .save(&crate::files::host_path_text(&path))
+        .map_err(|why| InstallError::Record {
+            path,
+            reason: why.to_string(),
+        })
 }
 
 /// The installer's status written as the record: in the folder installed from, else in the

@@ -50,6 +50,17 @@ them. There is no released 32-bit Windows program: build it yourself.
 3. Choose the language and the folder. The installer copies the game, and the program itself,
    into that folder, adds the menu entries and starts the installed copy.
 
+The folder must be **new or empty**: removing the game later removes the whole folder. The folder page says so when it
+is not. These are taken too, as only the game's own files are in them:
+
+| Folder | What happens to it |
+| --- | --- |
+| An install that was cancelled, failed or was cut off | the new install goes over it |
+| What "remove the game but keep the saved games" left | the saves, the settings and the mods stay and are used |
+| macOS: Application Support after the application went to the Bin | the same |
+
+An installed game is not installed over: [update it](#updating-the-game), or remove it first.
+
 The installer is the 1999 game's, with a few things left out: there is no page for the kind of
 installation (it is always the full one), no DirectX set-up and no registration. The whole list
 is on [Differences from the original](Differences-from-the-original).
@@ -190,6 +201,9 @@ menu entries are removed too.
 On macOS, remove the game by moving `Rally Championship.app` to the Bin (the saved games stay
 in Application Support until that folder is deleted), or run `Rally Championship.app/Contents/MacOS/rc2k -u`,
 which asks the same questions and removes the application too.
+
+**Remove everything** deletes the game's whole folder. An older version of the installer took a folder that already held
+other files: if yours does, move them out first.
 
 Only the installed copy can remove its own installation: run `rc2k -u` in the installed folder,
 not from the CD's files.

@@ -40,8 +40,11 @@ pub struct Accepted {
     pub fingerprint: Fingerprint,
     /// Of the files that decide a race's times only (`Area::decides_times`: not the pictures a mod
     /// adds), with the variants and settings as for `fingerprint`: what the records of the mod's
-    /// rallies are kept under, so a change that leaves the times meaning the same keeps them.
+    /// rallies were kept under before each stage had a key of its own (`record_keys`).
     pub race_fingerprint: Fingerprint,
+    /// The files that decide a race's times, a hash for each piece of the mod they are part of,
+    /// those of every variant too: what the keys of its stages' records are made of.
+    pub race_pieces: Vec<(super::race_uses::Piece, Fingerprint)>,
     /// The rallies the mod adds (`rallies/<id>.toml`), in the order of their file names.
     pub rallies: Vec<Rally>,
     /// The stages the mod adds (`stages/<id>/`), in the order of their names.
@@ -69,6 +72,11 @@ impl Accepted {
     /// The pieces of the mod's files (`race_uses`): what part of the game each decides, so a
     /// race that used none of them does not need the mod.
     pub fn pieces(&self) -> Vec<super::race_uses::Piece> {
+        self.with_holding(super::race_uses::pieces_of)
+    }
+
+    /// `then` of what the mod holds, as the pieces of its files are told from it.
+    fn with_holding<T>(&self, then: impl FnOnce(&super::race_uses::Holding<'_>) -> T) -> T {
         let interface: Vec<&str> = self
             .programs
             .iter()
@@ -93,7 +101,7 @@ impl Accepted {
             .map(String::as_str)
             .chain(self.variant_files.iter().map(|f| f.key.as_str()))
             .collect();
-        super::race_uses::pieces_of(&super::race_uses::Holding {
+        then(&super::race_uses::Holding {
             keys: &keys,
             interface_files: &interface,
             builds_courses: self.programs.iter().any(|p| p.kind == Kind::CourseBuilder),
@@ -101,6 +109,39 @@ impl Accepted {
             added_cars: &added_cars,
         })
     }
+
+    /// `race_pieces` of the mod whose own files deciding play are `behaviour`, and its variants'
+    /// `variants`, each with the text that tells the variant.
+    fn race_pieces_of(
+        &self,
+        behaviour: &[(String, Vec<u8>)],
+        variants: &[VariantBytes],
+    ) -> Vec<(super::race_uses::Piece, Fingerprint)> {
+        use super::record_keys::{PieceFile, race_pieces};
+        self.with_holding(|holding| {
+            let own = behaviour.iter().map(|(key, bytes)| (key, "", bytes));
+            let of_variants = variants
+                .iter()
+                .map(|v| (&v.key, v.variant.as_str(), &v.bytes));
+            race_pieces(own.chain(of_variants).filter_map(|(key, variant, bytes)| {
+                Some(PieceFile {
+                    piece: super::race_uses::piece_of(key, holding)?,
+                    key,
+                    variant,
+                    bytes,
+                })
+            }))
+        })
+    }
+}
+
+/// A file of a variant's folder that decides play.
+struct VariantBytes {
+    /// The variant it is of, in words.
+    variant: String,
+    /// The key of the file it stands for.
+    key: String,
+    bytes: Vec<u8>,
 }
 
 /// A program of a mod, found in its files.
@@ -478,7 +519,7 @@ pub(super) fn judge(
         .flat_map(CourseProgram::bound_settings)
         .collect();
     super::setting_def::mark_bound_as_play(&mut manifest.settings, bound);
-    let (fingerprint, race_fingerprint) = with_variants(
+    let (fingerprint, race_fingerprint, variant_bytes) = with_variants(
         &mut manifest,
         &stages,
         &in_variants,
@@ -507,7 +548,7 @@ pub(super) fn judge(
         }
     }
     holds.sort_by_key(|(area, _)| *area);
-    Ok(Accepted {
+    let mut accepted = Accepted {
         manifest,
         archive: found.archive,
         keys: own.into_iter().map(|(_, key)| key.clone()).collect(),
@@ -515,6 +556,7 @@ pub(super) fn judge(
         holds,
         fingerprint,
         race_fingerprint,
+        race_pieces: Vec::new(),
         rallies,
         stages,
         cars,
@@ -524,7 +566,9 @@ pub(super) fn judge(
         shown_language: texts.shown(game_language),
         texts,
         left_out,
-    })
+    };
+    accepted.race_pieces = accepted.race_pieces_of(&behaviour, &variant_bytes);
+    Ok(accepted)
 }
 
 /// The models and pictures the mod's `assets.toml` lists, when it has one; a file of `models/` or
@@ -599,7 +643,8 @@ fn variant_problem(
 /// The mod's fingerprint with its variants and settings in it: the variants' files that decide
 /// play and the declarations of the settings that change play are folded into the files' own
 /// (a mod with none keeps the files' fingerprint). The same for the race fingerprint, from the
-/// files that decide times; the settings that change play are folded into both.
+/// files that decide times; the settings that change play are folded into both. With them the
+/// variants' files read.
 fn with_variants(
     manifest: &mut Manifest,
     stages: &[StageDef],
@@ -607,7 +652,7 @@ fn with_variants(
     (base, base_race): (Fingerprint, Fingerprint),
     read: &mut Read<'_>,
     budget: &mut PlayBudget,
-) -> Result<(Fingerprint, Fingerprint), String> {
+) -> Result<(Fingerprint, Fingerprint, Vec<VariantBytes>), String> {
     let mut counted: Vec<Vec<(&str, Vec<u8>)>> = vec![Vec::new(); manifest.variants.len()];
     for (path, _, file) in in_variants {
         if let Some(why) = variant_problem(manifest, stages, path, file.variant, &file.key) {
@@ -635,10 +680,7 @@ fn with_variants(
             let print = hash(files.iter().map(|(k, b)| (*k, b.as_slice())).collect());
             // A variant whose files do not count leaves nothing in the hash.
             if print != hash(Vec::new()) {
-                folded.push((
-                    format!("variant {} {} {}", v.setting, v.value, v.folder),
-                    print,
-                ));
+                folded.push((variant_text(v), print));
             }
         }
         for def in manifest.settings.iter().filter(|d| d.changes_play) {
@@ -650,7 +692,24 @@ fn with_variants(
             combined(base, folded.iter().map(|(k, f)| (k.as_str(), *f)))
         }
     };
-    Ok((fold(base, false), fold(base_race, true)))
+    let (all, race) = (fold(base, false), fold(base_race, true));
+    let variants = manifest.variants.iter().zip(counted);
+    let files = variants
+        .flat_map(|(v, files)| {
+            let variant = variant_text(v);
+            files.into_iter().map(move |(key, bytes)| VariantBytes {
+                variant: variant.clone(),
+                key: key.to_owned(),
+                bytes,
+            })
+        })
+        .collect();
+    Ok((all, race, files))
+}
+
+/// What the fingerprints call the variant `v`.
+fn variant_text(v: &super::setting_def::Variant) -> String {
+    format!("variant {} {} {}", v.setting, v.value, v.folder)
 }
 
 /// The stages among the mod's data files, each checked (`stage_faults::check`): what is wrong with

@@ -1,9 +1,10 @@
-//! The install itself, the action of a list item: the destination checked (bad name, room,
-//! folders made), then the source listed into a plan, the plan's folders made and its files copied
+//! The install itself, the action of a list item: the destination checked (bad name, a
+//! folder that holds something of the player's, room), then the source listed into a plan, the plan's folders made and its files copied
 //! one by one with a frame after each and Escape watched, the record written, the readme and
 //! manual copied if a language is set, and finally the status set to installed and the shortcuts
 //! asked for. How it ended is returned
-//! (`flow::Copied`): a folder that cannot be used, too little room, or the copy stopped with its
+//! (`flow::Copied`): a folder that cannot be used or is not
+//! empty, too little room, or the copy stopped with its
 //! error / cancel message shown. Always the full installation.
 
 use crate::clock::sleep::sleep;
@@ -20,6 +21,7 @@ use crate::install::vars::fixed;
 use crate::shell::frame::{pump_messages_now, show_frame_now};
 use crate::system::pause::{hold, pause};
 use rc2k_core::input::scan_codes::ESCAPE;
+use rc2k_core::install::destination::Destination;
 use rc2k_core::install::flow::Copied;
 use rc2k_core::install::script::left_out;
 use rc2k_core::install::state::InstallState;
@@ -35,6 +37,10 @@ const ONLY_GAME_FOLDERS: bool = cfg!(target_os = "macos");
 
 /// The captions shown for the copy stopped: both of an error, the cancel message alone for a cancel.
 fn message(o: crate::owners::Owners<'static>, captions: &[Caption]) -> Result<Copied, Refused> {
+    // On macOS the half-made application is no game: it goes. What is in the folder stays, and
+    // the next installation goes over it (`install::destination`).
+    #[cfg(target_os = "macos")]
+    crate::install::mac_bundle::abandon();
     let (system, gfx, input) = (o.system, o.gfx, o.input);
     crate::shell::events::hold_quit(system, false);
     run_frame(o, None)?;
@@ -82,6 +88,9 @@ fn copy_tree(
         rc2k_core::install::script::INSTALL,
     )?
     .whole()?;
+    // The folder is marked as an installation under way before anything else is put in it: a copy
+    // that is cancelled, fails or is cut off can then be begun again in it.
+    crate::install::record::mark_begun(&install.paths.installed.text())?;
     // On macOS the program's own bundle is installed, the game's files going inside it.
     #[cfg(target_os = "macos")]
     {
@@ -157,7 +166,6 @@ pub(super) fn install_files(
     use crate::install as i;
     crate::install::installer::set_full_installation();
     install.names.status.set(InstallState::Working);
-    i::record::write_installed(install);
     if let Some(game_dir) = normalise(&install.paths.game_dir.text())? {
         install.paths.game_dir.set(&game_dir);
     }
@@ -179,8 +187,17 @@ pub(super) fn install_files(
         );
         return Ok(Copied::BadFolder);
     }
-    // The room where it goes, by the system's rules (`install::folders`).
+    // Only a folder with nothing of the player's in it: a removal takes the whole folder.
     let folder = install.paths.installed.text();
+    match i::destination::look(&folder, &install.paths.game_dir.text())? {
+        Ok(Destination::Empty | Destination::Leftovers) => {}
+        Ok(Destination::Taken) => return Ok(Copied::NotEmpty),
+        Err(reason) => {
+            crate::program_log::log(&format!("install: \"{folder}\" cannot be read: {reason}"));
+            return Ok(Copied::BadFolder);
+        }
+    }
+    // The room where it goes, by the system's rules (`install::folders`).
     match <i::folders::Native as i::folders::Folders>::room(&folder, o.system) {
         i::folders::Room::Unreadable => return Ok(Copied::BadFolder),
         i::folders::Room::Kb(free)

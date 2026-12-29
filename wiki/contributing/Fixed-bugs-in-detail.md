@@ -1553,3 +1553,41 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: the game not starting with such a names file.
 - **Seen or read**: read in `settings::read_driver_names` and the names' block (`strings::owner`).
 - **Fix**: the block has room for every driver's name at its full length (a test holds the sum).
+
+## A race stopped or moved by the debug window counted
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. A race the computer drove or in which the car was teleported was kept out of the records; one that was frozen (Ctrl+F12), in which the Kstar tab's "Go" put the car at a kept place, or in which the Network tab held the messages back, was not. The arcade gave its points, time bonus and extra for any of them.
+- **In game**: a stage stopped before each bend to look ahead could take the best time.
+- **Seen or read**: read in `debug::overlay`, `debug::kstar`, `debug::network` and `menu::arcade_steps`.
+- **Fix**: each of them marks this machine's cars (`drive::pilot::note_tool`; which cars in `rc2k_core::drive::computer_at_wheel::own_cars`, tested), as the teleport does, and an arcade stage of a marked race scores nothing (`rc2k_core::menu::standings::ArcadeScore`, tested). The player is told once, when the menus are back.
+- **Not changed**: a mod's program is told the race's time as before, as of a race the computer drove.
+
+## A mod's new version started all its records again
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. The records of a mod's rally were kept under one hash of all the mod's files that decide times, and replaced when it changed.
+- **In game**: an update that corrected one stage, or added one, emptied the best times of every rally of the mod.
+- **Seen or read**: read in `rc2k_core::mods::rally_records` and `saves::mod_records`.
+- **Fix**: each stage's records have a key of the files and rules that reach that stage (`rc2k_core::mods::record_keys`, tested). Records under a key no stage has now are kept in the file (`[[rally.old]]`) when a player has a time in them, and found again by their key. The same goes for other values of the mod's settings and for other mods in force. A file of an older version is read by the old hash.
+
+## Installing into a folder with other files let the removal delete them
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. The installer took any folder, and the removal of everything deletes the installation's folder whole, with what was in it before.
+- **In game**: a folder of the player's own files gone after an uninstall.
+- **Seen or read**: read in `install::install_files` and `install::uninstall`.
+- **Fix**: before a byte is written the folder is looked at (`rc2k_core::install::destination`, tested), and one that holds anything but what the game's own installer or removal left there is refused on the folder page. The installer marks its folder at the start of the copy, so that a copy that was cancelled, failed or was cut off can be begun again. The mark was written into the folder installed from when that had a `var`, which then no longer opened the installer; it is no longer put there.
+- **Not changed**: a game installed earlier into a folder with other files. Move those files out before removing everything.
+
+## A big picture was drawn in other colours than the game's own size
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. A race's textures (the stage's and the cars') are graded as a race loads them: made brighter or duller, and more or less colourful, by two settings of the stage. The game's copy of a big picture was graded, the big picture itself was not.
+- **In game**: with big pictures on, the stage and the cars darker and stronger in colour than with them off: an orange of 255, 136, 27 drawn as 255, 118, 36.
+- **Seen or read**: seen on one car exported with its pictures at 256 x 256 and at 512 x 512.
+- **Fix**: a big picture remembers the grading its texture is read with and is graded as it is decoded (`rc2k_core::gfx::pixels::Grade`, tested against the game's copy).

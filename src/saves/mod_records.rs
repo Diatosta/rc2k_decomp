@@ -1,9 +1,10 @@
 //! The best times and record holders of the rallies the mods in force add, and the game's own
 //! records while mods that change its play are in force (`saves::game_records`), kept in
-//! `var\mods\records.toml` (`rc2k_core::mods::rally_records`) by the rally's content id and the
-//! fingerprint of its mod (with those of the other mods that change play). The game's own files hold the game's 36 stages only, so these are
-//! made when the front end is set up: from the file when it has the rally as set with this
-//! mod, else made up as the game makes up its own (a random driver at the class's time).
+//! `var\mods\records.toml` (`rc2k_core::mods::rally_records`) by the rally's content id and each
+//! stage's key (`rc2k_core::mods::record_keys`). The game's own files hold the game's 36 stages only,
+//! so these are made when the front end is set up: a stage's from the file when it has them for the
+//! stage as it is now, else made up as the game makes up its own (a random driver at the class's
+//! time).
 
 use crate::errors::{BadInput, Refused};
 use crate::owners::Owners;
@@ -11,7 +12,8 @@ use crate::records::mod_rallies::ModRallyTable;
 use crate::records::stages_store::RecordTable;
 use rc2k_core::mods::rally::{Direction, STAGES};
 use rc2k_core::mods::rally_records::{
-    HOLDER_WORDS, RallyRecords, RecordsFile, SCORES_LEN, SETS, SectionDrive, StageRecords,
+    HOLDER_WORDS, Kept, RallyRecords, RecordsFile, SCORES_LEN, SETS, Scores, SectionDrive,
+    StageRecords,
 };
 use rc2k_core::saves::entries::{BestTime, ENTRY_LEN, Entry, PER_LIST, TIME_LEN, Times};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -87,6 +89,17 @@ fn ten_at(t: &rc2k_core::saves::entries::StageTimes, slot: usize) -> Result<Time
     ))
 }
 
+/// The key of the records of rally `table`'s stage `n`.
+fn stage_key(
+    table: &ModRallyTable,
+    n: usize,
+) -> Result<rc2k_core::mods::fingerprint::Fingerprint, BadInput> {
+    let keys = &table.rally.keys.stages;
+    keys.get(n).copied().ok_or(BadInput(
+        "a mod rally's stage without a key for its records",
+    ))
+}
+
 /// Rally `table`'s stage `n` as the file keeps it.
 fn gather(
     o: &Owners<'static>,
@@ -115,6 +128,7 @@ fn gather(
     let record = &RecordTable::Mod(k).rows(stages)[1 + n];
     let rally = stages.mod_rally(k);
     Ok(StageRecords {
+        key: stage_key(table, n)?,
         times,
         holders: words(record),
         rally_holders: rally.run_row_of(n).map(|row| words(&rally.run[row])),
@@ -216,12 +230,13 @@ fn apply_scores(o: &Owners<'static>, k: usize, bytes: &[u8]) -> Result<(), BadIn
     })?
 }
 
-/// `records` put into the tables and the records of rally `k`.
+/// What the file has of rally `k`'s stages put into the tables and the rally's records; a stage it
+/// has nothing of is left as it is.
 fn apply(
     o: &Owners<'static>,
     k: usize,
     table: &ModRallyTable,
-    records: &RallyRecords,
+    records: &Kept,
 ) -> Result<(), BadInput> {
     let stages = &o.system.records().stage_tables();
     let mut kept = drives();
@@ -229,6 +244,9 @@ fn apply(
     kept.extend(records.drives.iter().map(|d| (k, d.clone())));
     drop(kept);
     for (n, stage) in records.stages.iter().enumerate() {
+        let Some(stage) = stage else {
+            continue;
+        };
         let slot = table.first_slot as usize + n;
         for (t, bytes) in tables(o).into_iter().zip(&stage.times) {
             t.with(|t| {
@@ -467,31 +485,32 @@ pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
     let file = read_file()?;
     for (k, table) in rallies.iter().enumerate() {
         let id = table.rally.id.to_string();
-        // Records of a rally that was a rally of six stages when they were kept (or the other way
-        // round) are of no use to it now: made up.
-        let kept = file
-            .of(&id, table.rally.fingerprint)
-            .filter(|records| records.stages.len() == table.stage_count);
-        match kept {
-            Some(records) => {
-                apply(&o, k, table, records)?;
-                match &records.scores {
-                    Some(bytes) => apply_scores(&o, k, bytes)?,
-                    None => made_up_scores(&o, k)?,
-                }
-            }
-            None => {
-                let why = if file.of_other_race(&id, table.rally.fingerprint) {
-                    "the files that decide its races changed since they were set"
-                } else {
-                    "none kept"
-                };
-                crate::program_log::log(&format!(
-                    "mods: no records of the rally {id} for this version of its mod ({why}): made up"
-                ));
-                made_up(&o, k, table)?;
-                made_up_scores(&o, k)?;
-            }
+        let kept = file.kept(&id, &table.rally.keys);
+        // The drives of another rally that had this place before are no drives of this one.
+        drives().retain(|(of, _)| *of != k);
+        let without: Vec<String> = (0..table.stage_count)
+            .filter(|&n| !kept.as_ref().is_some_and(|kept| kept.stages[n].is_some()))
+            .map(|n| (n + 1).to_string())
+            .collect();
+        // Made for the whole rally first: what is kept of its stages then goes over them.
+        if !without.is_empty() {
+            let why = if kept.is_some() {
+                "what decides their times changed since any were kept"
+            } else {
+                "none kept"
+            };
+            crate::program_log::log(&format!(
+                "mods: no records of the rally {id} for its stages {} ({why}): made up",
+                without.join(", ")
+            ));
+            made_up(&o, k, table)?;
+        }
+        if let Some(kept) = &kept {
+            apply(&o, k, table, kept)?;
+        }
+        match kept.and_then(|kept| kept.scores) {
+            Some(ten) => apply_scores(&o, k, &ten)?,
+            None => made_up_scores(&o, k)?,
         }
     }
     // The records keep the scores of a rally's first level only: the levels of the rest of a rally of
@@ -570,12 +589,18 @@ fn write(o: Owners<'static>) -> Result<std::io::Result<()>, Refused> {
     for (k, table) in rallies.iter().enumerate() {
         file.put(RallyRecords {
             id: table.rally.id.to_string(),
-            fingerprint: table.rally.fingerprint,
+            fingerprint: table.rally.keys.rally,
             stages: (0..table.stage_count)
                 .map(|n| gather(&o, k, table, n))
                 .collect::<Result<_, _>>()?,
             drives: drives_of(k),
-            scores: gather_scores(&o, k)?,
+            scores: gather_scores(&o, k)?.map(|ten| Scores {
+                key: table.rally.keys.scores,
+                ten,
+            }),
+            // The file puts what it has under other keys aside itself.
+            old: Vec::new(),
+            old_scores: Vec::new(),
         });
     }
     if let Some(game) = game {
@@ -665,22 +690,29 @@ mod tests {
         assert_eq!(drives_of(0).len(), 1);
         // What the records file says of it reads back, and a rally of one drive keeps its route.
         let mut file = RecordsFile::default();
+        let key = rc2k_core::mods::fingerprint::Fingerprint(7);
         let stage = StageRecords {
+            key,
             times: std::array::from_fn(|_| vec![0; rc2k_core::saves::entries::PER_LIST * TIME_LEN]),
             holders: [0; HOLDER_WORDS.len()],
             rally_holders: None,
         };
         file.put(RallyRecords {
             id: "m:r".into(),
-            fingerprint: rc2k_core::mods::fingerprint::Fingerprint(7),
+            fingerprint: key,
             stages: vec![stage],
             drives: drives_of(0),
             scores: None,
+            old: Vec::new(),
+            old_scores: Vec::new(),
         });
         let back = RecordsFile::parse(&file.to_text()).unwrap();
-        let rally = back
-            .of("m:r", rc2k_core::mods::fingerprint::Fingerprint(7))
-            .unwrap();
+        let keys = rc2k_core::mods::record_keys::RecordKeys {
+            rally: key,
+            stages: vec![key],
+            scores: key,
+        };
+        let rally = back.kept("m:r", &keys).unwrap();
         assert_eq!(rally.drives, kept);
         // The entry leaves the list (a faster time pushed it out): its drive goes.
         let mut pushed = ten;

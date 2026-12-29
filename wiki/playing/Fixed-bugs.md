@@ -151,6 +151,7 @@ how it was found and what the game does now.
 | [The menus took the last race's mipmapping](Fixed-bugs-in-detail#the-menus-took-the-last-races-mipmapping) | The menus could look slightly different after a race. |
 | [The course grid's edge and the last course record](Fixed-bugs-in-detail#the-course-grids-edge-and-the-last-course-record) | Nothing to see in ordinary play. |
 | [A far lamp flashed the whole scene bright for a few frames](Fixed-bugs-in-detail#a-far-lamp-flashed-the-whole-scene-bright-for-a-few-frames) | On Tholt-Y-Will the stage flashed lighter for a frame or two. |
+| [A big picture was drawn in other colours than the game's own size](Fixed-bugs-in-detail#a-big-picture-was-drawn-in-other-colours-than-the-games-own-size) | With high-resolution textures, or a mod car with pictures larger than 256 x 256, the stage and the cars were not brightened as the stage asks, so they looked darker and stronger in colour than they should. |
 
 ## Saves, files and the installer
 
@@ -169,6 +170,9 @@ how it was found and what the game does now.
 | [Auto-saved games with mods that change play kept one game and showed none](Fixed-bugs-in-detail#auto-saved-games-with-mods-that-change-play-kept-one-game-and-showed-none) | With a mod that changes play on, "auto-save progress" wrote every game over the same file, and the Auto page showed that row as empty. |
 | [A save code part with a letter outside ASCII in its head ended the game](Fixed-bugs-in-detail#a-save-code-part-with-a-letter-outside-ascii-in-its-head-ended-the-game) | Showing the camera a QR code made to look like a part of a save code could end the game. |
 | [Installing into the folder the game is installed from emptied every file](Fixed-bugs-in-detail#installing-into-the-folder-the-game-is-installed-from-emptied-every-file) | Typing `.` or the download folder's own path as the folder to install into left every game file there with no bytes, and the install said "Installed". |
+| [A race stopped or moved by the debug window counted](Fixed-bugs-in-detail#a-race-stopped-or-moved-by-the-debug-window-counted) | A race frozen with Ctrl+F12, or in which "Go" put the car at a kept place, could set best times and records. It no longer counts, and the game says so. An arcade stage the computer drove no longer scores points either. |
+| [A mod's new version started all its records again](Fixed-bugs-in-detail#a-mods-new-version-started-all-its-records-again) | One changed file of a mod threw away the best times of all its stages. Each stage now keeps its own while its course and rules are the same, and going back to the old version brings the others back. |
+| [Installing into a folder with other files let the removal delete them](Fixed-bugs-in-detail#installing-into-a-folder-with-other-files-let-the-removal-delete-them) | A game installed into a folder that already held something else took all of it along when "Uninstall Rally" removed everything. The installer now takes an empty or new folder only. |
 | [A names file with many long driver names ended the game as it started](Fixed-bugs-in-detail#a-names-file-with-many-long-driver-names-ended-the-game-as-it-started) | With a `var/name.cfg` naming more than about 130 drivers at the full 30 letters, the game ended at start-up. |
 
 ## Seen only with mods

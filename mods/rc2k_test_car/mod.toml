@@ -1,6 +1,6 @@
 id = "rc2k_test_car"
 name = "Box Racer"
-version = "1.7.0"
+version = "1.8.0"
 author = "rc2k"
 description = "text:description"
 game = ">= 0.1"

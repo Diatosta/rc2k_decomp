@@ -20,6 +20,9 @@ name = "rc2k_test_car_tyre"
 name = "rc2k_test_car_rims"
 
 [[picture]]
+name = "rc2k_test_car_glass"
+
+[[picture]]
 name = "box_icon"
 
 [[picture]]

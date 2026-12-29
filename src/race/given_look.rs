@@ -199,7 +199,7 @@ fn look_of(stage: &PageStage<'_>) -> Option<Arc<Vec<u8>>> {
     static READ: Mutex<Vec<Read>> = Mutex::new(Vec::new());
     let key = match stage {
         PageStage::Rally { rally, n, .. } => {
-            format!("{} {:016x} {n}", rally.id, rally.fingerprint.0)
+            format!("{} {:016x} {n}", rally.id, rally.keys.rally.0)
         }
         // The mods that change the game's own stages are in the key: their files are its look.
         PageStage::Game { course } => format!(

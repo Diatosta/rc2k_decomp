@@ -21,6 +21,7 @@
 
 use super::TextureId;
 use rc2k_core::gfx::big_picture::{AlphaMask, BigPicture, decode_masked};
+use rc2k_core::gfx::pixels::Grade;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
@@ -77,6 +78,9 @@ pub struct Replacement {
     /// The alpha a texture whose transparency is a second picture takes, for a file with no alpha
     /// of its own.
     mask: Option<Arc<AlphaMask>>,
+    /// The grading its texture is read with, when it has one: the picture is drawn in the colours of
+    /// the game's copy.
+    grading: Option<Grade>,
     /// Told apart from every other replacement, so that a cached upload of one is never taken
     /// for another's.
     pub serial: u64,
@@ -154,6 +158,7 @@ impl Replacement {
             in_corner: picture != texture,
             file,
             mask,
+            grading: None,
             serial: SERIAL.fetch_add(1, Relaxed),
             baseline: std::sync::OnceLock::new(),
             speckled: AtomicBool::new(false),
@@ -165,6 +170,12 @@ impl Replacement {
     /// The replacement of the picture `label` names (a mod's).
     pub fn named(mut self, label: Option<String>) -> Self {
         self.label = label;
+        self
+    }
+
+    /// The replacement drawn with the grading `grading`.
+    pub fn graded(mut self, grading: Option<Grade>) -> Self {
+        self.grading = grading;
         self
     }
 
@@ -186,14 +197,18 @@ impl Replacement {
         }
     }
 
-    /// The picture's pixels as it is drawn: on its page, when it sits in the corner of one.
+    /// The picture's pixels as it is drawn: graded as its texture is, and on its page, when it sits
+    /// in the corner of one.
     /// Refused when the file no longer holds a picture of the size the page was worked out
     /// from (the file was changed since, or what was remembered of it is stale): the pixels
     /// would not be the count the renderer was told.
     pub fn decode(&self) -> Result<BigPicture, rc2k_core::Invalid> {
-        let picture = self.decode_file()?;
+        let mut picture = self.decode_file()?;
         if (picture.width, picture.height) != self.file_size {
             return Err(rc2k_core::Invalid(FILE_CHANGED));
+        }
+        if let Some(grading) = self.grading {
+            grading.apply(&mut picture.pixels);
         }
         if self.in_corner {
             rc2k_core::gfx::big_picture::on_page(picture, (self.width, self.height))

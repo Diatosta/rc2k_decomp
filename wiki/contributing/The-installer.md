@@ -78,7 +78,7 @@ stacked one under the other, each centred, the whole centred in the box (`rc2k_c
 | Main | `model.rs` (`apply_marks`) | Install, play the installed copy, uninstall. Items that do not apply cannot be chosen. |
 | Language | `model.rs`, `page_actions.rs` | Choose the game's language. Not shown if the CD has only one, or if this build is installed already. The choice is loaded at once, so the following pages are in that language. |
 | Drive | `page_actions.rs` | Windows only: choose the drive. On systems without drive letters the page is not part of the flow. |
-| Folder | `page_actions.rs`, `model.rs` | Type or accept the folder. A bad name shows why (`folders::has_bad_name`). |
+| Folder | `page_actions.rs`, `model.rs` | Type or accept the folder. A bad name (`folders::has_bad_name`) or a folder that is not empty (`destination.rs`) shows why. |
 | Not enough room | `model.rs` | Shown if the disk is too small; the player may go on anyway (a link's action, `Action::GoOnAnyway`). |
 | Removal | `page_actions.rs` | For an uninstall: remove everything, keep the saves and settings, or go back. |
 
@@ -108,7 +108,7 @@ until one leads nowhere.
 | Folder | Enter | the copy |
 | | Escape | Drive (Windows), Main (elsewhere) |
 | The copy | done, failed or cancelled | the installer ends |
-| | the folder cannot be used | Folder, which says why |
+| | the folder cannot be used, or is not empty | Folder, which says why |
 | | too little room | Not enough room |
 | Not enough room | go on anyway | the copy |
 | | back | Drive (Windows), Folder (elsewhere) |
@@ -126,8 +126,8 @@ the CD is still understood ([Install records](Install-records)).
 
 The action behind "install" is `install::install_files` (`src/install/install_files.rs`):
 
-1. **Check the destination.** The folder's name must be acceptable for the system and the disk
-   must have room (`src/install/folders/`).
+1. **Check the destination.** The folder's name must be acceptable for the system, nothing of the
+   player's may be in it (below), and the disk must have room (`src/install/folders/`).
 2. **Make the list.** The game has a built-in **install script**: a tree of entries (folders,
    file patterns, whole folder trees) that says which folders to make and which files to copy
    (`rc2k_core/src/install/script.rs`, listed by `src/install/plan.rs`). Listing it against the source folder gives a plan: the
@@ -142,6 +142,21 @@ The action behind "install" is `install::install_files` (`src/install/install_fi
    folder, and menu entries are made (`src/install/shortcuts.rs`).
 
 After the program has closed, the installed copy is started.
+
+### Which folders are taken
+
+The removal of everything deletes the installation's folder whole, so nothing else may be in it.
+`src/install/destination.rs` reads the folder and its record; the rule is `rc2k_core/src/install/destination.rs`:
+
+| In the folder | Taken |
+| --- | --- |
+| nothing, or only what a file manager leaves (`.DS_Store`, `desktop.ini`, `Thumbs.db`, `.directory`) | yes |
+| a record that is not "installed" (`status=1`), and besides it only the game's own names: the folders `files`, `savedata`, `var`, `mods`, the program and its libraries, logs and locks, the files the installer copies there | yes |
+| a record that says "installed", the same names, but no `files` folder (macOS: the application held it) | yes |
+| anything else: an installed game, any other name, the game's names with no record | no, before a byte is written |
+
+The record is written with status 128 before anything else is copied. A copy that stops for any reason therefore leaves a
+folder the next install takes; what it left is not deleted. On macOS the unfinished application is.
 
 ## The installation record
 
@@ -215,7 +230,7 @@ removed after the program ends.
 
 ## Testing the installer
 
-`tools/instest.sh` (Linux) and `tools/winstest.sh` (Windows under Wine) run the installer from
+`tools/instest.sh` (Linux; it also puts a file in the folder first and checks that the folder is refused) and `tools/winstest.sh` (Windows under Wine) run the installer from
 a throwaway copy of the CD's files into a throwaway home folder, accept every page, and check
 that every file arrived and the record was written. The copy of the CD's files is named in the
 environment variable `RC2K_DOWNLOAD`. See [Testing](Testing).

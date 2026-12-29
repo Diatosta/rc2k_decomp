@@ -137,7 +137,7 @@ Turning such a mod on or off, or changing its edit list:
 
 - **The course is built again.** The kept build holds the course file as read (edits in), so the key changes
   ([The kept build](#the-kept-build)). The stage page's map is made again.
-- **The records follow.** An edit list is a file that decides play, so it is in the race fingerprint the rally's
+- **The records follow.** An edit list is a file that decides play, so it is in the key the built course's
   records are kept under ([Mods in play](Mods-in-play#a-mods-rallies)).
 - **In a network game** the host's mods that change play are the players' set, edit lists included, so everyone
   builds the same course ([Mods in play](Mods-in-play#network-games)). The arguments and rules are the host's,

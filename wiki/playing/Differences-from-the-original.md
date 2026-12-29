@@ -666,6 +666,7 @@ Making a mod is on [Modding](Modding); what each version of the program added fo
   shortcuts. It does not copy the CD's `ral.exe`. The original's other ways in are gone too:
   the update copied from the Clio's disc, and the main page's update entry (the Clio's car is
   still offered when its file is among the game's files) and the `-i` and `-p` switches that installed without the pages.
+- The game is installed into a new or empty folder only: the removal takes the whole folder.
 - "Uninstall Rally" runs the installed program itself (`rc2k -u`). More on [Installing the
   game](Installing-the-game).
 

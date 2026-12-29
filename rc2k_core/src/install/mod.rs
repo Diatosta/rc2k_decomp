@@ -2,6 +2,7 @@
 //! the installation.
 
 pub mod config;
+pub mod destination;
 pub mod drives;
 pub mod edits;
 pub mod flow;

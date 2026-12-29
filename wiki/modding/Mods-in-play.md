@@ -96,7 +96,7 @@ The rally's stages are what the program builds the course from, so the menus sho
 - The build takes 10 to 40 seconds the first time, with the loading bar showing the program's progress.
 - The program reads the game's stages **as they are raced**, with the edit lists of the mods in force applied; a mod
   that edits a stage of the rally changes the built course, its name is on the stage page, and switching it on or off
-  builds the course again and starts the rally's records afresh (its edit list is in the race fingerprint).
+  builds the course again and gives it records of its own (its edit list is in the course's key).
 
 The stage page says what the whole drive is:
 
@@ -138,7 +138,8 @@ A rally of six `[[drive]]`s is listed as a rally of the game's is: six stages, e
 
 ### A mod's rallies
 
-`var/mods/records.toml` keeps, for each rally of a mod, under its content id and the mod's fingerprint:
+`var/mods/records.toml` keeps, for each rally of a mod, under its content id, and in it for each stage under
+the stage's own key (below):
 
 - the ten best times of each stage, in the four tables the stage pages and races use;
 - each stage's record holders: the fastest (the arcade's) and the time trial's top speed, and apart from
@@ -160,20 +161,31 @@ from the game's records of the same stages. A stage the rally's file runs in ano
 weather is the rally's own, the same for every driver. A race a program changed (its cars, its field, or a look or
 weather of the program's) counts in no best times.
 
-- A rally keeps its records under the mod's **race fingerprint**, a hash of only the files that decide what a
-  time means: course files and stages, edit lists and sections, the data tables (`files/a/textinfo`, car
-  files, `rallies/`, `stages/` data), the car and scenery models, and the programs that build courses. A
-  change to pictures, sounds, tunes, films, maps, language texts, menu models, the pictures a mod adds,
-  or its interface programs keeps the records. (The network's "same mod" check and replays still use the
-  fingerprint of all the files that change play.)
-- A rally whose race files changed starts with fresh made-up records, as the game does at its first run.
-  The log says so: `mods: no records of the rally sample_rally:mixed for this version of its mod (the
-  files that decide its races changed since they were set): made up`. The old ones are replaced when the
-  new are saved.
-- With other mods that change play in force, a rally keeps its records under its own race fingerprint mixed
-  with theirs.
-- A mod's rallies and stages keep their records for each combination of the values of its settings that
-  change play.
+**A new version of a mod keeps the players' times of every stage it leaves alone.** Each stage's records are
+kept under a key: a hash of all that decides what a time on that stage means.
+
+| In a stage's key | Not in it |
+| --- | --- |
+| The stage's own files (`stages/<name>/`), or for a stage of the game the mod's changes to it (`srclvls/level<NN>/`) | The rally's other stages, and the order they are in |
+| How the rally lists it: which stage, its way, its `look`, `rain` or `snow` | The rally's name and description; the stage's `name` and `description` |
+| For a course a program builds: the builder and its files, the arguments, the rules of damage and tyres, and all the stages it is built from | The builder, for a rally's plain stages |
+| What every race reads or a car may have: the mod's data tables, car and scenery models, its car files, any file the game does not know | Pictures, sounds, tunes, films, maps, language texts, menu models, the pictures a mod adds, interface programs |
+| The values of the mod's settings that change play | The rally's arcade levels (`[arcade]`), which count for the arcade scores only |
+| The same of the other mods in force that change play, where they reach the stage: a car or a table always, a change to a stage of the game only on that stage | A change another mod makes to a stage this one is not driven on |
+
+(The network's "same mod" check and replays use the fingerprint of all the files that change play.)
+
+- A stage may move in the rally, or the rally gain and lose stages: its times go with it.
+- **A stage that changed starts with fresh made-up records**, as the game does at its first run. The log
+  names the stages: `mods: no records of the rally sample_rally:mixed for its stages 2, 5 (what decides their
+  times changed since any were kept): made up`.
+- **The old times are put aside, not lost**, when a player has set one of them (made-up lists are not kept):
+  the file keeps the last 36 such stages of a rally. Going back to the old version of the mod, to the old value
+  of a setting, or to the other mods that were on brings them back.
+- The ten arcade scores are of the whole rally: they start again when any of its stages or its `[arcade]`
+  changed. The last 6 lists are put aside in the same way.
+- A file written before each stage had its key is read: its records are those of the version of the mod they were
+  set with, and keep to it.
 
 **A drive** keeps one set of the four tables, the two holders and the ten scores for the whole drive. With
 each best time of the time trial it keeps the time the drive had at every place the course times (the
@@ -221,7 +233,10 @@ The table of a time keeps the car that set it, a new car included.
 
 ### The file
 
-`var/mods/records.toml` is text; it begins with `version = 1`, and a file of another version is refused, never read. Its tables of bytes are `z:` and the base 64 of the deflated bytes, or `b:`
+`var/mods/records.toml` is text; it begins with `version = 1`, and a file of another version is refused, never read.
+Each `[[rally]]` has its `[[rally.stage]]`s (or one `[rally.route]` for a built course), each with its key as
+`fingerprint`; `[[rally.old]]` and `[[rally.old_scores]]` are the records put aside. A program older than those does
+not read a file that has them. Its tables of bytes are `z:` and the base 64 of the deflated bytes, or `b:`
 and the base 64 of the bytes when deflating would not make them shorter. One set of the game's records is
 some 260 KB before packing. The file is written whole in one go, and kept with the web build's saves.
 

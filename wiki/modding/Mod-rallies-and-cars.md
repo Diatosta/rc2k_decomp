@@ -155,8 +155,8 @@ What a look and a rain or snow do:
 - **The stage page** says what the stage will look like in place of its own weather line ("Night. Heavy rain.",
   "Dusk. Thick fog. Light snow."), read from the look's own figures.
 - **Records:** the look and the rain or snow are the rally's own, the same for every driver, so a race of such a
-  stage counts in the rally's records ([Mods in play](Mods-in-play#records)). Changing them in the file changes
-  the rally's race fingerprint and so starts its records afresh. A look, rain or snow a *program* gives its race
+  stage counts in the rally's records ([Mods in play](Mods-in-play#records)). Changing them in the file
+  starts that stage's records afresh, and leaves the rally's other stages' as they are. A look, rain or snow a *program* gives its race
   keeps that race out of every best times.
 - **Replays** keep the look and the rain or snow and play in them.
 - **Network races** of the rally's stage are run in the stage's own look: a rally's look and fall are for the

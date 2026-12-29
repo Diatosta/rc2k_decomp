@@ -46,8 +46,9 @@ status=1
 | `status` | A number, 0 .. 255: 0 not installed, 1 installed, 128 while an install or an uninstall is under way. Any other number reads as "under way". |
 
 The installer writes the file with CR LF line ends. When reading, spaces around the key, the
-`=` and the number are allowed. The uninstaller removes the file with the rest of the game; when the saves are kept, `var` stays and the
-file is written again with `status=0`.
+`=` and the number are allowed. The uninstaller removes the file with the rest of the game; when the saves are kept, `var` stays with
+the file saying `status=128`: no installation, and a folder the installer takes again. The installer writes 128 there
+before it copies anything, so a folder left by a copy that was cut off is known by it too.
 
 The original's registry entry also named the folder the game was installed from. That is not
 kept: asked for it, the program answers with the folder it is running in.

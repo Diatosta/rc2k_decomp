@@ -1,6 +1,7 @@
 """The made-up pictures of the test car's changing parts (`make_car.py`): the marks (the door's digits and rally
-plates, the rev display's, the lamps' colours) and the rims. A picture is a function of a pixel (x to the right, y
-down) that gives its colour; a cell is a place on it, (left, top, right, bottom) in pixels.
+plates, the rev display's, the lamps' colours), the rims and the glass. A picture is a function of a place (x to the
+right, y down, 0 to 256; not always whole, as the pictures are finer) that gives its colour, with an alpha where it has
+one; a cell is a place on it, (left, top, right, bottom).
 
 The marks' digits, plates and rev display are laid out as the exporter's panels want them: a cell a look, left to
 right, then the next row."""
@@ -35,7 +36,7 @@ REV_TEXTS = "0123456789ABCD"
 COLOURS = {
     "clear dark": (0.45, 0.47, 0.5), "clear lit": (1.0, 1.0, 0.8), "red dark": (0.3, 0.02, 0.02),
     "red lit": (0.8, 0.08, 0.05), "red bright": (1.0, 0.25, 0.2), "yellow lit": (1.0, 0.9, 0.35),
-    "glass": (0.35, 0.45, 0.5), "board": WHITE,
+    "board": WHITE,
 }
 COLOURS_TOP, COLOUR_SIDE, COLOUR_EDGE = 220, 32, 6
 
@@ -48,22 +49,23 @@ def colour_cell(name):
 
 
 def inked(text, scale, wide, high, x, y):
-    """Whether the pixel (x, y) of a cell `wide` x `high` is on the letters of `text`, in its middle."""
+    """Whether the place (x, y) of a cell `wide` x `high` is on the letters of `text`, in its middle."""
     x -= (wide - (6 * len(text) - 1) * scale) // 2
     y -= (high - 7 * scale) // 2
     if x < 0 or y < 0 or x // scale >= 6 * len(text) or y // scale >= 7 or x // scale % 6 == 5:
         return False
-    return bool(LETTERS[text[x // scale // 6]][y // scale] >> (4 - x // scale % 6) & 1)
+    column, row = int(x // scale), int(y // scale)
+    return bool(LETTERS[text[column // 6]][row] >> (4 - column % 6) & 1)
 
 
 def in_panel(cell, texts, x, y):
-    """The text and the place in its cell of a pixel of the panel whose first cell is `cell`; or None."""
+    """The text and the place in its cell of a place of the panel whose first cell is `cell`; or None."""
     wide, high = cell[2] - cell[0], cell[3] - cell[1]
     in_row = (256 - cell[0]) // wide
     column, row = (x - cell[0]) // wide, (y - cell[1]) // high
     if x < cell[0] or y < cell[1] or column >= in_row or row * in_row + column >= len(texts):
         return None
-    return texts[row * in_row + column], x - cell[0] - column * wide, y - cell[1] - row * high
+    return texts[int(row * in_row + column)], x - cell[0] - column * wide, y - cell[1] - row * high
 
 
 def marks(x, y):
@@ -77,7 +79,8 @@ def marks(x, y):
     if revs:
         return (1.0, 0.3, 0.1) if inked(revs[0], 3, 18, 26, revs[1], revs[2]) else BLACK
     if COLOURS_TOP <= y < COLOURS_TOP + COLOUR_SIDE:
-        return list(COLOURS.values())[x // COLOUR_SIDE]
+        named = list(COLOURS.values())
+        return named[int(x // COLOUR_SIDE)] if x < len(named) * COLOUR_SIDE else WHITE
     return WHITE
 
 
@@ -100,6 +103,36 @@ def rims(x, y):
         return (shade, shade, shade + 0.02)
     spoke = math.cos(5 * math.atan2(dy, dx)) > 0.55
     return (0.8, 0.8, 0.83) if spoke else (0.15, 0.15, 0.15)
+
+
+# The glass: a cell for each shape of window, as wide and high as the window is at this many units to a metre. The black
+# trim round it is painted, the rest is clear.
+GLASS_SCALE = 190
+TRIM_WIDTH, TRIM_CORNER = 0.035 * GLASS_SCALE, 0.05 * GLASS_SCALE
+
+
+def glass_cells(shapes):
+    """The cells of windows of these shapes (a name: its width and height in metres), one under the other."""
+    cells, top = {}, 1
+    for name, (wide, high) in shapes.items():
+        cells[name] = (1, top, 1 + wide * GLASS_SCALE, top + high * GLASS_SCALE)
+        top = cells[name][3] + 2
+    assert top < 256 and all(cell[2] < 256 for cell in cells.values()), "the windows do not fit on the picture"
+    return cells
+
+
+def glass(cells):
+    """The picture of the glass with these cells: clear inside a black trim with round corners."""
+    def colour_at(x, y):
+        for left, top, right, bottom in cells.values():
+            # How far the place is from the edge of the clear part, whose corners are round.
+            inset = TRIM_WIDTH + TRIM_CORNER
+            across = abs(x - (left + right) / 2) - ((right - left) / 2 - inset)
+            down = abs(y - (top + bottom) / 2) - ((bottom - top) / 2 - inset)
+            if math.hypot(max(across, 0), max(down, 0)) < TRIM_CORNER:
+                return (*BLACK, 0.0)
+        return (*BLACK, 1.0)
+    return colour_at
 
 
 # The part of the game's picture of broken glass that has the cracks: its lower half.

@@ -99,7 +99,7 @@ pub fn apply(race: &Race, net: &crate::net::owner::Net) -> Result<(), Refused> {
         return Ok(());
     };
     put(race, to)?;
-    crate::drive::pilot::note_uncounted(car, "teleported");
+    crate::drive::pilot::note_tool(car, "teleported");
     TELEPORTED.store(true, Ordering::Relaxed);
     if race.course.replay_mode() == RECORDING
         && let Some(ext) = race.replay.v2().lock().ext.as_mut()

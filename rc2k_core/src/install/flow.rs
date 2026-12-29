@@ -83,6 +83,8 @@ pub enum Copied {
     Stopped,
     /// The folder cannot be used.
     BadFolder,
+    /// Something is in the folder already (`install::destination`).
+    NotEmpty,
     /// The folder has too little room.
     NoRoom,
 }
@@ -171,7 +173,7 @@ pub fn after_page(step: Step, answer: Answer, ways: Ways) -> Result<Option<Step>
 pub fn after_copy(copied: Copied) -> Option<Step> {
     match copied {
         Copied::Installed | Copied::Stopped => None,
-        Copied::BadFolder => Some(Step::Folder),
+        Copied::BadFolder | Copied::NotEmpty => Some(Step::Folder),
         Copied::NoRoom => Some(Step::NoRoom),
     }
 }
@@ -181,6 +183,7 @@ pub fn after_copy(copied: Copied) -> Option<Step> {
 pub fn problem_after(copied: Copied) -> Option<PathProblem> {
     match copied {
         Copied::BadFolder => Some(PathProblem::BadFolder),
+        Copied::NotEmpty => Some(PathProblem::NotEmpty),
         Copied::NoRoom => Some(PathProblem::NoRoom),
         Copied::Installed | Copied::Stopped => None,
     }
@@ -236,7 +239,9 @@ mod tests {
     #[test]
     fn a_folder_that_will_not_do_is_asked_for_again() {
         assert_eq!(after_copy(Copied::BadFolder), Some(Step::Folder));
+        assert_eq!(after_copy(Copied::NotEmpty), Some(Step::Folder));
         assert_eq!(after_copy(Copied::NoRoom), Some(Step::NoRoom));
+        assert_eq!(problem_after(Copied::NotEmpty), Some(PathProblem::NotEmpty));
         assert_eq!(
             problem_after(Copied::BadFolder),
             Some(PathProblem::BadFolder)

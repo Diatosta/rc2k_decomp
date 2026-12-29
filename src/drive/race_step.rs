@@ -3,10 +3,13 @@
 //! tenth gone (`race_tenths`, signed), stopping when the players are all out
 //! (`race::players_all_out`).
 //!
+//! A race frozen by the debug window's switch while it is driven does not count for the records.
+//!
 //! Refuses what its calls refuse.
 
 use crate::errors::Refused;
 use crate::race::owner::Race;
+use rc2k_core::drive::replay_frames::plays_inputs;
 
 pub fn race_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refused> {
     crate::drive::race_clock_tick::race_clock_tick(&race.shared, &o.system.session.picture_clock);
@@ -20,6 +23,9 @@ pub fn race_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
             let out = crate::race::frame::players_all_out(race, &o.net.race_slot)?;
             Ok::<_, Refused>((out, ecx))
         })?;
+    } else if !plays_inputs(race.course.replay_mode()) {
+        // A frozen race gives time to look ahead and to think: it is no record.
+        crate::drive::pilot::note_tool_on_own_cars(race, o.net, "the race was frozen for");
     }
     let (clock_gap, running) = {
         let run = race.shared.run();

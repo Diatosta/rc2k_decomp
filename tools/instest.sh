@@ -47,6 +47,10 @@ for f in "$SRC"/*; do
 done
 cp "$BIN" "$DL/rc2k"
 INSTALLDIR="$SH/.local/share/rally-championship"
+# The record is there from the start of the copy; it says "installed" (1) at the end.
+installed() { grep -q '^status=1[^0-9]*$' "$INSTALLDIR/var/install.cfg" 2>/dev/null; }
+# A file of the player's in the folder: the installer must refuse the folder and leave it as it is.
+mkdir -p "$INSTALLDIR"; echo mine >"$INSTALLDIR/mine.txt"
 export HOME="$SH" XDG_DATA_HOME="$SH/.local/share" XDG_CONFIG_HOME="$SH/.config"
 # the machine's own controllers left out: a pad touched (or plugged in) during the test drives the installer
 export SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=offscreen RC2K_REMOTE="$RH/ctl" \
@@ -65,7 +69,7 @@ step() { # name keys...
   local n=$1; shift
   sleep 1.5
   # A quick copy (the files in the page cache) can be over, and the game ended, between two pages.
-  done_already() { [ -f "$INSTALLDIR/var/install.cfg" ]; }
+  done_already() { installed; }
   timeout 20 "${R[@]}" shot $n >/dev/null || { done_already && return 0; fail "shot $n"; }
   for k in "$@"; do timeout 10 "${R[@]}" key $k 120 >/dev/null || { done_already && return 0; fail "key $k"; }; sleep 0.4; done
 }
@@ -73,23 +77,30 @@ step() { # name keys...
 # (language, folder = the default $XDG_DATA_HOME/rally-championship, marks, finish).
 # Generic driver: shot, Return, until the game ends or the install record appears.
 alive() { kill -0 "$PID" 2>/dev/null; }
+refused_taken=
 for n in $(seq 1 12); do
   alive || break
-  [ -f "$INSTALLDIR/var/install.cfg" ] && break
+  if [ -z "$refused_taken" ] && grep -q "holds 1 names.*Taken" "$DL/rc2k.log" 2>/dev/null; then
+    [ "$(find "$INSTALLDIR" -mindepth 1)" = "$INSTALLDIR/mine.txt" ] || fail "something was put in a folder that is not empty"
+    timeout 20 "${R[@]}" shot not_empty >/dev/null || fail "shot not_empty"
+    rm "$INSTALLDIR/mine.txt"; refused_taken=1
+  fi
+  installed && break
   step page$n Return
   if grep -q "install refused\|not ported\|fatal" "$DL/rc2k.log" 2>/dev/null && ! alive; then break; fi
 done
 # the copy: wait up to 600 s for the record (written last) or the end of the game (a busy machine copies slowly)
 for i in $(seq 300); do
-  [ -f "$INSTALLDIR/var/install.cfg" ] && break
+  installed && break
   alive || break
   sleep 2
 done
 timeout 20 "${R[@]}" shot final >/dev/null 2>&1
 sleep 3
-if ! [ -f "$INSTALLDIR/var/install.cfg" ]; then
+if ! installed; then
   fail "no var/install.cfg in $INSTALLDIR; log: $(grep -h 'refused\|ending' "$DL/rc2k.log" | tail -2 | tr '\n' ' ')"
 fi
+[ -n "$refused_taken" ] || fail "a folder that is not empty was not refused"
 # compare the file lists: the CD's FILES tree against the installed files tree
 (cd "$SRC/FILES" && find . -type f | tr a-z A-Z | sort -u) >"$BOX/src.lst"
 (cd "$INSTALLDIR/files" 2>/dev/null && find . -type f | tr a-z A-Z | sort -u) >"$BOX/dst.lst"

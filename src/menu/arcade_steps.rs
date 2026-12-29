@@ -231,12 +231,16 @@ pub(super) fn score_arcade_stage(
     let first = crate::menu::standings::player(&data.slots, 0);
     let mut figures = play.results.read().players[0];
     figures.before = figures.total;
-    figures.extra = first.get().figure;
-    figures.points = standings::arcade_points(play.arcade.read().places, figures.position);
-    figures.sum = figures
-        .points
-        .wrapping_add(figures.time_bonus)
-        .wrapping_add(figures.extra);
+    let score = standings::ArcadeScore {
+        points: standings::arcade_points(play.arcade.read().places, figures.position),
+        time_bonus: figures.time_bonus,
+        extra: first.get().figure,
+    }
+    .kept(crate::drive::pilot::counts(0));
+    figures.points = score.points;
+    figures.time_bonus = score.time_bonus;
+    figures.extra = score.extra;
+    figures.sum = score.sum();
     figures.total = figures.before.wrapping_add(figures.sum);
     play.results.write().players[0] = figures;
     Ok(())

@@ -410,6 +410,7 @@ host_left = "O anfitrião {} saiu: a sessão terminou"
 refused = "Este carro não pode ser escolhido."
 
 [dialog]
+race_not_counted = "Uma ferramenta de depuração conduziu, moveu ou parou o seu carro nessa corrida, por isso ela não conta: não fica guardado nenhum tempo, pontuação ou recorde."
 error = "O Rally Championship parou"
 notice = "Aviso"
 quit = "Sair"
@@ -492,3 +493,8 @@ small_note = "\"Grandes\": menos códigos."
 camera_name = "Câmara {} / {}: {}"
 camera_switch = "Esq./Dir.: outra câmara"
 camera_switch_touch = "Deslizar para o lado: outra câmara"
+
+# The installer's folder page, on a folder that is not empty.
+[install]
+not_empty = "Esta pasta já tem ficheiros."
+not_empty_help = "Escolha uma pasta vazia ou escreva o nome de uma nova."
