@@ -26,6 +26,7 @@ pub mod var_files;
 
 use crate::errors::Refused;
 use crate::owners::Owners;
+use rc2k_core::menu::car_lists::CarList;
 use rc2k_core::mods::added::Assets;
 use rc2k_core::mods::assess::{Accepted, holds_text};
 use rc2k_core::mods::depends::{self, Info};
@@ -45,7 +46,6 @@ use rc2k_core::mods::switch::{Reloads, changed_areas, room_for_cars, room_for_ra
 use rc2k_core::mods::var_files::ModFile;
 use rc2k_core::programs::edits::StageEdits;
 use rc2k_core::programs::key::Digest;
-use rc2k_core::race::car_class::{self, Group};
 use rc2k_core::stage_edit::edits::EditList;
 use rc2k_core::stage_edit::merge::{ModLists, merge_with};
 use rc2k_core::strings::letters;
@@ -2293,9 +2293,9 @@ pub fn menu_new_car_count() -> usize {
     })
 }
 
-/// The cars the mods in force in the menus add that the A8 championship takes, as their places among
-/// all those (`menu_new_car`): the A8 ones, a category of their own being no class.
-pub fn menu_new_cars_for_a8() -> Vec<usize> {
+/// The cars the mods in force in the menus add that `list` takes (`CarList::takes`), as their places
+/// among all those (`menu_new_car`).
+pub fn menu_new_cars_for(list: CarList) -> Vec<usize> {
     let guard = state();
     let Some(s) = guard.as_ref() else {
         return Vec::new();
@@ -2307,7 +2307,7 @@ pub fn menu_new_cars_for_a8() -> Vec<usize> {
         .enumerate()
         .filter(|(_, car)| {
             crate::game_data::cars_store::class_of(car.model)
-                .is_some_and(|class| car.group(class) == Group::Class(car_class::A8))
+                .is_some_and(|class| list.takes(&car.group(class)))
         })
         .map(|(place, _)| place)
         .collect()

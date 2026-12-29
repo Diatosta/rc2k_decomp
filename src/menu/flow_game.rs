@@ -541,7 +541,10 @@ impl flow::Game for Game<'_> {
             C::ReloadFrontEnd => m::reload_front_end::reload_front_end(self.owners)?,
             C::RepairCar => crate::service::repair_parts::repair_car_in(menus, self.owners.data)?,
             C::CheatCarList => {
-                if let Some(list) = m::cheat_car_list::cheat_car_list(self.owners.data) {
+                let own = self
+                    .cars
+                    .ok_or(BadInput("no list of cars for the cheat to stand in for"))?;
+                if let Some(list) = m::cheat_car_list::cheat_car_list(self.owners.data, own) {
                     self.cars = Some(list);
                 }
             }

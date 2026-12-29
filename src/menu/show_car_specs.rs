@@ -22,7 +22,7 @@ pub fn show_car_specs(menus: &Menus, entry: &Entry) -> Result<(), Refused> {
         { run_screen(screen, &entry.with_list(Some(cars))) }?;
         return Ok(());
     }
-    if let Some(cheat) = crate::menu::cheat_car_list::cheat_car_list(data) {
+    if let Some(cheat) = crate::menu::cheat_car_list::cheat_car_list(data, cars) {
         cars = cheat;
     }
     { run_screen(screen, &entry.with_list(Some(cars))) }?;

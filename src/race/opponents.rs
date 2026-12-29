@@ -191,7 +191,8 @@ pub fn begin_local_race(o: Owners<'_>) -> Result<(), Refused> {
         Which::Original => Vec::new(),
         Which::Category | Which::Pace | Which::Any => listed_cars(
             o,
-            crate::menu::cheat_car_list::cheat_car_list(o.data).unwrap_or(CarList::Second),
+            crate::menu::cheat_car_list::cheat_car_list(o.data, CarList::Second)
+                .unwrap_or(CarList::Second),
         )?,
     };
     put_in_force(o.race, rules, listed, crate::remote::local_ghost());
