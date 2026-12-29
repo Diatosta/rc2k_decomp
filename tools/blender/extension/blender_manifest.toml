@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "rc2k_blender"
-version = "1.10.2"
+version = "1.10.3"
 name = "Rally Championship mods"
 tagline = "Cars, models and asset packs for the game's mods"
 maintainer = "Diatosta"

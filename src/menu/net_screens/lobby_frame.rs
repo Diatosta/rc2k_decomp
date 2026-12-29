@@ -40,8 +40,8 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
     let (net, strings, gfx) = (o.net, o.strings, o.gfx);
     let text = &strings.text;
     let vars = &net.vars;
-    // The logic is in `rc2k_core::net::screens` (`shown_time`, `flag_sprite`, `car_sprite`,
-    // `NO_TIME`, `lobby_buttons`), the ready bit and no time of `rc2k_core::net::players`.
+    // The logic is in `rc2k_core::net::screens` (`shown_time`, `flag_sprite`, `NO_TIME`,
+    // `lobby_buttons`), the ready bit and no time of `rc2k_core::net::players`.
     crate::net::drain_chat::drain_chat(net, gfx)?;
     let Some(locked) = lock_surface(o.gfx, o.system) else {
         return Ok(());
@@ -109,7 +109,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
             }
             x += 0x14A;
             blit(
-                screens::car_sprite(lobby_car(block.record.car())),
+                lobby_car_sprite(block.record.car()),
                 x,
                 y + 1,
                 o.gfx,
@@ -328,13 +328,13 @@ fn draw_chosen_stage(
     Ok(())
 }
 
-/// The car whose sprite the lobby shows for the car numbered `car`: a car a mod adds is shown as
-/// the model it is made from, and a Clio as its stand-in where its files are missing.
-fn lobby_car(car: u32) -> u8 {
-    match (car as usize).checked_sub(rc2k_core::race::car_def::CARS) {
-        Some(added) => crate::mods::menu_new_car(added).map_or(0, |c| c.car.model as u8),
-        None => crate::race::active_cars::model_of(car) as u8,
-    }
+/// The sprite the lobby shows for the car numbered `car`, the same as the results rows': the small
+/// picture its mod gave it, else its model's (a Clio's stand-in's where its files are missing). A car
+/// that is not among those in force here, which another player's record may name, is shown as the first.
+fn lobby_car_sprite(car: u32) -> u32 {
+    let known = (car as usize) < crate::race::active_cars::count();
+    let shown = if known { car } else { 0 };
+    rc2k_core::screens::settings_pages::car_sprite(crate::gfx::results_glyphs::row_car(shown))
 }
 
 /// Where the line about the session's mods is drawn (centred): above the table's headings.

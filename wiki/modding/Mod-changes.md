@@ -7,6 +7,8 @@ entry links to. What changed for players is on [Differences from the original](D
 
 ## Changes
 
+- **A mirrored part of a car is no longer exported inside out**: a mesh whose object had a negative scale looked right in Blender, and in the game its near side was missing. The Blender add-on (1.10.3) writes it as Blender shows it ([Parts missing in the game](Making-a-car#parts-missing-in-the-game)).
+- **A mod's car has its own small picture in the network lobby**: `pictures.results` was shown in the results, the standings and the best times only, and the lobby's table showed the car the mod's is made from ([Car files](Car-files#new-cars)).
 - **An A8 car drives the A8 championship only**: a mod's car of the class `A8` is no longer offered in the game's first championship, which has no A8 class (nor is one of the game's, by the "Unlock Cars" cheat or the command line). A championship saved with one is refused with the reason ([Its category](Car-files#its-category)).
 - **A car's hull should reach its roof**: the Box Racer's (1.8.1) ended at its windows, so the car turned over sank into the ground up to there. The Blender add-on (1.10.2) warns of a hull that ends more than 0.2 m under the car's top ([The parts](Making-a-car#the-parts)).
 - **What the removed stage editor saved for a zipped mod is no longer read**: such a copy (`var/mods/<id>/documents/`) stood in the place of the mod's own file, so an old one hid the file of a newer version of the mod, with nothing to say so. The copies stay on the disk; to use one, put it into the mod ([Documents on disk](Program-editor-modes#documents-on-disk)).

@@ -384,16 +384,6 @@ pub fn flag_sprite(nationality: u8) -> u32 {
     nationality as u32 + 0x1C
 }
 
-/// A car's sprite in the lobby (cars 0x18 and 0x19 swapped).
-pub fn car_sprite(car: u8) -> u32 {
-    let car = if (0x18..=0x19).contains(&car) {
-        car ^ 1
-    } else {
-        car
-    };
-    car as u32 + 0x44
-}
-
 /// The string shown for a value or a time there is none of.
 pub const NOTHING: u32 = 0x16E;
 /// The string shown for a race with no time.
@@ -601,9 +591,6 @@ mod tests {
             (500u32.wrapping_sub(700), false)
         );
         assert_eq!(shown_time(700, 500, false), (700, false));
-        assert_eq!(car_sprite(0x18), 0x19 + 0x44);
-        assert_eq!(car_sprite(0x19), 0x18 + 0x44);
-        assert_eq!(car_sprite(3), 0x47);
         assert_eq!(flag_sprite(2), 0x1E);
         assert_eq!(text_value(true, || unreachable!()), Value::Edited);
         assert_eq!(text_value(false, || 0), Value::Nothing);

@@ -229,7 +229,7 @@ announcer = "media/boxy_name.wav"     # said in the car choice when the car is s
 service = "media/boxy_service.png"    # the service area's background, 800 x 600 (PNG or PCX)
 pages = ["media/p1.png", "media/p2.png", "media/p3.png", "media/p4.png"]  # the car choice's four pages, 800 x 600
 slides = ["media/s1.png", "media/s2.png", "media/s3.png"]  # the car choice's slideshow, 640 x 480
-results = "media/boxy_small.pcx"      # the small car in the results, standings and times rows
+results = "media/boxy_small.pcx"      # the small car in the results, standings, times and lobby rows
 mud = "media/boxy_mud.pcx"            # where mud gathers on the car
 ```
 
@@ -243,7 +243,7 @@ Another path is refused: `sounds.revs: <path> is not a path of the mod's folder 
 | `pictures.service` | the service area's background | a PNG or PCX of exactly 800 x 600 |
 | `pictures.pages` | the car choice's pages (description, engine, transmission, vehicle) behind the game's texts: exactly 4 | each 800 x 600 |
 | `pictures.slides` | the car choice's slideshow, shown in this order: 1 to 100, in place of all the model's | each a PNG or PCX of exactly 640 x 480; the game's title bar covers the top 50 or so rows |
-| `pictures.results` | the small car beside a driver in the results, the standings and the best times | a PCX of full colour (3 planes of 8 bits), at most 64 x 32 pixels; magenta (255, 0, 255) around the car is see-through; a picture of more or fewer than one shape is left out with a line in the log |
+| `pictures.results` | the small car beside a driver in the results, the standings, the best times and the network lobby | a PCX of full colour (3 planes of 8 bits), at most 64 x 32 pixels; magenta (255, 0, 255) around the car is see-through; a picture of more or fewer than one shape is left out with a line in the log |
 | `pictures.mud` | where the player's car gathers mud | a PNG or PCX of exactly 256 x 256 |
 
 A PNG here is plain colour of 24 bits or a full palette of 256: no alpha channel, no 16 bits a channel, not interlaced
