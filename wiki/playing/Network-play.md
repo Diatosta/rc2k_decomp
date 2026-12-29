@@ -196,8 +196,8 @@ The host's two rows of the advanced page change that for the session
 ([Running and options](Running-and-options#the-opponents-cars)):
 
 - "different opponent cars": 3 to 5. With seven bots and 3, the cars repeat.
-- "opponents": "as the original", or "any car": any of the game's ordinary cars and of the session's mods' cars, which
-  every machine has. A cheat's car is one machine's alone and is not drawn.
+- "opponents": "as the original", or "same category", "similar pace" (both compared with the host's car) or "any car".
+  These three draw from the game's ordinary cars and the session's mods' cars, which every machine has. A cheat's car is one machine's alone and is not drawn.
 
 The joiners' own settings count for nothing in the session.
 

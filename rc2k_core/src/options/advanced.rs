@@ -824,8 +824,10 @@ mod tests {
             v.step(ROWS.len() - 4, true, 4, false);
         }
         assert_eq!(v.opponents.kinds, 5);
-        v.step(ROWS.len() - 3, true, 4, false);
-        assert_eq!(v.opponents.which, Which::Any);
+        for which in [Which::Category, Which::Pace, Which::Any] {
+            v.step(ROWS.len() - 3, true, 4, false);
+            assert_eq!(v.opponents.which, which);
+        }
         v.step(ROWS.len() - 3, true, 4, false);
         assert_eq!(v.opponents.which, Which::Original);
     }

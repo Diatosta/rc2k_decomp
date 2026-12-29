@@ -2107,7 +2107,7 @@ mod tests {
         unknown[at + 8] = 2;
         assert_eq!(Extension::parse(&unknown), None);
         let mut unknown = bytes;
-        unknown[at + 4] = 1;
+        unknown[at + 4] = 4;
         assert_eq!(Extension::parse(&unknown), None);
     }
 

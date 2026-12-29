@@ -2,7 +2,7 @@
 //! race's bot cars (kinds, numbers, the computer driver's pace) and the bots' results for the
 //! lobby's table. The rules are in `rc2k_core::net::bots`.
 
-use crate::errors::Refused;
+use crate::errors::{BadInput, Refused};
 use crate::net::owner::Net;
 use crate::race::owner::Race;
 use rc2k_core::net::{bots, record};
@@ -97,7 +97,7 @@ fn flip_own_ghost(net: &Net) {
 /// (taken from a place that depends on that car), or drawn among the cars every machine has
 /// from a seed the host's record gives.
 pub fn kinds(race: &Race, net: &Net, count: u32) -> Result<Vec<u32>, Refused> {
-    use rc2k_core::race::opponents::{Which, any_kinds};
+    use rc2k_core::race::opponents::Which;
     let first = host_kind(net);
     let rules = crate::race::opponents::in_force();
     Ok(match rules.which {
@@ -105,17 +105,17 @@ pub fn kinds(race: &Race, net: &Net, count: u32) -> Result<Vec<u32>, Refused> {
             let candidates = crate::race::race_cars::opponent_kinds(&race.shared, first)?;
             bots::kinds(&candidates, first, count, rules.kinds)
         }
-        Which::Any => {
-            let cars = crate::race::opponents::any_cars(first);
-            let drawn = any_kinds(host_seed(net), &cars, rules.kinds);
+        Which::Category | Which::Pace | Which::Any => {
+            let drawn = crate::race::opponents::drawn(first, host_seed(net), rules.kinds)?
+                .ok_or(BadInput("a choice of the bots' cars without a draw"))?;
             bots::kinds(&drawn, 0, count, rules.kinds)
         }
     })
 }
 
-/// What "any" draws the bots' cars from, the same on every machine: the host's record's random
-/// byte (new with each session), its stage and its car, so that another stage or another car
-/// of the host's brings other opponents.
+/// What a choice other than the original's draws the bots' cars from, the same on every machine:
+/// the host's record's random byte (new with each session), its stage and its car, so that another
+/// stage or another car of the host's brings other opponents.
 fn host_seed(net: &Net) -> u32 {
     (0..net.race_slot.players())
         .map(|n| net.vars.player_block_or_end(n))
