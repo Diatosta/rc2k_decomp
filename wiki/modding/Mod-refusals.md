@@ -602,7 +602,7 @@ count first.
 
 | Message | Cause and fix |
 | --- | --- |
-| `its <n> rallies do not fit: the mods before it add <m> and the game has room for 256 in all` | The mods in force add at most 256 rallies together. |
+| `its <n> rallies do not fit: the mods before it add <m> and the game has room for 248 in all` | The mods in force add at most 248 rallies together. |
 | `its <n> cars with a model of their own do not fit: the mods before it have <m> and the menus have room for 6 in all` | At most 6 added cars with a model of their own together, those a mod gives another mod's car among them. The game's own cars with another model do not count. |
 | `its <n> new cars do not fit: the mods before it add <m> and the game has room for 14 in all` | At most 14 new cars together. |
 | `its edit list of stage <n> and the mod <other>'s <overlap>: two mods cannot change the same thing, so the later one is refused` | Two edit lists change the same face or point. |

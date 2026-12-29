@@ -2423,18 +2423,13 @@ pub fn rally_name_id(place: usize) -> u32 {
     rc2k_core::strings::own::MOD_FIRST + place as u32
 }
 
-/// The first text id of the drives' names (the rallies' come before it).
-const FIRST_DRIVE_NAME: usize = 0x80;
-
 /// Where the names of the arcade's levels are among the mods' texts (`own::MOD_LEVEL_NAME`).
 const FIRST_LEVEL_NAME: usize =
     (rc2k_core::strings::own::MOD_LEVEL_NAME - rc2k_core::strings::own::MOD_FIRST) as usize;
 
-/// The text id of the name of stage `n` of the rally at `place` in `rallies()`, a rally of drives
-/// (the room holds the first 20 rallies' six; none past it).
+/// The text id of the name of stage `n` of the rally at `place` in `rallies()`, a rally of drives.
 pub fn drive_name_id(place: usize, n: usize) -> Option<u32> {
-    let offset = FIRST_DRIVE_NAME + place * rc2k_core::mods::rally::STAGES + n;
-    (offset < FIRST_LEVEL_NAME).then(|| rc2k_core::strings::own::MOD_FIRST + offset as u32)
+    rc2k_core::strings::own::mod_drive_name_id(place, n)
 }
 
 /// The name of the mods' level the arcade level choice's mods' item stands for: its rally's, and
@@ -2514,22 +2509,18 @@ pub fn text(id: u32) -> Vec<u8> {
         };
         return name.map_or_else(Vec::new, |name| crate::files::ansi_bytes(&name));
     }
+    if let Some((k, n)) = rc2k_core::strings::own::mod_drive_name_place(id) {
+        return rallies()
+            .get(k)
+            .and_then(|r| r.rally.drives.get(n)?.name.clone())
+            .map_or_else(Vec::new, String::into_bytes);
+    }
     let place = (id - MOD_FIRST) as usize;
     if place == FIRST_LEVEL_NAME {
         return level_name();
     }
     if place > FIRST_LEVEL_NAME {
         return Vec::new();
-    }
-    if place >= FIRST_DRIVE_NAME {
-        let (k, n) = (
-            (place - FIRST_DRIVE_NAME) / rc2k_core::mods::rally::STAGES,
-            (place - FIRST_DRIVE_NAME) % rc2k_core::mods::rally::STAGES,
-        );
-        return rallies()
-            .get(k)
-            .and_then(|r| r.rally.drives.get(n)?.name.clone())
-            .map_or_else(Vec::new, String::into_bytes);
     }
     rallies()
         .get(place)
@@ -3837,7 +3828,8 @@ pub(crate) mod tests {
         assert_eq!(chosen.ids, ["big"]);
         assert_eq!(chosen.left_out.len(), 1);
         assert_eq!(chosen.left_out[0].0, "small");
-        assert!(chosen.left_out[0].1.contains("256"));
+        let room = rc2k_core::mods::switch::MOST_RALLIES.to_string();
+        assert!(chosen.left_out[0].1.contains(&room));
     }
 
     /// A rally that names a stage of a mod the given mods do not hold is left out, not a panic:

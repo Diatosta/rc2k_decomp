@@ -254,7 +254,7 @@ Only these sounds are a car's own: the gear change, turbo, back-fire, tyre and h
 A computer's cars drive with the shared engine sound. Sound is not
 part of the race, so replays are not changed by it.
 
-A new car's name and description lines are texts of their own, apart from the rallies' 256.
+A new car's name and description lines are texts of their own, apart from the rallies' 248.
 
 ### What its pages say: `[sheet]`
 

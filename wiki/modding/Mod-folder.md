@@ -238,7 +238,7 @@ document of a zipped mod is kept in the player's own store, `var/mods/<id>/docum
 | Any other text file of a mod (`.toml`) | 1 MB |
 | A program's module | 64 MB |
 | An object file | 262144 bytes |
-| Rallies of all mods in force | 256 |
+| Rallies of all mods in force | 248 |
 | New cars of all mods in force | 14 |
 | Added models and pictures of all mods in force | 400 and 1000 |
 

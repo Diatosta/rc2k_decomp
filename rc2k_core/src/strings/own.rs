@@ -27,9 +27,13 @@ pub(crate) fn is_own(id: u32) -> bool {
 }
 
 /// The first and last id of a text a mod gives (the name of a rally it adds): the program makes
-/// them at start from the mods in force, so they have no file.
+/// them at start from the mods in force, so they have no file. The rally at place `k` of the
+/// rallies in force has its name at `MOD_FIRST + k`, up to `MOD_RALLIES` of them; the ids after
+/// those are the level names' and the made rally's.
 pub const MOD_FIRST: u32 = 0x2200;
 pub const MOD_LAST: u32 = 0x22FF;
+/// The rallies whose names have an id: the most the mods in force may add.
+pub const MOD_RALLIES: u32 = MOD_LEVEL_NAME - MOD_FIRST;
 /// The id of the name of the mods' arcade level the level choice's mods' item stands for (after the
 /// room for the rallies' and their drives' names): a rally's own name, or a rally of drives' name
 /// and the drive's number.
@@ -67,8 +71,31 @@ pub const MOD_CAR_SHEET_FIRST: u32 = PROGRAM_SCREEN_LAST + 1;
 pub const MOD_CAR_SHEET_LAST: u32 = MOD_CAR_SHEET_FIRST
     + (crate::race::car_def::MOST_NEW_CARS * crate::race::car_sheet::TEXTS) as u32
     - 1;
+/// The first and last id of the names of the drives of the mods' rallies of drives, six to a
+/// rally as the stages' names are: room for every rally the mods may add. Apart from the other
+/// mods' texts, so that the room for those can grow.
+pub const MOD_DRIVE_NAME_FIRST: u32 = 0x4000;
+pub const MOD_DRIVE_NAME_LAST: u32 = MOD_DRIVE_NAME_FIRST + STAGE_NAMES_A_RALLY * MOD_RALLIES - 1;
+const _: () = assert!(MOD_CAR_SHEET_LAST < MOD_DRIVE_NAME_FIRST);
 /// The stages a rally lists: the names' ids of one rally are this many.
 const STAGE_NAMES_A_RALLY: u32 = 6;
+
+/// The id of the name of drive `drive` (from 0) of the rally at `rally` of the rallies in force,
+/// a rally of drives. None past the room.
+pub fn mod_drive_name_id(rally: usize, drive: usize) -> Option<u32> {
+    let (rally, drive) = (u32::try_from(rally).ok()?, u32::try_from(drive).ok()?);
+    (drive < STAGE_NAMES_A_RALLY && rally < MOD_RALLIES)
+        .then(|| MOD_DRIVE_NAME_FIRST + rally * STAGE_NAMES_A_RALLY + drive)
+}
+
+/// The rally and the drive (both from 0) a drive name's id (`mod_drive_name_id`) is of.
+pub fn mod_drive_name_place(id: u32) -> Option<(usize, usize)> {
+    let offset = id.checked_sub(MOD_DRIVE_NAME_FIRST)?;
+    (id <= MOD_DRIVE_NAME_LAST).then_some((
+        (offset / STAGE_NAMES_A_RALLY) as usize,
+        (offset % STAGE_NAMES_A_RALLY) as usize,
+    ))
+}
 
 /// The id of the name of stage `stage` (from 0) of the rally at `rally` of the rallies in force:
 /// the name its mod's stage gives it. None past the room.
@@ -94,6 +121,7 @@ pub fn is_mod_text(id: u32) -> bool {
         || (MOD_STAGE_NAME_FIRST..=MOD_STAGE_NAME_LAST).contains(&id)
         || (PROGRAM_SCREEN_FIRST..=PROGRAM_SCREEN_LAST).contains(&id)
         || (MOD_CAR_SHEET_FIRST..=MOD_CAR_SHEET_LAST).contains(&id)
+        || (MOD_DRIVE_NAME_FIRST..=MOD_DRIVE_NAME_LAST).contains(&id)
 }
 
 /// A page's text ids.
@@ -1159,6 +1187,26 @@ pub fn text(id: u32, language: Option<&File>) -> Option<&[u8]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every rally the mods may add has a name id and six drive name ids of its own, none the
+    /// level names' or the made rally's.
+    #[test]
+    fn every_rally_has_its_name_and_its_drives_names() {
+        let last = MOD_RALLIES as usize - 1;
+        assert!(MOD_FIRST + (last as u32) < MOD_LEVEL_NAME);
+        assert!(MOD_MADE_RALLY_NAME <= MOD_LAST);
+        for rally in [0, 1, 20, 128, last] {
+            for drive in 0..6 {
+                let id = mod_drive_name_id(rally, drive).unwrap();
+                assert_eq!(mod_drive_name_place(id), Some((rally, drive)));
+                assert!(is_mod_text(id) && !(MOD_FIRST..=MOD_LAST).contains(&id));
+            }
+            assert_eq!(mod_drive_name_id(rally, 6), None);
+        }
+        assert_eq!(mod_drive_name_id(last + 1, 0), None);
+        assert_eq!(mod_drive_name_place(MOD_DRIVE_NAME_LAST + 1), None);
+        assert_eq!(mod_drive_name_place(MOD_DRIVE_NAME_FIRST - 1), None);
+    }
 
     #[test]
     fn ids_and_keys_are_unique_and_inside_the_range() {

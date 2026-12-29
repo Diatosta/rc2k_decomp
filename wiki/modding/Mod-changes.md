@@ -8,6 +8,8 @@ the stage editor's own list is [Editor changes](Editor-changes).
 
 ## Changes
 
+- **Every rally of the mods in force has its name and its drives' names**: the mods may add 248 rallies together (the wiki said 256, but from the 129th on a rally showed a drive's name of another rally, and the drives of the 21st rally on had no name).
+- **A mod in a zip gives its programs their pictures, sounds and models**: a program's own file that is not a `.toml`, `.txt` or `.json` (a page picture, speech, a ring model, a given look) was not read from a zip, only from a folder.
 - **The mods page adds a mod of any size**: "add a mod" took at most 32 MB and 2048 files, so a set of large pictures had to be copied into `mods` by hand. It now takes what the folder takes ([The mod folder](Mod-folder#sizes)); 32 MB and 2048 files remain what a host sends in a network game.
 - **A mod car's name may be 32 characters long** ([Car files](Car-files#new-cars)), where it was 21. The Blender add-on says when one is too long, where it used to cut it, and leaves out a class written at its end (`(A8)`): the menus write that.
 - **Several cars in one mod may have ids that begin the same**, as `first` and `first_gt`: exporting the first used to take the other's models and pictures out of `assets.toml`, and the game then refused the mod.
