@@ -91,11 +91,29 @@ pub fn games() -> Result<Vec<Game>, Refused> {
         let path = numbered_path_bytes(SAVEGAME_TEMPLATE, slot)?;
         file.fill(0);
         let read = read_file_into(&path[..], &mut file, 0)?;
-        if !read.ok {
-            continue;
-        }
-        let Some(name) = kept::slot_name(&file, kept::SAVEGAME, kept::SAVEGAME_VERSION) else {
-            continue;
+        // The slot reader's rule: a cut or garbled file is no saved game, and a code never
+        // carries one; the player is told, as when the slots are read.
+        let head = kept::slot_name(&file, kept::SAVEGAME, kept::SAVEGAME_VERSION);
+        let name = match kept::judge_slot(read.bytes_read, read.ok, GAME_FILE_LEN, head) {
+            kept::SlotFile::Named(name) => name,
+            kept::SlotFile::Absent => continue,
+            // Beside a game of the own format the slot reader takes that one and says nothing.
+            kept::SlotFile::Damaged(_)
+                if crate::saves::read_savegame_slot::own_name(&path)?.is_some() =>
+            {
+                continue;
+            }
+            kept::SlotFile::Damaged(why) => {
+                crate::saves::damaged_file::tell(
+                    rc2k_core::strings::own::id::DAMAGED_SAVEGAME,
+                    &rc2k_core::saves::auto_slots::label(
+                        rc2k_core::saves::auto_slots::Kind::Savegame,
+                        slot,
+                    ),
+                    why,
+                );
+                continue;
+            }
         };
         out.push(Game {
             slot: slot as u8,
