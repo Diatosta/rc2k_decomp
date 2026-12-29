@@ -197,6 +197,8 @@ in force (the mods' order, the files by name). There is no limit to how many new
 game's tables grow with them, and the menus hold only the cars near the one shown (see
 [below](#many-cars-at-once)).
 **The icon** is the small picture of the car the race screen shows in its corner.
+The game also makes from it the smaller picture beside the clocks of the cars ahead and behind, on the ends of the
+progress bar: the whole car, shrunk to fit 36 x 13 pixels. A `.png` beside the icon's `.pcx` is used for that one.
 
 | Key | The picture |
 | --- | --- |

@@ -591,6 +591,8 @@ editor's **Collection** tab too.) Save the `.blend` first: the car's files are k
   takes: a page, a slide or the service area is cut to the right shape round its middle and scaled.
 - For the **race icon** and the **results** picture, use a picture of the car with a see-through background, a PNG for
   instance. The icon's shape is made with it.
+  The icon also shows, much smaller, beside the clocks of the cars ahead and behind on the progress bar: a side view
+  with clear colours reads best there.
 - **The slideshow** takes several files at once with **Add pictures**. The arrow shows a picture earlier.
 - **A sound must be right already**: WAV, mono, 16 bits. The add-on says what is wrong with one that is not.
 - What you pick is copied into `media` or `pictures` beside the `.blend`, and into your mod with the next [export](#export).

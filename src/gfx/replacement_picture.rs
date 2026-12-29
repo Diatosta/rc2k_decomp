@@ -127,11 +127,7 @@ fn plan(
         }
         _ => texture_size,
     };
-    let png = match png_name(original) {
-        Some(name) if png_wins(layer_of(&name)?, layer_of(original)?) => Some(name),
-        _ => None,
-    };
-    let path = match png {
+    let path = match winning_png(original)? {
         Some(png) => png,
         None => match original_size {
             // A bigger PCX is a replacement only in a mod: some of the game's own pictures are
@@ -185,6 +181,40 @@ fn plan(
         }),
         Err(why) => Err((path, why.0.to_owned())),
     }))
+}
+
+/// The picture the game shows for the file `original`, whole and in the size of its file: the PNG
+/// beside it where that wins, else the file itself; its alpha its own, or that of the second
+/// picture `second`. None for a file that cannot be used, which the player is told of.
+pub fn whole_picture(
+    original: &[u8],
+    second: &[u8],
+) -> Result<Option<rc2k_core::gfx::big_picture::BigPicture>, Refused> {
+    let path = winning_png(original)?.unwrap_or_else(|| original.to_vec());
+    let told = |why: &str| damaged(&path, why).map(|_| None);
+    let Some(located) = locate(&path)? else {
+        return told("the file cannot be read");
+    };
+    let mask = if has_own_alpha(&located) {
+        None
+    } else {
+        second_picture_mask(second)?.0
+    };
+    let Ok(bytes) = located.bytes() else {
+        return told("the file cannot be read");
+    };
+    match rc2k_core::gfx::big_picture::decode_masked(&bytes, mask.as_deref()) {
+        Ok(picture) => Ok(Some(picture)),
+        Err(why) => told(why.0),
+    }
+}
+
+/// The PNG beside the picture file `original`, when it is the one the game shows.
+fn winning_png(original: &[u8]) -> Result<Option<Vec<u8>>, Refused> {
+    Ok(match png_name(original) {
+        Some(name) if png_wins(layer_of(&name)?, layer_of(original)?) => Some(name),
+        _ => None,
+    })
 }
 
 /// Where a picture file is: a file on the disk, or the bytes of one read out of a mod's archive.

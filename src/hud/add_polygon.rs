@@ -14,9 +14,7 @@ use crate::hud::pen::Pen;
 use crate::race::owner_frame::Frame;
 
 pub fn add_polygon(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused> {
-    let system = pen.system;
     use rc2k_core::hud::batch::{self, MOST_VERTICES};
-    use rc2k_core::hud::place::{Place, Placement};
     {
         let count: u32 = pen.polygons.scalars.borrow().polygon_vertex_count;
         let texture = hud.block.texture;
@@ -27,67 +25,7 @@ pub fn add_polygon(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused
             batch::flushes(vertices, texture, hud.block.batch_texture)
         };
         batch::check_polygon(count, vertices, hud.block.index_count, flushes)?;
-        // A part of the screen is drawn into as a screen of its own (`PartScope`).
-        let part = pen.scope.part;
-        let [w, h]: [u32; 2] = match part {
-            Some(part) => [part.width, part.height],
-            None => [
-                system.session.screen.copied().width,
-                system.session.screen.copied().height,
-            ],
-        };
-        let rule = hud.block.anchor_rule;
-        // Where a phone's notch and home indicator leave the HUD room (the whole screen or part
-        // elsewhere): the layout is made for that, and put where it is.
-        let inset = if rule >= 3 {
-            [0, 0, w, h]
-        } else {
-            crate::hud::safe_inset::get(
-                (
-                    system.session.screen.copied().width,
-                    system.session.screen.copied().height,
-                ),
-                part,
-            )
-        };
-        let span = |of: fn(&crate::draw_calls::fans::vertices_store::Vertex) -> f32| {
-            pen.vertices
-                .read()
-                .iter()
-                .take(count as usize)
-                .fold((f32::MAX, f32::MIN), |(low, high), v| {
-                    (low.min(of(v)), high.max(of(v)))
-                })
-        };
-        // On a screen wider than 4:3 the layout keeps its shape and the piece keeps to an edge
-        // or the middle; the divider of two players one above the other is stretched over the
-        // whole width (`rc2k_core::hud::place`).
-        let placement = Placement::of(&Place {
-            rule,
-            width: w,
-            inset,
-            hud_box: crate::hud::box_ratio::get(),
-            virtual_screen: (hud.block.virtual_screen[0], hud.block.virtual_screen[1]),
-            marker_k: [hud.block.marker_k[0], hud.block.marker_k[1]],
-            x_span: span(|v| v.x),
-            y_span: span(|v| v.y),
-            in_part: part.is_some(),
-            one_player: part.is_none()
-                && batch::Layout::of(frame.panel.borrow().players) == batch::Layout::Single,
-        });
-        // Pieces that are already in screen pixels are left where they are.
-        if !placement.keeps_pixels() {
-            for v in pen.vertices.write().iter_mut().take(count as usize) {
-                v.x = placement.x(v.x);
-                v.y = placement.y(v.y);
-            }
-        }
-        if let Some(part) = part {
-            for v in pen.vertices.write().iter_mut().take(count as usize) {
-                v.x += part.x as f32;
-                v.y += part.y as f32;
-            }
-        }
+        place_polygon(frame, hud, pen, count as usize);
         if flushes {
             crate::hud::flush_batch::flush_batch(pen.part, hud);
             frame.panel.borrow_mut().shown_texture = texture;
@@ -121,4 +59,72 @@ pub fn add_polygon(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused
         hud.block.vertex_count = vc + count;
     }
     Ok(())
+}
+
+/// The first `count` polygon vertices, in the HUD's layout, put where they are on the screen.
+pub(super) fn place_polygon(frame: &Frame, hud: &Hud, pen: Pen, count: usize) {
+    use rc2k_core::hud::batch;
+    use rc2k_core::hud::place::{Place, Placement};
+    let system = pen.system;
+    // A part of the screen is drawn into as a screen of its own (`PartScope`).
+    let part = pen.scope.part;
+    let [w, h]: [u32; 2] = match part {
+        Some(part) => [part.width, part.height],
+        None => [
+            system.session.screen.copied().width,
+            system.session.screen.copied().height,
+        ],
+    };
+    let rule = hud.block.anchor_rule;
+    // Where a phone's notch and home indicator leave the HUD room (the whole screen or part
+    // elsewhere): the layout is made for that, and put where it is.
+    let inset = if rule >= 3 {
+        [0, 0, w, h]
+    } else {
+        crate::hud::safe_inset::get(
+            (
+                system.session.screen.copied().width,
+                system.session.screen.copied().height,
+            ),
+            part,
+        )
+    };
+    let span = |of: fn(&crate::draw_calls::fans::vertices_store::Vertex) -> f32| {
+        pen.vertices
+            .read()
+            .iter()
+            .take(count)
+            .fold((f32::MAX, f32::MIN), |(low, high), v| {
+                (low.min(of(v)), high.max(of(v)))
+            })
+    };
+    // On a screen wider than 4:3 the layout keeps its shape and the piece keeps to an edge
+    // or the middle; the divider of two players one above the other is stretched over the
+    // whole width (`rc2k_core::hud::place`).
+    let placement = Placement::of(&Place {
+        rule,
+        width: w,
+        inset,
+        hud_box: crate::hud::box_ratio::get(),
+        virtual_screen: (hud.block.virtual_screen[0], hud.block.virtual_screen[1]),
+        marker_k: [hud.block.marker_k[0], hud.block.marker_k[1]],
+        x_span: span(|v| v.x),
+        y_span: span(|v| v.y),
+        in_part: part.is_some(),
+        one_player: part.is_none()
+            && batch::Layout::of(frame.panel.borrow().players) == batch::Layout::Single,
+    });
+    // Pieces that are already in screen pixels are left where they are.
+    if !placement.keeps_pixels() {
+        for v in pen.vertices.write().iter_mut().take(count) {
+            v.x = placement.x(v.x);
+            v.y = placement.y(v.y);
+        }
+    }
+    if let Some(part) = part {
+        for v in pen.vertices.write().iter_mut().take(count) {
+            v.x += part.x as f32;
+            v.y += part.y as f32;
+        }
+    }
 }

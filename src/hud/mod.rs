@@ -43,5 +43,6 @@ pub(crate) mod replaced;
 pub(crate) mod safe_inset;
 mod set_batch_depth;
 mod set_batch_texture;
+pub(crate) mod small_cars;
 mod tenths;
 mod turned_vertex;

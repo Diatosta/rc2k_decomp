@@ -24,6 +24,7 @@ use crate::memory::session::TextPlace;
 use crate::scene::car_icon_number::car_icon_number;
 use crate::scene::file_numbers_store::texts;
 use crate::scene::upload_car_icon::{CarIcon, upload_car_icon};
+use rc2k_core::hud::small_cars::IconOf;
 
 // ---- game data ----
 /// `files\b\tx1822.pcx` .. `tx1825.pcx`.
@@ -115,6 +116,46 @@ pub fn load_hud_car_icons(
         paint(car, [car_icons::COLUMN, target_y], false)?;
     }
     Ok(())
+}
+
+/// Where a car's icon is: the paths of its picture and its mask, and its left top corner there in
+/// the pixels of the game's icon sheets.
+pub(crate) struct IconSource {
+    pub picture: Vec<u8>,
+    pub mask: Vec<u8>,
+    pub corner: [u32; 2],
+}
+
+/// Where `icon` is (the icons the race shows large are painted from the same files).
+pub(crate) fn icon_source(
+    scene: &crate::scene::owner::Scene,
+    race: &crate::race::owner::Race,
+    icon: IconOf,
+) -> Result<IconSource, Refused> {
+    let car = match icon {
+        IconOf::Mod { picture, mask } => {
+            return Ok(IconSource {
+                picture: ModPicturePath::of(picture).0,
+                mask: ModPicturePath::of(mask).0,
+                corner: [0, 0],
+            });
+        }
+        IconOf::Game(car) => car,
+    };
+    use rc2k_core::scene::car_icons;
+    let number = car_icon_number(race, car);
+    car_icons::check_numbers([number, 0])?;
+    let pair = car_icons::pictures(number);
+    let path = |name: usize| scene.path_text(name).text("a car icon's path");
+    let places = scene.texture_places();
+    Ok(IconSource {
+        picture: path(NAMES[pair])?,
+        mask: path(NAMES[pair + 1])?,
+        corner: [
+            places.car_icon_sheet_x[number as usize],
+            places.car_icon_sheet_y[number as usize],
+        ],
+    })
 }
 
 /// The icon number a car's model has, 0 for a car whose icon a mod gave (it has no place on the sheets).

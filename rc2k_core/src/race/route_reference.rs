@@ -17,7 +17,7 @@ use rc2k_program::built::{TIMED_FINISH, TimedPlace};
 pub struct StageRecord {
     pub time: u32,
     pub checkpoints: [u32; CHECKPOINTS],
-    pub nation: u32,
+    pub car: u32,
 }
 
 /// A stage's best drives, the best first (the vacant ones left out).
@@ -29,10 +29,10 @@ pub struct StageRecords {
 
 /// A drive of the route: the time it had at each timed place it crossed (the car starts on the
 /// route's first start line and does not cross it, so the first time is the first split's), and
-/// the nationality it is shown with.
+/// the car it was driven in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
-    pub nation: u32,
+    pub car: u32,
     pub times: Vec<u32>,
 }
 
@@ -43,11 +43,11 @@ impl Run {
     }
 }
 
-/// One drive's time and nationality at a place, as the split's comparison takes them.
+/// One drive's time and car at a place, as the split's comparison takes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kept {
     pub time: u32,
-    pub nation: u32,
+    pub car: u32,
 }
 
 /// The stage's times at its `places` after the start line, the last being its finish: the table's
@@ -106,12 +106,12 @@ pub fn made_runs(places: &[TimedPlace], at: &[f64], stages: &[StageRecords]) -> 
         .map(|rank| {
             let mut times = vec![0u32; places.len()];
             let mut offset = 0;
-            let mut nation = 0;
+            let mut car = 0;
             for (n, (g, s)) in groups.iter().zip(&records).enumerate() {
                 // A stage with fewer drives than the rank gives its slowest.
                 let record = s.records[rank.min(s.records.len() - 1)];
                 if n == 0 {
-                    nation = record.nation;
+                    car = record.car;
                 }
                 let first = g.start;
                 times[first] = offset;
@@ -133,7 +133,7 @@ pub fn made_runs(places: &[TimedPlace], at: &[f64], stages: &[StageRecords]) -> 
             }
             // The car starts on the first start line: its first crossing is the next place.
             times.remove(0);
-            Run { nation, times }
+            Run { car, times }
         })
         .collect()
 }
@@ -152,10 +152,10 @@ pub fn kept_at<'a>(
     ranked.sort_by_key(|(time, _)| *time);
     let mut kept = [None; PER_LIST];
     for (slot, (_, run)) in kept.iter_mut().zip(ranked) {
-        *slot = run.times.get(place).map(|&time| Kept {
-            time,
-            nation: run.nation,
-        });
+        *slot = run
+            .times
+            .get(place)
+            .map(|&time| Kept { time, car: run.car });
     }
     kept
 }
@@ -209,13 +209,13 @@ mod tests {
         }
     }
 
-    fn record(time: u32, cps: &[u32], nation: u32) -> StageRecord {
+    fn record(time: u32, cps: &[u32], car: u32) -> StageRecord {
         let mut checkpoints = [0; CHECKPOINTS];
         checkpoints[..cps.len()].copy_from_slice(cps);
         StageRecord {
             time,
             checkpoints,
-            nation,
+            car,
         }
     }
 
@@ -253,10 +253,10 @@ mod tests {
         // Rank 0: the stage's own split and finish, 500 m at 100 s a km = 50 s, the second
         // stage's start, its time shared over its one place after the start (the first start
         // line is not crossed).
-        assert_eq!(runs[0].nation, 3);
+        assert_eq!(runs[0].car, 3);
         assert_eq!(runs[0].times, vec![30_000, 100_000, 150_000, 350_000]);
         // Rank 1: the slower first stage, the second stage's only (its slowest) drive.
-        assert_eq!(runs[1].nation, 4);
+        assert_eq!(runs[1].car, 4);
         assert_eq!(runs[1].times[1], 110_000);
         assert_eq!(runs[1].times[2], 110_000 + 55_000);
     }
@@ -292,35 +292,23 @@ mod tests {
     #[test]
     fn the_kept_times_are_the_best_ten_by_their_final_times() {
         let fast = Run {
-            nation: 1,
+            car: 1,
             times: vec![5, 50],
         };
         let slow = Run {
-            nation: 2,
+            car: 2,
             times: vec![4, 90],
         };
         let short = Run {
-            nation: 3,
+            car: 3,
             times: vec![6],
         };
         // The one that does not reach place 1 has its rank (its final time is the best) but no
         // time there.
         let kept = kept_at([&slow, &fast, &short], 1);
         assert_eq!(kept[0], None);
-        assert_eq!(
-            kept[1],
-            Some(Kept {
-                time: 50,
-                nation: 1
-            })
-        );
-        assert_eq!(
-            kept[2],
-            Some(Kept {
-                time: 90,
-                nation: 2
-            })
-        );
+        assert_eq!(kept[1], Some(Kept { time: 50, car: 1 }));
+        assert_eq!(kept[2], Some(Kept { time: 90, car: 2 }));
         assert!(kept[3..].iter().all(Option::is_none));
     }
 
@@ -328,13 +316,13 @@ mod tests {
     fn eleven_runs_keep_the_ten_best() {
         let runs: Vec<Run> = (0..11)
             .map(|n| Run {
-                nation: n,
+                car: n,
                 times: vec![100 - n],
             })
             .collect();
         let kept = kept_at(&runs, 0);
         assert!(kept.iter().all(Option::is_some));
-        // The slowest run (nation 0, final time 100) is the one left out.
-        assert!(kept.iter().all(|k| k.unwrap().nation != 0));
+        // The slowest run (car 0, final time 100) is the one left out.
+        assert!(kept.iter().all(|k| k.unwrap().car != 0));
     }
 }

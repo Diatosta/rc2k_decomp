@@ -142,10 +142,15 @@ pub(crate) fn leading_left(value: u32) -> bool {
         .any(|&(_, _, drawn)| drawn)
 }
 
-/// The stage panel's rectangle by the record's stage field (none: no car there): the number held
-/// to 0 .. 0x16 (signed) from 0x29.
-pub fn stage_rect(field: Option<u32>) -> Option<u32> {
-    field.map(|number| (number as i32).clamp(0, 0x16) as u32 + 0x29)
+/// How many of the game's cars have a small picture on its own sheet, the first ones.
+pub const OF_GAME: u32 = 0x17;
+/// The first car's rectangle; the others' follow it.
+const FIRST_CAR_RECT: u32 = 0x29;
+
+/// The rectangle of the game's small picture for car `number`, held (as a signed number) to the
+/// cars that have one.
+pub fn stage_rect(number: u32) -> u32 {
+    (number as i32).clamp(0, OF_GAME as i32 - 1) as u32 + FIRST_CAR_RECT
 }
 
 /// The needle's sign by the record's needle field: its rectangle and
@@ -260,10 +265,9 @@ mod tests {
             [(0xC, 0, false), (0x10, 1, true), (0x11, 2, true)]
         );
         assert!(!leading_left(45));
-        assert_eq!(stage_rect(None), None);
-        assert_eq!(stage_rect(Some(0xFFFF_FFFE)), Some(0x29));
-        assert_eq!(stage_rect(Some(0x40)), Some(0x29 + 0x16));
-        assert_eq!(stage_rect(Some(3)), Some(0x2C));
+        assert_eq!(stage_rect(0xFFFF_FFFE), 0x29);
+        assert_eq!(stage_rect(0x40), 0x29 + 0x16);
+        assert_eq!(stage_rect(3), 0x2C);
         assert_eq!(needle_sign(0), (0x5E, 0xC0));
         assert_eq!(needle_sign(2), (0x60, 0xC2));
         assert_eq!(rect_offset(0x5C), 0x5C0);
