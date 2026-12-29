@@ -392,9 +392,9 @@ pub fn fill_b_from_driver(t: &mut Entries, n: usize, drivers: &Entries, d: usize
 /// Where the players go in a table filled from all (`menu::standings_a_from_all`,
 /// `standings_b_from_all`): each group's (0 .. 3) players, in order, into the entries from the
 /// group's first (`firsts`) down. (player, entry) pairs.
-pub fn by_group(groups: &[u32], firsts: [usize; 4]) -> Vec<(usize, usize)> {
+pub fn by_group(groups: &[u32], firsts: &[usize]) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
-    for (group, first) in firsts.into_iter().enumerate() {
+    for (group, &first) in firsts.iter().enumerate() {
         let mut entry = first;
         for (n, &g) in groups.iter().enumerate() {
             if g == group as u32 {
@@ -548,7 +548,7 @@ mod tests {
     #[test]
     fn groups_and_summary() {
         assert_eq!(
-            by_group(&[1, 0, 1, 3], A_GROUP_FIRSTS),
+            by_group(&[1, 0, 1, 3], &A_GROUP_FIRSTS),
             [(1, 89), (0, 139), (2, 138), (3, 179)]
         );
         let mut bytes = vec![0u8; 200 * 0x9C];

@@ -99,7 +99,7 @@ pub fn draw_service_area(
                 draw_string_by_id_at(o.string_owners(), id, font_of(font), x, y, canvas)?;
             }
             AreaStep::LabelIfClass(id, font, x, y) => {
-                if car.class != 0 {
+                if crate::menu::categories::record_class(car.class, car.car_number)? != 0 {
                     draw_string_by_id_at(o.string_owners(), id, font_of(font), x, y, canvas)?;
                 }
             }

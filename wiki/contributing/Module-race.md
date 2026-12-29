@@ -43,7 +43,7 @@ Flat, about 190 files. Groups by name: `*_store.rs` (state), `owner_*.rs` (the o
 groups), `replay*.rs` and `viewer*.rs` (replays and the viewer), `course_*.rs`, `level_*.rs`
 and `stage_*.rs` (loading), `draw_*.rs`, `frame*.rs` and `view_*.rs` (drawing), `mud*.rs`,
 `car_*.rs`. `frame_draw/` holds the pieces of a view's drawing (`course_view.rs`,
-`scene_objects.rs`, `lights.rs`, `environment.rs`, `panel.rs`).
+`view.rs`, `scene_objects.rs`, `lights.rs`, `panel.rs`).
 
 ## Calls and callers
 

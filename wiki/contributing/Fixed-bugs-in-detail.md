@@ -177,7 +177,7 @@ A new entry goes at the top here, with one row in its group on [Fixed bugs](Fixe
 
 ## The results pages' arrows paged past the rows (caption "4294967294-7", empty tables)
 
-*Original*: the page arrows of the stage results, the rally results and the championship standings, overall and of a class (`menu::previous_stage_rows`, `menu::next_stage_rows` and the "of 90" pair).
+*Original*: the page arrows of the stage results, the rally results and the championship standings, overall and of a class (`menu::stage_rows::step_rows`).
 *Fixed*: 2026-12-13.
 
 - **What**: the arrows stepped the first row by ten against a row count that was not the page's own: the class pages used the number of drivers numbered in the class, the overall pages a fixed 90. With fewer than ten rows (a class of seven drivers) the "last window" worked out as the count less nine, below 1, and as an unsigned number it wrapped; with a single page the overall pages still moved on to rows that did not exist.
@@ -274,7 +274,7 @@ writing of `var\ral.cfg`. *Fixed*: 2026-11-26.
 
 ## Sounds stuck on after a stage ends (lost sound commands)
 
-*Original*: `sound::send_command` (0x409C45) and `audio::take_commands` (0x40A8A4).
+*Original*: `sound::queue::send_command_in` (0x409C45) and `audio::take_commands` (0x40A8A4).
 *Fixed*: 2026-10-21.
 
 - **What**: the game thread queues sound commands for the audio thread and counts them up;
@@ -376,7 +376,7 @@ writing of `var\ral.cfg`. *Fixed*: 2026-11-26.
 
 ## Crash driving over mud (particle ring full)
 
-*Original*: `marks::emit_bursts` (0x4CD21A) and `marks::emit_bursts_2` (0x4CD747).
+*Original*: `effects::emit_wheel_grit_bursts` (0x4CD21A) and `effects::emit_bursts_kind_3` (0x4CD747).
 *Fixed*: 2026-10-23.
 
 - **What**: wheels on soft ground (mud, gravel) throw bursts of particles into a shared
@@ -503,7 +503,7 @@ block's +0xB0.
 
 ## Closing the window leaves the game running
 
-*Original*: `system::window_procedure` (0x41057A), `system::pump_messages` (0x410535).
+*Original*: the window's procedure (0x41057A) and its message pump (0x410535).
 *Fixed*: 2026-10-28.
 
 - **What**: closing the window shuts the screens down and asks Windows to quit, but the
@@ -576,7 +576,7 @@ block's +0xB0.
 - **What**: on the window's closing the game leaves without `saves::save_game_data` (0x411499), which runs only when the front end is left by its menu.
 - **In game**: best times and options changed since the start were gone if the game was closed with the window instead of "exit to Windows".
 - **Seen**: yes, in the conversion: a new best time was missing from `var\hst.dat` after a close.
-- **Fix**: `standalone::leave_from_race` saves first. Only a game stuck for 5 seconds after the close ends without saving.
+- **Fix**: `standalone::leave_on_close` saves first. Only a game stuck for 5 seconds after the close ends without saving.
 
 ## A saved game chooses where a name is written
 
@@ -727,7 +727,7 @@ has the same fixed addresses, but its network mode could not be run here to see 
 
 **In game:** none seen with the original: the bytes after the path happened to hold a `\` soon enough. In the conversion, where the path has a buffer of its own, the walk reached that buffer's end and the Windows installer stopped while copying.
 
-**Seen or read:** read in `install::make_folders` (0x413A97) and seen in the standalone's trace (2026-10-20); the stop seen under Wine (2026-11-07).
+**Seen or read:** read in the installer's folder making (0x413A97) and seen in the standalone's trace (2026-10-20); the stop seen under Wine (2026-11-07).
 
 **Fix:** the walk treats the path's end as its closing `\`: the last folder is gone into or made there, and the walk ends without reading past the path. Later the walk itself went: the installer makes a folder and those above it with the system's own call (`install::folders::make_folder`), so no path is read by hand.
 
@@ -819,7 +819,7 @@ has the same fixed addresses, but its network mode could not be run here to see 
 
 **In game:** at most a moment of the wrong reverb, then the right one again on the next turn. Not reported; probably not audible. The port's own reverb has since been taken out, so nothing reads the sum any more (see [Sound and music](Sound-and-music)).
 
-**Seen or read:** read in `race::eax_environment` (0x45C7EE) and the sound thread's voice update; found 2026-11-09 by the conversion's work on what each view hands on.
+**Seen or read:** read in the choice of the reverb (0x45C7EE) and the sound thread's voice update; found 2026-11-09 by the conversion's work on what each view hands on.
 
 **Fix:** the weight is summed apart and handed to the sound whole, at the end of each view. (Later the weight was not worked out at all any more: nothing heard used it.)
 
@@ -861,7 +861,7 @@ has the same fixed addresses, but its network mode could not be run here to see 
 
 **In game:** with an EAX sound card of the time, the reverb could follow the mirror's view or the other player's surroundings instead of the player's own. The port had a reverb of its own for a time, which followed each player's own view; it has been taken out (see [Sound and music](Sound-and-music)).
 
-**Seen or read:** read in `race::eax_environment` (0x45C7EE) and the frame's views; found 2026-11-10 while drawing the views on several threads.
+**Seen or read:** read in the choice of the reverb (0x45C7EE) and the frame's views; found 2026-11-10 while drawing the views on several threads.
 
 **Fix:** the reverb comes from the first player's main view only. (Later the weight was not worked out at all any more.)
 
@@ -889,11 +889,11 @@ has the same fixed addresses, but its network mode could not be run here to see 
 ## Divisions by zero in the effects that left NaNs ("not a number")
 
 **What it is:** several pieces of the effects' code divide by a length, a height or a count without looking at whether it is 0, and on the x87 a 0 / 0 gives a NaN (an infinity times 0 too). The places found:
-- `effects::view_motion` (0x4C4D40): the view's step since the last frame made length 1 even when the view has not moved (`scene::normalise_vector3` on a zero vector), its "facing" then a NaN; and that step divided by the frame's ticks when there are none (the stage's first frame).
-- `effects::view_heading` (0x4C4CEC): the view's forward direction's level part made length 1 when there is none (its matrix not set yet on the stage's first frame), so `scene::angle_between_vectors` compared NaNs sixteen times and the heading came out of that.
+- `effects::view_motion` (0x4C4D40): the view's step since the last frame made length 1 even when the view has not moved (`scene::vector3::normalise` on a zero vector), its "facing" then a NaN; and that step divided by the frame's ticks when there are none (the stage's first frame).
+- `effects::view_heading` (0x4C4CEC): the view's forward direction's level part made length 1 when there is none (its matrix not set yet on the stage's first frame), so `scene::vector3::angle_between_vectors_plain` compared NaNs sixteen times and the heading came out of that.
 - `effects::span_edges` (0x4BE315): an edge pair of no height (two corners of a mask's triangle at the same height) given slopes over a height of 0.
 - `effects::scale_corners` (0x4C6420): the slope of a corner record with both sides 0 (the stage's unused records).
-- `effects::set_kind_values_1` / `_2` (0x4C7322, 0x4C7FA4): the slope of the needle / shadow angle's line above its split for the cars whose line has no length (`high` equal to `low`).
+- `effects::kind_values::set_kind_values`, for the first and the second set (0x4C7322, 0x4C7FA4): the slope of the needle / shadow angle's line above its split for the cars whose line has no length (`high` equal to `low`).
 - `effects::measure_lines` (0x4D0EB4): a sum's share of a total of 0, whose NaN `fistp` stores as the integer 0x80000000.
 
 **In game:** nothing. The facing, the heading and the per-tick step are read by nothing in the game (only the port's debug overlay shows them); the spans' slopes are kept and never read, and their rows are none; the corner and needle slopes would only be read on paths none of the test races or replays reached. The 0x80000000 a share of nothing leaves as its sum stays. The NaNs mattered for the port: their exact bits depend on the processor (an x87, an x86-64 and an ARM processor each make a different NaN), so they made the results platform-dependent in principle and kept a costly NaN rule in the x87 emulation under discussion.
@@ -1167,7 +1167,7 @@ has the same fixed addresses, but its network mode could not be run here to see 
 
 ## A time trial's top speed drawn over the best time's car
 
-*Original*: `screens::draw_time_trial_records`.
+*Original*: `screens::best_scores::draw_record_times`.
 *Fixed*: 2026-11-17.
 
 - **What**: the time trial's copy of the two record rows put the top speed's car picture at the first row's height instead of the second's.
@@ -1187,7 +1187,7 @@ has the same fixed addresses, but its network mode could not be run here to see 
 
 ## A spaced-out empty menu text drew what the line buffer held
 
-*Original*: `screens::draw_menu_item_text`.
+*Original*: `screens::draw_menu_items`.
 *Fixed*: 2026-11-17.
 
 - **What**: a menu item with spaced letters and an empty text drew its terminator and went on through the line buffer, past the empty text, up to the next zero byte.
@@ -1197,7 +1197,7 @@ has the same fixed addresses, but its network mode could not be run here to see 
 
 ## The overall rally results judged a player's row by the stage time
 
-*Original*: `screens::draw_overall_rally_results`.
+*Original*: the drawing of the overall rally results.
 *Fixed*: 2026-11-17.
 
 - **What**: a player's row on the overall rally results was marked "retired or not finished" by the stage's time where every other row, and the class page, use the rally's.

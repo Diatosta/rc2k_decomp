@@ -311,6 +311,9 @@ impl flow::Game for Game<'_> {
             C::ResetDriverCondition => {
                 m::reset_driver_condition::reset_driver_condition(self.owners.data)?;
             }
+            C::BorrowDrivers { a8 } => {
+                m::categories::borrow(menus, self.owners.data, a8)?;
+            }
             C::InstallField => crate::programs::rally::install(self.owners)?,
             C::RallyOver => {
                 if crate::programs::series::runs() {

@@ -484,7 +484,8 @@ pub struct CarRecord {
     /// [`PlayerSpec::car`](crate::action::PlayerSpec::car) and a
     /// [`CarPicker`](crate::picker::CarPicker) take.
     pub id: String,
-    /// The car's name, as the game's car choice shows it: with its class, "Box Racer (A7)".
+    /// The car's name, as the game's car choice shows it: with its class or its
+    /// category, "Box Racer (BR7)".
     pub name: String,
     /// The car's class: `class0`, `class1`, `class2` or `class3`.
     pub class: String,
@@ -736,7 +737,8 @@ pub struct StandingRow {
     pub nation: u32,
     /// The car's id ([`CarRecord::id`]); empty when the car is not one in force.
     pub car: String,
-    /// The driver's class, 0 to 3.
+    /// The driver's class, 0 to 3; from 4 on, a category of the mods' cars in the game's
+    /// championships.
     pub class: u32,
     /// `true` for a player's row, `false` for a driver the game drives.
     pub own: bool,
@@ -783,7 +785,8 @@ pub struct RankingRow {
     pub nation: u32,
     /// The car's id ([`CarRecord::id`]); empty when the car is not one in force.
     pub car: String,
-    /// The driver's class, 0 to 3.
+    /// The driver's class, 0 to 3; from 4 on, a category of the mods' cars in the game's
+    /// championships.
     pub class: u32,
     /// `true` for a player's row, `false` for a driver the game drives.
     pub own: bool,

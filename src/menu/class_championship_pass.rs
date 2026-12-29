@@ -28,7 +28,7 @@ pub(super) fn class_championship_pass(
 ) -> Result<(), Refused> {
     let data = entry.owners.data;
     let first = first_class(&menus.screens.state, &menus.play.champ_view);
-    let classes = class_pages::classes(first, crate::menu::event_store::CLASSES)?;
+    let classes = class_pages::classes(first, crate::menu::categories::class_count())?;
     let all: Vec<(u32, u32)> = walked_entries_b(tables)?
         .iter()
         .map(|e| (e.group, e.player))

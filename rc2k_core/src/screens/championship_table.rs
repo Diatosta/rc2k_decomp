@@ -83,12 +83,17 @@ pub fn find_history(
     }
 }
 
+/// Where the name of the table's category stands.
+const CATEGORY_AT: (i32, i32) = (0x9C, 0xBE);
+
 /// The table: the heads (strings 0x484, 0x485, 0x4F9 at y 0xDC), the rounds' heads (`heads`: the
-/// game's are `game_heads`), then the rows from `first`, 0x19 apart from y 0xF0.
+/// game's are `game_heads`), the name of the `category` the table is of (none for a class of the
+/// game) over the column of names, then the rows from `first`, 0x19 apart from y 0xF0.
 pub fn championship_table<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     first: u32,
     heads: &[RoundHead; 6],
+    category: Option<&[u8]>,
     rows: &[Row<S::Text>],
 ) -> Result<(), S::Error> {
     for (id, x, font) in [
@@ -102,6 +107,9 @@ pub fn championship_table<S: Screen<Font = Font, Work = Work>>(
         if let RoundHead::Sprite(sprite) = *head {
             s.sprite(sprite, 0x196 + 0x36 * n, 0x8C)?;
         }
+    }
+    if let Some(category) = category {
+        s.line(Font::Text, category, CATEGORY_AT.0, CATEGORY_AT.1)?;
     }
     s.keep(Work::Position, first);
     s.keep(Work::End, first.wrapping_add(10));

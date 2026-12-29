@@ -82,6 +82,15 @@ impl Choice {
         Self::fold(a.bytes()) == Self::fold(b.bytes())
     }
 
+    /// The name a mod's car goes by for this choice: the one the menus show, `marked` (with its class
+    /// or category), when the choice writes that one, else `name`, the one its file gives.
+    pub fn car_name<'a>(&self, name: &'a str, marked: &'a str) -> &'a str {
+        match self {
+            Choice::Name(wanted) if Self::names_alike(wanted, marked) => marked,
+            _ => name,
+        }
+    }
+
     /// Which of `shown` (names as the game draws them; `None` where there is none) this choice
     /// names: by number its place (1-based); by name the one named whole, else the one name it
     /// is a part of.
@@ -1609,6 +1618,21 @@ mod tests {
         assert_eq!(ids.len(), ENGLISH.len());
         assert_eq!(english_name(0x3FE), Some("Langton"));
         assert_eq!(english_name(1), None);
+    }
+
+    #[test]
+    fn a_mods_car_named_with_or_without_its_category() {
+        let (name, marked) = ("Box Racer", "Box Racer (BR7)");
+        let found = |s: &str| Choice::read(s).car_name(name, marked);
+        assert_eq!(found("Box Racer (BR7)"), marked);
+        assert_eq!(found("box racer (br7)"), marked);
+        assert_eq!(found("Box Racer"), name);
+        assert_eq!(found("box"), name);
+        assert_eq!(found("3"), name);
+        // Another category names no car.
+        let other = Choice::read("Box Racer (BR8)");
+        let shown = [Some(other.car_name(name, marked).as_bytes())];
+        assert_eq!(other.pick(&shown), Pick::None);
     }
 
     #[test]

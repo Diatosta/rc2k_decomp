@@ -74,12 +74,16 @@ pub fn compare_known(time: u32, kept: &[Option<u32>; 10], name: impl Fn(usize) -
     Compared { figures: f, last }
 }
 
-/// Leaves of the `kept` drives only those of car class `own` (`class(k)`: drive k's car's class,
+/// Leaves of the `kept` drives only those of car class or category `own` (`class(k)`: drive k's car's,
 /// none for a car the game has no description of now, whose class cannot be told): a time trial
 /// compares a car with the drives of its own class.
-pub fn keep_class(kept: &mut [Option<u32>; 10], own: u32, class: impl Fn(usize) -> Option<u32>) {
+pub fn keep_class<C: PartialEq>(
+    kept: &mut [Option<u32>; 10],
+    own: &C,
+    class: impl Fn(usize) -> Option<C>,
+) {
     for (k, drive) in kept.iter_mut().enumerate() {
-        if class(k) != Some(own) {
+        if class(k).as_ref() != Some(own) {
             *drive = None;
         }
     }

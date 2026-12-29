@@ -5,6 +5,9 @@
 //! With the settings as they start (`Rules::default`: three cars, chosen as the original game
 //! chooses them) a race draws exactly what the original draws.
 
+use super::car_class::Group;
+use super::car_index::MISJUDGED_CARS;
+
 /// The fewest different cars the opponents drive: the original's three.
 pub const LEAST_KINDS: u32 = 3;
 /// The most different cars the opponents drive.
@@ -16,19 +19,25 @@ pub enum Which {
     /// As the original game: the game's own cars near the first car's in the order of the kinds.
     #[default]
     Original,
+    /// The cars of the first car's class or category, and the nearest by pace where they are
+    /// too few.
+    Category,
+    /// The cars nearest to the first car by pace.
+    Pace,
     /// Any car the race's machines have: the game's and the mods'.
     Any,
 }
 
 impl Which {
     /// The choices in the order the menu steps through them.
-    pub const ALL: [Which; 2] = [Which::Original, Which::Any];
+    pub const ALL: [Which; 4] = [Which::Original, Which::Category, Which::Pace, Which::Any];
 
     /// The number the choice is kept as (in the options file, a record's byte and a replay).
-    /// 1 and 2 are left for choices by the cars' category and pace.
     pub fn word(self) -> u32 {
         match self {
             Which::Original => 0,
+            Which::Category => 1,
+            Which::Pace => 2,
             Which::Any => 3,
         }
     }
@@ -177,6 +186,63 @@ pub fn any_kinds(seed: u32, candidates: &[u32], count: u32) -> Vec<u32> {
     drawn
 }
 
+/// A car the opponents may drive, and what the choice among them looks at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub car: u32,
+    /// The class or category it races in.
+    pub group: Group,
+    /// How fast it is (`race::car_index`).
+    pub index: u32,
+}
+
+/// "Similar pace" draws from this many times the cars wanted, so that a race's opponents are not
+/// always the same.
+const PACE_REACH: usize = 2;
+
+/// The cars of `candidates` by how near their pace is to `index`, the nearest first, equally near
+/// ones by number. A car whose index misjudges it is left out.
+fn by_pace<'a>(candidates: impl Iterator<Item = &'a Candidate>, index: u32) -> Vec<u32> {
+    let mut cars: Vec<(u32, u32)> = candidates
+        .filter(|c| !MISJUDGED_CARS.contains(&c.car))
+        .map(|c| (c.index.abs_diff(index), c.car))
+        .collect();
+    cars.sort_unstable();
+    cars.into_iter().map(|(_, car)| car).collect()
+}
+
+/// The `count` different cars (fewer when there are not that many) the opponents of `first` drive
+/// by the choice `which`, of `candidates` (`any_candidates`' cars, in that order), drawn from
+/// `seed` as `any_kinds` draws: the same on every machine. None for the original's choice,
+/// which has a draw of its own.
+pub fn kinds(
+    which: Which,
+    seed: u32,
+    first: &Candidate,
+    candidates: &[Candidate],
+    count: u32,
+) -> Option<Vec<u32>> {
+    let numbers = |of: &mut dyn Iterator<Item = &Candidate>| of.map(|c| c.car).collect::<Vec<_>>();
+    Some(match which {
+        Which::Original => return None,
+        Which::Any => any_kinds(seed, &numbers(&mut candidates.iter()), count),
+        Which::Pace => {
+            let mut near = by_pace(candidates.iter(), first.index);
+            near.truncate(count as usize * PACE_REACH);
+            any_kinds(seed, &near, count)
+        }
+        Which::Category => {
+            let same = |c: &&Candidate| c.group == first.group;
+            let own = numbers(&mut candidates.iter().filter(same));
+            let mut drawn = any_kinds(seed, &own, count);
+            let missing = count as usize - drawn.len();
+            let others = candidates.iter().filter(|c| !same(c));
+            drawn.extend(by_pace(others, first.index).into_iter().take(missing));
+            drawn
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,7 +269,8 @@ mod tests {
         assert_eq!(seen, [4, 5, 5, 5]);
         rules.kinds = 3;
         assert_eq!(rules.kinds_stepped(false), 3);
-        assert_eq!(Which::Original.stepped(true), Which::Any);
+        assert_eq!(Which::Original.stepped(true), Which::Category);
+        assert_eq!(Which::Category.stepped(true), Which::Pace);
         assert_eq!(Which::Any.stepped(true), Which::Original);
         assert_eq!(Which::Original.stepped(false), Which::Any);
     }
@@ -218,13 +285,12 @@ mod tests {
                 assert_eq!(Rules::from_words(rules.words()), Some(rules));
             }
         }
-        // A count past the most, a choice not known yet, a bit beside the fields.
+        // A count past the most, a bit beside the fields, a choice not known.
         assert_eq!(Rules::from_byte(0b0011), None);
-        assert_eq!(Rules::from_byte(0b0100), None);
         assert_eq!(Rules::from_byte(0b1_0000), None);
         assert_eq!(Rules::from_words([2, 0]), None);
         assert_eq!(Rules::from_words([6, 0]), None);
-        assert_eq!(Rules::from_words([3, 1]), None);
+        assert_eq!(Rules::from_words([3, 4]), None);
         assert_eq!(Which::from_word(3), Some(Which::Any));
     }
 
@@ -270,5 +336,57 @@ mod tests {
         all.sort_unstable();
         assert_eq!(all, [5, 6]);
         assert!(any_kinds(7, &[], 3).is_empty());
+    }
+
+    fn candidate(car: u32, group: &str, index: u32) -> Candidate {
+        let group = Group::parse(group).unwrap();
+        Candidate { car, group, index }
+    }
+
+    #[test]
+    fn similar_pace_draws_among_the_nearest() {
+        let first = candidate(0, "A7", 1000);
+        let cars: Vec<Candidate> = (1..=40)
+            .map(|n| candidate(n, "A5", 1000 + 10 * n))
+            .collect();
+        let drawn = kinds(Which::Pace, 7, &first, &cars, 3).unwrap();
+        assert_eq!(drawn.len(), 3);
+        assert!(drawn.iter().all(|&car| (1..=6).contains(&car)), "{drawn:?}");
+        let seen: std::collections::BTreeSet<u32> = (0..50)
+            .flat_map(|seed| kinds(Which::Pace, seed, &first, &cars, 3).unwrap())
+            .collect();
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6]);
+        // The cars their index misjudges are not near anything.
+        let near_skip = candidate(0, "A7", 1000 + 260);
+        for seed in 0..50 {
+            let drawn = kinds(Which::Pace, seed, &near_skip, &cars, 5).unwrap();
+            assert!(drawn.iter().all(|car| !MISJUDGED_CARS.contains(car)));
+        }
+    }
+
+    #[test]
+    fn the_same_category_is_filled_up_with_the_nearest() {
+        let first = candidate(0, "N2000", 1000);
+        let mut cars = vec![
+            candidate(1, "A7", 1010),
+            candidate(2, "n2000", 5000),
+            candidate(3, "A7", 990),
+            candidate(4, "A7", 2000),
+        ];
+        // The one of the category first, then by pace (the lower number of two as near).
+        let drawn = |cars: &[Candidate]| kinds(Which::Category, 3, &first, cars, 3).unwrap();
+        assert_eq!(drawn(&cars), [2, 1, 3]);
+        cars.extend((5..9).map(|n| candidate(n, "N2000", 9000)));
+        assert!(drawn(&cars).iter().all(|car| [2, 5, 6, 7, 8].contains(car)));
+        // Fewer cars than wanted are all of them.
+        assert_eq!(
+            kinds(Which::Category, 3, &first, &cars[..2], 5).unwrap(),
+            [2, 1]
+        );
+        assert_eq!(kinds(Which::Original, 3, &first, &cars, 3), None);
+        assert_eq!(
+            kinds(Which::Any, 3, &first, &cars, 3),
+            Some(any_kinds(3, &[1, 2, 3, 4, 5, 6, 7, 8], 3))
+        );
     }
 }

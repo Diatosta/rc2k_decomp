@@ -364,24 +364,23 @@ fn draw_bots_label(
     o: crate::owners::Owners<'static>,
     canvas: &mut GameCanvas,
 ) -> Result<(), Refused> {
+    use rc2k_core::race::opponents::Which;
+    use rc2k_core::strings::own::id;
     let count = crate::net::bots::listed_count(o.net).min(rc2k_core::net::bots::MOST_SETTING);
     let mut text = Vec::new();
-    push_id(o, &mut text, rc2k_core::strings::own::id::BOTS + count)?;
+    push_id(o, &mut text, id::BOTS + count)?;
     let text = store_text(o.strings, text)?;
     crate::text::draw_text::draw_text_at(HEADING_FONT, &text, BOTS_AT.0, BOTS_AT.1, canvas)?;
-    let any_car = count != 0
-        && crate::net::bots::host_opponents(o.net).which == rc2k_core::race::opponents::Which::Any;
+    let ghost = crate::net::bots::host_ghost(o.net).then_some(id::GHOST + 1);
+    let cars = match crate::net::bots::host_opponents(o.net).which {
+        _ if count == 0 => None,
+        Which::Original => None,
+        Which::Category => Some(id::BOTS_CATEGORY),
+        Which::Pace => Some(id::BOTS_PACE),
+        Which::Any => Some(id::BOTS_ANY_CAR),
+    };
     let mut rules = Vec::new();
-    for (said, id) in [
-        (
-            crate::net::bots::host_ghost(o.net),
-            rc2k_core::strings::own::id::GHOST + 1,
-        ),
-        (any_car, rc2k_core::strings::own::id::BOTS_ANY_CAR),
-    ] {
-        if !said {
-            continue;
-        }
+    for id in ghost.into_iter().chain(cars) {
         if !rules.is_empty() {
             rules.extend_from_slice(b", ");
         }

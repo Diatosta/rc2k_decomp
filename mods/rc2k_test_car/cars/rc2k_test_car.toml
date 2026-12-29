@@ -1,6 +1,7 @@
 [car]
 name = "Box Racer"
 model = 3
+category = "BR7"
 description = ["text:box.line_1", "text:box.line_2", "text:box.line_3", "text:box.line_4", "text:box.line_5", "text:box.line_6", "text:box.line_7"]
 icon = "box_icon"
 icon_mask = "box_icon_mask"

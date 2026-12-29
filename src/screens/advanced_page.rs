@@ -299,6 +299,8 @@ fn draw_settings(
             Kind::OpponentKinds => decimal(values.opponents.kinds, Pad::None),
             Kind::Opponents => own(match values.opponents.which {
                 rc2k_core::race::opponents::Which::Original => id::OPPONENTS_ORIGINAL,
+                rc2k_core::race::opponents::Which::Category => id::OPPONENTS_CATEGORY,
+                rc2k_core::race::opponents::Which::Pace => id::OPPONENTS_PACE,
                 rc2k_core::race::opponents::Which::Any => id::OPPONENTS_ANY,
             }),
             Kind::Flag { .. } => own(if values.flags[n] { id::ON } else { id::OFF }),

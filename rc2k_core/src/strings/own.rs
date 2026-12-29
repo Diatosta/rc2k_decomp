@@ -325,16 +325,22 @@ pub mod id {
     pub const BOTS: u32 = FIRST + 0x78;
     /// The network lobby's ghost mode button: off, then on (2 ids).
     pub const GHOST: u32 = FIRST + 0xF6;
-    /// The network lobby's word that the bots drive any car, not only those the original draws.
+    /// The network lobby's words for the cars the bots drive when they are not those the original
+    /// draws: any car, those of the host's category, those of its pace.
     pub const BOTS_ANY_CAR: u32 = FIRST + 0x15E;
+    pub const BOTS_CATEGORY: u32 = FIRST + 0x168;
+    pub const BOTS_PACE: u32 = FIRST + 0x169;
     /// The line a network race in ghost mode shows every player as it starts.
     pub const GHOST_NOTICE: u32 = FIRST + 0x159;
-    /// The advanced page's rows of the opponents: how many different cars they drive, and
-    /// which cars; then the names of the choices of which (as the original, any).
+    /// The advanced page's rows of the opponents: how many different cars they drive, and which
+    /// cars; then the names of the choices of which (as the original, any, the first car's
+    /// category, its pace).
     pub const OPPONENT_KINDS: u32 = FIRST + 0x15A;
     pub const OPPONENTS: u32 = FIRST + 0x15B;
     pub const OPPONENTS_ORIGINAL: u32 = FIRST + 0x15C;
     pub const OPPONENTS_ANY: u32 = FIRST + 0x15D;
+    pub const OPPONENTS_CATEGORY: u32 = FIRST + 0x166;
+    pub const OPPONENTS_PACE: u32 = FIRST + 0x167;
     /// The message shown when a replay could not be saved.
     pub const REPLAY_NOT_SAVED: u32 = FIRST + 0xD9;
     /// The tag the replays list puts after the name of a slot that holds only the base game's
@@ -770,10 +776,14 @@ pub const KEYS: &[(&str, u32)] = &[
     ("lobby.ghost_on", id::GHOST + 1),
     ("lobby.ghost_notice", id::GHOST_NOTICE),
     ("lobby.bots_any_car", id::BOTS_ANY_CAR),
+    ("lobby.bots_category", id::BOTS_CATEGORY),
+    ("lobby.bots_pace", id::BOTS_PACE),
     ("advanced.opponent_kinds", id::OPPONENT_KINDS),
     ("advanced.opponents", id::OPPONENTS),
     ("advanced.opponents_original", id::OPPONENTS_ORIGINAL),
     ("advanced.opponents_any", id::OPPONENTS_ANY),
+    ("advanced.opponents_category", id::OPPONENTS_CATEGORY),
+    ("advanced.opponents_pace", id::OPPONENTS_PACE),
     ("lobby.not_ready", id::NOT_READY),
     ("viewer.render_title", id::RENDER_TITLE),
     ("viewer.render_size", id::RENDER_SIZE),

@@ -29,7 +29,7 @@ fingerprint ([What goes in a mod folder](Mod-folder#the-tree)). Keep one in your
 | `markers` | A course builder that stands a pole at each marker of a document of entries, and its rally. (Its interface program registers a mode of the stage editor the game used to have; the mode is never opened now.) | `mods/markers/README.md` |
 | `rebuild_test` | A small course builder in two phases and its rally; a race drives the course with the entries of the drive's document applied. | `mods/rebuild_test/README.md` |
 | `connected` | A course builder that joins stages into one course, and a HUD piece. | `mods/connected/README.md` |
-| `rc2k_test_car` | The Box Racer: a made-up car with a model, pictures, sounds, a description and a slideshow of its own. Its source is a Blender file to start from, `tools/blender/samples/rc2k_test_car.blend`. | `mods/rc2k_test_car/README.md` |
+| `rc2k_test_car` | The Box Racer: a made-up car with a model, pictures, sounds, a description and a slideshow of its own, in a category of its own, `BR7` ([Its category](Car-files#its-category)). Its source is a Blender file to start from, `tools/blender/samples/rc2k_test_car.blend`. | `mods/rc2k_test_car/README.md` |
 | `rc2k_test_pack` | A test fixture: an asset pack of three models and three pictures. Its source is a Blender file to start from, `tools/blender/samples/rc2k_test_pack.blend`. | `mods/rc2k_test_pack/README.md` |
 
 The folder `mods/` has a `README.md` of its own, `mods/README.md`, with the list and the build commands.

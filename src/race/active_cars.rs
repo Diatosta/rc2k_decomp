@@ -18,10 +18,11 @@ use crate::race::kind_store::KindTables;
 use rc2k_core::mods::id::ContentId;
 use rc2k_core::physics::camera_view::OutsideView;
 use rc2k_core::race::car_def::{
-    CARS, CarDef, FIRST_OWN_RECORD, FIRST_REPLACED_RECORD, ModCar, ModPatch, cars_with_new,
-    media_with_new,
+    CARS, CarDef, FIRST_OWN_RECORD, FIRST_REPLACED_RECORD, ModCar, ModPatch, SPEC_WORDS,
+    cars_with_new, media_with_new,
 };
 use rc2k_core::race::car_media::Slot;
+use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, RwLock};
 
 /// The tables made from one list of patches.
@@ -240,6 +241,24 @@ pub fn loses_parts(number: u32) -> bool {
 /// How many cars are in force.
 pub fn count() -> usize {
     active().count()
+}
+
+/// The speed index of each spec record it was asked for, worked out once in the run. The figures
+/// themselves are the key: a car's number is another car's after a switch of the mods, and a
+/// changed car file changes the figures.
+static INDICES: Mutex<BTreeMap<[u32; SPEC_WORDS], u32>> = Mutex::new(BTreeMap::new());
+
+/// How fast car `number` is (`rc2k_core::race::car_index`); none for a number that is no car's.
+pub fn index_of(number: u32) -> Option<u32> {
+    let spec = active().cars.get(number as usize)?.spec;
+    let mut indices = INDICES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    Some(
+        *indices
+            .entry(spec)
+            .or_insert_with(|| rc2k_core::race::car_index::index(&spec)),
+    )
 }
 
 /// Puts the cars made with `patches` and the cars `added` in force.

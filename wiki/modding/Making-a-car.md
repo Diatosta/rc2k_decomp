@@ -465,14 +465,15 @@ To see or change the maps, press **N** over the 3D view, open the tab **Rally** 
 
 ## The car's name and the rest
 
-The name and the base car are in the panel **The car** (press **N** over the 3D view, tab **Rally**), also for a car you
+The name, the base car and the category are in the panel **The car** (press **N** over the 3D view, tab **Rally**), also for a car you
 modelled from nothing. All of it is kept as **custom properties of the collection that holds the car** (Properties
 editor > Collection > Custom Properties, at the bottom), where you can write it by hand too. Each is optional.
 
 | Property | What it is | Not set |
 | --- | --- | --- |
-| `rc2k_name` | the name in the menus, up to 32 characters (plain letters, digits and signs: no accents), without the class: the menus write it after the name | the file's id |
+| `rc2k_name` | the name in the menus, up to 32 characters (plain letters, digits and signs: no accents), without the class or category: the menus write it after the name | the file's id |
 | `rc2k_base` | the **base car**: the game's car, 0 to 33, whose sounds, menu pages, figures and whatever else the model does not give it takes ([the cars' numbers](Car-files#the-cars-numbers)) | 3 |
+| `rc2k_category` | what it races in: `A8`, `A7`, `A6`, `A5` or a category of your own, up to 10 characters, no brackets ([Its category](Car-files#its-category)) | the base car's class |
 | `rc2k_icon`, `rc2k_icon_mask` | names of the two pictures of its icon in the race's corner; give both. The exporter lists them in `assets.toml` if it lacks them | the base car's icon |
 | `rc2k_sound_revs`, `rc2k_sound_throttle`, `rc2k_sound_announcer` | WAV files of the mod's folder, as `media/box_revs.wav` | the base car's |
 | `rc2k_picture_service` | the service area's background, a file of the mod's folder | the base car's |
@@ -490,8 +491,9 @@ editor > Collection > Custom Properties, at the bottom), where you can write it 
   [Car files](Car-files#new-cars). (`tools/test_assets/make_car_media.py` makes the Box Racer's; `make_car_slides.py` beside it renders its slideshow in Blender.)
 - The icon, the pictures and the sounds are easier to give in [a form](#its-pictures-and-sounds), and what the pages of
   the car choice say has [another](#what-its-pages-say).
-- The menus show the car's **class** after its name, "Box Racer (A7)": the class of its base car. Do not write it in the
-  name. An A8 car can be driven in the A8 championship too.
+- The menus show the car's **class** after its name, "Sunrise (A7)": the class of its base car, or the **Category** you
+  give it in the panel. The sample has one of its own, `BR7`: "Box Racer (BR7)". Do not write it in the name. An A8 car, and one with a category of its own, can be driven in the
+  A8 championship too.
 - How the car drives has [a form](#how-it-drives). Its `[flags]` are written by hand in the car's file after the first
   export: the exporter keeps them ([below](#export)).
 - **What the car keeps from its base car**: the sounds, the figures of `[spec]` and `[flags]`, and the menu pages'
@@ -728,6 +730,7 @@ The game reads the parts from the groups, so the model needs no table of its own
 | hull | 2 to 55 points, at least one face, none lower than 0.14 m |
 | an inside wiper | 64 points |
 | the car's name | 32 characters, no accents, without its class |
+| the car's category | 10 characters, no accents, no brackets |
 | the file's id | 32 characters: lower-case letters, digits, `_`, `-`; not only digits |
 | pictures that take mud | 4 |
 | `rc2k_shine`, `rc2k_shade` | 0 to 255 |
@@ -762,6 +765,7 @@ already.
 | `rc2k_pictures_slides names N pictures, a slideshow has at most 100` | fewer pictures |
 | `the car's id (the file's name) is lower case letters, digits, _ and - (at most 32, not only digits)` | another file name |
 | `the car's name: N characters, at most 32`, `the car's name: plain letters, digits and signs only: no accents` | a shorter name, without accents |
+| `the car's category: N characters, at most 10`, `the car's category: plain letters, digits and signs only: no accents, no brackets` | a shorter category, without accents and brackets |
 | `cars/NN.toml: a file named by a number changes the game's car of that number, 00 to 33` | a name that is not a number, or one of the game's cars |
 | `write the other mod's car as its mod's id and its own: mod/car ...` | `mod/car` in the field |
 | `X is in a collection left out of the view layer: tick the collection in the Outliner` | tick the collection's box |

@@ -16,7 +16,7 @@ use crate::menu::standings::*;
 fn players_by_group(
     screens: &Screens,
     slots: &PlayerSlots,
-    firsts: [usize; 4],
+    firsts: &[usize],
     tables: &crate::saves::best_times::BestTables,
 ) -> Result<(), Refused> {
     let players = counted_players(screens, slots)?;
@@ -47,7 +47,7 @@ pub fn standings_a_from_all(
     players_by_group(
         screens,
         slots,
-        crate::programs::rally::player_places(A_GROUP_FIRSTS),
+        &crate::programs::rally::player_places(A_GROUP_FIRSTS),
         tables,
     )?;
     Ok(())

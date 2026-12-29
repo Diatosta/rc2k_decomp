@@ -135,9 +135,9 @@ The program lists the sessions it finds. Choose a session to join it.
 
 ### The lobby
 
-![The lobby with one player: the stage's name at the top left, the mods in force at the top right, the player's row with a car and two times, and two rows of buttons at the bottom](images/network-lobby.png)
+![The lobby with one player: the mods in force at the top (none here), the stage's name at the top left, the player's row with a car and two times, and two rows of buttons at the bottom](images/network-lobby.png)
 
-*The picture is out of date: its leftmost button, "partida: grelha" (start: grid), is now the ghost mode button ("fantasma: não", ghost: off), and the bots always start spread on the course. The buttons, left to right: the ghost mode button, "bots: não" (bots: off), "definições" (settings); under them "conversação" (chat), "escolha etapa" (choose stage), "escolha carro" (choose car), "começar" (start). The picture is of the game in Portuguese; the pages look the same in every language.*
+*The buttons, left to right: "fantasma: não" (ghost: off), "bots: não" (bots: off), "definições" (settings); under them "conversação" (chat), "escolha etapa" (choose stage), "escolha carro" (choose car), "começar" (start). The picture is of the game in Portuguese; the pages look the same in every language.*
 
 Everyone chooses a car. The host chooses the stage, and its name is shown at the top left of everybody's lobby.
 
@@ -190,9 +190,18 @@ stage bar apart: ahead of the players and, where there is road behind them, alte
 
 **The bots' cars.** Every bot drives a different car, taken from those the arcade could choose for the host's car. The
 host's "opponents" row of the advanced page changes that for the session
-([Running and options](Running-and-options#the-opponents-cars)): with "any car" they are drawn from all of the game's
-ordinary cars and the session's mods' cars, which every machine has (a cheat's car is one machine's alone and is not
-drawn). The lobby then says "bots: any car" at its top left, for every player to read.
+([Running and options](Running-and-options#the-opponents-cars)):
+
+| The host's row | The bots' cars |
+| --- | --- |
+| as the original | the game's own cars near the host's in its order of cars |
+| same category | cars of the class or category of the host's car, then those nearest to it in speed |
+| similar pace | cars about as fast as the host's |
+| any car | any of them |
+
+The last three draw from the game's ordinary cars and the session's mods' cars, which every machine has (a cheat's car is
+one machine's alone and is not drawn). The lobby then says the choice at its top left, "bots: any car", for every player
+to read.
 
 The row "different opponent cars" is the arcade's alone, and the joiners' own settings count for nothing in the session.
 

@@ -57,12 +57,13 @@ pub(crate) fn sorted_entries(all: usize) -> usize {
     }
 }
 
-/// Where the standings put each class's players: in the place of the last driver of the class, or,
-/// in a program's rally, of the driver after its field (all its drivers are of one class).
-pub(crate) fn player_places(game: [usize; 4]) -> [usize; 4] {
+/// Where the standings put each class's players: in the place of the last driver of the class (or
+/// of the drivers borrowed for a category), or, in a program's rally, of the driver after its
+/// field (all its drivers are of one class).
+pub(crate) fn player_places(game: [usize; 4]) -> Vec<usize> {
     match super::race_setup::rally_field() {
-        Some(field) => [field.cars.len(); 4],
-        None => game,
+        Some(field) => vec![field.cars.len(); 4],
+        None => crate::menu::categories::player_places(game),
     }
 }
 
