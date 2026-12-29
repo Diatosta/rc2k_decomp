@@ -18,7 +18,6 @@ pub mod online;
 pub mod own_list;
 pub mod pick;
 mod reload;
-#[cfg(debug_ui)]
 pub mod road_surfaces;
 pub(crate) mod scan;
 pub mod stage_redirect;
