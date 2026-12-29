@@ -178,7 +178,7 @@ fn car_in_session(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     crate::mods::reset_stale_cars(o)?;
     let chosen = o.data.slots.records[0].get();
     o.net.vars.own.update(|r| {
-        r.set_byte(rc2k_core::net::record::CAR, chosen.car_number as u8);
+        r.set_car(chosen.car_number);
         r.set_byte(rc2k_core::net::record::COLOURS, chosen.gearing as u8);
     });
     Ok(())

@@ -27,7 +27,7 @@
 
 use super::car_data::{KIND_ROWS, SPEC_ROWS};
 use super::car_media::{CarMedia, RawPictures, RawSounds, Slot};
-use super::car_model::{MOST_OWN_MODELS, ModelSpec, OwnModel, RawModel};
+use super::car_model::{ModelSpec, OwnModel, RawModel};
 use super::car_sheet::{RawSheet, Sheet};
 use crate::mods::id::{ContentId, ModId};
 use crate::programs::hud::text::first_unsupported;
@@ -121,6 +121,13 @@ pub struct IconPictures {
 pub struct IconSpec {
     pub picture: String,
     pub mask: String,
+}
+
+impl IconSpec {
+    /// The ids of the icon's picture and mask, which are the mod `mod_id`'s own.
+    pub fn asset_ids(&self, mod_id: &crate::mods::id::ModId) -> [String; 2] {
+        [&self.picture, &self.mask].map(|name| format!("{mod_id}/{name}"))
+    }
 }
 
 /// The size of a HUD icon, in pixels: the part of the top left of an icon picture that is drawn.
@@ -496,17 +503,12 @@ fn write_figures(def: &mut CarDef, media: &CarMedia, edits: &[(Place, u32)]) {
     }
 }
 
-/// The most cars mods add together (the lists of cars the menus walk have room for 14 more).
-pub const MOST_NEW_CARS: usize = 14;
-/// The first place of the own models' light records: the place after the game's 34 is the one a kind
-/// that is none of the known ones is read from.
-pub const FIRST_OWN_RECORD: u32 = CARS as u32 + 1;
-/// The first place of the records of the game's cars a mod gave another model: car `n` has the `n`th.
-pub const FIRST_REPLACED_RECORD: u32 = FIRST_OWN_RECORD + MOST_OWN_MODELS as u32;
-/// How many records of own models there are: those of the cars mods add and of the game's cars.
-pub const OWN_RECORDS: usize = MOST_OWN_MODELS + CARS;
-/// The most cars there can be in force: the game's and the new ones.
-pub const MAX_CARS: usize = CARS + MOST_NEW_CARS;
+/// The first place of the light records of the game's cars a mod gave another model: car `n` has the
+/// `n`th. The place after the game's 34 is the one a kind that is none of the known ones is read from.
+pub const FIRST_REPLACED_RECORD: u32 = CARS as u32 + 1;
+/// The first place of the light records of the models of their own the cars mods add have: one a
+/// car that has one, in the cars' order, as many as there are.
+pub const FIRST_OWN_RECORD: u32 = FIRST_REPLACED_RECORD + CARS as u32;
 /// The longest name of a new car (the title is "NN " and the name in 24 bytes).
 pub const NAME_LENGTH: usize = 21;
 /// The longest id of a new car.
@@ -746,7 +748,7 @@ impl NewCar {
     }
 
     /// The car as data for slot `slot`: the model's car with the file's figures written over, the
-    /// title "<slot> <name>". A car without a model, an icon of its own has its model's as `games`
+    /// title "<slot> <name>" (as much of it as a title holds). A car without a model, an icon of its own has its model's as `games`
     /// (the game's cars as the patches left them) has them.
     fn def(
         &self,
@@ -760,9 +762,11 @@ impl NewCar {
         if let Some(own) = own {
             lay_model(&mut def, own);
         }
+        // The name is ASCII; a long one after a slot of three digits or more is cut at the title's end.
         let title = format!("{slot:02} {}", self.name);
+        let title = &title.as_bytes()[..title.len().min(def.name.len())];
         def.name = [b' '; 24];
-        def.name[..title.len()].copy_from_slice(title.as_bytes());
+        def.name[..title.len()].copy_from_slice(title);
         write_figures(&mut def, &self.media, &self.edits);
         def
     }
@@ -788,20 +792,11 @@ impl ModCar {
 }
 
 /// The cars with `patches` and then `added` after the game's 34, in the order given: the car of
-/// `added[k]` is car `34 + k`. A list longer than `MOST_NEW_CARS` or two cars of one content id
-/// are refused. A patch of a car that is not there does nothing.
+/// `added[k]` is car `34 + k`, however many there are. Two cars of one content id are refused. A
+/// patch of a car that is not there does nothing.
 pub fn cars_with_new(patches: &[ModPatch], added: &[ModCar]) -> Result<Vec<CarDef>, String> {
-    if added.len() > MOST_NEW_CARS {
-        return Err(format!(
-            "{} new cars; the game has room for {MOST_NEW_CARS}",
-            added.len()
-        ));
-    }
-    if let Some(twin) = added
-        .iter()
-        .enumerate()
-        .find_map(|(k, a)| added[..k].iter().find(|b| b.id == a.id))
-    {
+    let mut ids = std::collections::BTreeSet::new();
+    if let Some(twin) = added.iter().find(|car| !ids.insert(&car.id)) {
         return Err(format!("two new cars have the id {}", twin.id));
     }
     let files = media_with_new(patches, added);
@@ -820,11 +815,6 @@ pub fn cars_with_new(patches: &[ModPatch], added: &[ModCar]) -> Result<Vec<CarDe
         let mut def = car.car.def(CARS + k, &games, own, car.icon);
         changes.for_each(|p| p.lay_on(&mut def, record));
         cars.push(with_mud_it_can_show(def, &files[CARS + k]));
-    }
-    if own_models as usize > MOST_OWN_MODELS {
-        return Err(format!(
-            "more than {MOST_OWN_MODELS} added cars with a model of their own"
-        ));
     }
     Ok(cars)
 }
@@ -1121,20 +1111,25 @@ mod tests {
     }
 
     #[test]
-    fn the_games_cars_with_another_model_do_not_count_against_the_added_ones() {
+    fn any_number_of_cars_come_in_each_with_a_light_record_of_its_own() {
+        const ADDED: usize = 300;
         let mut patches: Vec<ModPatch> = (0..CARS)
             .map(|n| mod_patch("p", &format!("{n:02}"), MODEL, 700))
             .collect();
-        let added: Vec<ModCar> = (0..=MOST_OWN_MODELS)
-            .map(|k| mod_car("m", NewCar::parse(&format!("c{k}"), NEW).unwrap()))
+        let added: Vec<ModCar> = (0..ADDED)
+            .map(|k| mod_car("m", NewCar::parse(&format!("c{k:03}"), NEW).unwrap()))
             .collect();
-        for k in 0..MOST_OWN_MODELS {
-            patches.push(mod_patch("p", &format!("m/c{k}"), MODEL, 800));
+        for k in 0..ADDED {
+            patches.push(mod_patch("p", &format!("m/c{k:03}"), MODEL, 800));
         }
-        assert!(cars_with_new(&patches, &added).is_ok());
-        patches.push(mod_patch("p", &format!("m/c{MOST_OWN_MODELS}"), MODEL, 800));
-        let why = cars_with_new(&patches, &added).unwrap_err();
-        assert!(why.contains("more than 6 added cars"), "{why}");
+        let cars = cars_with_new(&patches, &added).unwrap();
+        assert_eq!(cars.len(), CARS + ADDED);
+        let records: Vec<u32> = cars.iter().map(|car| car.own.unwrap().record).collect();
+        let expected: Vec<u32> = (0..(CARS + ADDED) as u32)
+            .map(|n| FIRST_REPLACED_RECORD + n)
+            .collect();
+        assert_eq!(records, expected);
+        assert_eq!(&cars[CARS + ADDED - 1].name[..3], b"333");
     }
 
     #[test]
@@ -1370,14 +1365,6 @@ mod tests {
         );
         // The same file name in two mods is two cars.
         assert!(cars_with_new(&[], &[mod_car("m", a.clone()), mod_car("n", a)]).is_ok());
-        let many: Vec<ModCar> = (0..=MOST_NEW_CARS)
-            .map(|k| mod_car("m", NewCar::parse(&format!("c{k}"), NEW).unwrap()))
-            .collect();
-        assert!(
-            cars_with_new(&[], &many)
-                .unwrap_err()
-                .contains("room for 14")
-        );
     }
 
     /// The Blender add-on's form shows a base car's figures from a list of its own.

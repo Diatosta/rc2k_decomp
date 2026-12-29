@@ -135,7 +135,9 @@ pub fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
         // The first figure is written, then overwritten by the second, as in the original.
         ViewVars::record_mut(&mut records, 3).angles[0] = eyes.driver_tilt;
         ViewVars::record_mut(&mut records, 3).angles[0] = eyes.interior_tilt;
-        if !camera_view::keeps_light_figure(kind, || c.kind_tables.kind_has_views[kind as usize]) {
+        if !camera_view::keeps_light_figure(
+            c.kind_tables.kind_has_views.get(kind as usize).copied(),
+        ) {
             ViewVars::record_mut(&mut records, 1).focus[2] = eyes.plain_bonnet_ahead.to_bits();
         }
     }

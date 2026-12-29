@@ -25,6 +25,7 @@
     remote.py time n                     the arcade's countdown set to n
     remote.py clock n                    the race clock set to n hundredths of a second
     remote.py state                      frames, race flag, menu, item, speed, time, place, cars, the surface kind under the car's five ground points (5 is water), and the arcade figures: countdown, place, the stand counters of a failed drive train and of no time, the drive train failed, the outcome word
+    remote.py pace start / pace          the time between frames counted from now / told: how many frames, the slowest, how many over 33 ms, the slowest few as ms@frame
     remote.py carplace                   the first car's place in the race (metres: x, height, z)
     remote.py damage                     the player's car's damage words as the race has them (the parts a service repairs; the engine first, the tyres last)
     remote.py setup                      the player's car's setups as the race has them (tyre, brake balance, ride height, stiffness, steering, gear ratio)
@@ -657,7 +658,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('steer', 'follow', 'counting', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'damage', 'setup', 'lit', 'cars', 'carplace', 'time', 'clock', 'chat', 'renderer', 'debugui', 'nettab', 'netdrop', 'netbad', 'nethealth', 'ending', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editoroverlaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorpace', 'editorobject', 'editorline', 'editorobjects', 'editorslot', 'editorscene', 'editornewscene', 'editorput', 'editortarget', 'editorpicture', 'editoraddpicture', 'editoraddasset', 'editorchoose', 'editormap', 'editormakepicture', 'editormeasure', 'editorbumps', 'editordetails', 'editornewstage', 'editorrepair', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('steer', 'follow', 'counting', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'pace', 'damage', 'setup', 'lit', 'cars', 'carplace', 'time', 'clock', 'chat', 'renderer', 'debugui', 'nettab', 'netdrop', 'netbad', 'nethealth', 'ending', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editoroverlaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorpace', 'editorobject', 'editorline', 'editorobjects', 'editorslot', 'editorscene', 'editornewscene', 'editorput', 'editortarget', 'editorpicture', 'editoraddpicture', 'editoraddasset', 'editorchoose', 'editormap', 'editormakepicture', 'editormeasure', 'editorbumps', 'editordetails', 'editornewstage', 'editorrepair', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

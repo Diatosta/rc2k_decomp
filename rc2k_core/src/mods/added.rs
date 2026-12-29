@@ -35,6 +35,12 @@
 //! `PICTURE_NUMBERS` for pictures), so the same mods give the same numbers on every machine, and no
 //! number is ever written to a file.
 //!
+//! What a car's file names as a part of the car (its body, dented body and hull, its eight pictures,
+//! its icon) is numbered apart, after the others (`CAR_MODEL_KINDS`, `CAR_PICTURE_NUMBERS`): a car's
+//! parts are many when there are many cars, and they take no number a stage's files could name. So a
+//! car's part is the car's alone: a stage, another model and the editor's lists do not have it. A mod
+//! that wants one file for both lists it twice, under two names.
+//!
 //! A model's faces name their pictures by place in its `pictures` list: a face's texture word is
 //! `PICTURE_FLAG | LOCAL_FLAG | place` (the exporter writes it so), and the game puts the number of
 //! that picture in its place when the model is read (`Assets::patch_model`). A picture of the game is
@@ -44,6 +50,7 @@ use super::id::{BadName, ModId, check_name};
 use super::picture_surface::Says;
 use crate::scene::kind_props::{Hit, Overrides, Props, Reach, SOUNDS};
 use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
 /// The file in a mod that lists its models and pictures.
@@ -55,8 +62,21 @@ pub const MODEL_KINDS: RangeInclusive<u32> = 800..=1199;
 /// The picture numbers added pictures are numbered from: the game reads pictures from 3000 on from
 /// `files/s/extr`, and a texture's place is below 4000.
 pub const PICTURE_NUMBERS: RangeInclusive<u32> = 3000..=3999;
-/// The most models and the most pictures one mod may add.
-pub const MOST_PER_MOD: usize = 256;
+/// The object kinds the models that are parts of cars are numbered from, after every kind the game's
+/// table of kind records has a record for (`scene::kind_records` has one record for them all). The
+/// end is the most the game takes: the kinds' and the pictures' numbers go into a file name of four
+/// characters (`scene::objects::number_digits`).
+pub const CAR_MODEL_KINDS: RangeInclusive<u32> = 1200..=LAST_NUMBER;
+/// The picture numbers the pictures that are parts of cars are numbered from, after the places a
+/// stage's files can name.
+pub const CAR_PICTURE_NUMBERS: RangeInclusive<u32> = 4000..=LAST_NUMBER;
+/// The last number a model or a picture can have: a face's texture word holds a picture's number
+/// under `LOCAL_FLAG`.
+pub const LAST_NUMBER: u32 = LOCAL_FLAG - 1;
+/// The most models and the most pictures one mod may list: as many as there are numbers for.
+pub const MOST_PER_MOD: usize = LAST_NUMBER as usize;
+/// The most pictures one model may list.
+pub const MOST_MODEL_PICTURES: usize = 256;
 /// A face's texture word with this bit set names a picture outright (the game's own models do).
 pub const PICTURE_FLAG: u32 = 0x1_0000;
 /// With `PICTURE_FLAG`, this bit says the low bits are a place in the model's `pictures` list and not
@@ -262,7 +282,7 @@ impl Added {
                 }
                 pictures.push(id);
             }
-            if pictures.len() > MOST_PER_MOD {
+            if pictures.len() > MOST_MODEL_PICTURES {
                 return Err(fail(format!(
                     "the model {} lists too many pictures",
                     m.name
@@ -518,26 +538,66 @@ pub struct PictureAsset {
 /// The models and pictures of the mods in force, numbered.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Assets {
-    /// Sorted by id, so by number.
+    /// What a stage, a model's list and the editor can name. Sorted by id, so by number.
     pub models: Vec<ModelAsset>,
     pub pictures: Vec<PictureAsset>,
+    /// The parts of cars: what the cars in force name as their bodies, hulls, pictures and icons.
+    /// Sorted by id, so by number.
+    pub car_models: Vec<ModelAsset>,
+    pub car_pictures: Vec<PictureAsset>,
+}
+
+/// The place of the asset `id` in a list sorted by id.
+fn place_of<T>(list: &[T], id: &str, id_of: impl Fn(&T) -> &str) -> Option<usize> {
+    list.binary_search_by(|asset| id_of(asset).cmp(id)).ok()
+}
+
+/// The asset numbered `number` in a list numbered in turn from `first`.
+fn numbered<T>(list: &[T], first: u32, number: u32) -> Option<&T> {
+    list.get(usize::try_from(number.checked_sub(first)?).ok()?)
 }
 
 impl Assets {
-    /// The assets of `mods` (in order), numbered by their ids' order. Refused, with the first mod
-    /// (in order) that cannot be in force and why: an id two mods hold, more assets than numbers
-    /// (naming the mods), a picture a model names that no mod in force holds.
+    /// The assets of `mods` (in order) with no car among them: `build_with_parts` with no parts.
     pub fn build(mods: &[(&ModId, &Added)]) -> Result<Assets, (ModId, String)> {
-        let mut seen: Vec<(String, &ModId)> = Vec::new();
-        let (mut models, mut pictures) = (0usize, 0usize);
+        Self::build_with_parts(mods, &BTreeSet::new())
+    }
+
+    /// The assets of `mods` (in order), numbered by their ids' order; those whose ids are in `parts`
+    /// (what the cars in force name as their parts) apart, after the others. Refused, with the first
+    /// mod (in order) that cannot be in force and why: an id two mods hold, more assets than numbers
+    /// (naming the mods), a picture a model names that no mod in force holds or that is a car's part.
+    pub fn build_with_parts(
+        mods: &[(&ModId, &Added)],
+        parts: &BTreeSet<String>,
+    ) -> Result<Assets, (ModId, String)> {
+        let mut seen: BTreeMap<String, &ModId> = BTreeMap::new();
+        // How many of each: models and pictures, then the cars' models and pictures.
+        let mut counts = [0usize; 4];
+        let rooms = [
+            ("models", MODEL_KINDS),
+            ("pictures", PICTURE_NUMBERS),
+            ("models of cars", CAR_MODEL_KINDS),
+            ("pictures of cars", CAR_PICTURE_NUMBERS),
+        ];
         for (id, added) in mods {
-            models += added.models.len();
-            pictures += added.pictures.len();
-            for (what, count, room) in [
-                ("models", models, MODEL_KINDS.clone().count()),
-                ("pictures", pictures, PICTURE_NUMBERS.clone().count()),
-            ] {
-                if count > room {
+            let full = |name: &str| format!("{id}/{name}");
+            let models = added.models.iter().map(|m| (0, full(&m.name)));
+            let pictures = added.pictures.iter().map(|p| (1, full(&p.name)));
+            for (list, full) in models.chain(pictures) {
+                counts[list + 2 * usize::from(parts.contains(&full))] += 1;
+                // A model and a picture may not share a name either: one id names one asset.
+                if let Some(other) = seen.get(&full) {
+                    return Err((
+                        (*id).clone(),
+                        format!("holds {full}, which {other} holds too"),
+                    ));
+                }
+                seen.insert(full, *id);
+            }
+            for (count, (what, room)) in counts.iter().zip(&rooms) {
+                let room = room.clone().count();
+                if *count > room {
                     let holders: Vec<String> = mods
                         .iter()
                         .filter(|(_, a)| !a.is_empty())
@@ -552,27 +612,11 @@ impl Assets {
                     ));
                 }
             }
-            let names = added
-                .models
-                .iter()
-                .map(|m| m.name.as_str())
-                .chain(added.pictures.iter().map(|p| p.name.as_str()));
-            for name in names {
-                let full = format!("{id}/{name}");
-                // A model and a picture may not share a name either: one id names one asset.
-                if let Some((_, other)) = seen.iter().find(|(s, _)| *s == full) {
-                    return Err((
-                        (*id).clone(),
-                        format!("holds {full}, which {other} holds too"),
-                    ));
-                }
-                seen.push((full, *id));
-            }
         }
         let mut assets = Assets::default();
         for (id, added) in mods {
             for p in &added.pictures {
-                assets.pictures.push(PictureAsset {
+                let picture = PictureAsset {
                     id: format!("{id}/{}", p.name),
                     mod_id: (*id).clone(),
                     title: p.title.clone(),
@@ -580,10 +624,15 @@ impl Assets {
                     file: p.file.clone(),
                     big: p.big.clone(),
                     says: p.says,
-                });
+                };
+                if parts.contains(&picture.id) {
+                    assets.car_pictures.push(picture);
+                } else {
+                    assets.pictures.push(picture);
+                }
             }
             for m in &added.models {
-                assets.models.push(ModelAsset {
+                let model = ModelAsset {
                     id: format!("{id}/{}", m.name),
                     mod_id: (*id).clone(),
                     title: m.title.clone(),
@@ -593,34 +642,63 @@ impl Assets {
                     pictures: Vec::new(),
                     behaves_like: m.behaves_like,
                     props: m.props,
-                });
+                };
+                if parts.contains(&model.id) {
+                    assets.car_models.push(model);
+                } else {
+                    assets.models.push(model);
+                }
             }
         }
-        assets.pictures.sort_by(|a, b| a.id.cmp(&b.id));
-        assets.models.sort_by(|a, b| a.id.cmp(&b.id));
-        for (p, number) in assets.pictures.iter_mut().zip(PICTURE_NUMBERS) {
-            p.number = number;
+        for (pictures, numbers) in [
+            (&mut assets.pictures, PICTURE_NUMBERS),
+            (&mut assets.car_pictures, CAR_PICTURE_NUMBERS),
+        ] {
+            pictures.sort_by(|a, b| a.id.cmp(&b.id));
+            for (p, number) in pictures.iter_mut().zip(numbers) {
+                p.number = number;
+            }
         }
-        for (m, kind) in assets.models.iter_mut().zip(MODEL_KINDS) {
-            m.kind = kind;
+        for (models, kinds) in [
+            (&mut assets.models, MODEL_KINDS),
+            (&mut assets.car_models, CAR_MODEL_KINDS),
+        ] {
+            models.sort_by(|a, b| a.id.cmp(&b.id));
+            for (m, kind) in models.iter_mut().zip(kinds) {
+                m.kind = kind;
+            }
         }
         for (id, added) in mods {
             for model in &added.models {
                 let own = format!("{id}/{}", model.name);
                 let mut pictures = Vec::new();
                 for picture in &model.pictures {
-                    let number = assets.picture_number(picture).ok_or_else(|| {
-                        (
-                            (*id).clone(),
-                            format!(
-                                "the model {own} is drawn with the picture {picture}, which no mod in force holds"
-                            ),
-                        )
-                    })?;
+                    // A car's model names its pictures by the car's file, not by a list here: a list
+                    // is a stage model's, whose pictures are those a stage can name.
+                    let number = place_of(&assets.pictures, picture, |p| &p.id)
+                        .map(|place| assets.pictures[place].number)
+                        .ok_or_else(|| {
+                            let why = if parts.contains(picture) {
+                                "which is a part of a car: only that car is drawn with it"
+                            } else {
+                                "which no mod in force holds"
+                            };
+                            (
+                                (*id).clone(),
+                                format!(
+                                    "the model {own} is drawn with the picture {picture}, {why}"
+                                ),
+                            )
+                        })?;
                     pictures.push(number);
                 }
-                if let Some(m) = assets.models.iter_mut().find(|m| m.id == own) {
-                    m.pictures = pictures;
+                let list = if parts.contains(&own) {
+                    &mut assets.car_models
+                } else {
+                    &mut assets.models
+                };
+                if let Some(place) = place_of(list, &own, |m| &m.id) {
+                    list[place].pictures = pictures;
                 }
             }
         }
@@ -628,29 +706,50 @@ impl Assets {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.models.is_empty() && self.pictures.is_empty()
+        self.models.is_empty()
+            && self.pictures.is_empty()
+            && self.car_models.is_empty()
+            && self.car_pictures.is_empty()
+    }
+
+    /// The model with this id: one a stage can name, or a car's part.
+    fn model_named(&self, id: &str) -> Option<&ModelAsset> {
+        [&self.models, &self.car_models]
+            .into_iter()
+            .find_map(|list| place_of(list, id, |m| &m.id).map(|place| &list[place]))
+    }
+
+    /// The picture with this id: one a stage can name, or a car's part.
+    pub fn picture_named(&self, id: &str) -> Option<&PictureAsset> {
+        [&self.pictures, &self.car_pictures]
+            .into_iter()
+            .find_map(|list| place_of(list, id, |p| &p.id).map(|place| &list[place]))
+    }
+
+    /// The picture numbered `number`: one a stage can name, or a car's part.
+    pub fn picture(&self, number: u32) -> Option<&PictureAsset> {
+        numbered(&self.pictures, *PICTURE_NUMBERS.start(), number)
+            .or_else(|| numbered(&self.car_pictures, *CAR_PICTURE_NUMBERS.start(), number))
     }
 
     /// The object kind of the model with this id.
     pub fn model_kind(&self, id: &str) -> Option<u32> {
-        self.models.iter().find(|m| m.id == id).map(|m| m.kind)
+        self.model_named(id).map(|m| m.kind)
     }
 
     /// The number of the picture with this id.
     pub fn picture_number(&self, id: &str) -> Option<u32> {
-        self.pictures.iter().find(|p| p.id == id).map(|p| p.number)
+        self.picture_named(id).map(|p| p.number)
     }
 
     /// The id of the model of object kind `kind`.
     pub fn model_id(&self, kind: u32) -> Option<&str> {
-        let place = usize::try_from(kind.checked_sub(*MODEL_KINDS.start())?).ok()?;
-        self.models.get(place).map(|m| m.id.as_str())
+        self.model(kind).map(|m| m.id.as_str())
     }
 
     /// The id of the picture numbered `number`.
     pub fn picture_id(&self, number: u32) -> Option<&str> {
-        let place = usize::try_from(number.checked_sub(*PICTURE_NUMBERS.start())?).ok()?;
-        self.pictures.get(place).map(|p| p.id.as_str())
+        self.picture(number).map(|p| p.id.as_str())
     }
 
     /// The model file `bytes` of the added model of object kind `kind` with the pictures its faces name by
@@ -694,25 +793,34 @@ impl Assets {
         Ok(())
     }
 
+    /// The model of object kind `kind`: one a stage can name, or a car's part.
     pub fn model(&self, kind: u32) -> Option<&ModelAsset> {
-        let place = usize::try_from(kind.checked_sub(*MODEL_KINDS.start())?).ok()?;
-        self.models.get(place)
+        numbered(&self.models, *MODEL_KINDS.start(), kind)
+            .or_else(|| numbered(&self.car_models, *CAR_MODEL_KINDS.start(), kind))
     }
 
     /// The files of the game that stand for the mod `mod_id`'s assets: the key the game asks for and
     /// the file of the mod that is read instead.
     pub fn aliases_of(&self, mod_id: &ModId) -> Vec<(String, String)> {
+        // The four characters the game writes into a file's name for a number.
+        let digits = |number: u32| {
+            let digits = crate::scene::objects::number_digits(number);
+            String::from_utf8_lossy(&digits).into_owned()
+        };
         let mut out = Vec::new();
-        for m in self.models.iter().filter(|m| m.mod_id == *mod_id) {
-            out.push((format!("{GAME_FOLDER}obj{:04}.ro3", m.kind), m.file.clone()));
-        }
-        for p in self.pictures.iter().filter(|p| p.mod_id == *mod_id) {
+        let models = self.models.iter().chain(&self.car_models);
+        for m in models.filter(|m| m.mod_id == *mod_id) {
             out.push((
-                format!("{GAME_FOLDER}tx{:04}.pcx", p.number),
-                p.file.clone(),
+                format!("{GAME_FOLDER}obj{}.ro3", digits(m.kind)),
+                m.file.clone(),
             ));
+        }
+        let pictures = self.pictures.iter().chain(&self.car_pictures);
+        for p in pictures.filter(|p| p.mod_id == *mod_id) {
+            let name = digits(p.number);
+            out.push((format!("{GAME_FOLDER}tx{name}.pcx"), p.file.clone()));
             if let Some(big) = &p.big {
-                out.push((format!("{GAME_FOLDER}tx{:04}.png", p.number), big.clone()));
+                out.push((format!("{GAME_FOLDER}tx{name}.png"), big.clone()));
             }
         }
         out
@@ -728,13 +836,29 @@ impl Assets {
         PICTURE_NUMBERS.contains(&number)
     }
 
-    /// The number the asset `id` of `kind` has now, or the reason there is none.
+    /// The number the asset `id` of `kind` has now for a stage's files, or the reason there is none:
+    /// no mod in force holds it, or it is a part of a car.
     pub fn number_of(&self, kind: Kind, id: &str) -> Result<u32, String> {
-        match kind {
-            Kind::Model => self.model_kind(id),
-            Kind::Picture => self.picture_number(id),
-        }
-        .ok_or_else(|| format!("the {} {id} is not held by a mod in force", kind.word()))
+        let (found, part) = match kind {
+            Kind::Model => (
+                place_of(&self.models, id, |m| &m.id).map(|place| self.models[place].kind),
+                place_of(&self.car_models, id, |m| &m.id).is_some(),
+            ),
+            Kind::Picture => (
+                place_of(&self.pictures, id, |p| &p.id).map(|place| self.pictures[place].number),
+                place_of(&self.car_pictures, id, |p| &p.id).is_some(),
+            ),
+        };
+        found.ok_or_else(|| {
+            if part {
+                format!(
+                    "the {} {id} is a part of a car: a stage cannot use it (list the file again under another name)",
+                    kind.word()
+                )
+            } else {
+                format!("the {} {id} is not held by a mod in force", kind.word())
+            }
+        })
     }
 
     /// The id of the asset of `kind` numbered `number`, when it is one (a number outside the added
@@ -748,8 +872,10 @@ impl Assets {
             return Ok(None);
         }
         match kind {
-            Kind::Model => self.model_id(number),
-            Kind::Picture => self.picture_id(number),
+            Kind::Model => numbered(&self.models, *MODEL_KINDS.start(), number).map(|m| &*m.id),
+            Kind::Picture => {
+                numbered(&self.pictures, *PICTURE_NUMBERS.start(), number).map(|p| &*p.id)
+            }
         }
         .map(Some)
         .ok_or_else(|| {

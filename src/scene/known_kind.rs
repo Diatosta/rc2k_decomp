@@ -7,6 +7,6 @@ use crate::race::kind_store::KindTables;
 
 pub fn known_kind(tables: &KindTables, place: u32) -> u32 {
     // Logic: `rc2k_core::scene::kinds::known_place`.
-    let place = rc2k_core::scene::kinds::known_place(place);
-    tables.known_object_kinds[place]
+    let kinds = &tables.known_object_kinds;
+    kinds[rc2k_core::scene::kinds::known_place(place, kinds.len())]
 }

@@ -13,7 +13,7 @@ use crate::errors::{BadInput, Refused};
 
 // ---- game data ----
 
-const FACES: u32 = 0xC000;
+const FACES: u32 = rc2k_core::scene::objects::FACES;
 
 pub fn draw_object_faces(
     object_faces: &crate::scene::object_faces_store::ObjectFaces,

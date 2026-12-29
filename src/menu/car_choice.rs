@@ -6,14 +6,11 @@ use crate::game_data::player::player;
 use crate::menu::lists_store::CarListParts;
 use crate::menu::owner::Menus;
 use rc2k_core::menu::car_lists::END;
-use rc2k_core::scene::carousel::LIST_ENTRIES;
-
-const MOST_ENTRIES: u32 = LIST_ENTRIES as u32;
 
 /// `menu::find_player_car`: the front of the carousel and the shown car the index of the
 /// entry whose car (+0) is the current player's `car_number`, 0 when none is (the first
 /// entry is looked at before the end mark -1). Refuses a current player past four, no
-/// entries, or entries without their end within 0x100.
+/// entries, or entries without their end.
 pub fn find_player_car(
     menus: &Menus,
     data: &crate::game_data::owner::GameData,
@@ -43,7 +40,7 @@ pub fn find_player_car(
             break;
         }
         n += 1;
-        if n >= MOST_ENTRIES {
+        if n >= crate::menu::lists_store::most_list_entries() {
             return Err(BadInput("carousel entries without their end").into());
         }
     }

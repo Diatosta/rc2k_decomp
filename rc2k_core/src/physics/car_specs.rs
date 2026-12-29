@@ -7,8 +7,6 @@
 use super::x87::{fistp64, hold_low, loaded};
 use crate::Invalid;
 
-/// The highest kind with a record.
-pub const LAST_KIND: u32 = crate::race::car_def::MAX_CARS as u32 - 1;
 /// A record's size in bytes.
 pub const RECORD_LEN: u32 = 0xB0;
 /// The kinds below which the whole figures come from the constants.
@@ -16,9 +14,9 @@ pub const OWN_FIGURES_FROM: u32 = 0x17;
 /// The number of drive kinds.
 pub(crate) const DRIVE_KINDS: u32 = 4;
 
-/// The record's index for a kind (kinds past the last use the last).
-pub fn record_of(kind: u32) -> u32 {
-    kind.min(LAST_KIND)
+/// The record's index for a kind among `records` records (kinds past the last use the last).
+pub fn record_of(kind: u32, records: usize) -> usize {
+    (kind as usize).min(records.saturating_sub(1))
 }
 
 /// The record's figures that are read.
@@ -179,6 +177,7 @@ mod tests {
         assert_eq!(gear_count(9), 7);
         assert_eq!(gear_count(u32::MAX), 3);
         assert!(check_drive(4).is_err());
-        assert_eq!(record_of(0x40), LAST_KIND);
+        assert_eq!(record_of(0x40, 0x30), 0x2F);
+        assert_eq!(record_of(0x40, 400), 0x40);
     }
 }

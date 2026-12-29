@@ -115,8 +115,8 @@ pub enum Source {
     Own,
     /// `own::MOD_FIRST ..= own::MOD_LAST`, `own::MOD_CAR_FIRST ..= own::MOD_CAR_LAST` and
     /// `own::MOD_STAGE_NAME_FIRST ..= own::MOD_STAGE_NAME_LAST`: the
-    /// names the mods in force give (a rally's, a new car's, a stage's), made when the program starts;
-    /// `own::MOD_CAR_SHEET_FIRST ..= own::MOD_CAR_SHEET_LAST`: the words of a new car's pages;
+    /// texts the mods in force give (a rally's name, a new car's name and the words of its pages, a
+    /// stage's name), made when the program starts;
     /// `own::PROGRAM_SCREEN_FIRST ..= own::PROGRAM_SCREEN_LAST`: the words of a game screen a mod's
     /// program shows, while it is open.
     Mod,
@@ -193,14 +193,21 @@ mod tests {
         assert_eq!(Source::of(0x2001, || true), Source::Own);
         assert_eq!(Source::of(0x2200, || true), Source::Mod);
         assert_eq!(Source::of(0x22FF, || false), Source::Mod);
-        assert_eq!(Source::of(0x2300, || false), Source::Mod);
-        assert_eq!(Source::of(0x23FF, || false), Source::Mod);
+        assert_eq!(Source::of(0x2300, || false), Source::Table);
         assert_eq!(Source::of(0x2400, || false), Source::Mod);
         assert_eq!(Source::of(0x29FF, || false), Source::Mod);
         assert_eq!(Source::of(0x2A00, || false), Source::Mod);
         assert_eq!(Source::of(0x2A0F, || false), Source::Mod);
-        assert_eq!(Source::of(0x2A10, || false), Source::Mod);
-        let last = crate::strings::own::MOD_CAR_SHEET_LAST;
+        assert_eq!(Source::of(0x2A10, || false), Source::Table);
+        assert_eq!(Source::of(0x2A20, || false), Source::Table);
+        // The texts of the cars mods add, whatever bits their ids have.
+        let (first, last) = (
+            crate::strings::own::MOD_CAR_FIRST,
+            crate::strings::own::MOD_CAR_LAST,
+        );
+        assert_eq!(Source::of(first - 1, || false), Source::Made);
+        assert_eq!(Source::of(first, || false), Source::Mod);
+        assert_eq!(Source::of(first + 0x1000, || false), Source::Mod);
         assert_eq!(Source::of(last, || false), Source::Mod);
         assert_eq!(Source::of(last + 1, || false), Source::Table);
         assert_eq!(Source::of(0x5A5, || true), Source::Pointer);

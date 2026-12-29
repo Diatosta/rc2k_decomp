@@ -29,6 +29,7 @@ pub fn read_kind_records(
         tables
             .object_materials
             .iter()
+            .take(KINDS)
             .flat_map(|record| record.words.iter().flat_map(|word| word.to_le_bytes()))
             .collect()
     });

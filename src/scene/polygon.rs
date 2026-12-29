@@ -43,7 +43,8 @@ pub fn pool_start() -> u32 {
     crate::scene::point_records::of_pool(0)
 }
 
-/// The `bytes` from byte `offset` of object kind `kind`'s material record (0x80 bytes each),
+/// The `bytes` from byte `offset` of object kind `kind`'s material record (0x80 bytes each; the
+/// record of the kind, `rc2k_core::scene::kind_records::record_of`),
 /// read with the bound of the polygon tables around the records, not the records alone:
 /// `scene::set_object_material` is given kind -1 and reads the record before the first (the
 /// texture infos' tail), and a read can run on into the next record. A read past the tables is
@@ -54,6 +55,8 @@ pub fn material_run(
     offset: u32,
     bytes: &mut [u8],
 ) -> Result<(), BadInput> {
+    // A model that is a part of a car a mod adds has the one record such models share.
+    let kind = rc2k_core::scene::kind_records::record_of(kind);
     // The materials follow the texture infos, so kind -1 is the infos' last record.
     let at = (256 * 0x40u32)
         .wrapping_add(kind.wrapping_mul(0x80))

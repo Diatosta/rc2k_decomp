@@ -11,7 +11,7 @@ use rc2k_core::net::lists::Flow;
 use rc2k_core::net::players;
 
 /// The bytes of a player's record.
-const RECORD_ROOM: usize = 0x10;
+const RECORD_ROOM: usize = rc2k_core::net::record::LEN;
 pub(super) fn list_players(net: &Net) -> Result<bool, Refused> {
     let (vars, link) = (&net.vars, &net.link);
     let Some(transport) = link.transport() else {
@@ -82,7 +82,10 @@ pub(super) fn list_players(net: &Net) -> Result<bool, Refused> {
 /// once in the log.
 fn keep_to_tables(n: u32, record: &crate::net::store::SharedRecord) {
     static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    let (held, changed) = record.get().get().sanitised();
+    let (held, changed) = record
+        .get()
+        .get()
+        .sanitised(crate::race::active_cars::count());
     if !changed {
         return;
     }

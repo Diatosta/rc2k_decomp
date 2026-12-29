@@ -11,7 +11,6 @@ use crate::race::work_store::RaceWorkReads;
 use crate::scene::draw_described_object::{DescribedMatrix, Description};
 use crate::scene::polygon_work_store::FilterSwitches;
 use crate::scene::polygon_work_store::Sides;
-use rc2k_core::race::car_def::MAX_CARS;
 use rc2k_core::scene::lamps::LightKind;
 use rc2k_core::scene::polygon_mode::PolygonMode;
 use rc2k_core::words::optional_from_word;
@@ -390,8 +389,11 @@ pub fn car_light_flares(ctx: &DrawCtx, car: usize) -> Result<(), Refused> {
         return Ok(());
     }
     let kind = ctx.reads.frame_cars.car(car)?.car_kind;
-    let valid =
-        (kind as usize) < MAX_CARS && race.kind_tables().kind_shows_parts[kind as usize] != 0;
+    let valid = race
+        .kind_tables()
+        .kind_shows_parts
+        .get(kind as usize)
+        .is_some_and(|&shows| shows != 0);
     if valid {
         if !crate::math::x87::below_or_unordered(
             ctx.reads.frame_cars.car(car)?.electrics_damage,
@@ -405,8 +407,8 @@ pub fn car_light_flares(ctx: &DrawCtx, car: usize) -> Result<(), Refused> {
     }
     // The kind held to the cars of the tables (by sign), through the kind tables'
     // `kind_light_records`.
-    let index =
-        race.kind_tables().kind_light_records[(kind as i32).clamp(0, MAX_CARS as i32 - 1) as usize];
+    let light_records = &race.kind_tables().kind_light_records;
+    let index = light_records[rc2k_core::race::cars::table_entry(kind, light_records.len())];
     // The entries are 0 .. 33, the 34 records' (a car's own, or its model's).
     // Two of the game's cars have lamps on one side only, and a new car with its model's lights has them
     // so too. A car with lights of its own has pairs.

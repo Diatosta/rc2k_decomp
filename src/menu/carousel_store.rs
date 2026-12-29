@@ -28,6 +28,33 @@ pub enum EntryLook {
     Picture,
 }
 
+/// The kinds of a carousel's entries, by entry: as many as were set, 0 for an entry past them (a list
+/// of cars has as many entries as the mods in the menus make it).
+#[derive(Clone, Debug, Default)]
+pub struct EntryKinds(Vec<u32>);
+
+impl EntryKinds {
+    pub const fn new() -> Self {
+        EntryKinds(Vec::new())
+    }
+}
+
+impl std::ops::Index<usize> for EntryKinds {
+    type Output = u32;
+    fn index(&self, entry: usize) -> &u32 {
+        self.0.get(entry).unwrap_or(&0)
+    }
+}
+
+impl std::ops::IndexMut<usize> for EntryKinds {
+    fn index_mut(&mut self, entry: usize) -> &mut u32 {
+        if self.0.len() <= entry {
+            self.0.resize(entry + 1, 0);
+        }
+        &mut self.0[entry]
+    }
+}
+
 /// The menu carousel the front end keeps and the scene draws: the entry shown, the list, the
 /// turn, the place of its entries, their kinds, and the menu's own numbers.
 pub struct CarouselData {
@@ -45,8 +72,8 @@ pub struct CarouselData {
     pub z: u32,
     /// The way forward (the front entry's step).
     pub forward: u32,
-    /// The entries' kinds (room for 0x100: the carousel checks that many).
-    pub kinds: [u32; rc2k_core::menu::mode_ring::RING_PLACES],
+    /// The entries' kinds.
+    pub kinds: EntryKinds,
     /// The menu whose carousel is up.
     pub menu: CarouselMenu,
     /// The entries.
@@ -118,7 +145,7 @@ impl Carousel {
             y: 0,
             z: 0,
             forward: 0,
-            kinds: [0; 256],
+            kinds: EntryKinds::new(),
             menu: CarouselMenu::MainMenu,
             count: 4,
             front: 3,

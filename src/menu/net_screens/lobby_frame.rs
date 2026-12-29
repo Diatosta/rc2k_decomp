@@ -109,7 +109,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
             }
             x += 0x14A;
             blit(
-                screens::car_sprite(lobby_car(block.record.byte(1))),
+                screens::car_sprite(lobby_car(block.record.car())),
                 x,
                 y + 1,
                 o.gfx,
@@ -327,10 +327,10 @@ fn draw_chosen_stage(
 
 /// The car whose sprite the lobby shows for the car numbered `car`: a car a mod adds is shown as
 /// the model it is made from.
-fn lobby_car(car: u8) -> u8 {
-    match usize::from(car).checked_sub(rc2k_core::race::car_def::CARS) {
+fn lobby_car(car: u32) -> u8 {
+    match (car as usize).checked_sub(rc2k_core::race::car_def::CARS) {
         Some(added) => crate::mods::menu_new_car(added).map_or(0, |c| c.car.model as u8),
-        None => car,
+        None => car as u8,
     }
 }
 

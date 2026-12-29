@@ -92,11 +92,12 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
     crate::menu::show_loading_picture::show_loading_picture_in(o)?;
     crate::logfile::load_times::phase("front end scene: textures made");
     reset_texture_tables(scene);
-    // The added cars with a model of their own have eight textures each after the game's 34 cars'.
-    let added_cars = crate::race::active_cars::active().added_own_cars().count();
+    // The cars mods add with a model of their own, held while they are near the front of a ring, have
+    // eight textures a place after the game's 34 cars'.
+    let held_cars = rc2k_core::scene::car_pool::PLACES;
     for (count, first, levels, tag) in NEEDS {
         let count = if first == 0x2BC && count == 0x110 {
-            count + 8 * added_cars
+            count + 8 * held_cars
         } else {
             count
         };
@@ -147,13 +148,6 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
         scene.texture_levels_mut().slot_kinds[0x2D + place] =
             known_kind(race.kind_tables(), place as u32);
     }
-    // The bodies of the added cars with a model of their own, whole, in slots of their own.
-    for (slot, (number, _)) in crate::scene::load_object::FRONT_END_OWN_SLOTS
-        .zip(crate::race::active_cars::active().added_own_cars())
-    {
-        scene.texture_levels_mut().slot_kinds[slot as usize] =
-            known_kind(race.kind_tables(), number);
-    }
     crate::logfile::load_times::phase("front end scene: objects");
     crate::scene::load_front_end_objects_logged::load_front_end_objects_logged(race, scene)?;
     crate::menu::ring_models::set_up_done(scene, race);
@@ -171,10 +165,15 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
             picture = picture.wrapping_add(1);
         }
     }
+    // A car of the game a mod gave another model has that model's pictures in its place. (A car a
+    // mod adds with a model of its own has a place only while it is held: `menu::car_bodies`.)
     for (number, own) in crate::race::active_cars::active().own_cars() {
-        let place = crate::race::active_cars::active().front_place_of(number) as usize;
+        let cars = crate::race::active_cars::active();
+        let Some(place) = cars.fixed_front_place_of(number) else {
+            continue;
+        };
         for (k, picture) in own.pictures.into_iter().enumerate() {
-            scene.texture_places_mut().kind_pictures[0x2BC + place * 8 + k] = picture;
+            scene.texture_places_mut().kind_pictures[0x2BC + place as usize * 8 + k] = picture;
         }
     }
     crate::logfile::load_times::phase("front end scene: system textures");

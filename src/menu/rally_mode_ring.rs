@@ -156,7 +156,14 @@ pub fn choose_car_pictures(
         let mut places = Vec::new();
         for entry in in_sight {
             let place = match carousel.look_of(entry) {
-                Some(EntryLook::Car { number }) => crate::race::active_cars::front_place_of(number),
+                Some(EntryLook::Car { number }) => {
+                    let place = crate::menu::car_bodies::front_place_of(number);
+                    // A car whose body is not there yet has no pictures to hold.
+                    if place == rc2k_core::scene::carousel::NONE {
+                        continue;
+                    }
+                    place
+                }
                 Some(EntryLook::Model { place, .. }) => place,
                 Some(EntryLook::Picture) | None => continue,
             };

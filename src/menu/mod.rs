@@ -49,6 +49,7 @@ mod best_times_loop;
 pub(crate) mod build_notice;
 pub(crate) mod calc_cpu_times;
 pub(crate) mod captions_store;
+pub(crate) mod car_bodies;
 mod car_buttons;
 mod car_choice;
 pub(crate) mod car_description;

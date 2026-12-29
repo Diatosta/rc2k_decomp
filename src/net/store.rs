@@ -43,16 +43,16 @@ pub const APP_GUID: [u8; 16] = with_runs::<16>(&[
 /// "susanivanovafanclub", the host's group's name; never written.
 pub(super) const GROUP_NAME: [u8; 20] = with_runs::<20>(&[(0, b"susanivanovafanclub")]);
 
-/// A player's 16 bytes of DirectPlay player data (`own` is this machine's record): +0 the state
-/// bits (1 ready, 2 waiting, 4 racing, 0x10 the host), +1 the car, +2 its colours, +3 the
-/// nationality, +4 the stage, +5 its direction, +6 the race number, +7 a random number, then the
-/// race's time and the total as little-endian dwords.
+/// A player's bytes of player data (`own` is this machine's record): +0 the state bits (1 ready,
+/// 2 waiting, 4 racing, 0x10 the host), +2 the car's colours, +3 the nationality, +4 the stage, +5 its
+/// direction, +6 the race number, +7 a random number, then the race's time, the total and the car as
+/// little-endian dwords (`rc2k_core::net::record`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PlayerRecord([u8; 16]);
+pub struct PlayerRecord([u8; record::LEN]);
 
 impl PlayerRecord {
     pub const fn zero() -> Self {
-        Self([0; 16])
+        Self([0; record::LEN])
     }
 
     /// The player's state.
@@ -69,18 +69,27 @@ impl PlayerRecord {
         Record::from_bytes(&self.0)
     }
 
-    /// The record's 16 bytes, as DirectPlay's player data.
-    pub fn bytes(&self) -> [u8; 16] {
+    /// The record's bytes, as the player's data.
+    pub fn bytes(&self) -> [u8; record::LEN] {
         self.0
     }
 
-    /// The record's first `data.len()` bytes (at most 16) set from `data`.
+    /// The record's first `data.len()` bytes (at most the record's) set from `data`.
     pub fn set_bytes(&mut self, data: &[u8]) {
-        let n = data.len().min(16);
+        let n = data.len().min(record::LEN);
         self.0[..n].copy_from_slice(&data[..n]);
     }
 
-    /// One of the first eight bytes (`record::CAR` ..).
+    /// The car's number.
+    pub fn car(&self) -> u32 {
+        self.get().car
+    }
+
+    pub fn set_car(&mut self, car: u32) {
+        self.0[record::CAR..].copy_from_slice(&car.to_le_bytes());
+    }
+
+    /// One of the record's bytes (`record::COLOURS` ..).
     pub fn byte(&self, index: usize) -> u8 {
         self.0[index]
     }
@@ -104,7 +113,7 @@ impl PlayerRecord {
     }
 
     pub fn set_total(&mut self, value: u32) {
-        self.0[12..].copy_from_slice(&value.to_le_bytes());
+        self.0[12..record::CAR].copy_from_slice(&value.to_le_bytes());
     }
 }
 
@@ -152,12 +161,12 @@ impl SharedRecord {
         self.update(|r| r.set_state(state));
     }
 
-    /// The record's 16 bytes, as DirectPlay's player data.
-    pub fn bytes(&self) -> [u8; 16] {
+    /// The record's bytes, as the player's data.
+    pub fn bytes(&self) -> [u8; record::LEN] {
         self.get().bytes()
     }
 
-    /// The record's first `data.len()` bytes (at most 16) set from `data`.
+    /// The record's first `data.len()` bytes (at most the record's) set from `data`.
     pub fn set_bytes(&self, data: &[u8]) {
         self.update(|r| r.set_bytes(data));
     }
@@ -718,7 +727,7 @@ mod tests {
         for byte in [0u8, 1, 2, 4, 0x10, 0x11, 0x14, 0x82, 0xFF] {
             let record = Record {
                 state: State::from_byte(byte),
-                car: 3,
+                car: 0x0001_0203,
                 colours: 4,
                 nationality: 5,
                 stage: 0x29,

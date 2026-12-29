@@ -149,6 +149,37 @@ struct State {
     assets: Arc<Assets>,
     /// What a network game's set of mods set aside, while one is in force (`online`).
     session: Option<online::Aside>,
+    /// The cars the mods of the menus add, kept from one question to the next.
+    menu_cars: Option<MenuCars>,
+}
+
+/// The cars the mods of the menus add, as they were made for one set of mods and the numbers its
+/// models and pictures had: the menus ask for them many times a frame.
+struct MenuCars {
+    ids: Vec<String>,
+    assets: Arc<Assets>,
+    cars: Arc<[rc2k_core::race::car_def::ModCar]>,
+}
+
+impl State {
+    /// The cars the mods of the menus add, in the mods' order; made again when the mods of the menus,
+    /// their files or the numbers of their models and pictures are others.
+    fn menu_cars(&mut self) -> Arc<[rc2k_core::race::car_def::ModCar]> {
+        let kept = self
+            .menu_cars
+            .as_ref()
+            .filter(|kept| kept.ids == self.menus && Arc::ptr_eq(&kept.assets, &self.assets));
+        if let Some(kept) = kept {
+            return kept.cars.clone();
+        }
+        let cars: Arc<[_]> = new_cars_iter(&self.folders, &self.menus, &self.assets).collect();
+        self.menu_cars = Some(MenuCars {
+            ids: self.menus.clone(),
+            assets: self.assets.clone(),
+            cars: cars.clone(),
+        });
+        cars
+    }
 }
 
 /// A set of mods in force in the place of the list's, and what comes back when it is left.
@@ -304,36 +335,29 @@ fn choose<'a>(
                 (&m.manifest.id, &m.added)
             })
             .collect();
-        let assets = match Assets::build(&added) {
+        // What the cars name as their bodies and pictures is numbered apart, with no cap a stage's
+        // assets would feel.
+        let parts: BTreeSet<String> = kept
+            .iter()
+            .flat_map(|f| car_part_ids(accepted(f)))
+            .collect();
+        let assets = match Assets::build_with_parts(&added, &parts) {
             Ok(assets) => assets,
             Err((id, why)) => {
                 left_out.push((id.to_string(), why));
                 continue;
             }
         };
-        // The first mod whose rallies do not fit.
+        // The first mod whose rallies or cars do not fit (cars: only what their texts have ids for).
         let (mut rallies, mut cars) = (0, 0);
-        let there: BTreeSet<ContentId> = kept
-            .iter()
-            .flat_map(|f| {
-                let m = accepted(f);
-                m.new_cars.iter().map(|c| c.content_id(&m.manifest.id))
-            })
-            .collect();
-        let mut own_models: BTreeSet<ContentId> = BTreeSet::new();
         let no_room = kept.iter().find_map(|f| {
             let m = accepted(f);
-            let mut own = added_with_own_model(m, &there);
-            own.retain(|car| !own_models.contains(car));
             match room_for_rallies(rallies, m.rallies.len())
                 .and_then(|()| room_for_cars(cars, m.new_cars.len()))
-                .and_then(|()| {
-                    rc2k_core::mods::switch::room_for_own_models(own_models.len(), own.len())
-                }) {
+            {
                 Ok(()) => {
                     rallies += m.rallies.len();
                     cars += m.new_cars.len();
-                    own_models.append(&mut own);
                     None
                 }
                 Err(why) => Some((f.id.clone(), why)),
@@ -742,6 +766,7 @@ pub fn start() {
         edit_sources: chosen.edit_sources,
         assets: chosen.assets,
         session: None,
+        menu_cars: None,
     });
     crate::programs::session::reload(specs);
 }
@@ -2165,18 +2190,20 @@ fn rallies_of(folders: &[Folder], ids: &[String], values: &Values) -> Vec<ModRal
         .collect()
 }
 
-/// The added cars the mod `m` gives a model: its own cars, and those of other mods it changes that are
-/// among the cars there are (`there`).
-fn added_with_own_model(m: &Accepted, there: &BTreeSet<ContentId>) -> BTreeSet<ContentId> {
-    use rc2k_core::race::car_def::Patched;
-    let own = m.new_cars.iter().filter(|c| c.own.is_some());
-    let changed = m.cars.iter().filter(|p| p.own.is_some());
-    own.map(|c| c.content_id(&m.manifest.id))
-        .chain(changed.filter_map(|p| match &p.car {
-            Patched::Added(car) => Some(car.clone()).filter(|car| there.contains(car)),
-            Patched::Game(_) => None,
-        }))
-        .collect()
+/// The ids of the assets the cars of the mod `m` (its own, and those it changes) name as their parts:
+/// the body, its dented twin and the hull, the pictures, the icon and its mask.
+fn car_part_ids(m: &Accepted) -> Vec<String> {
+    let mod_id = &m.manifest.id;
+    let models = m.cars.iter().map(|p| p.own.as_ref());
+    let models = models.chain(m.new_cars.iter().map(|c| c.own.as_ref()));
+    let icons = m.cars.iter().map(|p| p.icon.as_ref());
+    let icons = icons.chain(m.new_cars.iter().map(|c| c.icon.as_ref()));
+    let mut ids: Vec<String> = models
+        .flatten()
+        .flat_map(|spec| spec.asset_ids(mod_id))
+        .collect();
+    ids.extend(icons.flatten().flat_map(|spec| spec.asset_ids(mod_id)));
+    ids
 }
 
 /// Puts the cars of the mods `ids` in force. A change to a car of a mod that is not in force does
@@ -2280,13 +2307,7 @@ fn resolve_own(
     mod_id: &ModId,
     assets: &Assets,
 ) -> Result<rc2k_core::race::car_model::OwnModel, String> {
-    let id = |name: &str| {
-        if name.contains('/') {
-            name.to_owned()
-        } else {
-            format!("{mod_id}/{name}")
-        }
-    };
+    let id = |name: &str| rc2k_core::race::car_model::asset_id(mod_id, name);
     let model = |name: &str| {
         assets.model_kind(&id(name)).ok_or_else(|| {
             format!("model: the model `{name}` is not in a mod in force (assets.toml)")
@@ -2348,9 +2369,8 @@ pub fn menu_new_cars_of_class(class: u32) -> Vec<usize> {
 /// The `place`th car the mods in force in the menus add, in the mods' order: the car numbered
 /// `34 + place` (the same as the cars in force when nothing aside is played).
 pub fn menu_new_car(place: usize) -> Option<rc2k_core::race::car_def::ModCar> {
-    let guard = state();
-    let s = guard.as_ref()?;
-    new_cars_iter(&s.folders, &s.menus, &s.assets).nth(place)
+    let cars = state().as_mut()?.menu_cars();
+    cars.get(place).cloned()
 }
 
 /// A player whose car is one a mod added that is not in force (the mod is switched off or gone,
@@ -2452,42 +2472,34 @@ fn level_name() -> Vec<u8> {
 /// no mod gives.
 pub fn text(id: u32) -> Vec<u8> {
     use rc2k_core::race::car_class::with_mark;
-    use rc2k_core::race::car_def::DESCRIPTION_LINES;
-    use rc2k_core::race::car_sheet::TEXTS;
     use rc2k_core::strings::own::{
-        MOD_CAR_DESCRIPTION, MOD_CAR_FIRST, MOD_CAR_LAST, MOD_CAR_SHEET_FIRST, MOD_CAR_SHEET_LAST,
-        MOD_FIRST, PROGRAM_SCREEN_FIRST, PROGRAM_SCREEN_LAST,
+        MOD_FIRST, ModCarText, PROGRAM_SCREEN_FIRST, PROGRAM_SCREEN_LAST, mod_car_text_of,
     };
     // The words of the game screen a mod's program shows (its review's items).
     if (PROGRAM_SCREEN_FIRST..=PROGRAM_SCREEN_LAST).contains(&id) {
         return crate::menu::program_screen::item_text(id);
     }
-    if (MOD_CAR_DESCRIPTION..=MOD_CAR_LAST).contains(&id) {
-        let (place, line) = (
-            (id - MOD_CAR_DESCRIPTION) as usize / DESCRIPTION_LINES,
-            (id - MOD_CAR_DESCRIPTION) as usize % DESCRIPTION_LINES,
-        );
-        // Each line ends its row, as the text of the game's lines do when they are put together.
-        let mut text = menu_new_car(place)
-            .and_then(|c| c.car.description.get(line).cloned())
-            .map_or_else(Vec::new, |text| crate::files::ansi_bytes(&text));
-        text.push(b'\n');
-        return text;
-    }
-    if (MOD_CAR_SHEET_FIRST..=MOD_CAR_SHEET_LAST).contains(&id) {
-        let place = (id - MOD_CAR_SHEET_FIRST) as usize;
-        return menu_new_car(place / TEXTS)
-            .and_then(|c| c.car.sheet.text(place % TEXTS).map(str::to_owned))
-            .map_or_else(Vec::new, |text| crate::files::ansi_bytes(&text));
-    }
-    if (MOD_CAR_FIRST..=MOD_CAR_LAST).contains(&id) {
-        let place = (id - MOD_CAR_FIRST) as usize;
-        // The class after the name, as the game's cars have it in theirs.
-        return menu_new_car(place).map_or_else(Vec::new, |c| {
-            crate::game_data::cars_store::class_of(c.car.model)
-                .map_or(c.car.name.clone(), |class| with_mark(&c.car.name, class))
-                .into_bytes()
-        });
+    if let Some((place, text)) = mod_car_text_of(id) {
+        let car = menu_new_car(place);
+        let ansi =
+            |text: Option<String>| text.map_or_else(Vec::new, |t| crate::files::ansi_bytes(&t));
+        return match text {
+            // The class after the name, as the game's cars have it in theirs.
+            ModCarText::Name => car.map_or_else(Vec::new, |c| {
+                crate::game_data::cars_store::class_of(c.car.model)
+                    .map_or(c.car.name.clone(), |class| with_mark(&c.car.name, class))
+                    .into_bytes()
+            }),
+            // Each line ends its row, as the text of the game's lines do when they are put together.
+            ModCarText::DescriptionLine(line) => {
+                let mut text = ansi(car.and_then(|c| c.car.description.get(line).cloned()));
+                text.push(b'\n');
+                text
+            }
+            ModCarText::SheetWord(word) => {
+                ansi(car.and_then(|c| c.car.sheet.text(word).map(str::to_owned)))
+            }
+        };
     }
     if id == rc2k_core::strings::own::MOD_MADE_RALLY_NAME {
         return crate::programs::made_rally::name_text();
@@ -2527,9 +2539,13 @@ pub fn text(id: u32) -> Vec<u8> {
         .map_or_else(Vec::new, |r| r.rally.name.clone().into_bytes())
 }
 
-/// The text id of the name of the new car numbered `number` (34 or more).
-pub fn car_name_id(number: u32) -> u32 {
-    rc2k_core::strings::own::MOD_CAR_FIRST + (number - rc2k_core::race::car_def::CARS as u32)
+/// The text id of `text` of the new car numbered `number` (34 or more): the blank text's for a car
+/// past the ids there are (`MOST_MOD_CARS`; the mods' choice lets no such car in).
+pub fn car_text_id(number: u32, text: rc2k_core::strings::own::ModCarText) -> u32 {
+    (number as usize)
+        .checked_sub(rc2k_core::race::car_def::CARS)
+        .and_then(|place| rc2k_core::strings::own::mod_car_text_id(place, text))
+        .unwrap_or(rc2k_core::strings::own::id::BLANK)
 }
 
 /// The list as it is now, for the options file.
@@ -2894,6 +2910,7 @@ pub fn rescan_switching_on(o: Owners<'static>, on: &[String]) -> Result<(), Refu
         let content = changed_content(&s.folders, &folders);
         s.list = s.list.arranged(&names).switched_on(on);
         s.folders = folders;
+        s.menu_cars = None;
         #[cfg(debug_ui)]
         repair::forget();
         let values = resolved_values(&s.folders, &s.saved).0;
@@ -3210,6 +3227,7 @@ pub(crate) fn set_state_for_test(
         edit_sources: chosen.edit_sources,
         assets: chosen.assets,
         session: None,
+        menu_cars: None,
     });
     ResetOnDrop
 }
@@ -3400,8 +3418,6 @@ pub(crate) mod tests {
         let names: Vec<_> = cars.iter().map(|c| c.id.to_string()).collect();
         assert_eq!(names, ["b:two", "a:one"]);
         assert!(new_cars_of(&folders, &[], &Assets::build(&[]).unwrap()).is_empty());
-        // The room: four fit after ten, five do not.
-        assert!(room_for_cars(10, 4).is_ok() && room_for_cars(10, 5).is_err());
     }
 
     #[test]

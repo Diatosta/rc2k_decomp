@@ -14,7 +14,11 @@ pub struct PlaceSlots {
     /// Each place's slot (`scene::look_up_texture`, `scene::map_texture_places`,
     /// `scene::draw_polygon`, `race::frame_draw`). [1999] is the windscreen drops' texture
     /// (`effects::windscreen_drops_setup`).
-    pub place_slot: [u32; 4000],
+    pub place_slot: [u32; GAME_PLACES],
+    /// The slots of the places past the game's: those of the pictures that are parts of the cars
+    /// mods add (`rc2k_core::mods::added::CAR_PICTURE_NUMBERS`), as many as the mods in force hold
+    /// (`scene::map_texture_places` sizes it). On the heap: there may be thousands.
+    pub car_place_slot: Vec<u32>,
     /// The textures in video memory (`scene::count_texture_needs`; `scene::look_up_texture`,
     /// `scene::draw_polygon`, `scene::load_slot_textures`).
     pub video_textures: u32,
@@ -24,11 +28,23 @@ impl PlaceSlots {
     /// The store with its first values (everything starts at zero).
     pub const fn new() -> Self {
         Self {
-            place_slot: [0; 4000],
+            place_slot: [0; GAME_PLACES],
+            car_place_slot: Vec::new(),
             video_textures: 0,
         }
     }
+
+    /// Place `place`'s slot; a place past the tables is `None`.
+    pub fn slot_of(&self, place: usize) -> Option<u32> {
+        match place.checked_sub(GAME_PLACES) {
+            None => self.place_slot.get(place).copied(),
+            Some(car_place) => self.car_place_slot.get(car_place).copied(),
+        }
+    }
 }
+
+/// The places the game's own pictures and a stage's can have.
+pub const GAME_PLACES: usize = rc2k_core::scene::textures::GAME_PLACES as usize;
 
 /// The places' slots as one reader finds them: the game's thread's own (read through the store when
 /// used), or a drawing part's copy.
@@ -42,8 +58,8 @@ impl PlaceSlotsRef<'_> {
     /// Place `place`'s slot; a place past the table is `None`.
     pub fn place_slot(self, place: usize) -> Option<u32> {
         match self {
-            Self::Store(store) => store.borrow().place_slot.get(place).copied(),
-            Self::Copy(slots) => slots.place_slot.get(place).copied(),
+            Self::Store(store) => store.borrow().slot_of(place),
+            Self::Copy(slots) => slots.slot_of(place),
         }
     }
 

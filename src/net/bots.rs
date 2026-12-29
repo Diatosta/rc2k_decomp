@@ -37,7 +37,7 @@ fn host_kind(net: &Net) -> u32 {
     (0..net.race_slot.players())
         .map(|n| net.vars.player_block_or_end(n))
         .find(|block| block.record.state().is_host())
-        .map_or(0, |block| u32::from(block.record.get().byte(record::CAR)))
+        .map_or(0, |block| block.record.get().car())
 }
 
 /// The bots a race of the listed players would have.

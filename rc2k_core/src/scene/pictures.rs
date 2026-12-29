@@ -4,16 +4,10 @@
 
 use crate::scene::textures::{PictureFolder, picture_folder};
 
-/// The four decimal digits of a picture's number as they go into its name (a number past
-/// 9999 gives a byte past '9').
+/// The four characters of a picture's number as they go into its name: its decimal digits, the
+/// thousands a letter from 10000 on (`scene::objects::number_digits`).
 pub fn digits(number: u32) -> [u8; 4] {
-    [
-        (number / 1000) as u8,
-        (number % 1000 / 100) as u8,
-        (number % 100 / 10) as u8,
-        (number % 10) as u8,
-    ]
-    .map(|digit| digit.wrapping_add(b'0'))
+    super::objects::number_digits(number)
 }
 
 /// The folders' names in the work block, in order: `files\a`, `files\m`, `files\b`,
@@ -145,7 +139,8 @@ mod tests {
     #[test]
     fn pictures() {
         assert_eq!(&digits(1234), b"1234");
-        assert_eq!(digits(10_000), [b':', b'0', b'0', b'0']);
+        assert_eq!(&digits(10_000), b"a000");
+        assert_eq!(&digits(32_767), b"w767");
         let n = names(900);
         assert_eq!((&n[0].0, n[0].1), (b"0900", Some(*b"0901")));
         assert_eq!(&n[1].0, b"0900");
