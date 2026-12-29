@@ -11,12 +11,12 @@ A pick (`menu.pick`, `page.event`) answers with one verb. The closed list:
 | Verb | Carried out today |
 | --- | --- |
 | `Nothing` | Yes: nothing happens. |
-| `ShowMessage { text, kind }` | From `menu.pick`: the game's message box, "mod name: text" (`Info` or `Warning`). |
+| `ShowMessage { text, kind }` | From any event that may answer it: the game's notice, "mod name: text". `Info` and `Warning` look the same. |
 | `OpenPage(n)` | Yes: the page screen shows the program's page `n` ([Pages](Program-pages#pages)). From a result event it is asked for and shown when the player is back on that program's pages. |
 | `ClosePage` | From `page.event`: the page shown is closed. From `menu.pick`: nothing happens (no page is open). |
 | `OpenModSettings` | Yes: the mod's own settings page. |
 | `SetOwnSetting { id, value }` | Yes. |
-| `StartRace(spec)` | In part: a rally by its id, in the single rally or the time trial, with the cars named, a start state, modifiers and opponents (below). |
+| `StartRace(spec)` | The race the description names: its course, mode, cars, start state, modifiers and opponents (below, with what is refused). |
 | `OpenEditor { mode, target }` | Yes, in builds that have the stage editor (below). |
 | `SetSetup { setup, value }` | From `page.event`, on a page opened by `rally.service`: one of the car's setups (`setup` 0 to 5: gear ratio 0 to 4, tyre 0 to 5, ride height, suspension stiffness, brake balance, steering sensitivity, each 0 to 100) is set. A setup or value that is none is refused ("sets the setup N to V, which is not a setup's value"). |
 | `PickCar(picker)` | From `menu.pick`, `page.event` or `car.picked`: the game's own car choice screen opens with the program's cars ([The car choice](#the-car-choice)); the program is told the outcome with `car.picked`. |
@@ -36,7 +36,7 @@ What the game refuses (the verb is not carried out, a line goes to the log and t
 - `SetOwnSetting`: an id that is not one of the mod's own settings, or a value that is not one of its values. The value
   is a switch's 0 or 1, a slider's value or a choice's place in its list; it is kept like a step on the settings page.
 - `StartRace`: a description the game cannot start as described (below).
-- `PickCar`: a car id the game does not have, or a starting car that is not one of the cars ("asked for a car choice the game cannot show"); no cars, more than 64, a car twice, a note over 18 characters, a reason over 48, a title over 40 (a `text:` key may be up to 64 characters long, the words it stands for are cut to fit where they are drawn); a program with no `car.picked` handler is stopped when the screen is left ("opened a car choice but registered no car.picked handler").
+- `PickCar`: a car id the game does not have ("asked for a car choice the game cannot show"); a starting car that is not one of the cars ("starts the picker on ..., which is not one of its cars"); a player outside 1 to 4; no cars, more than 64, a car twice, a note over 18 characters, a reason over 48, a title over 40 (a `text:` key may be up to 64 characters long, the words it stands for are cut to fit where they are drawn); a program with no `car.picked` handler is stopped when the screen is left ("opened a car choice but registered no car.picked handler").
 - `ShowScreen`: a text over its length (a title over 32 characters, a question over 64, a `text:` key over 64), a question with no words or of two lines, a stage page with no heading, a results table with no title or no heading, with an empty points head or (without a points column) with its rows out of order, a driver's result page or players' results with no title or no heading, a banner with no words, players' results with an empty points head or their rows out of order, best times or best scores with no title or no heading, none or more than ten of them or out of order, a review with no title, no leaving item or an empty next item, an item of a review over 32 characters, a car's model as the picture, a picture the game cannot read ("asked for a game screen the game cannot show"); a program with no `screen.closed` handler is stopped when the screen is closed ("showed a game screen but registered no screen.closed handler").
 - `OpenEditor`: see below.
 
@@ -46,8 +46,8 @@ Rights: an event with `ActionRights::None` may return `Nothing` only; `stage.fin
 `menu.pick`, `page.event`, `car.picked`, `race.refused` and `screen.closed` may return any verb (the five verbs of the
 player's own options, keys and saves only from `page.event`). A verb outside the rights is refused.
 
-`OpenEditor` opens the stage editor on a mode of the mod's own program and a target. It is allowed only from the pick
-of a menu entry. `mode` must be the id of a mode the mod's own program registered (`modid:name`); `target` is 1 to 48
+`OpenEditor` opens the stage editor on a mode of the mod's own program and a target. It is allowed from `menu.pick`,
+`page.event`, `car.picked`, `race.refused` and `screen.closed`, never from a race's events. `mode` must be the id of a mode the mod's own program registered (`modid:name`); `target` is 1 to 48
 of `a-z 0-9 _ -`. Anything else stops the program ("asked to open the editor on ..., which is not a mode of its
 own"). A build without the stage editor shows "this build has no stage editor". A mode without a course builder
 (`ModeCourse::OwnStage`) gives the notice "The editor does not open: the mode has no course of its own to open"; the other
@@ -70,7 +70,7 @@ is the race the program described; anything else is refused with its reason, nev
 | Gearbox | `gearbox`: `Manual`, `SemiAutomatic` or `Automatic`, or none (the player's own choice) | |
 | Modifiers | `power`, `grip`, `brakes`: any figure from 0 to 65535 (thousandths of the car's own figure, 1000 is as it is; [behaviour at each end](#what-the-modifiers-do-from-low-to-high)); `durability`: 1 to 65535 (how well the car stands wear and hits, [below](#start-state-modifiers-and-opponents)) | "player 1: a durability modifier of 0: it may be 1 to 65535 thousandths of the car's own (a thousand is the car as it is); a car cannot stand nothing at all" |
 | Start state | the gauges and the tyres' wear the car starts with (below) | "the gauge G at N: a gauge runs 0 to 100", "tyre 1 is 5 in the damage list and 6 in the tyre wear: say it once" |
-| Opponents | 1 to 7 of the game's own cars and a skill 0 to 100 (below) | "N opponents, not 1 to 7", "an opponents' skill of N", "the opponent's car ... is a mod's: ..." |
+| Opponents | 1 to 7 of the game's own cars and a skill 0 to 100 (below) | "the opponent's car ... is not there", "the opponent's car ... is a mod's: ...". No rival, more than 7, or a skill over 100 stops the program when the answer is taken ("starts a race with 8 opponents, not 1 to 7", "gives opponents the skill 120, more than 100") |
 | Conditions | `environment`: a `look` (another stage's, or a look file of the mod's) and a `fall` (rain or snow, 0 to 255), each or none (the stage's own), in every mode ([below](#conditions-a-look-and-a-rain-or-snow)) | "the stage N, whose look the race asks for, is not there"; "the mod M has no look file programs/x.look"; "the look programs/x.look of the mod M is N bytes, not the 8300 of a stage's settings"; a path that is not a `.look` file of the `programs/` folder stops the program when the answer is taken |
 | Records key | empty (the course's own records), or the rally's own key written out (`RallyRecord::records_key`); empty alone for a rally the game makes for the race, which has no records | "the records key ... is not the rally's own (...)"; "the records key ...: a rally made of a list of stages has no records, so its key is the empty one" (for `Source`: "a course a program builds for the race has no records") |
 
@@ -80,7 +80,7 @@ A `StartRace` the game cannot start as described (an id that is not there, a mod
 
 ### A whole rally
 
-Any rally in the `Rallies` query runs whole: the game's six (`game:N`) with their own section of the championship, and a mod's rally (`modid:name`, one to six stages) with a section made of its stages (the welcome, a service area after each pair of stages, the end), with its own stages, the stages a mod adds and its own best-times slots, so a mod's play never writes the game's own best times or record holders. There is no welcome picture for it, as the Single rally page shows none. A rally of drives (a course a program builds) is raced one drive at a time. Only an id that is not there is refused.
+Any rally in the `Rallies` query runs whole: the game's six (`game:N`) with their own section of the championship, and a mod's rally (`modid:name`, one to six stages) with a section made of its stages (the welcome, a service area after each pair of stages, the end), with its own stages, the stages a mod adds and its own best-times slots, so a mod's play never writes the game's own best times or record holders. There is no welcome picture for it, as the Single rally page shows none. A rally of drives (a course a program builds) is raced one drive at a time.
 
 `CourseRef::Rally(id)` with `Mode::SingleRally`, one player and the opponents runs the rally the way the game's
 championship runs one section: the stages in order, the **service** between them where the championship has one (the
@@ -121,7 +121,8 @@ minute begun over** (`rc2k_program::service::penalty_seconds`; the area's own ru
 the rally's. Anything the work is charged is the program's. The page's last `ClosePage` (or Escape) ends the service
 and the rally goes on with the car as it was left. `Nothing` is no service at all. When the rally's own program answers with a message (`ShowMessage`) in place of a page,
 the message is shown and there is no service. Programs given the event with `Races::All` are told of every service too;
-what they answer is a notice at most (`ShowMessage` or `Nothing`), never a page or a repair. A program with no
+what they answer is a notice (`Nothing`, `ShowMessage`, or an `OpenPage` kept for later as after any race event),
+never the service's page or a repair. A program with no
 `rally.service` function gets the game's own service area as before. [Sample: career test](Sample-career-test) is the example.
 
 **Gauges and parts.** A rally's results tell the 51 damage gauges; the service works on 14 parts.
@@ -172,7 +173,7 @@ race.token = 7;
 | Field | What it is |
 | --- | --- |
 | `rallies` | 1 to 6 `SeriesRally`, in the order they are run (the championship tables have six columns). |
-| `SeriesRally::name` | the rally's name on the game's screens (stage details, stage pages, results): a `text:` key or the words, at most 64 bytes. |
+| `SeriesRally::name` | the rally's name on the game's screens (stage details, stage pages, results): a `text:` key or the words, 1 to 64 characters. |
 | `SeriesRally::picture` | its welcome picture, shown before its first stage as the game shows a rally's sponsor picture: a PNG of the mod's `programs/` folder, 800 by 600 (another size is stretched). None: no welcome for that rally. |
 | `SeriesRally::speech` | the speech played on its welcome screen, as the game's co-driver names its own rallies there: a WAVE sound of the mod's `programs/` folder, PCM, mono, 16 bits, 8000 to 48000 samples a second (the game's own are 22050), at most 8 MiB (`MAX_SPEECH_FILE_BYTES`). It needs `picture` (no picture, no screen to play it on: refused). It may be given in several languages: `lang/pt/programs/forest_speech.wav` is the Portuguese of `programs/forest_speech.wav`, played to a player whose game is in Portuguese ([Speeches in several languages](Mod-texts#speeches-in-several-languages)). None: a silent welcome. |
 | `SeriesRally::logo` | its head over its column of the championship tables, drawn 48 by 96 pixels where the game's rally logos stand. None: no head. |
@@ -296,8 +297,8 @@ shows its championship's new best scores, the game's class best scores screen sh
 got into (in the classes' order), the new rows in the highlight colour, under the game's heading of the class with the
 table's title as a second line; then, when a player got into the overall group, the overall best scores screen shows
 it the same way. A yes to leaving on a class page ends the series there, as on the game's. `key` names the
-table among the mod's (1 to 64 bytes of `a-z 0-9 _ - . /`, as a records key; two series of one key share it), and
-`title` (a `text:` key or the words, 1 to 64 bytes) is kept in the player's language at the series' end.
+table among the mod's (1 to 64 bytes of `a-z 0-9 _ . : / -`, as a records key; two series of one key share it), and
+`title` (a `text:` key or the words, 1 to 64 characters) is kept in the player's language at the series' end.
 
 The info menu's Best scores screen shows, after the game's pages and the mods' rallies', a page for each group of a
 table that has rows, for every mod in force (in the Mods page's order): captioned with the table's title and the
@@ -326,12 +327,12 @@ rows = [
 ]
 ```
 
-Refused (`race.refused`, the reason in words): a mode other than the single rally, opponents, no player or more than
-four, a records key, a stage that is not there, a car of a class the series does not race, a picture the mod has not or
+Refused (`race.refused`, the reason in words): a mode other than the single rally, opponents,
+a records key, a stage that is not there, a car of a class the series does not race, a picture the mod has not or
 that is not a PNG of a size the menus take, a speech the mod has not or that is not a WAVE the game plays (PCM, mono,
 16 bits, 8000 to 48000 samples a second, with samples), and a `resume` that is not a state the game made. A series
-outside the limits above (a speech that is not a `.wav` path of `programs/`, or a speech with no picture) stops the
-program when the answer is taken.
+outside the limits above (a speech that is not a `.wav` path of `programs/`, or a speech with no picture), no player
+or more than four stops the program when the answer is taken.
 
 ### A stage by its number
 
@@ -432,10 +433,11 @@ then `stage.finished` and `race.finished`.
 
 Refused (`race.refused`, the reason in words): a `program` that names no course builder ("the course program
 "roads:interface": only a course builder builds a course"), a builder whose mod is not switched on or has none ("the
-course builder of the mod roads: the mod roads is not switched on"), a number no stage has, the arcade, a records key
+course builder of the mod roads: the mod roads is not switched on"), a number no stage has, a records key
 that is not empty, and a builder that fails or is stopped ("The course of Race probe could not be built: ..." with the
-builder's reason). A `program` over 64 bytes, no stage or more than 64, more than 16 numbers, and a number's name that
-is not 1 to 64 lower-case letters, digits and `_` or is given twice stop the program when the answer is taken.
+builder's reason). A `program` over 80 bytes, no stage or more than 64, more than 16 numbers, a number's name that
+is not 1 to 64 lower-case letters, digits and `_` or is given twice, and `Mode::Arcade` stop the program when the
+answer is taken.
 
 ### Conditions: a look and a rain or snow
 
@@ -635,13 +637,10 @@ car, power over 2000 only spins the wheels).
 single rally's and the time trial's own place-among-rivals display), 1 to 7, each driving one of the game's 34 cars.
 The first rival's finish time lies from the stage's slowest class time (skill 0) to its fastest (skill 100), the
 next ones a twelfth of it further each; the table's other rows are given a day's time, so no player ranks behind them.
-The table is kept in the replay as it always was.
+The table is kept in the replay.
 
 **Records.** A race with a modifier, a start state or opponents is not the game's race of its rally: its time is not
 entered in the stage's best times, does not qualify for them and shows no best-times page (lines say so in the log). The program has the time in the results.
-
-The race starts at the rally's first stage, through the menus' own flow, as the command line's `--mode`, `--stage`
-and `--car` start one: its records and its replay come out as any race's.
 
 ## Race events
 
@@ -666,11 +665,11 @@ single stage, a time trial, an arcade level), `rally.finished` when a whole rall
 | `retirement` | 0, 1 (stood still) or 2 (broken) |
 | `damage`, `tyre_wear` | the 51 gauges (whole numbers) and the four tyres, as the race left them |
 
-`rally.finished` takes a `RallyFinishedIn`, one of two things. `Rally(RallyResults)`, for a whole rally a program started: `token`, `outcome`, `stages_finished`, `stages`, `position` and `total_ms` (both 0 unless every stage was finished), and the `retirement`, `damage` and `tyre_wear` the last stage driven left. `Championship(ChampionshipResults)`, for the game's own championship (told only to a program that asked for all races): `players`, the row of each player in the final standings (`StandingRow`: the place in its class and the points), as topic `Standings` answers them.
+`rally.finished` takes a `RallyFinishedIn`, one of two things. `Rally(RallyResults)`, for a whole rally a program started: `token`, `outcome`, `stages_finished`, `stages`, `position` and `total_ms` (both 0 unless every stage was finished), and the `retirement`, `damage` and `tyre_wear` the last stage driven left. `Championship(ChampionshipResults)`: the end of the game's own championship (token 0, told only to a program that asked for all races) or of a series the program started: `token`, `outcome` and `players`, the row of each player in the final standings (`StandingRow`: the place in its class and the points), as topic `Standings` answers them.
 
 The cars told are the local players' (the first car is the one `outcome` is for, never the computer's rivals), at most 16 times at splits for each, and cars with equal times share a place. `race.finished` goes by the race's kind: every race that is not a championship's stage is the whole event. A replay and a network race send no event.
 
-The answer may be `Nothing`, `ShowMessage` or `OpenPage` (any other verb is refused: "which a notice cannot do yet").
+The answer may be `Nothing`, `ShowMessage` or `OpenPage` (any other verb is refused: "asks for StartRace, which race.finished may not").
 An `OpenPage` is not shown over the race: it is kept, and shown when the player is back on that mod's pages, that is, when
 the race was started from one of its pages (`StartRace` from `page.event`). A page asked for in a race the program's pages
 did not start is not shown, and a new race forgets one still waiting. Events are not
