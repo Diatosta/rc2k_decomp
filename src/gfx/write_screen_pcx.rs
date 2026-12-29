@@ -73,7 +73,7 @@ pub fn write_screen_pcx(
         None => match next_snapshot_path() {
             Some(path) => path,
             None => {
-                crate::saves::not_saved::tell(
+                crate::notices::not_saved(
                     "savedata/snapshot/NNN.png",
                     "the folder holds 000.png to 999.png: none is written over",
                 );

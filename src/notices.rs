@@ -177,6 +177,17 @@ pub fn notice_picture_lost(label: &str, reason: &str) {
 }
 
 /// The notices raised in a test run (they are not queued for a screen there).
+/// Logs `why` and tells the player that `file` (its name) was not saved, once in a run for the
+/// same file. Here, below the saves, for the engine's own files (a screenshot).
+pub fn not_saved(file: &str, why: &str) {
+    crate::program_log::log(&format!("saves: {file} was not saved: {why}"));
+    notice_with_once(
+        &format!("not saved {file}"),
+        rc2k_core::strings::own::id::NOT_SAVED,
+        file,
+    );
+}
+
 #[cfg(test)]
 static RAISED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
