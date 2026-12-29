@@ -5,7 +5,9 @@
 # a sibling folder next to it and a file in the home), `rc2k -u` is run from the installed copy
 # and its removal page driven, and what is left is listed. With two builds, their lists must be
 # identical. UNINSTALL_OK / UNINSTALL_FAILED <reason> at the end.
-# Everything happens under $ROOT (default /mnt/discoIII/rc2k_runs/uninstest); the real home and
+# Everything happens under $ROOT, a folder this script empties first. It must lie inside the
+# sandbox folder: $RC2K_SANDBOX, else the repository's target/sandbox. The default is `uninstest`
+# in it. A folder there that this script did not make is never emptied. The real home and
 # the real install are only looked at (a listing before and after, which must not change).
 #
 #   RC2K_DOWNLOAD=<folder with the CD's files> BINS="base=<bin> new=<bin>" \
@@ -16,11 +18,25 @@ set -uo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${RC2K_DOWNLOAD:?set RC2K_DOWNLOAD to the folder holding the files of the CD}
 BINS=${BINS:?set BINS to "label=binary ..." (builds made with --features remote)}
-ROOT=${ROOT:-/mnt/discoIII/rc2k_runs/uninstest}
-REAL_INSTALL=$HOME/.local/share/rally-championship
-REAL_HOME=$HOME
-case "$ROOT" in /mnt/discoIII/rc2k_runs/*|/mnt/discoII/rc2k_scratch/*) ;; *)
-  echo "UNINSTALL_FAILED: ROOT $ROOT is not under a sandbox folder"; exit 1 ;; esac
+REAL_HOME=${HOME:?HOME is not set}
+REAL_INSTALL=$REAL_HOME/.local/share/rally-championship
+refuse() { echo "UNINSTALL_FAILED: $*"; exit 1; }
+# Whether the path $1 is the folder $2 or inside it.
+within() { [[ "$1/" == "${2%/}/"* ]]; }
+# Links and `..` are followed before anything is compared: what is checked is what is emptied.
+SANDBOX=$(readlink -m -- "${RC2K_SANDBOX:-$REPO/target/sandbox}") || refuse "the sandbox folder cannot be read"
+ROOT=$(readlink -m -- "${ROOT:-$SANDBOX/uninstest}") || refuse "ROOT cannot be read"
+for real in "$REAL_HOME" "$REPO" "$REAL_INSTALL"; do
+  real=$(readlink -m -- "$real")
+  within "$real" "$SANDBOX" && refuse "the sandbox folder $SANDBOX holds $real"
+done
+within "$SANDBOX" "$(readlink -m -- "$REAL_INSTALL")" && refuse "the sandbox folder $SANDBOX is in the real install"
+case "$ROOT" in "$SANDBOX"/*) ;; *) refuse "ROOT $ROOT is not inside the sandbox folder $SANDBOX" ;; esac
+# The file that says a folder is this script's own.
+MARK=.uninstest
+if [ -e "$ROOT" ] && [ ! -f "$ROOT/$MARK" ] && [ -n "$(ls -A "$ROOT" 2>&1)" ]; then
+  refuse "$ROOT is there and is not a folder this script made"
+fi
 # the removal page starts on "keep savedata" (below "remove all", above "cancel")
 KEYS_all=${KEYS_all:-Up}; KEYS_keep=${KEYS_keep:-}; KEYS_cancel=${KEYS_cancel:-Down}
 CHOICES=${CHOICES:-"all keep cancel"}
@@ -42,7 +58,7 @@ snap() { # the names in the real install and the game's entries of the real home
       \( -iname '*rally*' -o -iname '*rc2k*' \) -printf '%p\n'; } 2>/dev/null | sort | grep -v '/rc2k.lock$' | md5sum
 }
 REAL_BEFORE=$(snap)
-rm -rf "${ROOT:?}"; mkdir -p "$ROOT"
+rm -rf "${ROOT:?}"; mkdir -p "$ROOT" && : >"$ROOT/$MARK" || fail "$ROOT cannot be made"
 OUTSIDE_BEFORE=
 LABELS=()
 for spec in $BINS; do
