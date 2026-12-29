@@ -138,6 +138,31 @@ fn triangles_sharing_only_places_between_whole_ones_keep_their_order() {
 }
 
 #[test]
+fn batches_that_write_the_depth_alone_gather_past_each_other() {
+    use rc2k_core::draw_calls::see_through::depth_only;
+    use rc2k_core::scene::render_states::{Z_ENABLE, Z_FUNC, Z_WRITE_ENABLE};
+    let mut plain = [0; STATES];
+    plain[Z_ENABLE as usize] = 1;
+    plain[Z_WRITE_ENABLE as usize] = 1;
+    plain[Z_FUNC as usize] = 4;
+    let one = depth_only(&plain);
+    // Another state of the pipeline, so that the two do not join.
+    let mut other = one;
+    other[Z_WRITE_ENABLE as usize] = 0;
+    let gathered = |between| {
+        let commands = [
+            triangle(0.0, 20.0, 1, one),
+            triangle(0.0, 20.0, 2, between),
+            triangle(0.0, 20.0, 3, one),
+        ];
+        marks(&Batches::of(&list(commands), 640, 480, None))
+    };
+    assert_eq!(gathered(other), [vec![1, 3], vec![2]]);
+    // One that draws a colour on the same pixels is not passed.
+    assert_eq!(gathered(plain), [vec![1], vec![2], vec![3]]);
+}
+
+#[test]
 fn a_batch_between_that_touches_the_same_pixels_keeps_the_order() {
     let plain = [0; STATES];
     let mut blended = plain;

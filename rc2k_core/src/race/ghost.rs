@@ -11,18 +11,18 @@ const ON_IT: i64 = METRE;
 const NEAREST: i64 = 3 * METRE;
 /// From this far another car is drawn solid.
 const FARTHEST: i64 = 14 * METRE;
-/// How solid a car at `NEAREST` is drawn, of `SOLID`.
-const LEAST_AMOUNT: u32 = 0x48;
-/// The amount of a face that is not see-through.
-const SOLID: u32 = 0x100;
+/// How solid a car at `NEAREST` is drawn (255: solid).
+const LEAST_AMOUNT: u8 = 0x48;
+/// The strength just under solid.
+const MOST_AMOUNT: u8 = 0xFF;
 
 /// How a car is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
     /// As outside ghost mode.
     Solid,
-    /// See-through, its faces of this amount (1 to just under `SOLID`).
-    SeeThrough(u32),
+    /// See-through, drawn with this strength (1 to `MOST_AMOUNT`).
+    SeeThrough(u8),
     /// Not at all.
     Hidden,
 }
@@ -31,16 +31,16 @@ pub enum Look {
 /// places' units): not at all on it, then fading in to `LEAST_AMOUNT` at `NEAREST` and on to just
 /// under solid at `FARTHEST`, from where it is drawn as always.
 pub fn look(distance: i64) -> Look {
-    let between = |from: i64, to: i64, low: u32, high: u32| {
+    let between = |from: i64, to: i64, low: u8, high: u8| {
         let range = i64::from(high - low);
-        low + ((distance - from) * range / (to - from)) as u32
+        low + ((distance - from) * range / (to - from)) as u8
     };
     if distance <= ON_IT {
         Look::Hidden
     } else if distance < NEAREST {
         Look::SeeThrough(between(ON_IT, NEAREST, 1, LEAST_AMOUNT))
     } else if distance < FARTHEST {
-        Look::SeeThrough(between(NEAREST, FARTHEST, LEAST_AMOUNT, SOLID - 1))
+        Look::SeeThrough(between(NEAREST, FARTHEST, LEAST_AMOUNT, MOST_AMOUNT))
     } else {
         Look::Solid
     }
@@ -72,7 +72,7 @@ mod tests {
         let Look::SeeThrough(just_inside) = look(FARTHEST - 1) else {
             panic!("not see-through");
         };
-        assert!((SOLID - 2..SOLID).contains(&just_inside));
+        assert!(just_inside >= MOST_AMOUNT - 1);
     }
 
     #[test]
@@ -82,7 +82,7 @@ mod tests {
             let Look::SeeThrough(amount) = look(half_metres * METRE / 2) else {
                 panic!("not see-through at {half_metres} half metres");
             };
-            assert!(amount > last && amount < SOLID);
+            assert!(amount > last);
             last = amount;
         }
     }

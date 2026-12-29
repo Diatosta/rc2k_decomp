@@ -233,6 +233,15 @@ pub(super) fn alike(a: &Batch, b: &Batch) -> bool {
     a.alike_but_textures(b, |x, y| x == y)
 }
 
+/// Whether a batch writes the depth alone, keeping the nearest: such batches give the same depth in
+/// any order.
+fn keeps_colours(batch: &Batch) -> bool {
+    let pipeline = &batch.pipeline;
+    pipeline.blend == Some((BlendFactor::Zero, BlendFactor::One))
+        && pipeline.depth_function == Comparison::LessOrEqual
+        && batch.second.is_none()
+}
+
 /// The blend that replaces the target with the source.
 const REPLACING: Option<(BlendFactor, BlendFactor)> = Some((BlendFactor::One, BlendFactor::Zero));
 /// The blend by the source's alpha.
@@ -481,7 +490,8 @@ impl Batches {
                     joined = Some(r);
                     break;
                 }
-                if run.area.meets(area)
+                if !(keeps_colours(&run.batch) && keeps_colours(batch))
+                    && run.area.meets(area)
                     && run
                         .members
                         .iter()

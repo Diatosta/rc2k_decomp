@@ -3,5 +3,6 @@
 pub mod depth;
 pub mod pixel;
 pub mod render_state;
+pub mod see_through;
 pub mod texture_window;
 pub mod textures;
