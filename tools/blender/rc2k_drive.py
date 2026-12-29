@@ -65,6 +65,9 @@ FORM = (
 )
 
 NAME, BASE, CATEGORY = "rc2k_name", "rc2k_base", "rc2k_category"
+REV_DISPLAY = "rc2k_rev_display"
+# The revs from one look of the rev display to the next that the game takes.
+REV_STEPS = (250, 5000)
 USUAL_BASE, MOST_NAME, MOST_CATEGORY = 3, 32, 10
 CLASS_MARK = re.compile(r" *\([Aa][5-8]\)$")
 
@@ -190,6 +193,17 @@ def register():
             collection[CATEGORY] = category.strip()
         else:
             collection.pop(CATEGORY, None)
+
+    def put_rev_display(collection, step):
+        if step:
+            collection[REV_DISPLAY] = max(step, REV_STEPS[0])
+        else:
+            collection.pop(REV_DISPLAY, None)
+
+    bpy.types.Collection.rc2k_car_rev_display = bpy.props.IntProperty(
+        name="Rev display", get=lambda c: int(c.get(REV_DISPLAY, 0)), set=put_rev_display, min=0, max=REV_STEPS[1], step=250,
+        description="The revs from one look of the dashboard's rev display to the next: 1000 for a display of thousands. "
+                    "0: as the base car's shows them")
     bpy.types.Collection.rc2k_car_name = bpy.props.StringProperty(
         name="Name", get=lambda c: str(c.get(NAME, "")), set=put_name,
         description="The car's name in the menus, up to %d characters. The class is shown after it. "
@@ -227,6 +241,7 @@ def unregister():
     del bpy.types.Collection.rc2k_car_name
     del bpy.types.Collection.rc2k_car_base
     del bpy.types.Collection.rc2k_car_category
+    del bpy.types.Collection.rc2k_car_rev_display
     delattr(bpy.types.Collection, property_of(DRIVE, None))
     for _, fields in FORM:
         for name, place, *_ in fields:

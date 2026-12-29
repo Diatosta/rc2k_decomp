@@ -243,7 +243,9 @@ those two with the page (`tools/web/index.html`, `unzip.js`, `coi-serviceworker.
 The saves page's save code is the game's own code as a small WebAssembly module (`tools/web/codes/`,
 a workspace crate on `rc2k_core`), built by `tools/web/build_codes.sh` for `wasm32-unknown-unknown`
 (the script adds that target with `rustup` when it is missing) into `dist/web/rc2k_web_codes.wasm`.
-`CARGO_TARGET_DIR` overrides the target folder.
+Run alone, `tools/web/build.sh` builds into `CARGO_TARGET_DIR` (default `target/web`) and `build_codes.sh` into
+`CODES_TARGET_DIR` (default `target/web_codes`). `./build.sh web` reads from `target/web`: do not set
+`CARGO_TARGET_DIR` for it.
 
 State: the page copies the game folder (picked as a folder, or as its zip in one or several parts)
 into the browser's storage. A folder of the CD's files starts the game's installer, which installs
@@ -357,7 +359,7 @@ handheld): Valve's library is not linked but loaded while the program runs, when
 starts and plays with or without it. `RC2K_STEAM=1 ./build.sh <target>` is for a release that offers Steam: it
 copies Valve's library (`libsteam_api.so`, `steam_api.dll` / `steam_api64.dll`, `libsteam_api.dylib`) next to the
 program, from the Steamworks SDK's `redistributable_bin` folder (`STEAM_SDK_LOCATION` names the SDK's folder; the
-copy `steamworks-sys` 0.13.0 leaves in cargo's registry is used when it is not set). The program is written against
+copy of the `steamworks-sys` 0.13.0 crate in cargo's registry is used when it is not set and there is one; the build does not fetch it). The program is written against
 the interface versions of that SDK (see `rc2k_platform/src/ffi/steam.rs`), so ship that SDK's library.
 
 ### The older script: `deploy_standalone.sh`

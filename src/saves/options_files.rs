@@ -66,8 +66,9 @@ fn asked() -> Asked {
     Asked::from_args(crate::platform::os::program_args())
 }
 
-/// A file's trouble as the program ends with it; the detail goes to standard error.
+/// A file's trouble as the program ends with it; the detail goes to the log and to standard error.
 fn refusal(e: &OptionsError) -> Refused {
+    crate::program_log::log(&format!("options: {e}"));
     eprintln!("options: {e}");
     match e {
         OptionsError::OutOfDate => FatalError {
@@ -143,11 +144,17 @@ pub fn load(o: Owners<'static>) -> Result<Option<files::Source>, Refused> {
     Ok(Some(loaded.source))
 }
 
+/// The options as the file keeps them: with the game's own records, not those of mods that change
+/// play (which the stores hold while such mods are in force).
+fn game_options(o: Owners<'static>) -> Result<Options, Refused> {
+    crate::saves::game_records::as_the_game(o, || capture(o))
+}
+
 /// The save: the new file always, the old one too when asked for. A file that cannot be
 /// written is told to the player (`saves::not_saved`) and is no refusal.
 pub fn save(o: Owners<'static>) -> Result<(), Refused> {
     let paths = paths();
-    let options = capture(o)?;
+    let options = game_options(o)?;
     let mut trouble = None;
     let mut write_old = |_: &Options| {
         save_old(o).map_err(|e| {
@@ -207,6 +214,37 @@ mod tests {
         // `apply` marks the options loaded, as the game's loader does: put the flag back.
         o.menus.screens.loop_flags.write().options_loaded = loaded;
         assert_eq!(after, before);
+    }
+
+    /// With mods that change play in force the stores hold that set's records; the options file
+    /// is still given the game's own, and the set's stay in the stores.
+    #[test]
+    fn the_file_keeps_the_games_records_while_a_play_set_is_in_force() {
+        use rc2k_core::mods::play_set::PlaySet;
+        let _lock = crate::test_support::test_lock();
+        let o = crate::test_support::own::owners();
+        // The best times' tables are there, as they are once the menus are set up.
+        crate::saves::allocate_best_times::allocate_best_times(
+            &o.saves.best_times,
+            &o.saves.best_tables,
+            &o.system.records().stage_tables(),
+            o.system.records().stage_tables().championship(),
+        )
+        .unwrap();
+        let game = capture(o).unwrap();
+        let set = PlaySet::from_names(&["faster:0123456789abcdef".to_owned()]);
+        let set = set.unwrap_or_else(|e| panic!("{e}"));
+        crate::saves::game_records::enter(o, &set).unwrap();
+        // A time set with the mods on.
+        let mut time = o.saves.rally_times.table_bytes(0);
+        time[0] ^= 0x5A;
+        o.saves.rally_times.set_table_bytes(0, &time);
+        let kept = game_options(o);
+        let in_stores = o.saves.rally_times.table_bytes(0);
+        crate::saves::game_records::enter(o, &PlaySet::default()).unwrap();
+        assert_eq!(kept.unwrap(), game);
+        assert_eq!(in_stores, time);
+        assert_eq!(capture(o).unwrap(), game);
     }
 
     /// A file whose bytes differ by position, with the head and the end mark of a real one.

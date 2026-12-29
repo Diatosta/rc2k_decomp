@@ -293,7 +293,7 @@ optional.
 | `number_units_0` .. `number_units_9` | its units, for a number from 10 | body |
 | `number_below_10_0` .. `number_below_10_9` | the one digit of a number below 10 | body |
 | `rally_plate_0` .. `rally_plate_6` | the plate of the rally: 0 none (the menus), 1 Wales, 2 Kielder, 3 Scotland, 4 Jim Clark, 5 Ulster, 6 Isle of Man; a mod's stage has the plate of the game's stage it stands on | body |
-| `rev_display_0` .. `rev_display_13` | the display on the dashboard, a look for every 250 rpm, as the base car's shows it (up to 35: digits, then letters) | interior |
+| `rev_display_0` .. `rev_display_13` | the display on the dashboard. With "Rev display" set in the panel "The car" (`rev_display` in the file), a look every so many revs: 1000 for a display of thousands, whose look 6 shows from 6000. Without it, by the base car's own table, in which a look is not a thousand (up to look 35) | interior |
 | `lit_head_left`, `lit_head_right`, `lit_tail_left`, `..._right`, `lit_brake_left`, `..._right`, `lit_brake_middle`, `lit_reverse_left`, `..._right`, `lit_fog_left`, `..._right` | a lamp lit, laid over the lamp as it is when dark (an ordinary face of the body); `dark_` in place of `lit_` is a face drawn only while it is dark | body |
 | `lit_spot_1`, `lit_spot_2` (right side), `lit_spot_3`, `lit_spot_4` (left side) | the night stages' lamps on the bonnet | lamps |
 | `lit_spot_5` (right), `lit_spot_6` (left) | the same in the front bumper | front_bumper |
@@ -496,8 +496,8 @@ editor > Collection > Custom Properties, at the bottom), where you can write it 
   A8 championship too.
 - How the car drives has [a form](#how-it-drives). Its `[flags]` are written by hand in the car's file after the first
   export: the exporter keeps them ([below](#export)).
-- **What the car keeps from its base car**: the sounds, the figures of `[spec]` and `[flags]`, what the rev display
-  shows, and the menu pages' pictures. Also, unless the model gives its own: the lights' places, the exhaust's place,
+- **What the car keeps from its base car**: the sounds, the figures of `[spec]` and `[flags]`, and the menu pages'
+  pictures. Also, unless the model gives its own: what the rev display shows, the lights' places, the exhaust's place,
   the windscreen, the cameras and the icon.
 
 ## Its pictures and sounds

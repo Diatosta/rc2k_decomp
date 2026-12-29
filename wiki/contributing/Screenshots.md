@@ -15,8 +15,8 @@ counted.) Reading PCX files in general (textures, fonts): [Textures (PCX)](Textu
 | `rpl/NNNNNN.png` | The replay viewer's picture sequence: one file for each picture drawn while it is switched on (a developers' feature; its keys work only with `wrreplayenable=1` in `var/ral.cfg`). |
 
 `NNN` is a three-digit number. Each picture, the key's or the viewer's, takes the number one past
-the highest already in the folder, so no picture is written over, whichever session took it
-(after `999` the count goes back to `000`). The folder is made with the first picture when it is
+the highest already in the folder, so no picture is written over, whichever session took it,
+until `999.png` exists: from then on every picture goes to `000.png`. The first picture in an empty folder is `001.png`. The folder is made with the first picture when it is
 not there. (The original put the key's pictures in the game's folder and counted them from `001`
 at each start, writing over the last session's; pictures already in the game's folder stay where
 they are.)

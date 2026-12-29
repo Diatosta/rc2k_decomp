@@ -189,7 +189,13 @@ pub fn enter(o: Owners<'static>, wanted: &PlaySet) -> Result<(), Refused> {
         let Some(game) = back else {
             return Err(BadInput("the game's own records were not kept aside").into());
         };
-        restore(o, &game)?;
+        // Records that are refused leave the stores as they were: the game's stay aside.
+        if let Err(e) = restore(o, &game) {
+            if let Some(h) = held().as_mut() {
+                h.game = Some(game);
+            }
+            return Err(e.into());
+        }
     } else {
         let file = crate::saves::mod_records::read_file()?;
         match file.game_of(wanted) {
@@ -225,18 +231,17 @@ pub fn as_the_game<T>(
     o: Owners<'static>,
     write: impl FnOnce() -> Result<T, Refused>,
 ) -> Result<T, Refused> {
-    let aside = {
-        let guard = held();
-        match guard.as_ref() {
-            Some(h) if !h.active.is_vanilla() && !AS_THE_GAME.swap(true, Ordering::Relaxed) => {
-                h.game.clone()
-            }
-            _ => None,
-        }
-    };
+    let aside = held()
+        .as_ref()
+        .filter(|h| !h.active.is_vanilla())
+        .and_then(|h| h.game.clone());
     let Some(game) = aside else {
         return write();
     };
+    // A write inside a write finds the game's records in the stores already.
+    if AS_THE_GAME.swap(true, Ordering::Relaxed) {
+        return write();
+    }
     let result = capture(o).map_err(Refused::from).and_then(|set| {
         restore(o, &game)?;
         let result = write();

@@ -19,13 +19,20 @@ files.
 | `files/g/slides/` | The cars' slideshow pictures, 640 × 480 (a few are narrower). |
 
 If a `.png` named by the game does not exist, the same name with `.pcx` is tried (see
-[Textures and pictures (PCX)](Textures-PCX)). A file that exists but is not a PNG the game
-accepts is also tried as a PCX, which fails for a real PNG: no picture is loaded then.
+[Textures and pictures (PCX)](Textures-PCX)). A file that exists is taken in one of two ways:
+
+- Its head is not a PNG's the game takes (the signature, an `IHDR` of 13 bytes, 800 × 600 at most,
+  not interlaced, a file of 128 bytes or more): it is tried as a PCX.
+- Its head is good and the rest is refused (16 bits a sample, alpha, a width of 1, a filter
+  above 4, data that does not unpack): it is not tried as a PCX. The picture is shown as
+  missing, with one notice and the line `gfx: the picture <name> cannot be used: <why>` in
+  `rc2k.log`.
 
 ## What the game accepts
 
 | Property | Accepted |
 | --- | --- |
+| File length | `0x80` (128) bytes or more; a shorter file is not taken as a PNG. |
 | Signature | The standard eight bytes, `89 50 4E 47 0D 0A 1A 0A`. |
 | First chunk | `IHDR`, straight after the signature, 13 bytes long. |
 | Width | 2 .. 800. |
@@ -81,6 +88,9 @@ is these 14 bytes before compression:
 00  FF 00 00  00 FF 00
 00  00 00 FF  FF FF FF
 ```
+
+As a file this picture is about 80 bytes, under the 128 the game asks for: it shows the layout
+only. A picture of real size is long enough.
 
 ## Code
 

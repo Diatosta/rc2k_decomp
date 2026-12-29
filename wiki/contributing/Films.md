@@ -39,6 +39,15 @@ what FFmpeg's does except pictures split into four luma bands and bidirectional 
 it refuses; `ALLOGO.AVI` has neither. No media library is linked into the program, so it
 builds with each system's own tools.
 
+The kind is told by the file's first bytes, not by its name: `RIFF` is read as an AVI,
+`00 00 01 BA` as an MPEG program stream, anything else is refused. A film that cannot be played
+is skipped, with a line in `rc2k.log` and no notice.
+
+| Limit | Value |
+| --- | --- |
+| A picture's side | 2048 pixels at most. |
+| The sound | 600 seconds at most; a longer one plays the film silent. |
+
 ### AVI
 
 | Requirement | Detail |

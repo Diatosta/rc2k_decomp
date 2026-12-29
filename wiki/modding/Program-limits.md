@@ -90,9 +90,9 @@ Each HUD piece has its own reserve of instructions, and its own count of failure
   than the allowance on average, or one of them needs more than any reserve, every time), when 3 of its last 120 calls
   failed (ran out of instructions or of time, its handler returned `Err`, its drawing was refused), or at once when
   its handler traps or panics or the program runs out of memory. The program goes on: its menus, pages and other pieces.
-  The game's own piece that it replaced comes back. The piece stays off until its program is
-  made again: when its module changes, or the mods or settings in force change. Reading the mods again with nothing
-  changed keeps it off.
+  The game's own piece that it replaced comes back. The piece stays off until the mods are
+  read again (the Mods page does it; so does any change of the mods or settings in force): it is then called once
+  more, with its record begun anew.
 - **The player** reads a notice when a piece is switched off: "The mod *name*'s HUD piece \`*piece*\` was switched
   off: *reason*. It stays off until the mods are read again; the rest of the mod goes on." The Mods page and the debug
   window's mods table show "interface; HUD piece \`*piece*\` off: *reason*".

@@ -19,8 +19,15 @@ The game asks for tunes by number. The path is always `files\music\` + two digit
 
 | Tunes | Use |
 | --- | --- |
-| `02` .. `09` | Asked for by number at fixed moments: the menus, a stage's loading, results and so on. Each has a tune that follows it when it ends; for some that is the tune itself. |
+| `02` .. `09` | Asked for by number at fixed moments: the menus, a stage's loading, results and so on. What follows each when it ends is in the next table. |
 | `10` .. `15` | The race tunes. They are never asked for by number: tune `08` is followed by "the next race tune", and the game goes round these six in turn, skipping any whose file is missing. |
+
+| Tune | What follows it |
+| --- | --- |
+| `02`, `05`, `06` | Nothing: the music stops. |
+| `03`, `04`, `09` | Itself. |
+| `07` | `04`. |
+| `08` | The next race tune. |
 
 When a tune ends, the tune that was named to follow it starts; a tune that follows itself
 loops for ever. A tune's file being absent is not an error: nothing plays.
@@ -51,8 +58,8 @@ The audio thread keeps a short looping sound buffer and, every 20 ms, tops it up
 file with as many bytes as have been played since the last time. When the file runs out the
 buffer is filled with silence, and when the silence has played the tune counts as ended.
 
-The volume is the options' music volume; tune `08` and the race tunes after it have their
-own volume and their own on / off switch.
+Tune `02` plays at full volume, `03` .. `07` and `09` at the options' music volume; tune `08`
+and the race tunes after it have their own volume and their own on / off switch.
 
 ## Code
 

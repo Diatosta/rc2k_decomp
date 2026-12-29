@@ -410,6 +410,7 @@ def draw_car(layout, collection):
     row = column.row()
     row.alert = bool(category_why)
     row.prop(collection, "rc2k_car_category")
+    column.prop(collection, "rc2k_car_rev_display")
     if why or category_why:
         column.label(text=why or category_why, icon="ERROR")
     else:

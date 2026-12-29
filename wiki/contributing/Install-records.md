@@ -43,10 +43,11 @@ status=1
 
 | Key | Value |
 | --- | --- |
-| `status` | A number, 0 .. 255. 1 means installed. |
+| `status` | A number, 0 .. 255: 0 not installed, 1 installed, 128 while an install or an uninstall is under way. Any other number reads as "under way". |
 
 The installer writes the file with CR LF line ends. When reading, spaces around the key, the
-`=` and the number are allowed. The uninstaller removes the file with the rest of the game.
+`=` and the number are allowed. The uninstaller removes the file with the rest of the game; when the saves are kept, `var` stays and the
+file is written again with `status=0`.
 
 The original's registry entry also named the folder the game was installed from. That is not
 kept: asked for it, the program answers with the folder it is running in.
@@ -68,8 +69,8 @@ installation=3
 | `language` | Optional. The name of the language's folder, which stands in for the `%` sign in the paths of language-dependent files. |
 | `installation` | The kind of installation, 0 .. 3 (a value outside that is brought into it). It decides which files are looked for under `cdrom` and which in the game's folder: 3 means everything is in the game's folder; 2 is the original's large installation; lower values leave more on the CD. |
 
-A folder name gets a `\` added if it does not end in `\` or `/`. Each must be shorter than
-`0xFE` (254) characters.
+A folder name gets a `\` added if it does not end in `\` or `/`. Each is at most 254 characters: a longer one
+ends the program with an error.
 
 This project's installer always makes a full installation and writes `installation=3`, so
 `cdrom` is recorded but nothing is read from it afterwards. The lines are written in the order

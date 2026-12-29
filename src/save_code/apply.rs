@@ -58,6 +58,11 @@ pub struct Plan {
 
 /// Everything the state would change, worked out and checked; nothing is written.
 pub fn plan(o: Owners<'static>, state: PlayerState) -> Result<Plan, Problem> {
+    // A code's records are merged with the game's own, whatever mods are in force.
+    crate::saves::game_records::as_the_game(o, || Ok(plan_stores(o, state)))?
+}
+
+fn plan_stores(o: Owners<'static>, state: PlayerState) -> Result<Plan, Problem> {
     let now = gather::gather(o)?.summary();
     let mut options = None;
     let mut tables = None;

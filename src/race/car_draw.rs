@@ -74,7 +74,8 @@ fn number_name_byte(work: &RaceWork, offset: u32) -> Result<u8, BadInput> {
 
 /// Sets car `car`'s marks' textures into `marks` (`ObjectTables.car_mark_textures`). [1] and [4] /
 /// [2] and [3] come from the car's `drive_speed_a` / `drive_speed_b` (1 when |x| is not below
-/// `decal_limit`). [5] is the letter of its model's name (`number_texture_names` + 0x30 x model) at
+/// `decal_limit`). [5] is the look of its rev display: by the step a model of its own gives
+/// (`car_model::rev_look`), else the letter of its model's name (`number_texture_names` + 0x30 x model) at
 /// `shown_engine_speed` (rounded, held to 0 .. 0x2EDF) / 250, as a digit or letter number. [6] and
 /// [7] are its number `start_slot_value` as tens and units (999 for none) and [9] the units alone
 /// below ten. [8] is the stage's tens' plate (`number_tens_textures`, held to 11 .. 0x50). While
@@ -101,12 +102,18 @@ pub fn car_number_textures(
         let side = lamp_side(block.drive_speed_b, limit);
         marks.set(2, side);
         marks.set(3, side);
-        let name = crate::race::active_cars::model_of(cars.car(car)?.car_kind).wrapping_mul(0x30);
+        let kind = cars.car(car)?.car_kind;
         let n = crate::math::x87::to_int(part.shown_engine_speed);
-        let (place, _) = letter_place(n);
-        let letter =
-            letter_number(number_name_byte(&work.borrow(), name.wrapping_add(place))?) as u32;
-        marks.set(5, letter);
+        let own_step = crate::race::active_cars::own_model_of(kind).and_then(|own| own.rev_display);
+        let look = match own_step {
+            Some(step) => rc2k_core::race::car_model::rev_look(step, n),
+            None => {
+                let name = crate::race::active_cars::model_of(kind).wrapping_mul(0x30);
+                let (place, _) = letter_place(n);
+                letter_number(number_name_byte(&work.borrow(), name.wrapping_add(place))?) as u32
+            }
+        };
+        marks.set(5, look);
         let d = number_digits(cars.car(car)?.start_slot_value);
         marks.set(6, d.tens);
         marks.set(7, d.units);

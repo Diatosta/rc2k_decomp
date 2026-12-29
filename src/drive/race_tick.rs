@@ -1,4 +1,4 @@
-//! One tick of the race. Fatal error 0x80600655 (no message) when the first car block's `probe_count`
+//! One tick of the race. Fatal error 0x80600655 when the first car block's `probe_count`
 //! is 0. Else the tick count `race_ticks` + 1 and `drive::replay_step` every tick, or with `after_credits` set every
 //! second tick, and past 1 every fourth.
 
@@ -9,7 +9,7 @@ pub fn race_tick(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
     if race.car_blocks().cars[0].probe_count == 0 {
         return Err(FatalError {
             code: rc2k_core::drive::race_ticks::NO_CAR_FATAL,
-            message: "",
+            message: "The first car's model has no points that touch the ground.",
         }
         .into());
     }
