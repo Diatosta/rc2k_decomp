@@ -436,8 +436,12 @@ In the web build the page's address sets them: `?env=NAME=VALUE`, repeated for e
 
 Builds made with the `remote` feature (for automated tests, see [Testing](Testing)) read a few
 more: `RC2K_REMOTE`, `RC2K_REMOTE_STICK`, `RC2K_HELD_RACE`, `RC2K_SPEED`, `RC2K_SLOW_FRAMES`,
-`RC2K_SHOT_CLOCKS`, `RC2K_HELD_SHOTS`, `RC2K_MANGLE`, `RC2K_LOAD_TIMES`, `RC2K_LOSE_FRAMES` and
-`RC2K_FAIL_RENDERER`. Ordinary builds ignore them.
+`RC2K_SHOT_CLOCKS`, `RC2K_HELD_SHOTS`, `RC2K_MANGLE`, `RC2K_LOAD_TIMES`, `RC2K_LOSE_FRAMES`,
+`RC2K_FAIL_RENDERER`, and for a `--measure-stage` run `RC2K_MEASURE_PACE` (the speed the
+computer driver wants round the bends, in per cent of the game's, 50 to 400) and
+`RC2K_MEASURE_TRACE` (a file that gets a line for each step of the stage: the stage time, the
+car's place, its speed along and across itself, throttle, brake, gear, the surface under its
+first wheel, its checkpoint). Ordinary builds ignore them.
 
 ## The logs
 

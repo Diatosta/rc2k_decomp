@@ -62,6 +62,105 @@ pub struct Stuck {
 /// When the progress was last written.
 static PROGRESS_AT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 
+/// The pace a measuring run of a test build asks of the computer driver round the bends, in
+/// per cent of the game's own (`RC2K_MEASURE_PACE`; none: the game's). The game's driver takes
+/// every bend at a speed its tables set, whatever the car: a run at a higher pace shows what the
+/// car itself can hold.
+#[cfg(feature = "remote")]
+static PACE: OnceLock<Option<u32>> = OnceLock::new();
+
+/// The paces a measuring run may ask for, in per cent.
+#[cfg(feature = "remote")]
+const PACES: std::ops::RangeInclusive<u32> = 50..=400;
+
+/// The speed the computer driver wants, at the pace the measuring run asked for.
+#[cfg(feature = "remote")]
+pub fn paced(want: u32) -> u32 {
+    let pace = PACE.get_or_init(|| {
+        let asked = std::env::var("RC2K_MEASURE_PACE").ok()?;
+        match asked.parse::<u32>() {
+            Ok(pace) if PACES.contains(&pace) => Some(pace),
+            _ => crate::standalone::finish(
+                "RC2K_MEASURE_PACE is a whole number of per cent, 50 to 400",
+                1,
+            ),
+        }
+    });
+    match pace {
+        Some(pace) if active() => want * pace / 100,
+        _ => want,
+    }
+}
+
+/// The trace a measuring run of a test build writes (`RC2K_MEASURE_TRACE`, a file): a line for
+/// each step of the stage, with the stage time, the car's place (x and z, in metres), its speed
+/// along and across itself (metres a second), the throttle and brake words, the gear, the kind of
+/// surface under its first wheel and its checkpoint.
+#[cfg(feature = "remote")]
+static TRACE: Mutex<Option<std::io::BufWriter<std::fs::File>>> = Mutex::new(None);
+
+#[cfg(feature = "remote")]
+fn trace() -> std::sync::MutexGuard<'static, Option<std::io::BufWriter<std::fs::File>>> {
+    TRACE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The trace's file opened, when the run asks for one.
+#[cfg(feature = "remote")]
+fn open_trace() -> Result<(), String> {
+    let Some(file) = std::env::var_os("RC2K_MEASURE_TRACE") else {
+        return Ok(());
+    };
+    let file = std::fs::File::create(&file)
+        .map_err(|e| format!("RC2K_MEASURE_TRACE: {}: {e}", file.to_string_lossy()))?;
+    *trace() = Some(std::io::BufWriter::new(file));
+    Ok(())
+}
+
+/// The step's line of the trace.
+#[cfg(feature = "remote")]
+fn trace_step(car: &crate::physics::car_store::Car) {
+    use std::io::Write;
+    let mut trace = trace();
+    let Some(out) = trace.as_mut() else { return };
+    if car.stage_time == 0 {
+        return;
+    }
+    let metres = |k: usize| {
+        f64::from(car.position[k].to_bits() as i32) / f64::from(rc2k_core::stage_edit::image::UNIT)
+    };
+    let line = writeln!(
+        out,
+        "{} {:.3} {:.3} {:.4} {:.4} {} {} {} {} {}",
+        car.stage_time,
+        metres(0),
+        metres(2),
+        car.local_velocity[2],
+        car.local_velocity[0],
+        car.throttle,
+        car.brake,
+        car.gear,
+        car.wheel_surface_a[0],
+        car.checkpoint
+    );
+    if let Err(e) = line {
+        crate::program_log::log(&format!("measure: the trace: {e}"));
+        *trace = None;
+    }
+}
+
+/// The trace written out to its end.
+#[cfg(feature = "remote")]
+fn close_trace() {
+    use std::io::Write;
+    if let Some(mut out) = trace().take()
+        && let Err(e) = out.flush()
+    {
+        crate::program_log::log(&format!("measure: the trace: {e}"));
+    }
+}
+
 /// The program's switches read: whether a stage is to be measured. `Err`: why it cannot be.
 pub fn begin(switches: &Switches, args: &[String]) -> Result<(), String> {
     let Some(out) = switches.measure_stage.as_deref() else {
@@ -79,6 +178,8 @@ pub fn begin(switches: &Switches, args: &[String]) -> Result<(), String> {
     if switches.render_replay.is_some() {
         return Err("--measure-stage does not go with --render-replay".into());
     }
+    #[cfg(feature = "remote")]
+    open_trace()?;
     let _ = OUT.set(PathBuf::from(out));
     ACTIVE.store(true, Relaxed);
     // No window on the screen and no sound device for a run that makes a file.
@@ -150,6 +251,8 @@ pub fn frame(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refus
     FRAMES.fetch_add(1, Relaxed);
     let (finished, checkpoint, time) = {
         let car = race.shared.race_car(0)?;
+        #[cfg(feature = "remote")]
+        trace_step(&car);
         (car.finish_flag != 0, car.checkpoint, car.stage_time)
     };
     // The computer takes the wheel when the start is behind (the stage's time runs): a car that
@@ -207,6 +310,8 @@ fn end_with_failure(why: &str) -> ! {
 
 /// `text` is the result file, written whole or not at all.
 fn write_result(text: &str) {
+    #[cfg(feature = "remote")]
+    close_trace();
     let Some(out) = OUT.get() else { return };
     if let Err(e) = crate::files::write_file::write_whole_atomic(out, text.as_bytes()) {
         crate::program_log::log(&format!("measure: {}: {e}", out.display()));
