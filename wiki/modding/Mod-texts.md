@@ -27,9 +27,13 @@ total = "Soma"
 title = "Provas"
 ```
 
-The code is the language's two letters (`en`, `pt`, `fr`, `de`, `it`, `es`, `nl`, `sv`, `da`, `no`, `fi`, `ja`); a language
-the game has that is not in that list is named by its language file's name in lower case (`portuges.loc` is `pt`, a
-language file `klingon.loc` would be `klingon`). Codes are lower-case letters, digits and `-`, at most 12 characters.
+The code:
+
+- the language's two letters: `en`, `pt`, `fr`, `de`, `it`, `es`, `nl`, `sv`, `da`, `no`, `fi`, `ja` (the game's
+  `portuges.loc` is `pt`);
+- for a language of the game that is not in that list, its language file's name in lower case (a language file
+  `klingon.loc` would be `klingon`);
+- lower-case letters, digits and `-`, at most 12 characters.
 
 ## Using a key
 
@@ -59,6 +63,8 @@ Keys are lower-case letters, digits, `_`, `-` and `.`, at most 64 characters. An
   plate behind a label follows the words of the player's language. The words must be ones the game's fonts have (ASCII and
   Latin-1); the sample `damage_hud` has its labels in `lang/` for English, Portuguese, French, German, Italian and Spanish.
 
+A stage's `name` and `description` (`stages/<id>/stage.toml`) are not in the list: they are shown as written.
+
 A text with figures in it names its key followed by them after `|`s (`text:over|30|0:20`): the text's `{0}`, `{1}`
 ... are replaced by them in order ([Program interface](Program-pages#texts-of-a-program)).
 
@@ -78,7 +84,7 @@ in the mod's texts after the mods are read again.
 ## Speeches in several languages
 
 A program's speech (a series' welcome and its rallies' welcomes, a picture screen: see
-[Interface programs](Program-races#a-series-of-rallies)) is named by one path, `programs/forest_speech.wav`. Its
+[Program races](Program-races#a-series-of-rallies)) is named by one path, `programs/forest_speech.wav`. Its
 version in a language is the same path under that language's folder, `lang/<code>/`, the codes being those of the language
 files:
 
@@ -102,9 +108,18 @@ no form refuses the race that names it. The version is chosen when the series (o
 
 ## Limits and refusals
 
-A language file is at most 64 KB and 1000 keys; a text is at most 400 characters with no control character and does not
-itself begin with `text:`; a mod has at most 32 languages. A key that no language of the mod has refuses the mod, naming the
-key ([Why a mod is refused](Mod-refusals#texts-in-several-languages)). A program's key is looked up when the program
-answers (once for a HUD's, then kept): one that no language has is a refused reply (see the program page).
+| Limit | Value |
+| --- | --- |
+| A language file | 64 KB, 1000 keys, UTF-8 |
+| Languages of a mod | 32 |
+| A key | 64 characters |
+| A text | 400 characters, no control character; it does not itself begin with `text:` |
+
+- A key that no language of the mod has refuses the mod, naming the key. So does a value that is not a text (a
+  number, a list): `` lang/<code>.toml: `<key>` is not a text ``
+  ([Why a mod is refused](Mod-refusals#texts-in-several-languages)).
+- A program's key is looked up when the program answers (once for a HUD's, then kept). One that no language has
+  is a refused reply: a menu's or a page's program is stopped, a HUD piece's failure counts against the piece
+  ([What stops a program](Program-limits#what-stops-a-program)).
 
 The files are looks: they are not in the fingerprint, so a change of words never spoils a replay.

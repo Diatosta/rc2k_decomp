@@ -322,7 +322,7 @@ the stage); without it the stage shows the base stage's map.
 `stages/<id>/menu.png` is optional: a PNG of exactly 401 x 502 pixels with alpha. The stage page (where the stage is
 chosen) lays it over its picture of the country, at the top left where the game's own stage maps go, in place of the
 base stage's map; a pixel is mixed in by its alpha, so the picture's edge can fade into the page. Without the file the
-page shows the base stage's picture, as before. A file that is not such a PNG is left out (the page shows the
+page shows the base stage's picture. A file that is not such a PNG is left out (the page shows the
 base's) and the reason is in `rc2k.log`. The two flags that mark the stage's start and finish on the page are put where a text chunk of the PNG named `rc2k-markers` says (four whole numbers, `x y x y`: the top left corner of each flag's picture, in the picture's pixels); a file without the chunk gets the base stage's flags. The game never makes the file (the removed editor's "Make the map" drew it from the stage): it is drawn in a paint program.
 
 ## The stage's own pictures
@@ -512,6 +512,8 @@ An unknown key anywhere in the file refuses it.
 - `[[object_picture]]`: `picture` or `asset`. Lists a picture the stage loads besides its own.
 - `[[texture]]`: `kind`, `record`. Makes a texture of the stage's own, numbered 256, 257 ... in the entries' order.
 - `[[line]]`: see [Lines](#lines). The lines of the removed stage editor (fences, walls, rows of objects, roads).
+- `[[junction]]`: `road`, `way_mm`, `runs_through`. A place where lines' roads meet, told which road runs through
+  it ([Line files](Line-files#a-place-told-which-road-runs-through-it-junction)).
 
 Details of the keys:
 

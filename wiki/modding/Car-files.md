@@ -84,7 +84,7 @@ revs = "media/kart_revs.wav"
 ```
 
 The other mod's files are not touched, and the two mods may be in the list in either order. While the other mod is off
-the file does nothing (the log says so); a mod that is no use without it names it in its manifest's `depends`
+the file does nothing (the log says `<mod>: <file> changes the car <car>, which no mod in force adds: it does nothing`); a mod that is no use without it names it in its manifest's `depends`
 ([mod.toml](Mod-manifest)). If several mods change one car, the later one in the list wins, a section's file or figure at
 a time. A mod's own car is changed in its own file: naming your own mod here is refused.
 
@@ -196,18 +196,21 @@ written over. Its number is 34 and its place among the new cars of the mods
 in force (the mods' order, the files by name). There is no limit to how many new cars are in force together: the
 game's tables grow with them, and the menus hold only the cars near the one shown (see
 [below](#many-cars-at-once)).
-**The icon** is the small picture of the car the race screen shows in its corner. `icon` names a picture of the mod's
-`assets.toml` (a bare name, the mod's own: not a pack's) that is 256 x 256 pixels as the game's icon sheets are, with the
-82 x 42 pixel icon in its top left corner (the rest of the picture is not drawn), and `icon_mask` the picture of its
-shape, as the game's masks are: black where the icon is, white where it is see-through, grey for a soft edge. A car that
-names no icon shows the icon of its `model` car, the game's own behaviour for a car that has no picture of its own.
-A name that `assets.toml` does not list, a picture that is not 256 x 256, or an `icon` without its `icon_mask` (or the
-other way round) refuses the mod with the reason, for example `cars/box.toml: car.icon: pictures/box_icon.pcx: it is
-82 x 42 pixels and an icon picture is 256 x 256 (the icon in its top left 82 x 42)`.
+**The icon** is the small picture of the car the race screen shows in its corner.
+
+| Key | The picture |
+| --- | --- |
+| `icon` | A picture of the mod's `assets.toml` (a bare name, the mod's own: not a pack's), its `.pcx` 256 x 256 pixels as the game's icon sheets are. The icon is the 82 x 42 pixels in its top left corner; the rest is not drawn. |
+| `icon_mask` | The picture of the icon's shape, as the game's masks are: black where the icon is, white where it is see-through, grey for a soft edge. |
+
+- A car that names no icon shows the icon of its `model` car.
+- Refused, with the reason: a name that `assets.toml` does not list, a picture that is not 256 x 256, an `icon`
+  without its `icon_mask` or the other way round. For example: `cars/box.toml: car.icon: pictures/box_icon.pcx:
+  it is 82 x 42 pixels and an icon picture is 256 x 256 (the icon in its top left 82 x 42)`.
 
 **The car's own sounds and menu pictures** are files of the mod, named in two optional sections of the car's file by
 their place in the mod's folder (any folder but `pictures/` and `models/`, which are for `assets.toml`). What is left
-out is the model's, as before.
+out is the model's.
 
 <!-- example: car name=boxy -->
 
@@ -229,6 +232,9 @@ slides = ["media/s1.png", "media/s2.png", "media/s3.png"]  # the car choice's sl
 results = "media/boxy_small.pcx"      # the small car in the results, standings and times rows
 mud = "media/boxy_mud.pcx"            # where mud gathers on the car
 ```
+
+Each value is a path inside the mod's folder, with `/` between its parts: letters, digits, `_`, `-` and `.`.
+Another path is refused: `sounds.revs: <path> is not a path of the mod's folder (letters, digits, _ - . and /)`.
 
 | Key | What it is | The game checks |
 | --- | --- | --- |
@@ -519,6 +525,6 @@ reason names the file, the field and the range. Messages, quoted:
 - a model out of range: `car.model: 34 is not an original car's number, 0 to 33`
 - a bad description: `car.description: at most 7 lines of at most 48 characters, letters with accents (Latin-1) among them`
 
-A key or a section the reader does not know (a `name` or a `model` in the `[car]` of a change to a car that is there
-among them: it keeps its own) is refused with the first line of the TOML reader's
-message, after the file's name. A new car without `[car]` is refused: ``missing field `car` ``.
+A key or a section the reader does not know is refused with the first line of the TOML reader's message,
+after the file's name. A change to a car that is there may not give `name` or `model` in its `[car]`: the car
+keeps its own. A new car without `[car]` is refused: ``missing field `car` ``.

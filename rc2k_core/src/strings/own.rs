@@ -320,6 +320,11 @@ pub mod id {
     pub const BOTS: u32 = FIRST + 0x78;
     /// The network lobby's ghost mode button: off, then on (2 ids).
     pub const GHOST: u32 = FIRST + 0xF6;
+    /// The network lobby's words for the cars the bots drive when they are not those the original
+    /// draws: any car, those of the host's category, those of its pace.
+    pub const BOTS_ANY_CAR: u32 = FIRST + 0x15E;
+    pub const BOTS_CATEGORY: u32 = FIRST + 0x168;
+    pub const BOTS_PACE: u32 = FIRST + 0x169;
     /// The line a network race in ghost mode shows every player as it starts.
     pub const GHOST_NOTICE: u32 = FIRST + 0x159;
     /// The advanced page's rows of the opponents: how many different cars they drive, and which
@@ -329,8 +334,8 @@ pub mod id {
     pub const OPPONENTS: u32 = FIRST + 0x15B;
     pub const OPPONENTS_ORIGINAL: u32 = FIRST + 0x15C;
     pub const OPPONENTS_ANY: u32 = FIRST + 0x15D;
-    pub const OPPONENTS_CATEGORY: u32 = FIRST + 0x15E;
-    pub const OPPONENTS_PACE: u32 = FIRST + 0x15F;
+    pub const OPPONENTS_CATEGORY: u32 = FIRST + 0x166;
+    pub const OPPONENTS_PACE: u32 = FIRST + 0x167;
     /// The message shown when a replay could not be saved.
     pub const REPLAY_NOT_SAVED: u32 = FIRST + 0xD9;
     /// The tag the replays list puts after the name of a slot that holds only the base game's
@@ -374,6 +379,8 @@ pub mod id {
     pub const LEFT_RACE: u32 = FIRST + 0xFC;
     pub const HOST_LEFT: u32 = FIRST + 0xF5;
     pub const BAD_REPLAY_PLAY: u32 = FIRST + 0xFE;
+    /// The notice that a test drive's `sections.toml` is not right ("{}" is what is wrong).
+    pub const SECTIONS_LEFT_OUT: u32 = FIRST + 0x15F;
     /// The replay viewer's dialog before a render to video: its title, the rows' labels
     /// (size, frame rate, part, quality, sound, file, folder), the two buttons, the screen's
     /// own size ("{}" its width and height), the three parts, the four qualities (4 ids), the
@@ -762,6 +769,9 @@ pub const KEYS: &[(&str, u32)] = &[
     ("lobby.ghost_off", id::GHOST),
     ("lobby.ghost_on", id::GHOST + 1),
     ("lobby.ghost_notice", id::GHOST_NOTICE),
+    ("lobby.bots_any_car", id::BOTS_ANY_CAR),
+    ("lobby.bots_category", id::BOTS_CATEGORY),
+    ("lobby.bots_pace", id::BOTS_PACE),
     ("advanced.opponent_kinds", id::OPPONENT_KINDS),
     ("advanced.opponents", id::OPPONENTS),
     ("advanced.opponents_original", id::OPPONENTS_ORIGINAL),
@@ -831,6 +841,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("dialog.bad_sound", id::BAD_SOUND),
     ("dialog.bad_peer", id::BAD_PEER),
     ("dialog.bad_replay_play", id::BAD_REPLAY_PLAY),
+    ("dialog.sections_left_out", id::SECTIONS_LEFT_OUT),
     ("dialog.back_to_menu", id::BACK_TO_MENU),
     ("advanced.title", id::ADVANCED),
     ("advanced.threads", id::ADVANCED_ROWS),

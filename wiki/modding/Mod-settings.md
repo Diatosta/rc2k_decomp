@@ -81,7 +81,7 @@ A table names a folder of the mod whose files stand in while a setting has a val
 | Key | Needed | Rule |
 | --- | --- | --- |
 | `setting` | yes | The id of one of the mod's settings. |
-| `value` | yes | A value of that setting, of its kind: `true` / `false`, a number of the slider, a choice's id. |
+| `value` | yes | A value of that setting, written as its kind is: `true` / `false` with no quotes, a number of the slider, a choice's id in quotes. |
 | `folder` | yes | A folder of the mod: lower case, `/` between the parts. Not the same as, and not inside, the folder of another table. |
 
 - The folder holds files laid out **as the mod's own tree**: `variants/moon/files/a/TX0001.PCX` stands for
@@ -93,6 +93,7 @@ A table names a folder of the mod whose files stand in while a setting has a val
 - A setting may have several tables, one for each value that brings files. A value with no table brings
   none.
 - Any folder name will do; `variants/<name>` is only the habit.
+- A mod has at most 80 `[[files_if]]` tables.
 
 ## The page
 

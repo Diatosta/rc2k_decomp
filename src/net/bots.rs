@@ -92,23 +92,22 @@ fn flip_own_ghost(net: &Net) {
 }
 
 /// The kinds the bots drive, as every machine works them out from the host's record and its
-/// settings of the opponents (in force: `race::opponents::begin_network_race`): as many
-/// different cars as the host asks for, of those the original would draw for the host's car
-/// (taken from a place that depends on that car), or drawn among the cars every machine has
-/// from a seed the host's record gives.
+/// choice of the opponents (in force: `race::opponents::begin_network_race`): those the original
+/// would draw for the host's car (taken from a place that depends on that car), or cars drawn
+/// among those every machine has from a seed the host's record gives. All bots drive different
+/// cars while there are as many: the count of different cars is the arcade's alone.
 pub fn kinds(race: &Race, net: &Net, count: u32) -> Result<Vec<u32>, Refused> {
     use rc2k_core::race::opponents::Which;
     let first = host_kind(net);
-    let rules = crate::race::opponents::in_force();
-    Ok(match rules.which {
+    Ok(match crate::race::opponents::in_force().which {
         Which::Original => {
             let candidates = crate::race::race_cars::opponent_kinds(&race.shared, first)?;
-            bots::kinds(&candidates, first, count, rules.kinds)
+            bots::kinds(&candidates, first, count)
         }
         Which::Category | Which::Pace | Which::Any => {
-            let drawn = crate::race::opponents::drawn(first, host_seed(net), rules.kinds)?
+            let drawn = crate::race::opponents::drawn(first, host_seed(net), count)?
                 .ok_or(BadInput("a choice of the bots' cars without a draw"))?;
-            bots::kinds(&drawn, 0, count, rules.kinds)
+            bots::kinds(&drawn, 0, count)
         }
     })
 }

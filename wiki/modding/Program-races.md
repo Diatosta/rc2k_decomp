@@ -8,7 +8,7 @@ How an [interface program](Program-interface) starts a race, a rally or a series
 
 A pick (`menu.pick`, `page.event`) answers with one verb. The closed list:
 
-| Verb | Carried out today |
+| Verb | What the game does |
 | --- | --- |
 | `Nothing` | Yes: nothing happens. |
 | `ShowMessage { text, kind }` | From any event that may answer it: the game's notice, "mod name: text". `Info` and `Warning` look the same. |
@@ -60,17 +60,29 @@ is the race the program described; anything else is refused with its reason, nev
 
 | Part | What starts | What is refused, and the reason |
 | --- | --- | --- |
-| Mode | `SingleRally`, `TimeTrial`, `Arcade` (with `CourseRef::ArcadeLevel`, below) | |
-| Course | `CourseRef::ArcadeLevel(n)`, with `Mode::Arcade` and with nothing else (the one mode takes the one course): the game's own arcade flow runs from level `n`, counted as the arcade's level choice counts them (1 its first item, 2 to 6 the game's other levels, 7 on the mods' levels; the `ArcadeLevels` query lists them with whether each is open); `CourseRef::Rally(id)`: the **whole rally** of the game (`game:N`) or of a mod, run as the championship runs a rally ([below](#a-whole-rally)); `CourseRef::RallyStage { rally, stage }`: one stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own; `CourseRef::Stage(StageRef)`: one stage by its number and its way, a race of its own ([below](#a-stage-by-its-number)); `CourseRef::Stages(list)`: a rally the game makes for the race from 1 to 6 stages, run whole ([below](#a-rally-made-of-a-list-of-stages)); `CourseRef::Source { program, stages, args }`: the course a mod's course builder makes of 1 to 64 stages, raced alone ([below](#a-course-a-program-builds)); `CourseRef::Series(series)`: 1 to 6 rallies of the program's stages and services, run one after another as the game's championship ([below](#a-series-of-rallies)) | an id that is not there; "the stage N is not there"; "the stage N (the list's stage K) is not there"; a rally the mode does not list; a whole rally in another mode than the rally mode, with two players or more, or with no opponents; a stage past what the stage choice shows of the rally; for `Source`, a builder that is not there or fails ([below](#a-course-a-program-builds)) |
+| Mode | `SingleRally`, `TimeTrial`, `Arcade` (with `CourseRef::ArcadeLevel`, below) | In the arcade: "N players: the arcade has 1"; "the arcade's levels have their own field: no opponents"; a records key that is neither empty nor `arcade:<level>` ("the records key ... is not the arcade level's own (...)"); a level outside the game's count |
+| Course | one of the seven kinds of `CourseRef` ([the table below](#the-kinds-of-course)) | an id that is not there; "the stage N is not there"; "the stage N (the list's stage K) is not there"; a rally the mode does not list; a whole rally in another mode than the rally mode, with two players or more, or with no opponents; a stage past what the stage choice shows of the rally; for `Source`, a builder that is not there or fails ([below](#a-course-a-program-builds)) |
 | Players | 1 to 4 in the single rally, 1 or 2 in the time trial | "N players: the mode has 1 to M" |
-| A player's car | a car id, or none (empty): the player's own car, the one chosen in the game (the car screen's `PickCar` lets the player choose) | "the car ... is not there" |
+| A player's car | a car id, or none (empty): the player's own car, the one chosen in the game (the car screen's `PickCar` lets the player choose) | "the car ... is not there"; "the car ... is named ..., as are ...: a race picks a car by its name, so it cannot tell them apart" (two cars in force with one name: name a new car apart from the game's) |
 | Set-up | `setup`: any of the car's six set-up values, set after the event's own ([below](#set-up-and-gearbox)); not in the arcade | "the arcade sets every car up itself: it takes no set-up"; a place past 5, a place twice or a value past its most stops the program when the answer is taken ("sets a car up with a tyre of 6: it runs 0 to 5") |
 | Gearbox | `gearbox`: `Manual`, `SemiAutomatic` or `Automatic`, or none (the player's own choice) | |
 | Modifiers | `power`, `grip`, `brakes`: any figure from 0 to 65535 (thousandths of the car's own figure, 1000 is as it is; [behaviour at each end](#what-the-modifiers-do-from-low-to-high)); `durability`: 1 to 65535 (how well the car stands wear and hits, [below](#start-state-modifiers-and-opponents)) | "player 1: a durability modifier of 0: it may be 1 to 65535 thousandths of the car's own (a thousand is the car as it is); a car cannot stand nothing at all" |
-| Start state | the gauges and the tyres' wear the car starts with (below) | "the gauge G at N: a gauge runs 0 to 100", "tyre 1 is 5 in the damage list and 6 in the tyre wear: say it once" |
+| Start state | the gauges and the tyres' wear the car starts with (below). In a whole rally it holds for the first stage; the later stages go on from the damage the car has | "the gauge G at N: a gauge runs 0 to 100", "tyre 1 is 5 in the damage list and 6 in the tyre wear: say it once" |
 | Opponents | 1 to 7 of the game's own cars and a skill 0 to 100 (below) | "the opponent's car ... is not there", "the opponent's car ... is a mod's: ...". No rival, more than 7, or a skill over 100 stops the program when the answer is taken ("starts a race with 8 opponents, not 1 to 7", "gives opponents the skill 120, more than 100") |
 | Conditions | `environment`: a `look` (another stage's, or a look file of the mod's) and a `fall` (rain or snow, 0 to 255), each or none (the stage's own), in every mode ([below](#conditions-a-look-and-a-rain-or-snow)) | "the stage N, whose look the race asks for, is not there"; "the mod M has no look file programs/x.look"; "the look programs/x.look of the mod M is N bytes, not the 8300 of a stage's settings"; a path that is not a `.look` file of the `programs/` folder stops the program when the answer is taken |
 | Records key | empty (the course's own records), or the rally's own key written out (`RallyRecord::records_key`); empty alone for a rally the game makes for the race, which has no records | "the records key ... is not the rally's own (...)"; "the records key ...: a rally made of a list of stages has no records, so its key is the empty one" (for `Source`: "a course a program builds for the race has no records") |
+
+### The kinds of course
+
+| `CourseRef` | What is raced |
+| --- | --- |
+| `ArcadeLevel(n)` | The game's own arcade flow from level `n`, with `Mode::Arcade` and with nothing else (the one mode takes the one course). Levels are counted as the arcade's level choice counts them: 1 its first item, 2 to 6 the game's other levels, 7 on the mods' levels. The `ArcadeLevels` query lists them with whether each is open. |
+| `Rally(id)` | The **whole rally** of the game (`game:N`) or of a mod, run as the championship runs a rally ([below](#a-whole-rally)). |
+| `RallyStage { rally, stage }` | One stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own. |
+| `Stage(StageRef)` | One stage by its number and its way, a race of its own ([below](#a-stage-by-its-number)). |
+| `Stages(list)` | A rally the game makes for the race from 1 to 6 stages, run whole ([below](#a-rally-made-of-a-list-of-stages)). |
+| `Source { program, stages, args }` | The course a mod's course builder makes of 1 to 64 stages, raced alone ([below](#a-course-a-program-builds)). |
+| `Series(series)` | 1 to 6 rallies of the program's stages and services, run one after another as the game's championship ([below](#a-series-of-rallies)). |
 
 ### A refused start
 
@@ -121,7 +133,7 @@ and the rally goes on with the car as it was left. `Nothing` is no service at al
 the message is shown and there is no service. Programs given the event with `Races::All` are told of every service too;
 what they answer is a notice (`Nothing`, `ShowMessage`, or an `OpenPage` kept for later as after any race event),
 never the service's page or a repair. A program with no
-`rally.service` function gets the game's own service area as before. [Sample: career test](Sample-career-test) is the example.
+`rally.service` function gets the game's own service area. [Sample: career test](Sample-career-test) is the example.
 
 **Gauges and parts.** A rally's results tell the 51 damage gauges; the service works on 14 parts.
 `rc2k_program::service::part_gauges(part)` says which gauges are a part's (engine 7, body 23 to 28, exhaust 8, electrics 29,
@@ -176,7 +188,7 @@ race.token = 7;
 | `SeriesRally::speech` | the speech played on its welcome screen, as the game's co-driver names its own rallies there: a WAVE sound of the mod's `programs/` folder, PCM, mono, 16 bits, 8000 to 48000 samples a second (the game's own are 22050), at most 8 MiB (`MAX_SPEECH_FILE_BYTES`). It needs `picture` (no picture, no screen to play it on: refused). It may be given in several languages: `lang/pt/programs/forest_speech.wav` is the Portuguese of `programs/forest_speech.wav`, played to a player whose game is in Portuguese ([Speeches in several languages](Mod-texts#speeches-in-several-languages)). None: a silent welcome. |
 | `SeriesRally::logo` | its head over its column of the championship tables, drawn 48 by 96 pixels where the game's rally logos stand. None: no head. |
 | `SeriesRally::finish_scene` | which of the game's finish scenes (the car driven up a rally's finish ramp) ends the rally when the player wins it, and the series after its last rally when the player leads: `Some(n)` the game's rally `game:n`'s, n 0 to 5; none: the one of the game's rally at the same place (the series' first rally ends at `game:0`'s). The scenes are the game's, with its rallies' banners. |
-| `SeriesRally::legs` | `Leg::Stage(StageRef)` and `Leg::Service { minutes }` in order: 1 to 6 stages, a service only before a stage (not two in a row, not after the last stage), 1 to 99 minutes each. |
+| `SeriesRally::legs` | `Leg::Stage(StageRef)` and `Leg::Service { minutes }` in order: 1 to 6 stages, a service only before a stage (not two in a row, not after the last stage), 1 to 99 minutes each; 12 legs at most. |
 | `points` | the points by place, the winner's first, at most 32 places of at most 99 points; a place past the list scores 0. The same table scores each class and the overall table. `Series::new` sets the game's (20 down to 1, `GAME_POINTS`). |
 | `classes` | the classes of the game's drivers that race, 0 to 3 as `CarRecord::class` names them (`class0` A8, `class1` A7, `class2` A6, `class3` A5), each once. `Series::new` sets all four. Each player's car must be of one of them. |
 | `welcome` | the series' welcome picture, shown before its first rally as the game shows its championship's. None: no welcome. |
@@ -520,7 +532,7 @@ The program names, in the order it wants them shown:
 | `player` | The player who chooses, 1 to 4 (`CarPicker::new` sets 1): the screen's own title names that player ("player two chooses car"), as for each player of the game's own races of several. A program asks each player of a series in turn. |
 
 For each car, `note` (up to 18 characters) is written under the cars, over the car's name, in the game's caption font: a
-a status, any words. A car with `choosable: false` is shown with its `reason` (up to 48 characters, or the game's own
+price, a status, any words. A car with `choosable: false` is shown with its `reason` (up to 48 characters, or the game's own
 "This car cannot be chosen." when it is empty) in the grey font in place of the note, and Enter on it tells the reason and
 stays on the screen. Every text may be a `text:<key>` of the mod's texts, in the player's language like any text of a
 page. The keys, the pad and the mouse are the screen's own (left and right turn the carousel, Enter chooses, Escape
@@ -529,7 +541,7 @@ leaves); the gearing button is the screen's too and changes nothing for the prog
 The screen's outcome is the event `car.picked` with `CarPickedIn { token, car }`: the chosen car's id, or `None` when the player
 left with Escape. The program answers with any verb (a purchase is a `Nothing` after it has changed its store; an
 `OpenPage`, a `ShowMessage`, another `PickCar` are as good). The normal car choice of a single rally, a championship or a
-network game is as it was: a screen with no picker open draws no note and Enter takes the car.
+network game is not changed: a screen with no picker open draws no note and Enter takes the car.
 
 ```rust
 // In a page.event handler: the picker button was pressed.

@@ -178,7 +178,7 @@ piece, on the game's thread. The function is given a `HudFrameIn`, which holds:
 | Part | Holds |
 | --- | --- |
 | `view` (`HudView`) | Player (0 to 3), view size in units, the player's part, safe inset, aspect, frame number. |
-| | Milliseconds since the piece was last called, race or replay (`ViewMode`: race or replay), camera, weather. |
+| | Milliseconds since the piece was last called, race or replay (`ViewMode`: race or replay), camera, weather (0 clear, 1 rain, 2 snow). |
 | | `metric`: whether the speed is in kilometres an hour (`true`) or miles an hour, the player's own choice. |
 | `viewed` | The slot of the car the view follows. |
 | `screen` (`HudScreen`) | Where the whole screen lies, in the view's units: `left`, `top`, `width`, `height`. |
@@ -245,7 +245,7 @@ A list says how long it is good for with `Meta`:
 
 | `Valid` | The game calls again |
 | --- | --- |
-| `Static` | never, until the view's size, the player's choices or the mods change |
+| `Static` | never, until the view's size, the player's choices or the mods change: the list is kept from one race to the next too, so a piece that draws anything of the race is not `Static` |
 | `UntilChange(HudInputs::of(&[..]))` | when one of the inputs named changes, for any car (the table above says when each does) |
 | `Frames(n)` | after `n` frames (1 to 3600) |
 | `Every` | every frame |
@@ -253,10 +253,15 @@ A list says how long it is good for with `Meta`:
 `UntilChange` names inputs the piece asked for in `hud_frame` and no others: an input it was not told of never changes
 for it. A drawing that waits for one it did not ask for, or for none (`HudInputs::NONE`), is refused ("which its piece
 did not ask for"), and the frame is skipped ([What stops a program](Program-limits#what-stops-a-program)).
-`rate_divisor` (1 to 8) asks to be called every that many frames. The game keeps the average time of a mod's HUD calls
-over 60 frames, in processor time of the game's thread (the time the game waited for the system is not counted). Past 1.5 ms it halves the rate the mod is called at (every 2nd, then 4th, then 8th frame) and tells the player each time: "The mod *name*'s HUD takes long: it is drawn every *n* frames now."
-A call that ran on into its piece's reserve, and a call that was stopped (the program is made again), are left out of
-the average.
+
+- `rate_divisor` (1 to 8) asks to be called every that many frames.
+- **The soft cap.** The game keeps the average time of a mod's HUD calls over 60 frames, in processor time of the
+  game's thread (the time the game waited for the system is not counted). Past 1.5 ms it halves the rate the mod is
+  called at (every 2nd, then 4th, then 8th frame) and tells the player each time: "The mod *name*'s HUD takes long:
+  it is drawn every *n* frames now."
+- The rate is not put back up: it holds for every later race until the game is started again.
+- A call that ran on into its piece's reserve, and a call that was stopped (the program is made again), are left
+  out of the average.
 
 ### The soft cap and the player's choices
 
@@ -285,7 +290,8 @@ file.
 
 The HUD is presentation only: it is not in a replay. A replay is watched with the HUD of the mods the list has on,
 whether or not it was made with them. A video made of a replay (`--render-replay`, the viewer's "render to video")
-shows the same pieces as the viewer; `--no-mod-hud` leaves them out.
+shows the same pieces as the viewer; `--no-mod-hud` leaves them out of that video (in the game itself a
+piece is switched off on the mod's HUD page).
 
 ### Replacing a piece of the game's HUD
 

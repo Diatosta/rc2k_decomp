@@ -33,11 +33,8 @@ changes the race.
 | A section of the debug window | `debug.section` | The Teleport tab, in builds that have the debug window |
 | An editor mode | none: the game has no editor, a mode is registered and never opened | A race reads the mode's documents ([Editor modes](Program-editor-modes)) |
 
-Every event of the list below is called by the game. What the game never called is not in the API (the events
-`profile.loaded`, `profile.closing` and `progress.changed`, the places `main.modes`, `single.rallies`,
-`time_trial.rallies`, `arcade.rallies` and `options.pages`, the `Sprite` draw command and the
-list of pictures, the `Paused` view mode, `editor.doc_write`, and a car's `penalty_ms` and `points` in the results): their
-codes are kept free and never come back.
+Every event of the list below is called by the game. The codes have gaps: a code that was taken out of the
+API is never given to another event or place.
 
 ## The manifest
 
@@ -67,7 +64,10 @@ The crate depends on `rc2k_program` and ends with one macro:
 rc2k_program::interface_program!(init);
 ```
 
-- `init: fn(InitIn) -> Result<Handlers, Failure>` is called once when the instance is made. `InitIn` is what the game
+- `init: fn(InitIn) -> Result<Handlers, Failure>` is called once when the instance is made: the first time the game needs the program
+  after the mods are read (its menu is opened, a race with its HUD piece is drawn), not when the game starts, and
+  again whenever the game starts the program anew. An `init` that fails stops the program (`it did not start: it ...`;
+  the notice: `The mod <name>'s program stopped: <reason>. It stays off until the mods are read again.`). `InitIn` is what the game
   says of itself: `api_version`, the newest API version it has, and `content_version`, the version of the content the
   queries answer from. It may ask queries and log. It returns the program's **handlers**: the list that says which
   function of the program the game calls for which event.
@@ -147,7 +147,7 @@ game never sees a number. The methods:
 - `races` is `Races::Own` or `Races::All`. A race event with `Races::Own` is told only of the races the program started;
   with `Races::All` it is told of every race ([Race events](Program-races#race-events)). A race event has one handler, for the
   program's own races or for all of them, not one for each: giving it again with the other value puts the new function
-  in the old one's place.
+  in the old one's place. `series_progress` hears of the program's own series alone, with either value.
 - A method called again for the same menu, the same piece or the same event puts the new function in the old one's
   place; a method for another menu or piece adds a handler.
 - A program is never told of an event it gave no function for.

@@ -52,7 +52,8 @@ course = 46
 - `program` names the mod that holds the builder. That mod must be in force when the race starts, so a
   rally that uses another mod's builder lists that mod in its own `depends`.
 - The 2 to 64 stages are stages of the game or of mods, all driven the same way. A stage may come more than once,
-  but not straight after itself.
+  but not straight after itself. A stage here takes no `look`, `rain` or `snow`: those are for a rally of its
+  own stages.
 - The menus show the rally as **one drive**: one stage in the stage choice, one race in the arcade.
 - A rally may instead have six `[[drive]]`s, each a course a builder makes from 2 to 64 stages.
 - `[course.args]` gives the builder up to 16 named values. A value may be a whole number, a switch (`true` or `false`,
@@ -89,7 +90,8 @@ kind = "course_builder"
 
 A build runs on a worker thread, on a fresh instance of the module. A build that fails, runs out of its
 limits, is cancelled or answers what the game refuses stops the race with the reason in a message and in
-the log. Nothing is put in its place.
+the log. Nothing is put in its place. The limits of a build (768 MB of memory, 300 s of processor time, the
+reads, the log) are on [The program API](Program-API#limits).
 
 ## What the builder is given
 
@@ -131,14 +133,18 @@ The player is told which mods' edits a build includes, never left to guess:
   that says the route is being built carries the same line.
 - The race's log has it too (`race::program_course: <rally>: Built with the edits of: ...`).
 
-Turning such a mod on or off, or changing its edit list, builds the course again: the kept build holds the course
-file as read (edits in), so the key changes ([The kept build](#the-kept-build)), and the stage page's map is made
-again. The records of a mod's rally follow as well: an edit list is a file that decides play, so it is in the
-race fingerprint the rally's records are kept under ([Mods in play](Mods-in-play#a-mods-rallies)). In a network game
-the host's mods that change play are the players' set, edit lists included, so everyone builds the same course
-([Mods in play](Mods-in-play#network-games)); the arguments and rules are the host's, and the hashes of the courses
-built are compared before the race starts. A builder has nothing else to read (no clock, no random numbers), so every machine builds
-the same course. Only a course builder reads stages: an interface program (HUD pieces, menus) reads none.
+Turning such a mod on or off, or changing its edit list:
+
+- **The course is built again.** The kept build holds the course file as read (edits in), so the key changes
+  ([The kept build](#the-kept-build)). The stage page's map is made again.
+- **The records follow.** An edit list is a file that decides play, so it is in the race fingerprint the rally's
+  records are kept under ([Mods in play](Mods-in-play#a-mods-rallies)).
+- **In a network game** the host's mods that change play are the players' set, edit lists included, so everyone
+  builds the same course ([Mods in play](Mods-in-play#network-games)). The arguments and rules are the host's,
+  and the hashes of the courses built are compared before the race starts.
+
+A builder has nothing else to read (no clock, no random numbers), so every machine builds the same course.
+Only a course builder reads stages: an interface program (HUD pieces, menus) reads none.
 
 ### What the crate reads and writes for you
 

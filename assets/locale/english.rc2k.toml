@@ -249,6 +249,9 @@ bots_7 = "bots: 7"
 ghost_off = "ghost: off"
 ghost_on = "ghost: on"
 ghost_notice = "ghost mode: cars pass through each other"
+bots_any_car = "bots: any car"
+bots_category = "bots: same category"
+bots_pace = "bots: similar pace"
 
 # The advanced page: what the rows change, and when (in the name, or "next start" beside a value).
 [advanced]
@@ -431,6 +434,7 @@ bad_picture = "The picture {} could not be read and is shown as missing."
 bad_sound = "The sound {} could not be read and stays silent."
 bad_peer = "Player {} sent data that could not be understood and was dropped."
 bad_replay_play = "The replay stopped: its data is damaged from here on."
+sections_left_out = "The stage's sections.toml is not right, so the stage has its own look from start to finish. Once you put it right and save it, the race takes it up. {}"
 back_to_menu = "The game cannot go on with this and goes back to the main menu: {}"
 delete = "Delete all saved games, replays, best times and settings? This cannot be undone."
 mods_defaults_title = "Back to the defaults"
