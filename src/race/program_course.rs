@@ -306,7 +306,7 @@ impl Files for BuilderFiles {
         let Some(stage) = rc2k_core::programs::edits::course_stage(key) else {
             return Ok(loaded);
         };
-        let edited = crate::editor::load::raced_course(stage, loaded).map_err(|why| {
+        let edited = crate::race::edit_lists::raced_course(stage, loaded).map_err(|why| {
             crate::program_log::log(&format!(
                 "race::program_course: the edit lists of stage {stage} do not fit its course: {why}"
             ));

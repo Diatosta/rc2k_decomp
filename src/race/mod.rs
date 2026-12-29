@@ -36,7 +36,6 @@ pub(crate) mod course_store;
 mod create_controls;
 pub(crate) mod credits_race;
 pub(crate) mod dialogs;
-mod draw_inset_view;
 mod draw_mirror_view;
 pub(crate) mod draw_race_scene;
 mod draw_tyre_change;
@@ -182,6 +181,7 @@ pub(crate) mod viewer;
 
 pub(crate) mod copy_marked;
 pub(crate) mod edit_camera;
+pub(crate) mod edit_lists;
 pub(crate) mod keep_undo;
 mod replay_patches;
 pub(crate) mod replay_path;

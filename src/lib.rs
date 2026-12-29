@@ -19,7 +19,6 @@ mod clock;
 mod debug;
 mod draw_calls;
 mod drive;
-mod editor;
 mod effects;
 mod error_dialog;
 mod fatal;

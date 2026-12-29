@@ -75,13 +75,6 @@ pub(super) fn apply(race: &Race) -> Result<(), Refused> {
             ));
             return Ok(());
         }
-        Err(why) if crate::editor::active() => {
-            crate::program_log::log(&format!(
-                "race::pace_file: {id} {}: the saved notes do not fit the course being edited, left out of this load: {why}",
-                direction.key()
-            ));
-            return Ok(());
-        }
         Err(why) => return Err(refused(format!("{id} {}: {why}", direction.key())).into()),
     };
     let offsets = crate::physics::figures::PACE_SLOT_OFFSETS;
