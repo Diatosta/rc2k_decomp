@@ -56,6 +56,9 @@ HUD handler that is drawn every frame:
   it held in memory.") and the log says it every time. The restart does not clear the count: the pieces'
   failures, their reserves and the pieces switched off go on across instances. A piece's trap throws the instance away
   in the same way (its memory cannot be trusted), without that notice: the piece's own says it was switched off.
+- A program that opens what it has no handler for is stopped: `opened a page but registered no page.build
+  handler` (or `page.event`), `showed a game screen but registered no screen.closed handler`, `opened a car choice
+  but registered no car.picked handler`, `added a menu entry but registered no menu.pick handler`.
 - A stopped program is off for the mod until the mods are read again (the rescan on the Mods page, or a change of the
   mods in force). The player sees a notice that names the mod and the reason, over the race for a few seconds; the log
   and the debug window's mods table keep it.
@@ -74,7 +77,7 @@ Each HUD piece has its own reserve of instructions, and its own count of failure
 | A call's own allowance | 400 000 instructions | `HUD_FUEL_PER_CALL` |
 | The reserve, full when the program starts | 8 000 000 | `HUD_FUEL_RESERVE` |
 | The reserve after the program is made again, at least | 2 000 000 | `HUD_FUEL_RESERVE_AFTER_RESTART` |
-| Times the reserve may run dry before it has filled again | under 2 | `HUD_RESERVE_RUNS_DRY_TO_STOP` |
+| Runs dry that switch the piece off (before the reserve has filled again) | 2 | `HUD_RESERVE_RUNS_DRY_TO_STOP` |
 | Failed calls that switch the piece off | 3 of its last 120 | `HUD_FAILURES_TO_STOP`, `HUD_FAILURE_WINDOW_CALLS` |
 
 - **The reserve fills again.** A call that runs under the allowance puts back what it left, up to the full reserve. So
@@ -104,7 +107,8 @@ Each HUD piece has its own reserve of instructions, and its own count of failure
   ```
 
   The program's first 8 long calls are in the log too: "*mod*: a hud.frame call of the piece \`*piece*\` ran *n*
-  instructions, past a call's own 400000: the rest came from the piece's reserve, which now holds *left*". A piece that is warned is one to make cheaper: see [How instructions are
+  instructions, past a call's own 400000: the rest came from the piece's reserve, which now holds *left*".
+  A piece that is warned is one to make cheaper: see [How instructions are
   counted](#calls-allowances-and-what-stops-a-program) above.
 
 ### What a call costs
@@ -127,6 +131,7 @@ cap of 1.5 ms.
 
 | Limit | Value |
 | --- | --- |
+| The program's store | 256 keys; a key 64 bytes, a value 16 KiB, 64 KiB in all; 64 writes a call |
 | Registrations | 256 |
 | Entries added in one call | 64 |
 | Entry key, id | 48 bytes, 80 bytes |

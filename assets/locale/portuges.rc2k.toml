@@ -239,6 +239,7 @@ bots_7 = "bots: 7"
 ghost_off = "fantasma: não"
 ghost_on = "fantasma: sim"
 ghost_notice = "modo fantasma: os carros atravessam-se"
+bots_any_car = "bots: qualquer carro"
 
 # A página avançada: o que cada linha muda, e quando (no nome, ou "próximo início" ao lado do valor).
 [advanced]
@@ -426,6 +427,7 @@ replay_mod_changed = "{} {} (versão {} aqui, com outros ficheiros)"
 replay_mod_not_here = "{} {} (não está aqui)"
 replay_course_differs = "o percurso que {} constrói não é aquele em que a corrida foi feita"
 bad_replay_play = "A repetição parou: os seus dados estão danificados a partir daqui."
+sections_left_out = "O sections.toml do troço não está certo, por isso o troço tem o seu próprio aspeto do princípio ao fim. Quando o corrigir e gravar, a corrida passa a usá-lo. {}"
 back_to_menu = "O jogo não pode continuar com isto e volta ao menu principal: {}"
 delete = "Apagar todos os jogos gravados, repetições, melhores tempos e definições? Não é possível desfazer."
 mods_defaults_title = "Voltar às predefinições"

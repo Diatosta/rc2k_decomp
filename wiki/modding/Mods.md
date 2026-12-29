@@ -114,13 +114,16 @@ parts with left and right (or Enter).
 - **look in the mods folder again** (every system) reads `mods` again at once, with no restart. Mods
   copied there by hand are listed (off), those whose files are gone leave the list (switched off first),
   and a mod whose files changed is read again.
-- **remove a mod** makes the next mod chosen with Enter the one to remove (Escape, the row again, or the
-  page's button stops it). The page asks, naming the mod and the mods that need it, which are **switched
-  off** with it, and saying that the mod's settings, HUD places, saved data and stored documents go
-  too. On yes the mod is switched off, its folder or archive is deleted from `mods`, the game's own
-  folder for it (`var/mods/<id>/`, [below](#what-the-game-keeps-for-a-mod)) is deleted with all it
-  holds, and the mod leaves the page (and, for a mod made on this machine, the game's list of those:
-  [The mod folder](Mod-folder)). The records of its rallies and stages are kept.
+- **remove a mod**, in steps:
+  1. Choose the row. The next mod chosen with Enter is the one to remove (Escape, the row again, or the page's
+     button stops it).
+  2. The page asks. It names the mod and the mods that need it, which are **switched off** with it, and says
+     that the mod's settings, HUD places, saved data and stored documents go too.
+  3. On yes the mod is switched off and its folder or archive is deleted from `mods`.
+  4. The game's own folder for it (`var/mods/<id>/`, [below](#what-the-game-keeps-for-a-mod)) is deleted with
+     all it holds, and the mod leaves the page (for a mod made on this machine, the game's list of those too:
+     [The mod folder](Mod-folder)).
+  5. The records of its rallies and stages are kept.
 
 What "add" does:
 

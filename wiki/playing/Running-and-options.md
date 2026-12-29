@@ -40,6 +40,17 @@ list in a message box. A switch starting with `--` that the program does not kno
 once with a message naming the switch, before anything loads: a mistyped switch is not passed
 over silently.
 
+For scripts, the code the program ends with at its start:
+
+| Code | When |
+| --- | --- |
+| 0 | `--help`. |
+| 2 | A `--` switch the program does not know, or a value it cannot take. |
+| 3 | Another copy of the program runs in this folder already. |
+| 4 | A video whose card encoder wrote a damaged picture ([below](#rendering-a-replay-to-a-video)). |
+
+`--check-mod` has its own codes (in its row below).
+
 ### Starting straight into a race
 
 These switches skip the films and the menus and start an event, as if it had been chosen in the
@@ -351,7 +362,7 @@ picture.
 
 | Switch | Effect |
 | --- | --- |
-| `--renderer <gpu \| gl \| software>` | What draws the 3D. `gpu` (the default): the GPU API first, then OpenGL 3.3, then the software rasteriser, each if the one before does not start. `gl`: OpenGL (desktop only), the rasteriser if it does not start. `software`: the rasteriser only, which needs no GPU and uses several processor cores. On the handheld `gles` is another name for `gpu`. Any other value stops the program before anything loads, with the names that are valid. The switch wins over the environment variable `RC2K_RENDERER`, and that over the renderer the advanced page keeps in `var/rc2k.toml`. The graphics card the GPU renderer uses is chosen on the graphics page (video card row; where the system lists several cards, its software devices such as llvmpipe left out). A renderer chosen on the advanced page while the game runs is swapped in at once (desktop) and then outranks all of these until the program ends. The log's `render:` lines say which renderer started. |
+| `--renderer <gpu \| gl \| software>` | What draws the 3D (`opengl` is read as `gl`). `gpu` (the default): the GPU API first, then OpenGL 3.3, then the software rasteriser, each if the one before does not start. `gl`: OpenGL (desktop only), the rasteriser if it does not start. `software`: the rasteriser only, which needs no GPU and uses several processor cores. On the handheld `gles` is another name for `gpu`. Any other value stops the program before anything loads, with the names that are valid. The switch wins over the environment variable `RC2K_RENDERER`, and that over the renderer the advanced page keeps in `var/rc2k.toml`. The graphics card the GPU renderer uses is chosen on the graphics page (video card row; where the system lists several cards, its software devices such as llvmpipe left out). A renderer chosen on the advanced page while the game runs is swapped in at once (desktop) and then outranks all of these until the program ends. The log's `render:` lines say which renderer started. |
 | `--no-mod-hud` | With `--render-replay`: the video leaves out the HUD pieces of the mods in force (without it the video shows those the viewer shows). |
 | `--mod-dev` | For mod authors: watch the program files (`.wasm`) of the interface programs of the mods in folders (looked at about once a second); one that changes is loaded again at its next call, in the menus or in a race, and the mod's store is kept. A mod in a zip is not watched, and neither is any other file. A build that fails shows its own notice. See [Testing a mod](Testing-a-mod#6-for-program-authors). |
 | `--pointer <mouse \| touch>` | How the pages are laid out for this run: for a mouse and the keys, or for a finger (taller buttons with more room between them, hints that name the slides instead of the keys). Without it the options file's `pointer` is used, and without that the build's own: `touch` on the phones and tablets, `mouse` elsewhere. On a desktop build `touch` only shows the touch layout (the taps themselves are taken by touch builds only); the mouse and the keys still work. Any other value stops the program before anything loads. |
@@ -453,11 +464,11 @@ race drive. Both start as the original game has them, and a change counts from t
 
 | Row | Values | What it does |
 | --- | --- | --- |
-| different opponent cars | 3 (the original's), 4, 5 | How many different cars the opponents drive. When fewer cars can be drawn, the race has as many as there are. |
+| different opponent cars | 3 (the original's), 4, 5 | How many different cars the arcade's opponents drive (the bots of a network race are all different). When fewer cars can be drawn, the race has as many as there are. |
 | opponents | as the original, any car | "As the original": the game's own cars near yours in its order of cars, drawn as the original draws them. "Any car": any car you could choose yourself for the arcade, the mods' cars and a cheat's car while its cheat is on. In the arcade each new go at a level draws other cars, and they stay your rivals for all the level's stages. |
 
 - With 3 and "as the original" an arcade race has exactly the original's opponents.
-- A network race takes the host's two rows ([Network play](Network-play)).
+- A network race takes the host's "opponents" row ([Network play](Network-play)).
 - A replay keeps what its race had, whatever the rows say when it is watched.
 - In `var/rc2k.toml`: `opponent_kinds` (3 to 5) and `opponents` (0 as the original, 3 any car) in `[display]`, left out while they are the original's.
 

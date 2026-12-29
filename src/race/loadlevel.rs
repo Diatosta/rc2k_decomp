@@ -423,7 +423,7 @@ fn finish_level(
             None,
         )?;
         // The course's sections, if it has them: the overlay's parts follow them.
-        crate::race::sections::set_up(race)?;
+        crate::race::sections::set_up(race, o.net.race_slot.is_on())?;
         s.log(Word::InitOverlay);
         s.indent(3);
         crate::race::init_overlay::init_overlay(race, scene)?;
