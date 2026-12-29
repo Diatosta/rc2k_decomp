@@ -206,19 +206,48 @@ asked for is 0, empty or `None`. Ask for what the piece draws and no more.
 
 | Input | Fills in | Changes |
 | --- | --- | --- |
-| `Speed` | `CarState`: `speed` (the figure the game's own HUD shows, whole miles or kilometres an hour by `view.metric`), `rpm` (revolutions a minute), `gear` (-1 reverse, 0 neutral, 1 to 7), `steering` (-1 left to 1 right), `throttle` and `brake` (0 to 1) | every frame while the car moves |
-| `Engine` | `CarState::engine`: `rpm` (revolutions a minute, never below `idle_rpm`), `gear`, `idle_rpm`, `red_line_rpm` (where the game's gearbox changes up), `max_rpm` (1000 and up), `gears` (3 to 7), `car` (the car's number, 0 to 255, counting the cars the mods add) | the revs every frame; the rest when the view shows another car |
-| `Times` | `stage_ms` (milliseconds, 0 before the start), `penalty_ms` (always 0: the game adds penalties to the stage time), `splits` (the stage time at each timed place passed, milliseconds, at most 64), `ahead` and `behind` (the rival at the last timed place: `number`, its place in the field, and `gap_ms`, the time between it and the car in milliseconds, positive when the rival was there first; `None` when there is none) | the clock every frame of the stage; the rest at a timed place |
+| `Speed` | `CarState`: `speed`, `rpm`, `gear`, `steering`, `throttle`, `brake` ([fields](#the-fields-of-the-larger-inputs)) | every frame while the car moves |
+| `Engine` | `CarState::engine`: `rpm`, `gear`, `idle_rpm`, `red_line_rpm`, `max_rpm`, `gears`, `car` ([fields](#the-fields-of-the-larger-inputs)) | the revs every frame; the rest when the view shows another car |
+| `Times` | `stage_ms`, `penalty_ms`, `splits`, `ahead`, `behind` ([fields](#the-fields-of-the-larger-inputs)) | the clock every frame of the stage; the rest at a timed place |
 | `Position` | `position` (1 for the first, 0 when the race has no places), `lap` (always 0, a stage has no laps), `checkpoint` (from 0 at the start line) | when the car passes a checkpoint or a rival |
 | `Damage` | `damage`: the 51 gauges as whole numbers, 0 (whole) towards 100 (gone); `rc2k_program::hud::gauge` names the places | when a part wears or is hit |
 | `Course` | `course` (`CourseIn`: the places and each car's `along` and `figures`), and each car's `checkpoint` | when a car passes a checkpoint |
-| `Map` | `map` (`RaceMap`): `pixels_per_metre` (0.096 on the game's maps), `width` and `height` (map pixels, 2048 on the game's), `window` (the part of the map the game's picture `Map` holds now, 128 by 128 map pixels round the viewed car, north up), `route` (the middle of the road in map pixels, at most 512 points, thinned evenly when longer) and `cars` (each with `slot`, `x` and `y` in map pixels from the map's top left corner, `heading` in radians, 0 up the map, growing clockwise, and `driver` and `marker_color` as above) | the cars every frame; the route never during a race |
+| `Map` | `map` (`RaceMap`): `pixels_per_metre`, `width`, `height`, `window`, `route`, `cars` ([fields](#the-fields-of-the-larger-inputs)) | the cars every frame; the route never during a race |
 | `PaceNotes` | `notes`: the signs of the notes the co-driver has called, the nearest first, at most 4, each 0 to 15 (the number of the game's picture `PaceNote`) | when the co-driver calls a note or one is passed |
 | `StartLights` | `start_lights`: the lights lit in the countdown, 0 to 5; `None` before the countdown, after the start and after a false start | during the countdown |
 | `Messages` | `message`: the message the game shows the car's driver now, in the game's language, at most 128 characters; `None` when there is none (in a replay also while the viewer's HUD of the player's view has its message display off). Not the pause notice and the question to retire, which have inputs of their own | when the game shows or takes away a message |
 | `Pause` | `pause`: the words of the notice a paused race shows, in the game's language; `None` when the race is not paused | when the race is paused or goes on |
 | `QuitQuestion` | `quit_question`: the words of the question whether to retire ("Retire? (y/n)"), in the game's language; `None` when it is not asked | when the question is asked or answered |
-| `TyreChange` | `tyre_change` (`TyreChange`): `wheel` (the first wheel the change is for, 0 front left, 1 front right, 2 rear left, 3 rear right; `None` once the wheels are on and the time is shown), `progress` (0 to 1, how far the wheel has turned, 0 with its mark straight up), `stage` (`Waiting`, `Turning`, `Done`) and `time_ms` (the time of the change once it is `Done`; 0 before); `None` when the car is under no change | every frame of a change |
+| `TyreChange` | `tyre_change` (`TyreChange`): `wheel`, `progress`, `stage`, `time_ms`; `None` when the car is under no change ([fields](#the-fields-of-the-larger-inputs)) | every frame of a change |
+
+#### The fields of the larger inputs
+
+| Input | Field | What it holds |
+| --- | --- | --- |
+| `Speed` | `speed` | The figure the game's own HUD shows: whole miles or kilometres an hour, by `view.metric`. |
+| | `rpm` | Revolutions a minute. |
+| | `gear` | -1 reverse, 0 neutral, 1 to 7. |
+| | `steering` | -1 left to 1 right. |
+| | `throttle`, `brake` | 0 to 1. |
+| `Engine` | `rpm` | Revolutions a minute, never below `idle_rpm`. |
+| | `gear`, `idle_rpm` | The gear; the revs at idle. |
+| | `red_line_rpm` | Where the game's gearbox changes up. |
+| | `max_rpm` | 1000 and up. |
+| | `gears` | 3 to 7. |
+| | `car` | The car's number, 0 to 255, counting the cars the mods add. |
+| `Times` | `stage_ms` | Milliseconds, 0 before the start. |
+| | `penalty_ms` | Always 0: the game adds penalties to the stage time. |
+| | `splits` | The stage time at each timed place passed, milliseconds, at most 64. |
+| | `ahead`, `behind` | The rival at the last timed place: `number`, its place in the field, and `gap_ms`, the time between it and the car in milliseconds, positive when the rival was there first. `None` when there is none. |
+| `Map` | `pixels_per_metre` | 0.096 on the game's maps. |
+| | `width`, `height` | Map pixels, 2048 on the game's. |
+| | `window` | The part of the map the game's picture `Map` holds now: 128 by 128 map pixels round the viewed car, north up. |
+| | `route` | The middle of the road in map pixels, at most 512 points, thinned evenly when longer. |
+| | `cars` | Each with `slot`, `x` and `y` in map pixels from the map's top left corner, `heading` in radians (0 up the map, growing clockwise), and `driver` and `marker_color` as above. |
+| `TyreChange` | `wheel` | The first wheel the change is for: 0 front left, 1 front right, 2 rear left, 3 rear right. `None` once the wheels are on and the time is shown. |
+| | `progress` | 0 to 1: how far the wheel has turned, 0 with its mark straight up. |
+| | `stage` | `Waiting`, `Turning`, `Done`. |
+| | `time_ms` | The time of the change once it is `Done`; 0 before. |
 
 A `CoursePlace` role is start (1), split (2) or finish (3). A car's `figures` are the figure it made at each place it
 crossed after the first (the place in the field, as the game's split colours are made). None of it depends on a mod: a
