@@ -176,6 +176,9 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
             scene.texture_places_mut().kind_pictures[0x2BC + place as usize * 8 + k] = picture;
         }
     }
+    // The cars with a model of their own are drawn with the groups their records name, in the menus
+    // as in a race: the records are those of the cars in force now.
+    crate::race::stage_prefs::lay_own_records(&mut race.frame.light_records.borrow_mut());
     crate::logfile::load_times::phase("front end scene: system textures");
     crate::scene::reload_system_textures::reload_system_textures(
         o,

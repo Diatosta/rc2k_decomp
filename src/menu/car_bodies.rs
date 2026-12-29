@@ -604,7 +604,10 @@ fn load_pictures(o: Owners<'static>, place: usize, own: &OwnModel) -> Result<(),
     for (kind, picture) in kinds.clone().zip(own.pictures) {
         scene.texture_places_mut().kind_pictures[kind as usize] = picture;
     }
-    crate::scene::reload_system_textures::reload_kinds(o, kinds)?;
+    // The menu's screen is drawn from the picture buffer: the pictures are read beside it.
+    crate::gfx::picture::beside_the_screen(o.gfx, o.strings, || {
+        crate::scene::reload_system_textures::reload_kinds(o, kinds)
+    })?;
     // A slot of the carousel's that holds a copy of one of the place's textures holds the car that
     // was there: it is copied again.
     let cars_kind = rc2k_core::scene::ring_models::CAR_PICTURES_KIND as usize;
