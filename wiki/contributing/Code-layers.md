@@ -46,10 +46,10 @@ makes a test depend on the machine.
 | 0 | foundation | `errors`, `memory`, `math`, `strings`, `program_log` (the crate `rc2k_base`) | Typed cells and stores, the x87-exact arithmetic, text building. | Everything stands on these; they must know nothing of the game's objects, or every module depends on every other through them. The compiler enforces it: the crate has no way to name what is above. |
 | 1 | platform | `platform` (the crate `rc2k_platform`, with `platform::ffi`, `platform::os`), `platform_link`, `threading`, `logfile`, `files`, `clock`, `language` | The only code that talks to the system: SDL, libc, Win32, Android / iOS glue, files, threads, the clock, the log, the loading of the language's files. | A port touches this layer and nothing else. `platform::ffi` is its leaf: wrappers over one foreign API each, using nothing of `platform` above them. |
 | 2 | engine | `render`, `gfx`, `text`, `draw_calls`, `video`, `audio`, `sound`, `input`, `net`, `notices` | Services over the platform that a game needs: drawing back ends, pictures and fonts, the mixer and its command queue, devices, the wire protocol, the notices service (any layer posts a notice; the error dialog, up in the front end, shows it). | They serve any screen or race; they must not know which one is running. |
-| 3 | simulation | `physics`, `scene`, `effects`, `hud`, `drive`, `race`, `records`, `saves`, `settings`, `service`, `game_data` | The race: the car, the course, the 3D scene, weather and marks, the replay, saved state. | Held races and replays are decided here; it must run the same whatever front end started it. |
+| 3 | simulation | `physics`, `scene`, `effects`, `hud`, `drive`, `race`, `records`, `saves`, `settings`, `service`, `game_data`, `mods`, `programs` | The race: the car, the course, the 3D scene, weather and marks, the replay, saved state; the mods that change the game's data and the host of their programs (courses, race hooks, the HUD). | Held races and replays are decided here; it must run the same whatever front end started it. |
 | 4 | front end | `menu`, `screens`, `save_code`, `install`, `first_run`, `error_dialog`, `single_copy` | What the player navigates: menus, pages, the installer, dialogs. | Uses the simulation (starts races, shows results); the simulation never asks the menus anything. |
 | 5 | root | `owners`, `system`, `fatal`, `standalone`, `shell`, `bin`, `lib` | Builds the owners, starts the threads, runs the main loop, ends the program. | The one place that knows every module. |
-| 6 | tools | `debug`, `remote` | The debug window and the test driver. | May read anything; the game reaches them only through named doors, so a build without them is the same game. |
+| 6 | tools | `debug`, `remote`, `measure` | The debug window, the test driver and the measuring run (a stage driven by the computer on a clock of its own). | May read anything; the game reaches them only through named doors, so a build without them is the same game. |
 
 ## Doors (the allowed exceptions, kept short)
 
@@ -63,6 +63,8 @@ makes a test depend on the machine.
   driver, with the `remote` feature) or `off.rs` (constants and no-ops with the same signatures),
   so game code calls `crate::remote::*` with no `cfg`. `TOOL_DOORS` in `tools/check_boundaries.py`
   lists its functions.
+- `crate::measure::{active, begin, clock, frame, note_place, paced, race_loop_begins, stalled}`: the
+  measuring run's doors, what the race loop, the clock and the computer driver ask it.
 
 ## Further rules the script checks
 

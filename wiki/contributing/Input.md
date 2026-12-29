@@ -132,7 +132,7 @@ shoulders work it as they work the menus (`driving` in `src/shell/events.rs`).
 
 Race keys that have no pad binding: F1 next view, F2 split screen layout (with three or four
 players it steps through their layouts),  F3 and F4 volume down
-and up (with Left Ctrl held, the music's), F5 the shared-view flag, F6 .. F12 the HUD and view
+and up (with Left Ctrl held, the music's), F5 the progress bar, F6 .. F12 the HUD and view
 option flags (the screenshot key too, with screenshots on), and Left Ctrl itself, which turns
 the view keys to the second player's view. None has a default pad button.
 
@@ -180,7 +180,8 @@ numbers do not shift; the same model plugged back in takes that place again. Whe
 joystick added or removed, the input thread lists the new ones into the game's controllers'
 table (`list_new_joysticks` in `src/input/list_joysticks.rs`), so a pad plugged in after the
 start is offered on the controller pages and can be set up for a race.
-When the controller a player drives with goes in a race, the race pauses. Which one is in use is a
+When the controller a player drives with goes in a race, the race pauses (not a network race, a
+replay or the credits' race; on a phone the touch controls take over). Which one is in use is a
 pure rule (`InUse`, `rc2k_core/src/input/in_use.rs`): a player's controller counts as in use until
 one of their driving keys is the last thing used. `read_device` feeds it, and
 the race loop (`controller_lost` in `src/drive/race_loop.rs`) takes the loss up through the same pause as
@@ -260,7 +261,7 @@ moving the wanted axis or pressing the button within five seconds
 `profile::learn`: only what moves from the controller's rest counts; the buttons page's axis rows
 take axes, its other rows buttons and hat directions), and redefine keyboard keys
 (`src/menu/redefine_keys.rs`). The pages' own texts (`rc2k_core::strings::own`, string ids from
-0x2000, English and Portuguese) are chosen by the language file's name.
+0x2000, one file a language in `assets/locale/`: English, Polish, Portuguese) are chosen by the language file's name.
 
 ## From readings to the car
 
@@ -285,7 +286,7 @@ device; see [Network internals](Network-internals).
 
 Force feedback runs the other way, in three stages:
 
-1. **The race decides.** Each frame, from the race's sound turn
+1. **The race decides.** Every 40 ms (never while a replay plays), from the race's sound turn
    (`input::step_effects_clock`), `input::update_car_effects`
    (`src/input/update_car_effects.rs`) looks at a player's car: its speed, the surface under
    the wheels, a knock and its direction, a landing, the change of speed. From those it files

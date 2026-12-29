@@ -465,8 +465,9 @@ impl Line {
 /// - `course_file` is not a course file the game can load;
 /// - there is no bank, or a bank's sky slot is 0 or its preferences are not
 ///   [`PREFERENCES_BYTES`] bytes;
-/// - there is no section, the sections do not follow each other along the road, or one names a
-///   checkpoint or a bank that is not there;
+/// - there is no section or more than [`MAX_COURSE_SECTIONS`](crate::limits::MAX_COURSE_SECTIONS),
+///   the sections do not follow each other along the road, or one names a checkpoint or a bank
+///   that is not there;
 /// - the lines are not a start, then any number of splits, then a finish, at rising
 ///   checkpoints of the road;
 /// - `report` is not plain text, or a part of `parts` does not fit the course.

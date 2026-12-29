@@ -21,7 +21,7 @@ each frame (`src/race/panel_store.rs`).
 | --- | --- | --- |
 | `overlay_pass` | `src/hud/overlay_pass.rs` | The entry: sets the states for 2D drawing and draws the HUD over the views. |
 | `draw_hud` | `src/hud/draw_hud.rs` | Draws every HUD element for one player. |
-| `layout_0`, `layout_1`, `layout_2` | `src/hud/layout_0.rs` ... | The HUD's arrangements (one player, two players, and so on). |
+| `layout_0`, `layout_1`, `layout_2` | `src/hud/layout_0.rs` ... | The HUD's arrangements: `layout_0` one player, `layout_1` two side by side, `layout_2` two one above the other; `layout_many.rs` three or four. A mod's HUD pieces are drawn into the same batch (`mod_batch.rs`) and may take the place of the game's (`replaced.rs`). |
 | `disc`, `needle` | `src/hud/dials.rs` | The dials. |
 | `draw_stage_bars` | `src/hud/draw_stage_bars.rs` | The progress bars along the stage. |
 | `draw_signs` | `src/hud/draw_signs.rs` | Warning and gear signs. |

@@ -67,7 +67,14 @@ pub(crate) fn write_setup_slot(
         );
         file.write_at(0, &bytes, "the setup file")?;
         let path = numbered_path_bytes(SETUP_TEMPLATE, slot)?;
-        Ok(write_file_from(&path[..], &file.read()[..SETUP_FILE_LEN])?)
+        let written = write_file_from(&path[..], &file.read()[..SETUP_FILE_LEN])?;
+        if written == Written::Failed {
+            crate::saves::not_saved::tell(
+                &crate::files::ansi_text(&path),
+                "the set-up was not written",
+            );
+        }
+        Ok(written)
     }
 }
 

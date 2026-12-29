@@ -100,7 +100,7 @@ pub fn build_file(
 }
 
 /// The saved game in the buffer written to `path`, and in the own format beside it with the mods
-/// in force; whether it was written. A game made with a mod that changes play has only the own
+/// in force; whether it was written (a file that could not be is told to the player). A game made with a mod that changes play has only the own
 /// file: the original's is taken away.
 pub fn write_built(saves: &Saves, path: &[u8]) -> Result<Written, Refused> {
     let bytes = saves.save_games.file.read();
@@ -108,11 +108,21 @@ pub fn write_built(saves: &Saves, path: &[u8]) -> Result<Written, Refused> {
         .ok_or(BadInput("a saved game without its head"))?;
     own.mods = crate::mods::records();
     let own_path = crate::saves::read_savegame_slot::own_path(path);
+    let not_written = |path: &[u8]| {
+        crate::saves::not_saved::tell(
+            &crate::files::ansi_text(path),
+            "the saved game was not written",
+        );
+        Written::Failed
+    };
     if write_file_from(&own_path[..], &own.to_bytes())? == Written::Failed {
-        return Ok(Written::Failed);
+        return Ok(not_written(&own_path));
     }
     if own.fits_original() {
-        Ok(write_file_from(path, &bytes[..FILE_LEN])?)
+        Ok(match write_file_from(path, &bytes[..FILE_LEN])? {
+            Written::Failed => not_written(path),
+            written => written,
+        })
     } else {
         crate::files::directories::delete_file(&crate::files::host_path(path));
         Ok(Written::Whole)

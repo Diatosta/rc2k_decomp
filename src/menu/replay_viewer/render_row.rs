@@ -220,6 +220,10 @@ pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
     let folder = crate::files::host_path(b"savedata\\videos");
     if let Err(e) = std::fs::create_dir_all(&folder) {
         crate::program_log::log(&format!("viewer: {}: {e}", folder.display()));
+        crate::race::dialogs::notice(
+            rc2k_core::strings::own::id::RENDER_FAILED,
+            "the folder savedata/videos could not be made",
+        );
         return Ok(());
     }
     let name = file_name(&crate::platform::os::local_time());

@@ -199,7 +199,12 @@ pub fn view() -> Option<View> {
                 row
             })
             .collect(),
-        range: screen_caption(open.screen, &open.rows, open.header),
+        range: screen_caption(
+            open.screen,
+            &open.rows,
+            open.header,
+            &crate::notices::own_text(rc2k_core::strings::own::id::PAGE_OF),
+        ),
         asking: open.asking.as_ref().map(|a| (a.question.clone(), a.yes)),
         layout: open.layout,
     })

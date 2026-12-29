@@ -24,7 +24,7 @@ command line (`system::read_command_line`) and whatever record of an installatio
 
 | Condition | Meaning | Checked by |
 | --- | --- | --- |
-| The folder has the game's data but no installation record | The program was started in the CD's files (or a copy of them). | `install::record::is_source_folder` |
+| The folder has the game's data but no installation record (neither this program's nor the 1999 installer's `var\ral.zog`; never on a phone, which has no installer) | The program was started in the CD's files (or a copy of them). | `install::record::is_source_folder` |
 | The command line has `-u` | Uninstall the installation in this folder. | `install.flags.updating` |
 
 A program started where there is no game data at all shows the first-run page before this

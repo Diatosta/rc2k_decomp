@@ -5,10 +5,5 @@
 
 /// Logs `why` and tells the player that `file` (its name) was not saved.
 pub fn tell(file: &str, why: &str) {
-    crate::program_log::log(&format!("saves: {file} was not saved: {why}"));
-    crate::notices::notice_with_once(
-        &format!("not saved {file}"),
-        rc2k_core::strings::own::id::NOT_SAVED,
-        file,
-    );
+    crate::notices::not_saved(file, why);
 }

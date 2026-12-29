@@ -122,6 +122,7 @@ how it was found and what the game does now.
 | [A sound that could not be started would have slowed the audio thread to one turn a second](Fixed-bugs-in-detail#a-sound-that-could-not-be-started-would-have-slowed-the-audio-thread-to-one-turn-a-second) | Sounds would have come up to a second late. |
 | [The menus' tune not restarted after a saved replay](Fixed-bugs-in-detail#the-menus-tune-not-restarted-after-a-saved-replay) | The menus stayed silent after watching a saved replay. |
 | [The music volume's "up" key in a race set a stale number plus four](Fixed-bugs-in-detail#the-music-volumes-up-key-in-a-race-set-a-stale-number-plus-four) | After the music's volume had been changed in the race, raising it set it to the saved level plus four, not to the current volume plus four. |
+| [A streamed sound played what follows its data in the file](Fixed-bugs-in-detail#a-streamed-sound-played-what-follows-its-data-in-the-file) | A WAV file with anything after its sound (a list of tags, as sound editors write) ended with a short burst of noise. Not known in the game's own files. |
 
 ## Drawing
 
@@ -159,6 +160,7 @@ how it was found and what the game does now.
 | [A computer named "andrew" could not set the best tyre-change time](Fixed-bugs-in-detail#a-computer-named-andrew-could-not-set-the-best-tyre-change-time) | On such a computer the fastest tyre changes could not be made, so the tyre-change record could not be beaten with a near-perfect press. |
 | [The best times file left open, and a short write passed](Fixed-bugs-in-detail#the-best-times-file-left-open-and-a-short-write-passed) | Nothing visible. A file left open could keep the next save from opening it on some systems; a full disk lost the best times with no word. |
 | [A saved game or set-up that could not be written kept its name in the list](Fixed-bugs-in-detail#a-saved-game-or-set-up-that-could-not-be-written-kept-its-name-in-the-list) | The list showed a saved game or set-up that was not there. |
+| [A save code's question showed a slot with a game saved with mods as empty](Fixed-bugs-in-detail#a-save-codes-question-showed-a-slot-with-a-game-saved-with-mods-as-empty) | Taking in a save code replaced a game saved with mods without its name ever being shown: the question listed its slot as holding nothing. |
 
 ## Seen only with mods
 

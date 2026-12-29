@@ -5,8 +5,8 @@ use super::flow::{Call, Game, Picture, PictureRead, Var};
 use super::leaving::Switch;
 use crate::input::scan_codes;
 
-/// The picture that cannot be read: fatal error 0x80712345, no message.
-pub(crate) const NO_PICTURE: (u32, &str) = (0x8071_2345, "");
+/// The picture that cannot be read: fatal error 0x80712345.
+pub(crate) const NO_PICTURE: (u32, &str) = (0x8071_2345, "The welcome picture could not be read.");
 /// How long the championship's picture waits for a key before the speech is watched (ms).
 pub(crate) const FIRST_WAIT: u32 = 0xBB8;
 

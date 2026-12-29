@@ -11,7 +11,7 @@ use crate::audio::own::AudioOwn;
 use crate::audio::samples::SampleRead;
 use crate::errors::{BadInput, Refused};
 use crate::platform::sound;
-use rc2k_core::audio::streams::Started;
+use rc2k_core::audio::streams::{Started, WHOLE_FILE};
 
 pub const HEADER_LEN: u32 = 0xC00;
 
@@ -28,16 +28,17 @@ fn volume_of(state: &AudioOwn, index: u32) -> Result<i32, Refused> {
 /// whether the rest was filled with silence.
 pub type Filled = Option<(u32, bool)>;
 
-/// `into`'s bytes (a locked part's) filled from the file; what is not there becomes silence (0, or
+/// `into`'s bytes (a locked part's) filled from the file's data; what is not there becomes silence (0, or
 /// 0x80 for eight bits), and a read that found nothing uses up `tail` (the player stops when it
 /// goes below 0). An empty `into` is no part.
 fn fill_stream_part(s: &mut AudioStream, into: &mut [u8]) -> Filled {
     if into.is_empty() {
         return None;
     }
-    let read = s
-        .file
-        .map_or(0, |file| crate::files::handle::read_slice(file, into).0);
+    let wanted = s.take(into.len() as u32) as usize;
+    let read = s.file.map_or(0, |file| {
+        crate::files::handle::read_slice(file, &mut into[..wanted]).0
+    });
     let Some(quiet) = s.after_read(into.len() as u32, read) else {
         return Some((read, false));
     };
@@ -121,12 +122,16 @@ pub fn start_stream(
     };
     s.file = Some(h);
     let f = state.sample_file.get();
-    crate::files::handle::seek(h, data.offset(f.data)? as i32, 0);
+    let data_at = data.offset(f.data)?;
+    crate::files::handle::seek(h, data_at as i32, 0);
     let format = wave_format(f.format, f.rate)?;
     let buffer = sound::create_buffer(s.bytes, sound_format(&format));
     s.buffer = Some(buffer);
     sound::set_volume(buffer, volume).log_failure("setting a stream's volume");
-    s.start_ring(f.format);
+    let length = data.with_buffer(Buffer::Header, |b| {
+        rc2k_core::audio::samples::stream_data_length(&b[..HEADER_LEN as usize], data_at)
+    });
+    s.start_ring(f.format, length.unwrap_or(WHOLE_FILE));
     let played = sound::play(buffer, true);
     played.log_failure("playing a stream");
     if played.is_err() {

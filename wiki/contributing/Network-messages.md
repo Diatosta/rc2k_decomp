@@ -187,11 +187,11 @@ without separate messages.
 | `0x40` | The host asks: is everyone ready to race? | One byte: the round number. |
 | `0x60` | A machine's stage load's progress. | One byte: the percentage (0 to 100). |
 | `0x61` | How far through the stage a machine's race is: its car's checkpoint over the stage's checkpoints. Sent when the figure changes and again every 128th step of the car; a copy that does not know the byte drops the message. | One byte: the percentage (0 to 100). |
-| `0x62` | A computer driver's race message, host to every other machine: the host's copy of the bot's car (see below). | The car's number (1 byte), then a race message's bytes: its sequence byte (top bit set, counted by the host for all bots together) and the tag and values. Only `PGSM` and `XGSM` are sent this way; a machine takes it only from the host and only for a car that is a bot's in this race. |
+| `0x62` | A computer driver's race message, from the bots' authority to every other machine (the host while its car races, then the lowest-numbered player not done): its copy of the bot's car (see below). | The car's number (1 byte), then a race message's bytes: its sequence byte (top bit set, counted by the sender for all bots together) and the tag and values. Only `PGSM` and `XGSM` are sent this way; a machine takes it only from the authority (for 1 s after a change also from the one before) and only for a car that is a bot's in this race. |
 | `0x63` | The course a machine built for a race on a course a mod's program builds, to every other machine, once its load is done. A copy that does not know the byte drops the message. | The course's SHA-256 (32 bytes); all zeros when the machine could not build the host's course. |
 | `0x64` | The host calls the race off before it starts: a machine built another course (or none). Host only; every machine goes back to the lobby and shows the reason. | The reason: one byte, `1` the host could not build, `2` a player could not, `3` a player built another course; for `2` and `3` a byte of the name's length and the name (UTF-8, at most 64 bytes); for `3` the player's course hash and the host's (32 bytes each); `4` the course reaches past what the race messages carry. Each machine words it in its own language. |
 | `0x41` | Answer to `0x40`. | One byte: the same round number. |
-| `0x50` | The host asks: is everyone done with the race? | One byte: the round number. |
+| `0x50` | The host asks, once every machine has loaded the race: start now? | One byte: the round number. |
 | `0x51` | Answer to `0x50`. | One byte: the round number. |
 | `0x80` .. `0xFF` | A race message. | Below. |
 
@@ -241,7 +241,7 @@ remote car with these through its own physics.
 | 34 .. 38 | Throttle, brake, handbrake, steering, and the steering before smoothing. | i32 |
 | 39 | A word of the car's own state. | u32 |
 
-**Computer drivers.** With bots on (the host's button in the lobby), the race has the players' cars and then the bots' cars after them, up to eight in all. Every machine drives a bot's car with the game's computer driver, from the same start, so no inputs are sent for it; the host sends the `PGSM` and `XGSM` of each bot car as `0x62` messages, and the others glide the car to the position as they do a player's.
+**Computer drivers.** With bots on (the host's button in the lobby), the race has the players' cars and then the bots' cars after them, up to eight in all. Every machine drives a bot's car with the game's computer driver, from the same start, so no inputs are sent for it; the bots' authority (the host, until its car is out of the race) sends the `PGSM` and `XGSM` of each bot car as `0x62` messages, and the others glide the car to the position as they do a player's.
 
 **`XGSM`: the rest.** Nine values: eight impact figures, one for each of the car's eight
 corner regions (f32, 0 to about 1), and whether the lights are on.
@@ -252,13 +252,14 @@ A race message is only used if every value in it is something a car could hold: 
 range, the floats finite and not huge, the pedals within bounds. A message that fails is
 dropped whole. Unknown tags and messages that are too short are dropped too.
 
-When a position arrives the receiver compares it with where its own copy of that car is:
+When a position arrives the receiver carries it forward by the message's age, then compares it
+with where its own copy of that car is:
 
-- less than 10 metres away, or in the car's first 1000 steps: the car is moved there
-  smoothly, a 32nd of the way each step for 32 steps;
-- further: the car is put there at once.
+- 10 metres or more away, after the car's first 1000 steps: the car is put there at once;
+- otherwise: a spring corrects the place and the orientation a little each step.
 
-The rest of a `PGSM` (orientation, speeds, gear and so on) is taken over directly.
+The speeds (carried forward too), the gear and the other values are taken over directly. See
+[Network internals](Network-internals#how-the-other-cars-move).
 
 ## A made-up example
 
@@ -267,7 +268,7 @@ A machine joins a session called "Friday" that has one player, the host's.
 Machine → host, the join frame (length 9):
 
 ```
-09 00 00 00  01  52 43 32 4B 4E 45 54 36
+09 00 00 00  01  52 43 32 4B 4E 45 54 41
 ```
 
 Host → machine, the welcome (shown in parts):

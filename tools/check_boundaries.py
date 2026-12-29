@@ -36,13 +36,16 @@ LAYERS = {
     # 3: the simulation and the race.
     "physics": 3, "scene": 3, "effects": 3, "hud": 3, "drive": 3, "race": 3,
     "records": 3, "saves": 3, "settings": 3, "service": 3, "game_data": 3,
+    # The mods decide what the game's data is (stages, cars, records' sets), and their programs run
+    # in the race (courses, hooks, the HUD): both beside the simulation they change.
+    "mods": 3, "programs": 3,
     # 4: the front end: menus, screens, the installer, dialogs.
     "menu": 4, "screens": 4, "save_code": 4, "install": 4, "first_run": 4,
     "error_dialog": 4, "single_copy": 4,
     # 5: the root: builds the owners, starts the threads, runs the program, ends it.
     "owners": 5, "system": 5, "fatal": 5, "standalone": 5, "shell": 5, "bin": 5, "lib": 5,
     # 6: tools beside the game: may read anything; the game reaches them through doors only.
-    "debug": 6, "remote": 6,
+    "debug": 6, "remote": 6, "measure": 6,
 }
 LAYER_NAMES = ["foundation", "platform", "engine", "simulation", "front end", "root", "tools"]
 # Items of a higher layer every layer may name (the doors). Kept short on purpose.
@@ -54,6 +57,11 @@ DOORS = {
 }
 TOOL_DOORS = {
     "debug": {"timing", "imgui_sdl", "switches"},
+    # the measuring run (a stage driven by the computer on its own clock): what the race loop,
+    # the clock and the driver ask it
+    "measure": {
+        "active", "begin", "clock", "frame", "note_place", "paced", "race_loop_begins", "stalled",
+    },
     # the test driver: every function of src/remote/off.rs has the same signature in driver.rs
     "remote": {
         "BUILT", "audio_turn_done", "count_sound",
@@ -68,7 +76,7 @@ TOOL_DOORS = {
         "window_shot_taken", "window_taken",
     },
 }
-TOOLS = {"debug", "remote"}
+TOOLS = {"debug", "remote", "measure"}
 EXTERN = ["sdl3_sys", "libc", "windows_sys", "dear_imgui_rs", "dear_imgui_sys", "mdns_sd"]
 # Only the platform names the system crates.
 EXTERN_HOMES = ("rc2k_platform/src/",)  # the platform crate

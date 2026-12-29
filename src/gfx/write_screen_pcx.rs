@@ -1,6 +1,7 @@
 //! Writes the locked surface as a 24-bit PNG file (an older version wrote PCX). The
 //! file is `name` when set, else the next screenshot in `savedata\snapshot\`: one more than the
-//! highest `NNN.png` already there (999 goes round to 000), so no picture is written over.
+//! highest `NNN.png` already there, or the lowest free number once `999.png` is there, so no
+//! picture is written over (with all thousand there none is written, and the player is told).
 //!
 //! Kept as the game's screenshots had it: a 16-bit pixel goes into the low half of the running
 //! value, whose upper half the conversion gets as it was, and pixels of other sizes are not
@@ -10,6 +11,7 @@ use crate::errors::{BadInput, Refused};
 use crate::files::search::DIRECTORY;
 use crate::files::stream::with_stream;
 use crate::files::write_stream_block::write_stream_all;
+use rc2k_core::race::viewer::SNAPSHOT_NUMBERS;
 
 /// The folder every screenshot goes into (the key's and the replay viewer's snapshot button).
 pub const SNAPSHOT_FOLDER: &[u8] = b"savedata\\snapshot";
@@ -20,18 +22,18 @@ pub fn make_snapshot_folder() {
     let _ = std::fs::create_dir_all(crate::files::host_path(SNAPSHOT_FOLDER));
 }
 
-/// The highest number of the `NNN.png` files in the screenshots' folder (0 for none).
-pub fn highest_snapshot_number() -> u32 {
+/// Which numbers the `NNN.png` files in the screenshots' folder have.
+fn taken_snapshot_numbers() -> [bool; SNAPSHOT_NUMBERS] {
     let mut pattern = SNAPSHOT_FOLDER.to_vec();
     pattern.extend_from_slice(b"\\???.png");
-    let mut highest = 0;
+    let mut taken = [false; SNAPSHOT_NUMBERS];
     if crate::files::search::first(&pattern, DIRECTORY) {
         loop {
             let name = crate::files::search::found_name();
             if let Some(number) =
                 rc2k_core::race::viewer::snapshot_number(|n| name.get(n).copied().unwrap_or(0))
             {
-                highest = highest.max(number);
+                taken[number as usize] = true;
             }
             if !crate::files::search::next(DIRECTORY) {
                 break;
@@ -39,20 +41,17 @@ pub fn highest_snapshot_number() -> u32 {
         }
     }
     crate::files::search::close();
-    highest
+    taken
 }
 
-/// The next screenshot's path: one more than the folder's highest number (999 goes round to 000).
-fn next_snapshot_path() -> Vec<u8> {
+/// The next screenshot's path: a number no picture in the folder has; none when the folder holds
+/// all thousand.
+fn next_snapshot_path() -> Option<Vec<u8>> {
     make_snapshot_folder();
-    let highest = format!("{:03}", highest_snapshot_number() % 1000);
-    let digits: [u8; 3] = highest.as_bytes().try_into().expect("three digits");
-    let (next, _, _) = rc2k_core::race::viewer::next_snapshot(digits);
+    let next = rc2k_core::race::viewer::free_snapshot_number(&taken_snapshot_numbers())?;
     let mut path = SNAPSHOT_FOLDER.to_vec();
-    path.push(b'\\');
-    path.extend_from_slice(&next);
-    path.extend_from_slice(b".png");
-    path
+    path.extend_from_slice(format!("\\{next:03}.png").as_bytes());
+    Some(path)
 }
 
 /// Whether it worked. `name` is the file's path without its NUL, or None for the next numbered
@@ -71,7 +70,16 @@ pub fn write_screen_pcx(
     }
     let path = match name {
         Some(name) => name.to_vec(),
-        None => next_snapshot_path(),
+        None => match next_snapshot_path() {
+            Some(path) => path,
+            None => {
+                crate::notices::not_saved(
+                    "savedata/snapshot/NNN.png",
+                    "the folder holds 000.png to 999.png: none is written over",
+                );
+                return Ok(false);
+            }
+        },
     };
     with_stream(|stream| {
         if let Err(failure) = crate::files::open_stream::open_stream(

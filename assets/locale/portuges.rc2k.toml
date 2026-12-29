@@ -268,6 +268,8 @@ opponents_category = "mesma categoria"
 opponents_pace = "ritmo parecido"
 more = "mais"
 first = "primeira página"
+# A mod's page of several screens: the screen shown and how many there are.
+page_of = "Página {} de {}"
 gpu = "GPU"
 software = "software"
 gles = "OpenGL ES"

@@ -21,11 +21,12 @@ When a comment in `src/` says "Logic in `rc2k_core::...`", the rule itself is th
 
 ## Its folders
 
-The folders mirror `src/`'s: the logic of `src/physics/` is in `rc2k_core/src/physics/`, and
+Most folders mirror `src/`'s: the logic of `src/physics/` is in `rc2k_core/src/physics/`, and
 so on.
 
 | Folder | Holds |
 | --- | --- |
+| `mods`, `stage_edit`, `content` | The rules of mods; a stage's course file and the changes mods make to it; the registry of the game's and the mods' tables. |
 | `audio`, `sound` | Voice and mixer rules, levels, command layouts; the race's sound decisions. |
 | `draw_calls`, `scene`, `hud`, `effects` | Geometry, lighting, fog, texture levels, HUD shapes, particle and weather rules. |
 | `drive`, `physics`, `race` | The simulation's steps, the car model's formulas, replay block sizes and packing (`drive/replay_frames.rs`, `drive/rle.rs`), course records, pace notes. |
@@ -60,7 +61,7 @@ The traits they implement are in `rc2k_base/src/memory/` (`cells.rs`, `plain_rec
 ## rc2k_program
 
 `rc2k_program/` holds what a mod's program and the game say to each other: the block format, the kinds of
-program, the API's names and codes. It has no dependencies and no std beyond alloc, so a program's own crate uses
+program, the API's names and codes. It has no dependencies, and without its `guest` feature (on by default: the program's side) no std beyond alloc, so a program's own crate uses
 it too; `rc2k_core::programs` is the game's side. See [Mod programs](Mod-programs).
 
 ## Running its tests

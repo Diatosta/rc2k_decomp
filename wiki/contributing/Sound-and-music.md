@@ -127,7 +127,7 @@ Pitch follows the engine's revs for the engine sounds, and the sample's own rate
 Music files are WAV files played as a **stream**: only a second or so is in memory at a time
 (see [Music](Music)). `src/audio/stream.rs` opens the file, makes a looping buffer and, each
 turn, writes into it what has been played since the last turn. After the file's end it writes
-silence and stops.
+silence and stops; for the music the next tune is then started.
 
 There are two stream players sharing that code, driven by the Stream and Music commands. The
 game side picks the tune: the menus' music, a race's music chosen at stage load

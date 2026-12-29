@@ -7,6 +7,10 @@ entry links to. What changed for players is on [Differences from the original](D
 
 ## Changes
 
+- **A program's course has at most 64 sections, and the library says so** (`rc2k_program` 0.1.1, `limits::MAX_COURSE_SECTIONS`): version 0.1.0 said 4096, but a race never took more than 64, and such a course was refused when the race was set up. It is now refused when the course is read, with the count. Programs built with 0.1.0 work as before ([Course builders](Program-course-builders)).
+- **A streamed WAV file stops at the end of its sound**: what a sound editor writes after the data (tags, cue lists) was played as noise ([Fixed bugs](Fixed-bugs)).
+- **Data files under a mod's `programs/` belong to its program**: a mod of a program and its data alone (a course builder with its `programs/joins.toml`) leaves the game's own records in use, as a mod of a program alone always did. The files are still in the mod's fingerprints, so replays, network races and records by fingerprint tell two builds apart ([The mod folder](Mod-folder)).
+- **A program's HUD rate that was cut comes back at each race's start**: a mod drawing too slowly in one race stayed at the cut rate until the game was closed ([A program's HUD](Program-hud)).
 - **A mod's car can have a category of its own**: `category = "N2000"` in the car's file, or one of the classes `A8` to `A5`. It stands after the car's name, and the car's driver has rivals, class pages and a points table of that category in the game's championships ([Its category](Car-files#its-category)). The Blender add-on (1.9.0) has a field for it in the panel The car. The sample Box Racer (1.7.0) is in a category of its own, `BR7`.
 - **A program sees the categories of the game's championship as classes 4 to 7**: `StandingRow::class` and `RankingRow::class`, in the order of the players who race in them. With no such car the numbers stay 0 to 3.
 - **A mod's A8 car can drive the first championship**: the game ended with "Unable to locate player" after the first stage, as that championship has no A8 class. The car now has rivals of its own there.

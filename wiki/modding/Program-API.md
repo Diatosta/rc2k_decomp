@@ -229,7 +229,7 @@ megabyte of it takes less than 2 million).
 | --- | --- |
 | Textures of the course's table | 1024 |
 | Banks (a look: preferences and sky) | 64 |
-| Sections | 4096 |
+| Sections | 64 |
 | Timed places | 256 |
 | Extra object slots | 256 |
 | Extra pictures | 192 |

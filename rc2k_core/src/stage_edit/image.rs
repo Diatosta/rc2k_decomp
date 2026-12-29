@@ -509,10 +509,10 @@ pub fn outside_cells(file: &[u8]) -> Result<(usize, usize), EditError> {
             if first == NONE || first > last {
                 continue;
             }
-            for n in first..=last {
-                if let Some(cell) = held.get_mut(n as usize) {
-                    *cell = true;
-                }
+            // A run that names past the list is walked only as far as the list goes.
+            let end = (last as usize).min(held.len().saturating_sub(1));
+            if let Some(run) = held.get_mut(first as usize..=end) {
+                run.fill(true);
             }
         }
     }

@@ -247,7 +247,12 @@ pub struct AudioStream<File> {
     pub step: u32,
     /// The silence still allowed after the file's end.
     pub tail: i32,
+    /// The bytes of the file's data still to read (`WHOLE_FILE`: to the file's end).
+    pub left: u32,
 }
+
+/// A stream's data with no length of its own: read to the file's end.
+pub const WHOLE_FILE: u32 = u32::MAX;
 
 impl<File> AudioStream<File> {
     /// The turn's bytes to write, from the play cursor's new place: what it moved over
@@ -265,11 +270,22 @@ impl<File> AudioStream<File> {
 
     /// The ring set up for a file just opened (`audio::start_stream`): the write place and the tail
     /// of silence `step` ahead, the play cursor at 0, the file's format kept.
-    pub fn start_ring(&mut self, format: u32) {
+    pub fn start_ring(&mut self, format: u32, length: u32) {
         self.write_at = self.step;
         self.play_cursor = 0;
         self.tail = self.step as i32;
         self.format = format;
+        self.left = length;
+    }
+
+    /// The bytes to read from the file for a part of `wanted`: no more than its data still
+    /// holds, so what follows the data in the file (a list of tags, say) is never played.
+    pub fn take(&mut self, wanted: u32) -> u32 {
+        let taken = wanted.min(self.left);
+        if self.left != WHOLE_FILE {
+            self.left -= taken;
+        }
+        taken
     }
 
     /// The player stopped (`audio::stop_stream`): not playing, its buffer and its open file
@@ -401,12 +417,17 @@ mod tests {
             bytes: 0x1_0000,
             step: 0x8000,
             tail: -1,
+            left: 0,
         };
-        s.start_ring(0x121);
+        s.start_ring(0x121, 0x30);
         assert_eq!(
-            (s.write_at, s.play_cursor, s.tail, s.format),
-            (0x8000, 0, 0x8000, 0x121)
+            (s.write_at, s.play_cursor, s.tail, s.format, s.left),
+            (0x8000, 0, 0x8000, 0x121, 0x30)
         );
+        // The data's end bounds the reads; a file with no length of its own is read to its end.
+        assert_eq!((s.take(0x20), s.take(0x20), s.take(0x20)), (0x20, 0x10, 0));
+        s.start_ring(0x121, WHOLE_FILE);
+        assert_eq!((s.take(0x20), s.left), (0x20, WHOLE_FILE));
         assert_eq!(s.stop().0.map(|b| b.number().get()), Some(9));
         assert_eq!((s.playing, s.buffer, s.file), (false, None, None));
         assert_eq!(s.stop(), (None, None));

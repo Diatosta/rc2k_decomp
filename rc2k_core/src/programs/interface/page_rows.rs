@@ -809,8 +809,9 @@ pub fn screen_after(screen: usize, screens: usize, on: bool) -> usize {
 
 /// The page selector's caption for the screen `screen` of `rows` rows with `header` on every
 /// screen: the name of the screen when its first body row is a heading (the page's own name for
-/// that part), else "Page 2 of 3". `None` when the page has one screen or the screen is not one.
-pub fn screen_caption(screen: usize, rows: &[Row], header: usize) -> Option<String> {
+/// that part), else `page_of` ("Page {} of {}" in the player's language) with the screen's number
+/// and the count. `None` when the page has one screen or the screen is not one.
+pub fn screen_caption(screen: usize, rows: &[Row], header: usize, page_of: &str) -> Option<String> {
     let count = screens(rows.len(), header);
     if count < 2 || screen >= count {
         return None;
@@ -821,7 +822,9 @@ pub fn screen_caption(screen: usize, rows: &[Row], header: usize) -> Option<Stri
         .and_then(|at| rows.get(at));
     Some(match first {
         Some(row) if row.look == Look::Heading && !row.left.is_empty() => row.left.clone(),
-        _ => format!("Page {} of {count}", screen + 1),
+        _ => page_of
+            .replacen("{}", &(screen + 1).to_string(), 1)
+            .replacen("{}", &count.to_string(), 1),
     })
 }
 
@@ -1290,12 +1293,13 @@ mod tests {
             enabled: true,
         };
         let plain = |n: usize| (0..n).map(|_| row(Look::Plain, "x")).collect::<Vec<_>>();
-        assert_eq!(screen_caption(0, &plain(5), 0), None);
+        let caption = |screen, rows: &[Row]| screen_caption(screen, rows, 0, "Sheet {} / {}");
+        assert_eq!(caption(0, &plain(5)), None);
         let mut rows = plain(25);
-        assert_eq!(screen_caption(1, &rows, 0).as_deref(), Some("Page 2 of 3"));
-        assert_eq!(screen_caption(3, &rows, 0), None);
+        assert_eq!(caption(1, &rows).as_deref(), Some("Sheet 2 / 3"));
+        assert_eq!(caption(3, &rows), None);
         rows[ROWS_PER_SCREEN] = row(Look::Heading, "Standings");
-        assert_eq!(screen_caption(1, &rows, 0).as_deref(), Some("Standings"));
+        assert_eq!(caption(1, &rows).as_deref(), Some("Standings"));
     }
 
     #[test]

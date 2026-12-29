@@ -1446,6 +1446,15 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **Seen or read**: seen in a race with a friend; read in `drive::drive_computer_car` and measured in the client's replay (the bots' last checkpoints and tilts), the cause worked out from the code.
 - **Fix**: in a network race each bot's stuck check and reversing are kept in its own slot (`rc2k_core::drive::computer_driver::recovery_turn`, tested: with a slot each a car that drives on is never sent reversing). Single-player and replays are unchanged: a network replay records the bots' states and does not drive them.
 
+## A streamed sound played what follows its data in the file
+
+*Fixed*: 2026-12-29.
+
+- **What**: a streamed sound (one played from its file as it goes, as the menus' speech is) is read from where the WAV file's `data` chunk starts to the end of the file, not to the end of the chunk. Whatever chunks follow the data (a `LIST` of tags, a cue list) were played as sound.
+- **In game**: not known with the game's own files. A mod's WAV file saved by a sound editor that writes its tags after the data ended with a click or a short burst of noise.
+- **Seen or read**: read in the stream's start and its refill (`audio::stream`); not seen in the game.
+- **Fix**: the stream takes the `data` chunk's own length from the file's header and reads no further (`rc2k_core::audio::samples::stream_data_length`, `AudioStream::take`, both tested). Raw data with no header is still read to the file's end.
+
 ## Polish letters could not be typed and were lost on this version's own pages
 
 *Fixed*: 2026-12-29.
@@ -1454,3 +1463,12 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: names, saved games and chat could not hold Polish letters, though the original took them; a mod's HUD that showed a player's name or the car's notices left the letters out, or was refused for a character the fonts have not.
 - **Seen or read**: seen by typing "Łukasz Żółć" as a player's name in the Polish version; the rest read in the code and seen in the game's pages.
 - **Fix**: the letters are those of the installed language's fonts (`rc2k_core::strings::letters`), for whatever is typed, shown, kept in the options file or handed to a mod; paths stay Windows-1252. The on-screen keyboard's accents page has the Polish letters, and names an older version saved are read as they were meant.
+
+## A save code's question showed a slot with a game saved with mods as empty
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. Before a save code is taken in, a question shows what the code holds beside what is here. The saved games here were read from the slots' files of the original's format alone; a game saved with mods that change play has only its own-format file (`svgameNN.rc2s`), so its slot was shown as holding nothing, and taking the code in then wrote the code's game into the slot and removed that file.
+- **In game**: a player with a modded game in a slot who took in a code with a game for the same slot lost the modded game without having been shown its name.
+- **Seen or read**: read in the save code's gathering and its writing (`save_code::gather`, `save_code::apply`); not seen in the game.
+- **Fix**: the question's "now" column lists every slot's game, the own-format ones by their names too (`rc2k_core::saves::code::with_own_games`, tested). What a code carries is unchanged.

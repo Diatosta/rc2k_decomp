@@ -99,8 +99,9 @@ Pressing ready again clears the ready bit (`State::made_not_ready`) and publishe
 once; the host's sync round starts afresh (a new counter) when its all-ready test fails, and a
 machine that is not ready does not answer a ready call.
 
-The lobby's items are: ready, car (`choose_car.rs`), stage (the host chooses, `choose_stage.rs`)
-and chat (`chat_key.rs`, `send_chat.rs`). Chat lines are ordinary messages with a marker byte; a joiner's goes to the host, which numbers it and sends it to everyone (`relay_chat.rs`).
+The lobby's items are: ready, car (`choose_car.rs`), stage (the host chooses, `choose_stage.rs`),
+chat (`chat_key.rs`, `send_chat.rs`), options, computer drivers and ghost mode (the host's), and
+saving the last race's replay. Tab switches the gaps on and off. Chat lines are ordinary messages with a marker byte; a joiner's goes to the host, which numbers it and sends it to everyone (`relay_chat.rs`).
 
 When two or more players are all ready, the host starts a **sync round**: it sends each player
 a start message with a counter and waits until every one has answered. Then every machine
@@ -113,15 +114,15 @@ rides in bits 1 to 3 of the host's record's direction byte, so every machine rea
 stage; each machine works out the same number of bots, the players' count and the setting held
 to the eight cars (`rc2k_core::net::bots`). The bots take the cars after the players': with
 three players the bots are cars 3, 4 and so on. Their kinds are drawn the same way on every
-machine, from the cars within five places of the host's car (as the arcade chooses its
-opponents), and their pace differs a little from bot to bot.
+machine, from the host's setting for the opponents' cars (by default the cars within five places
+of the host's car, as the arcade chooses its opponents; `rc2k_core::race::opponents`), and their pace differs a little from bot to bot.
 
 Every machine drives a bot's car itself with the game's own computer driver
-(`drive::read_car_controls`; the cars have the driver kind the arcade's opponents have). The host
-then sends each bot's position and extra values as the `0x62` message
-(`src/net/send_bot_turn.rs`); the others file it in the bot's inbox
+(`drive::read_car_controls`; the cars have the driver kind the arcade's opponents have). One machine, the bots' authority, sends each bot's position and extra values as the `0x62` message
+(`src/net/send_bot_turn.rs`): the host while its car is in the race, then the lowest-numbered
+player not yet done (`rc2k_core::net::bots::authority`). The others file it in the bot's inbox
 (`src/net/take_messages.rs`) and apply it as they do a player's, so the bot's copy glides to the
-host's. The host's copy is the one every machine follows. The race ends for a machine when its own
+authority's. For 1 s after a change of authority the old one's messages are still taken. The race ends for a machine when its own
 car has finished, as before. The lobby does not list the bots: a label shows their number to every player.
 
 ## Starting the race
@@ -134,8 +135,9 @@ car has finished, as before. The lobby does not list the bots: a label shows the
 2. Each machine then says it is waiting (`net::race_wait`). When all are, the host runs a
    second sync round and the race begins on all machines together.
 3. `net::lets_race` runs the race loop.
-4. Afterwards the machine's time is recorded and published (`net::race_over`), and everyone
-   returns to the lobby. The host opens the session to newcomers again.
+4. A machine whose car finished records and publishes its time (`net::race_over`) and returns
+   to the lobby. One that did not finish (or left with Escape) leaves the network game. The host
+   opens the session to newcomers again.
 
 Every machine runs the **whole** race itself: all the cars, with full physics. There is no
 central simulation. Each machine is the authority on its own player's car and follows what the
@@ -172,7 +174,7 @@ step count:
 
 | Message | When | Holds | Code |
 | --- | --- | --- | --- |
-| Inputs | Every 4th step (25 a second) | The car's four input values: steering, throttle, brake, buttons. | `send_inputs.rs` |
+| Inputs | Every 4th step (25 a second) | The car's four input values: throttle, keys and buttons, steering, brake. | `send_inputs.rs` |
 | Position | Once every 32 steps (about 3 a second) | The car's place, its orientation, and the main motion values: speeds, gear, engine. | `send_position.rs` |
 | Extra | Once every 256 steps | A few slow-changing values of the car. | `send_extra.rs` |
 
@@ -220,8 +222,8 @@ view, the cockpit, the sound listener and the HUD follow that car
 
 ## Leaving
 
-- Escape in a race asks, as usual; a yes leaves the race and the machine's result is "did not
-  finish".
+- Escape in a race asks, as usual; a yes leaves the race, and that machine also leaves the
+  network game.
 - Leaving the lobby closes the session for this machine (`src/net/close_session.rs`); if it
   was the host, the session ends for everyone.
 - At the program's end `net::shut_down` closes whatever is open (`src/net/shut_down.rs`).
