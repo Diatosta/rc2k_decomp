@@ -66,6 +66,15 @@ impl Record {
         (self, changed)
     }
 
+    /// The record of a player who is not the session's host, with the host's mark taken off: the
+    /// mark is the player's own word, and whoever carries it sets the stage, the direction and
+    /// the opponents for everybody. Returns the record and whether it changed.
+    pub fn as_guest(mut self) -> (Record, bool) {
+        let marked = self.state.byte() & State::HOST.byte() != 0;
+        self.state = State::from_byte(self.state.byte() & !State::HOST.byte());
+        (self, marked)
+    }
+
     /// The record's bytes: the single bytes in order, then the three little-endian dwords.
     pub fn to_bytes(&self) -> [u8; LEN] {
         let mut b = [0u8; LEN];
@@ -187,6 +196,23 @@ pub fn not_finished(outcome: RaceOutcome) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_guest_cannot_carry_the_hosts_mark() {
+        let honest = Record {
+            state: State::READY,
+            ..Record::default()
+        };
+        assert_eq!(honest.as_guest(), (honest, false));
+        let (fixed, changed) = Record {
+            state: State::HOST.with(State::READY),
+            stage: 7,
+            ..Record::default()
+        }
+        .as_guest();
+        assert!(changed);
+        assert_eq!((fixed.state, fixed.stage), (State::READY, 7));
+    }
 
     #[test]
     fn a_car_or_flag_past_the_tables_is_put_back_to_the_first() {

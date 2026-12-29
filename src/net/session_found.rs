@@ -49,7 +49,11 @@ pub fn session_found(
     };
     link.sessions().set(count + 1);
     let mut name = with_session(link, count, |s| s.name)?;
-    copy_printable_into(d.name.as_bytes(), &mut name, 0x40)?;
+    copy_printable_into(
+        &rc2k_core::strings::letters::bytes_of(&d.name),
+        &mut name,
+        0x40,
+    )?;
     let mut user = [0u8; 16];
     for (k, v) in d.user.iter().enumerate() {
         user[4 * k..4 * k + 4].copy_from_slice(&v.to_le_bytes());

@@ -57,6 +57,10 @@ pub(super) fn list_players(net: &Net) -> Result<bool, Refused> {
         {
             player.record.set_bytes(&data);
             keep_to_tables(n, &player.record);
+            // Who the host is, is the transport's word, never a player's own record.
+            if transport.on_host(id) == Some(false) {
+                keep_a_guest(n, &player.record);
+            }
         }
     }
     // The logic is in `rc2k_core::net::players` (`bubble` by the ids, `find_own`).
@@ -93,6 +97,24 @@ fn keep_to_tables(n: u32, record: &crate::net::store::SharedRecord) {
     if !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
         crate::program_log::log(&format!(
             "net: player {}'s record names a car or flag that does not exist: set to the first",
+            n + 1
+        ));
+    }
+}
+
+/// The record of player `n`, who is not the session's host, with the host's mark taken off when a
+/// peer set it on itself (it would set the stage and the opponents for every machine), told once
+/// in the log.
+fn keep_a_guest(n: u32, record: &crate::net::store::SharedRecord) {
+    static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let (held, changed) = record.get().get().as_guest();
+    if !changed {
+        return;
+    }
+    record.update(|r| r.set_bytes(&held.to_bytes()));
+    if !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        crate::program_log::log(&format!(
+            "net: player {} is not the host but its record says so: the mark is taken off",
             n + 1
         ));
     }

@@ -68,6 +68,11 @@ pub(crate) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
             {
                 break Waited::Raced(1, true);
             }
+            // The session is gone (the host left, or this player was sent away): nothing to
+            // wait for, as when the player gives up.
+            if !net.link.has_transport() {
+                break Waited::Raced(1, true);
+            }
             // The host found a machine that built another course: no race, back to the lobby.
             if let Some(why) = crate::net::course::called_off() {
                 break Waited::CalledOff(why);

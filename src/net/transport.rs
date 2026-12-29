@@ -70,10 +70,10 @@ pub(crate) struct Transport {
     state: Mutex<State>,
 }
 
-/// A name's text up to its NUL (or its end).
+/// A name's text up to its NUL (or its end): the name is in the game's letters, as it was typed.
 pub(super) fn name_text(name: &[u8]) -> String {
     let n = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-    String::from_utf8_lossy(&name[..n]).into_owned()
+    rc2k_core::strings::letters::text_of(&name[..n])
 }
 
 /// A new instance GUID (random).
@@ -336,6 +336,11 @@ impl Transport {
         self.session().ok()?.host_player()
     }
 
+    /// Whether `player` is on the host's machine (`Session::on_host`).
+    pub(crate) fn on_host(&self, player: PlayerId) -> Option<bool> {
+        self.session().ok()?.on_host(player)
+    }
+
     /// The round trip in ms to the host of the machine `player` is on (`Session::ping_of`).
     pub(crate) fn ping_of(&self, player: PlayerId) -> Option<u32> {
         self.session().ok()?.ping_of(player)
@@ -383,12 +388,12 @@ impl Transport {
     }
 }
 
-/// A player or group as listed, its name's bytes ending in a NUL (a name with a NUL inside
-/// is listed with none).
+/// A player or group as listed, its name's bytes (the game's letters) ending in a NUL (a name
+/// with a NUL inside is listed with none).
 fn listed<Id>(id: Id, name: &str) -> Listed<Id> {
     Listed {
         id,
-        name: std::ffi::CString::new(name)
+        name: std::ffi::CString::new(rc2k_core::strings::letters::bytes_of(name))
             .unwrap_or_default()
             .into_bytes_with_nul(),
     }
@@ -527,6 +532,15 @@ impl Transport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A name with a letter past ASCII comes back from the session as it was typed.
+    #[test]
+    fn a_name_keeps_its_letters_through_the_session() {
+        let typed = b"Jos\xE9\0";
+        let text = name_text(typed);
+        assert_eq!(text, "Jos\u{e9}");
+        assert_eq!(listed((), &text).name, typed);
+    }
 
     static FOUND: Mutex<Vec<Guid>> = Mutex::new(Vec::new());
 

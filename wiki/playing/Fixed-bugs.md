@@ -104,6 +104,9 @@ how it was found and what the game does now.
 | [A network race's debug log told a finished player silent](Fixed-bugs-in-detail#a-network-races-debug-log-told-a-finished-player-silent) | Nothing; the log and the debug window's Network tab only. |
 | [Other players were hidden under the own marker on a network race's progress bar](Fixed-bugs-in-detail#other-players-were-hidden-under-the-own-marker-on-a-network-races-progress-bar) | Only the own arrow showed on the progress bar. |
 | [One computer driver's stuck check sent every other bot reversing in a network race](Fixed-bugs-in-detail#one-computer-drivers-stuck-check-sent-every-other-bot-reversing-in-a-network-race) | Once the host or some computer cars had finished, the others drove backwards into walls or stood still. |
+| [Accented letters in a network player's name came out as three wrong signs](Fixed-bugs-in-detail#accented-letters-in-a-network-players-name-came-out-as-three-wrong-signs) | A name such as "José" showed wrong in the lobby, the chat and the race lists on every computer, and `/kick` with that name found nobody. |
+| [A joiner could mark itself the host and set the race for everybody](Fixed-bugs-in-detail#a-joiner-could-mark-itself-the-host-and-set-the-race-for-everybody) | Nothing with honest programs: a changed program that joined could set the stage, the direction, the opponents and the ghost mode on every computer. |
+| [A joiner waiting for the race's start stayed on the loading screen when the host left](Fixed-bugs-in-detail#a-joiner-waiting-for-the-races-start-stayed-on-the-loading-screen-when-the-host-left) | If the host left while the others were loading, their loading screen stood still until Escape. |
 
 ## Sound and music
 

@@ -54,6 +54,10 @@ impl Session {
         }
         let bad = NetError::NoConnection;
         let me = r.u32().ok_or(bad)?;
+        // Machine 1 is the host: a joiner given that number (or none) would act as the host.
+        if me < 2 {
+            return Err(bad);
+        }
         let desc = r.desc().ok_or(bad)?;
         let mut world = World {
             desc,

@@ -1490,3 +1490,30 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: nothing with codes the game makes; a crafted code shown to the camera or pasted ended the game.
 - **Seen or read**: read in `rc2k_core::saves::code::parts`.
 - **Fix**: a head that is not plain ASCII is no part (tested).
+
+## Accented letters in a network player's name came out as three wrong signs
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. A name is typed in the game's letters, one byte each; the session took those bytes for UTF-8, so a letter past ASCII became the sign for a letter that cannot be read, and was listed back as its three bytes.
+- **In game**: wrong signs for every accented letter of a player's or a session's name.
+- **Seen or read**: read in `net::transport` (`name_text`, `listed`) and `net::session_found`.
+- **Fix**: names go into and out of the session through the installed language's letters (`rc2k_core::strings::letters`), tested with a name through both ways; the messages are unchanged.
+
+## A joiner could mark itself the host and set the race for everybody
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. Who sets the race was read from a mark in each player's own record, which every computer writes for itself. A welcome from the host that gave the joiner the host's own number was also taken.
+- **In game**: only with a program changed to do it.
+- **Seen or read**: read in `net::list_players`, `net::set_up_race`, `net::bots` and `net::dp_session::peer`.
+- **Fix**: the mark is taken off the record of any player who is not on the host's machine as the session knows it (`rc2k_core::net::record::Record::as_guest`, tested), and a welcome with a number below 2 is refused.
+
+## A joiner waiting for the race's start stayed on the loading screen when the host left
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. The wait for the start looked for a key, a called-off race and the start, never whether the session was still there.
+- **In game**: a still loading screen after the host has gone.
+- **Seen or read**: read in `net::lets_rally` beside the lobby's loop, which has the check.
+- **Fix**: the wait ends when the session is gone, as when the player gives up.
