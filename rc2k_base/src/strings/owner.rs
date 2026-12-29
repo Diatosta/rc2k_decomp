@@ -93,10 +93,11 @@ impl Lexicon {
 
 /// The number of drivers that can have another name.
 pub const DRIVERS: usize = 180;
-/// The driver names' block: a pointer a driver (`NAMES_LEN` bytes), then the pool of names, up to
-/// the block's end: room for about 130 names of the full length, not for 180.
+/// The driver names' block: a pointer a driver (`NAMES_LEN` bytes), then the pool of names: room
+/// for every driver's name at its full length with its end mark (the original's block held about
+/// 130 such names, and a file with more ended the game as it started).
 pub const NAMES_LEN: usize = DRIVERS * 4;
-pub const POOL_ROOM: usize = 0x960000 - 0x95EFC8;
+pub const POOL_ROOM: usize = DRIVERS * (rc2k_core::files::settings::NAME_MAX + 1);
 /// The names block's length.
 pub(super) const NAMES_SIZE: usize = NAMES_LEN + POOL_ROOM;
 

@@ -130,7 +130,8 @@ fn load_and_run(o: Owners<'static>, slot: u32) -> Result<(), Refused> {
     let made_with = crate::saves::read_savegame_slot::last_read_mods();
     // A saved game's later races are not known: every mod it keeps counts.
     let every = rc2k_core::mods::record::Weigh::Every;
-    if let Some(why) = crate::mods::refusal(&made_with, every) {
+    if let Some(why) = crate::mods::refusal(&made_with, every, rc2k_core::mods::record::SAVED_GAME)
+    {
         refused(menus, slot, &why.to_string());
         return Ok(());
     }

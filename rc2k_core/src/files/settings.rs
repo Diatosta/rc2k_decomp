@@ -373,7 +373,7 @@ pub const DRIVERS: usize = 180;
 const NATIONS: u32 = 0x28;
 const CARS: u32 = 0x22;
 /// The most of a name kept.
-pub(crate) const NAME_MAX: usize = 30;
+pub const NAME_MAX: usize = 30;
 
 /// Each driver's entry (`None` for a driver without its key).
 pub fn driver_names(

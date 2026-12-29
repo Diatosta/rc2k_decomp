@@ -25,6 +25,10 @@ pub const MOST_ID_LEN: usize = most_id_len!();
 /// The most characters of a content name.
 pub const MOST_NAME_LEN: usize = most_name_len!();
 
+/// The most characters of a content id, `modid:name`: what a program's interface takes.
+pub const MOST_CONTENT_ID_LEN: usize = rc2k_program::limits::MAX_ID_BYTES;
+const _: () = assert!(MOST_CONTENT_ID_LEN == 80);
+
 /// Why a text is not an id or a name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BadName(pub &'static str);
@@ -140,6 +144,13 @@ impl ContentId {
     /// The content `name` of the mod `mod_id`.
     pub fn new(mod_id: ModId, name: &str) -> Result<Self, BadName> {
         checked(name, Kind::ContentName)?;
+        // The longest id and the longest name together are one more than a program may be
+        // given: such an id would refuse the whole registry of every program.
+        if mod_id.as_str().len() + 1 + name.len() > MOST_CONTENT_ID_LEN {
+            return Err(BadName(
+                "a content id (the mod's id, a colon and the name) is at most 80 characters",
+            ));
+        }
         Ok(Self {
             mod_id,
             name: name.to_owned(),
@@ -172,6 +183,16 @@ impl std::str::FromStr for ContentId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The longest mod id with the longest name is one character more than a program takes.
+    #[test]
+    fn a_content_id_is_no_longer_than_a_program_may_be_given() {
+        let long_mod: ModId = "m".repeat(MOST_ID_LEN).parse().unwrap();
+        let name = "n".repeat(MOST_NAME_LEN);
+        assert!(ContentId::new(long_mod.clone(), &name).is_err());
+        let fits = ContentId::new(long_mod, &name[1..]).unwrap();
+        assert_eq!(fits.to_string().len(), MOST_CONTENT_ID_LEN);
+    }
 
     /// The refusals name the limits the checks use.
     #[test]

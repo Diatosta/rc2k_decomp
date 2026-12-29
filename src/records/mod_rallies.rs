@@ -20,9 +20,11 @@ pub const FIRST_SLOT: u32 = 36;
 /// The tables of the rallies in force, one generation for each set of mods put in force. A table
 /// is lent out by reference (`StageTables::mod_rallies`), so a generation that a change of the
 /// mods replaces is kept to the end of the program: the menus change the set between screens, a
-/// few small tables each time, and nothing that was lent out can dangle.
+/// few small tables each time, and nothing that was lent out can dangle. Each table is kept by
+/// itself, so a change to one rally's table makes that table anew and a list of the places, not
+/// every rally's table again.
 pub struct Generations {
-    current: std::sync::Mutex<Option<&'static [ModRallyTable]>>,
+    current: std::sync::Mutex<Option<&'static [&'static ModRallyTable]>>,
     /// The table of the rally made for a program's race from its list of stages, while that
     /// race lasts (`StageTables::install_made_rally`): its place is the one after the tables of
     /// `current`. Lent out by reference as they are, so a table that is replaced or taken away is
@@ -56,12 +58,18 @@ impl Generations {
     }
 
     /// The tables of the generation in force: made by `make` when there is none.
-    fn get(&self, make: impl FnOnce() -> Vec<ModRallyTable>) -> &[ModRallyTable] {
+    fn get(&self, make: impl FnOnce() -> Vec<ModRallyTable>) -> &[&'static ModRallyTable] {
         let mut current = self
             .current
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        current.get_or_insert_with(|| Box::leak(make().into_boxed_slice()))
+        current.get_or_insert_with(|| {
+            let tables: Vec<&'static ModRallyTable> = make()
+                .into_iter()
+                .map(|table| &*Box::leak(Box::new(table)))
+                .collect();
+            Box::leak(tables.into_boxed_slice())
+        })
     }
 
     /// The generation in force with rally `k`'s table changed by `change`: a new generation (the
@@ -85,10 +93,12 @@ impl Generations {
                 return;
             }
             let mut next = tables.to_vec();
-            if let Some(table) = next.get_mut(k) {
-                change(table);
+            if let Some(place) = next.get_mut(k) {
+                let mut table = (*place).clone();
+                change(&mut table);
                 table.reversed = table.reversed_rows();
                 table.drive_levels = table.drive_level_rows();
+                *place = Box::leak(Box::new(table));
                 *current = Some(Box::leak(next.into_boxed_slice()));
             }
         }
@@ -100,8 +110,13 @@ impl Generations {
         *self
             .current
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Some(Box::leak(tables.into_boxed_slice()));
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::leak(
+            tables
+                .into_iter()
+                .map(|table| &*Box::leak(Box::new(table)))
+                .collect::<Vec<&'static ModRallyTable>>()
+                .into_boxed_slice(),
+        ));
     }
 
     /// The next `get` makes the tables again from the mods then in force.
@@ -379,7 +394,7 @@ impl ModRallyTable {
 
 impl StageTables {
     /// The rallies of the mods in force.
-    pub fn mod_rallies(&self) -> &[ModRallyTable] {
+    pub fn mod_rallies(&self) -> &[&'static ModRallyTable] {
         self.mod_rallies.get(|| {
             crate::mods::rallies()
                 .into_iter()
@@ -1156,6 +1171,32 @@ mod tests {
                 rally,
             },
         )
+    }
+
+    /// A change to one rally's table makes that table anew; the others are the same tables (a
+    /// change used to copy every rally's table, kept for good, once a stage with records).
+    #[test]
+    fn a_change_to_one_rally_keeps_the_other_tables() {
+        let stages = StageTables::new();
+        stages.mod_rallies.install_for_test(vec![
+            drives_table(0),
+            drives_table(1),
+            drives_table(2),
+        ]);
+        let before: Vec<*const ModRallyTable> = stages
+            .mod_rallies()
+            .iter()
+            .map(|t| std::ptr::from_ref(*t))
+            .collect();
+        stages.change_mod_rally(1, |rally| rally.events.records[1].set_word(0, 77));
+        let after: Vec<*const ModRallyTable> = stages
+            .mod_rallies()
+            .iter()
+            .map(|t| std::ptr::from_ref(*t))
+            .collect();
+        assert_eq!((after[0], after[2]), (before[0], before[2]));
+        assert_ne!(after[1], before[1]);
+        assert_eq!(stages.mod_rally(1).events.records[1].to_words()[0], 77);
     }
 
     /// A holder kept in the arcade level of one drive is that drive's stage's in every list,

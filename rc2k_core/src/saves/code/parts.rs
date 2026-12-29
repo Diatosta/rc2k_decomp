@@ -101,6 +101,10 @@ impl Part {
         let rest = text.strip_prefix(START)?.strip_suffix(':')?;
         let (head, piece) = rest.split_at_checked(12)?;
         let piece = piece.strip_prefix(':')?;
+        // The head is cut by bytes below: digits only are single bytes.
+        if !head.is_ascii() {
+            return None;
+        }
         let digits = |s: &str| {
             s.bytes()
                 .all(|b| b.is_ascii_digit())
@@ -204,6 +208,13 @@ impl Assembly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_whose_head_is_not_plain_letters_is_no_part() {
+        // Twelve bytes with a two-byte letter across the cuts: read from a camera, not ours.
+        assert_eq!(Part::read(&format!("{START}0\u{e9}000000000:x:")), None);
+        assert_eq!(Part::read(&format!("{START}010\u{e9}0000000:x:")), None);
+    }
 
     fn text(n: usize) -> String {
         let alphabet = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";

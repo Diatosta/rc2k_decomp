@@ -77,16 +77,25 @@ fn read_head(
     Ok(name_of(&bytes).map(|name| Head { stamp, name }))
 }
 
-/// The heads of the auto files of a kind. A replay's file of the own format is the one read
-/// when there is one, as a slot's is.
+/// The heads of the auto files of a kind. A file of the own format is the one read when there is
+/// one, as a slot's is.
 fn heads(kind: Kind) -> Result<Heads, Refused> {
     let mut heads = vec![None; kind.count()];
     for (file, head) in heads.iter_mut().enumerate() {
         let path = kind.path(file);
         *head = match kind {
-            Kind::Savegame => read_head(&path, |bytes| {
-                kept::slot_name(bytes, kept::SAVEGAME, kept::SAVEGAME_VERSION)
-            })?,
+            // A game saved with mods that change play has only its own-format file.
+            Kind::Savegame => {
+                let original = read_head(&path, |bytes| {
+                    kept::slot_name(bytes, kept::SAVEGAME, kept::SAVEGAME_VERSION)
+                })?;
+                let own = crate::saves::read_savegame_slot::own_head(&path)?;
+                rc2k_core::saves::own_savegame::head_to_take(
+                    original.map(|head| (head.stamp, head.name)),
+                    own,
+                )
+                .map(|(stamp, name)| Head { stamp, name })
+            }
             Kind::Replay => {
                 let own = crate::race::replay_path::own_format(&path);
                 let path = if crate::race::replay_path::exists(&own) {

@@ -337,6 +337,11 @@ impl Transport {
         self.session().ok()?.host_player()
     }
 
+    /// Whether `player` is on the host's machine (`Session::on_host`).
+    pub(crate) fn on_host(&self, player: PlayerId) -> Option<bool> {
+        self.session().ok()?.on_host(player)
+    }
+
     /// The round trip in ms to the host of the machine `player` is on (`Session::ping_of`).
     pub(crate) fn ping_of(&self, player: PlayerId) -> Option<u32> {
         self.session().ok()?.ping_of(player)
@@ -384,8 +389,8 @@ impl Transport {
     }
 }
 
-/// A player or group as listed, its name's bytes ending in a NUL (a name with a NUL inside
-/// is listed with none).
+/// A player or group as listed, its name's bytes (the game's letters) ending in a NUL (a name
+/// with a NUL inside is listed with none).
 fn listed<Id>(id: Id, name: &str) -> Listed<Id> {
     Listed {
         id,
@@ -528,6 +533,15 @@ impl Transport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A name with a letter past ASCII comes back from the session as it was typed.
+    #[test]
+    fn a_name_keeps_its_letters_through_the_session() {
+        let typed = b"Jos\xE9\0";
+        let text = name_text(typed);
+        assert_eq!(text, "Jos\u{e9}");
+        assert_eq!(listed((), &text).name, typed);
+    }
 
     static FOUND: Mutex<Vec<Guid>> = Mutex::new(Vec::new());
 

@@ -90,6 +90,13 @@ mod tests {
         assert_eq!(super::path(), b"var\\name.cfg");
     }
 
+    /// Every driver named at the full length fits the pool: no names file is refused for its size.
+    #[test]
+    fn every_driver_can_have_a_name_of_the_full_length() {
+        let longest = rc2k_core::files::settings::NAME_MAX + 1;
+        assert!(super::DRIVERS * longest <= super::POOL_ROOM);
+    }
+
     #[test]
     fn a_name_slot_is_an_offset_inside_the_names_block() {
         // The first pool name's slot value is the pool's start, and the place it names is

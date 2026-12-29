@@ -389,6 +389,11 @@ impl Session {
             .and_then(|(&id, _)| PlayerId::new(id))
     }
 
+    /// Whether `player` is on the host's machine (none: no such player).
+    pub fn on_host(&self, player: PlayerId) -> Option<bool> {
+        Some(self.lock().world.players.get(&player.get())?.machine == 1)
+    }
+
     /// The round trip to the host in ms (a moving average) of the machine that `player` is on, as
     /// the host has measured it: none for the host's own players, and while none has been
     /// measured yet.
