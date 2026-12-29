@@ -28,7 +28,7 @@ a part that varies, the part is written between `<` and `>`.
 
 ## The manifest
 
-`mod.toml` is read first. Its messages begin `mod.toml:` ([mod.toml reference](Mod-manifest)).
+`mod.toml` is read first. Most of its messages begin `mod.toml:` ([mod.toml reference](Mod-manifest)).
 
 | Message | Cause and fix |
 | --- | --- |
@@ -58,7 +58,7 @@ a part that varies, the part is written between `<` and `>`.
 | `` mod.toml: hud_pieces: `<id>` is listed twice `` | Two pieces have one id. |
 | `` mod.toml: hud_pieces: two pieces replace `<id>` `` | Two pieces replace the same piece of the game's HUD. |
 | `mod.toml: hud_pieces: the pieces are drawn by an interface program, which the mod has none of` | `[[hud_pieces]]` without an interface program in `[[programs]]`. |
-| `mod.toml: hud_pieces: the HUD page has room for 3 pieces and 12 rows; the mod lists <n> pieces of <r> rows` | More than 3 pieces, or more than 12 rows in all (each piece has up to 4: players, scale, x, y). |
+| `mod.toml: hud_pieces: the HUD page has room for 12 pieces and 12 rows; the mod lists <n> pieces of <r> rows` | The pieces' `options` make more than 12 rows in all (a piece has up to 4: players, scale, x, y). |
 | `mod.toml: the mod's page has room for 12 rows; its <n> settings and the HUD row need <r>` | The mod's page holds 12 rows: one for the switch, one for each setting and one for the HUD pieces. |
 
 ## Texts in several languages
@@ -82,7 +82,6 @@ A mod has at most 5 settings ([Mod settings](Mod-settings)). The messages begin 
 
 | Message | Cause and fix |
 | --- | --- |
-| `mod.toml: a mod declares at most 5 settings` | Six or more `[[settings]]`. |
 | `` mod.toml: the setting `<id>` is declared twice `` | Two settings have one id. |
 | `` mod.toml: setting `<id>`: <id message> `` | The setting's `id` is empty, over 48 characters or has a character other than lower-case letters, digits, `_` and `-`. |
 | `` mod.toml: setting `<id>`: the label is empty `` | The `label` is empty or blank. |
@@ -385,7 +384,7 @@ When the mods are put in force, the added assets are numbered together:
 | `adds <models of cars|pictures of cars> past the <31568|28768> the game has numbers for (the mods in force that add some: <ids>)` | The models and pictures cars name as their parts are numbered apart ([Car files](Car-files#many-cars-at-once)): some 3000 cars with all of their own fit. |
 | `the model <id> is drawn with the picture <id>, which is a part of a car: only that car is drawn with it` | A stage's model names a picture that a car's file names as one of its own. List the picture's file again under another name for the stage's model. |
 | `the <model|picture> <id> is a part of a car: a stage cannot use it (list the file again under another name)` | An edit list, a stage or a program names an asset a car's file names as its body, dented body, hull, picture or icon. |
-| `holds <mod>/<name>, which <other> holds too` | Two mods in force hold the same asset id. |
+| `holds <mod>/<name>, which <other> holds too` | A model and a picture of one mod have the same name: one id names one asset. Rename one. |
 | `the model <id> is drawn with the picture <id>, which no mod in force holds` | A model uses a picture from a pack that is off or missing. Add the pack to `depends`. |
 
 ## Programs
@@ -480,9 +479,9 @@ stops the program with `its menu.entries for rally.modes ... its entry <key> <wh
 
 A HUD frame that runs over, draws wrongly (a drawing the checks refuse, including a `Valid::UntilChange` of an input
 the piece did not ask for: "which its piece did not ask for", or a picture or font file that is not there) or whose
-handler returns `Err` is only skipped (nothing is drawn for it); the third such frame among the last 120 HUD calls stops
-the program, with `its hud.frame 3 of its last 120 HUD calls were refused, the last because it <reason>`. A trap or a
-memory fault in a HUD handler still stops it at once. A stopped program stays off until the mods are read again.
+handler returns `Err` is only skipped (nothing is drawn for it); the third such frame among the piece's last 120 calls
+switches the piece off (`it failed 3 of its last 120 calls, the last because it <reason>`), and a trap switches it off
+at once. The program and its other pieces go on.
 
 ### Pictures and fonts of a HUD program
 

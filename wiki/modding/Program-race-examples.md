@@ -27,7 +27,8 @@ fn rallies(mode: Mode) -> Result<Vec<RallyRecord>, Failure> {
 
 ## The description every start shares
 
-A start is one verb, `Action::StartRace`, carrying a `StartSpec`. A handler of `menu.pick` or `page.event` returns it,
+A start is one verb, `Action::StartRace`, carrying a `StartSpec`. A handler of `menu.pick`, `page.event`, `car.picked` or
+`screen.closed` returns it,
 and the crate writes it for the game. What differs between the modes is the `mode`, the `course` and whether there are
 `opponents`:
 
@@ -102,7 +103,7 @@ Action::StartRace(Box::new(race))
 The sample `tools/programs/race_probe` starts this race from its entry "Probe stage".
 
 **A stage in another look, in the rain**: the race's conditions
-([Program interface](Program-races#conditions-a-look-and-a-rain-or-snow)). The look is another stage's (or a look
+([Conditions](Program-races#conditions-a-look-and-a-rain-or-snow)). The look is another stage's (or a look
 file of the mod's); the rain falls the same all along the stage (drawn and heard; the road grips as ever):
 
 ```rust
@@ -215,7 +216,8 @@ fn finished(input: ResultsIn) -> Result<Action, Failure> {
     let text = match results.outcome {
         Outcome::Finished => format!("Place {} in {}", car.position, clock(car.total_ms / 10)),
         Outcome::Retired | Outcome::CrashedOut => "Retired".to_owned(),
-        Outcome::Quit => "You left the stage".to_owned(),
+        // `Outcome` may gain values: a program's `match` needs this arm.
+        _ => "You left the stage".to_owned(),
     };
     RESULT.with_borrow_mut(|last| *last = Some(text)); // the program's own page shows it
     Ok(Action::OpenPage(RESULTS_PAGE))
@@ -242,7 +244,7 @@ for r in &ranked {
     let mut row = TableRow::new(vec![
         r.position.to_string(),
         r.name.clone(),
-        time_text(r.time),
+        time_text(r.time_hundredths),
         time_text(r.rally_time_hundredths),
     ]);
     // The player's own row.
@@ -256,15 +258,19 @@ game does not hold is refused as not kept: ask again on the next stage).
 
 ## After the race: the records
 
-The times of a race are kept under its `records_key`. A stage raced alone (the single rally's or the time trial's) keeps
-its time in the game's own best times, as a race of the menus does, unless the program changed the race (its cars'
-modifiers, the durability among them, a start state, or a look or a rain or snow of its own): a changed race is not a time for the game's records. A whole rally of the game's own stages
-enters nothing in them; a whole rally of a mod's own stages enters its stage times in the mod's own best times, which
-the game's best-times page shows after a stage. A rally the game makes for the race (`CourseRef::Stages`, a stage
-by its number that no rally lists, and a course a builder makes, `CourseRef::Source`) has no records at all: its times are in the results the program is given, and
-nowhere else. The program reads the game's tables with the `Records` query (a table
-of the best scores, ten rows for a group) and shows them in a `Table` widget; the game's flow comes back to the program's
-page after a race (`Action::OpenPage` from the results handler above).
+The times of a race are kept under its `records_key`.
+
+| The race | Where its times go |
+| --- | --- |
+| A stage raced alone (the single rally's or the time trial's) | The game's own best times, as a race of the menus. Not when the program changed the race: opponents, a modifier (the durability among them), a start state, a look or a rain or snow of its own, or, in the single rally, a set-up |
+| A whole rally of the game's own stages | Nowhere in the game's best times |
+| A whole rally of a mod's own stages | The mod's own best times, which the game's best-times page shows after a stage |
+| A rally the game makes for the race (`CourseRef::Stages`, a stage by its number that no rally lists) and a course a builder makes (`CourseRef::Source`) | No records at all: the times are in the results the program is given, and nowhere else |
+
+The program reads the game's tables with the `Records` query (a table of the best scores, ten rows for a group) and
+shows them in a `Table` widget. The `Ranking` query answers only in the results: elsewhere it fails with
+`Error::NotKept`. The page a results handler asks for (`Action::OpenPage`, above) is shown when the player is back on the program's
+pages: at once after a race started from one of them.
 
 ## A championship of your own
 
@@ -273,7 +279,7 @@ A championship of rallies of your own, run on the game's championship screens, i
 `championship_sample` ([Sample mods](Sample-mods)) is one to copy. Its steps:
 
 1. **Describe the championship in a file of the mod.** The game does not read it: the program does, so its form is
-   yours. The sample's `programs/championship.toml`:
+   yours. A file like the sample's `programs/championship.toml` (the sample's own has speeches and best scores too):
 
 <!-- example: part -->
 ```toml

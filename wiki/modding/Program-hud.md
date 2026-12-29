@@ -254,7 +254,7 @@ A list says how long it is good for with `Meta`:
 for it. A drawing that waits for one it did not ask for, or for none (`HudInputs::NONE`), is refused ("which its piece
 did not ask for"), and the frame is skipped ([What stops a program](Program-limits#what-stops-a-program)).
 `rate_divisor` (1 to 8) asks to be called every that many frames. The game keeps the average time of a mod's HUD calls
-over 60 frames, in processor time of the game's thread (the time the game waited for the system is not counted). Past 1.5 ms it halves the rate the mod is called at (down to every 8th frame) and shows a notice once.
+over 60 frames, in processor time of the game's thread (the time the game waited for the system is not counted). Past 1.5 ms it halves the rate the mod is called at (every 2nd, then 4th, then 8th frame) and tells the player each time: "The mod *name*'s HUD takes long: it is drawn every *n* frames now."
 A call that ran on into its piece's reserve, and a call that was stopped (the program is made again), are left out of
 the average.
 
@@ -606,6 +606,6 @@ A file of a mod is only data to the game. It is read with the checks of every pi
 | Route points, pace notes, message characters a HUD call is told of | 512, 4, 128 |
 
 The sample `dash_hud` (the mod in `mods/dash_hud`, and the program's source in `tools/programs/dash_hud` with a README
-that walks through it) is the piece to read for all of this: three pieces that replace the game's rev counter, gear
-and map, with a PNG, a font of the mod, a dial the program paints for the car in use, a letter centred by its
+that walks through it) is the piece to read for all of this: seven pieces (the rev counter, the gear and the map, and the four
+pieces of a moment: pause, the question to retire, the tyre change, the overview map), with a PNG, a font of the mod, a dial the program paints for the car in use, a letter centred by its
 measure, a map cut to a circle and the game's own pictures.

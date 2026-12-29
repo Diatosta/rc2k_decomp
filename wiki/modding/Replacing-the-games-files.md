@@ -79,7 +79,9 @@ above a later one's, and within one layer the PNG is above the PCX.
   401 x 502), `screens/cspecs/` (the cars' pages), `files/g/slides/` (the slides, 640 x 480).
 - **What:** a PNG of 8 bits a channel, grey, RGB or palette, **without alpha**, not interlaced, at most
   800 x 600 ([Screens (PNG)](Screens-PNG)).
-- **Checked:** the whole picture, when the mod is found. A screen with an alpha channel refuses the mod.
+- **Checked:** the whole picture, when the mod is found. A screen with an alpha channel refuses the mod. The same
+  rules hold for every other PNG of the mod: only a texture's PNG (`TXnnnn.png`), the pictures of `pictures/` and
+  `programs/` and a stage's `menu.png` may have alpha or another size.
 - **Counts as:** a look.
 
 The game looks for a missing `.png` as `.pcx`. So a mod that holds the `.png` replaces the screen, and a

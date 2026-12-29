@@ -65,8 +65,8 @@ or, when the PNG has none, from that second picture.
   original's transparency is not a colour.
 - **PCX**: as the game's own pictures: 8 bits with a palette, or 24 bits in three planes. It is
   keyed as they are: magenta (red and blue over 0xF7, green under 8) is transparent, everything
-  else opaque. The original's separate transparency picture (the file one number up) is not used
-  with a bigger PCX; a PNG carries its own alpha.
+  else opaque. For a texture whose transparency is a second picture (the file one number up), a bigger PCX takes
+  that picture's alpha, as a PNG without alpha does; a PNG with alpha carries its own.
 
 Any size is read, up to 16384 x 16384. A file that cannot be read (damaged, interlaced, 16 bits)
 is shown as missing, with a notice.
@@ -134,7 +134,7 @@ whole file, which takes about 30 ms for a 2048 x 2048 PNG. It is saved in `var\h
 time and read back afterwards (a few tenths of a millisecond), as long as the file's place, size and
 time of last change, and the size it was shrunk to, are the same; a picture that is changed is
 made again, and the folder can be deleted at any time. The big picture itself is read and decoded
-on several threads (a third of the processors, at most six) when the GPU brings it up, so the game
+on several threads (a third of the processors, two at least, six at most) when the GPU brings it up, so the game
 holds no picture's file in memory.
 
 On the first start, with no cache, the copies of every replacement picture under `files` are made

@@ -176,7 +176,7 @@ at = [1700, 3500, 5200]
 - A row with no time or more than 15: `` `[times]`: `fastest` has 0 times: one for each timed place of the stage, 1 to 15 (the splits and the finish) ``
 - `gap` without `fastest`: `` `[times]`: `gap` is the step after `fastest`, which is not there ``
 - A rival past the 90, or set twice, or a row of another length than the others.
-- A rival whose finish is before the one above it: `` `[times]`: rival 3's finish (4787) is before rival 2's (6000): ... ``
+- A rival whose finish is before the one above it (checked against the stage's course): `[times]: rival 3's finish (4787) is before rival 2's (6000): the rivals' finishes rise from the fastest rival to the slowest, so move or change the rows set by hand`
 - A course whose timed places lie at one point (a leg of no length) is refused.
 
 **Times made for other splits are left out, not refused.** The rows by timed place (`fastest` with `gap` and the
@@ -221,8 +221,8 @@ The arcade gives a stage a start time and, at each split, more time: the stage's
 
 | Key | Value | Meaning |
 | --- | --- | --- |
-| `start` | 1 to 999 | Seconds for the first leg, before the difficulty's share. |
-| `extensions` | up to 14 numbers, each 1 to 999 | The seconds each split gives for the way on from it: one for each split (none for a stage with no split). |
+| `start` | 1 to 999, needed | Seconds for the first leg, before the difficulty's share. |
+| `extensions` | up to 14 numbers, each 1 to 999; may be left out | The seconds each split gives for the way on from it: one for each split (none for a stage with no split). |
 
 <!-- example: stage mod=my_stages id=clocked -->
 
@@ -240,11 +240,10 @@ This stage has two splits (four timed places: the start line, the two splits and
 
 - A number out of range: `` `[arcade]`: `start` is 0: a time is 1 to 999 seconds ``
 - More than 14 extensions: `` `[arcade]`: `extensions` has 15 numbers: a stage has at most 14 splits ``
-- Another number of extensions than the stage has splits (checked against the stage's course when the mod is read): `` `[arcade]`: the arcade clock gives 3 extension(s) but the stage has 2 split(s): give the start time and one extension for each split ``
 
 The words of the refusals:
 
-- The folder's name is not an id (also: `an id cannot be empty`, `a content name is at most 48 characters`):
+- The folder's name is not an id (also: `a content name cannot be empty`, `a content name is at most 48 characters`):
   `` the stage's name: ids and names hold only lower-case letters, digits, `_` and `-` ``
 - `name` is blank:
   `` `name` is empty ``
@@ -267,7 +266,7 @@ The words of the refusals:
 - `start` is not a time of day:
   `` `start`: "25:00" is not a time of day (hours:minutes, like 16:20) ``
 - `duration` is not a time, or is out of range:
-  `` `duration`: "0:00" is 0 minutes: a stage's total is 1 to 1439 minutes ``
+  `` `duration`: 0:00 is 0 minutes: a stage's total is 1 to 1439 minutes ``
 
 ## `cdat00c`: the course
 
@@ -285,6 +284,8 @@ A course is refused (the whole mod is, naming the file) when it is not one the g
   `stages/flat/cdat00c: not a course file: ...`
 - No faces, or too many:
   `stages/flat/cdat00c: the course has N faces, the game takes 1 to 524287`
+- Faces, but none of them drawn:
+  `stages/flat/cdat00c: the course has only markers, no drawn face (a triangle or quad): there is no ground to race on`
 - A route with no first checkpoint or fewer than two (also for `backwards`):
   `stages/flat/cdat00c: the route forwards has N checkpoint(s); it needs a first one (marked 1) and a chain of at least two`
 - A route longer than 24 576 checkpoints:
@@ -459,7 +460,7 @@ The file is checked against the course when the mod is read: a file that is not 
 ([Why a mod is refused](Mod-refusals#stages)). A direction whose notes the route cannot take (notes written for the road
 before it was changed) is left out, the mod staying on: the stage is driven with its course's own calls that way, and the
 notice, the mod's page and the log say which direction and why (`` stages/<id>/pacenotes.toml: the forward notes left out
-(the stage is driven with the course's own): note 3: `at` 1900 m is past the route's end, 1800 m from the start line ``).
+(the stage is driven with the course's own): note 3: `at` 1900 m is past the route's end, 1800.0 m from the start line ``).
 
 ## The edit list
 
@@ -501,7 +502,8 @@ An unknown key anywhere in the file refuses it.
 - `[[opacity]]`: `face`, `from`, `to`. Changes the opacity of a face's second picture at its four corners (0 clear,
   255 full).
 - `[[add_point]]`: `place`. Adds a point after the file's own, numbered `file_points`, `file_points + 1` ...
-- `[[add_face]]`: `look`, `points`, `lights`, `fog`, `back_lights`, `back_fog`, for objects `marker`, and (format 2)
+- `[[add_face]]`: `look`, `points`, `lights`, `fog`, `back_lights`, `back_fog`, `picture` and `over_picture` (where
+  the face's corners lie on its picture and on the picture over it), for objects `marker`, and (format 2)
   `rest`. Adds a face after the file's own, numbered `file_faces` ...
 - `[[object_slot]]`: `slot`, and `kind` or `model`. Makes a slot of the stage's table of objects hold an object kind.
 - `[[object_skin]]`: `texture_kind`, and `picture` or `asset`. Puts a picture in a place of the stage's picture lists
@@ -558,7 +560,8 @@ Details of the keys:
 | `[[texture]]` entries | 768 (a stage has 1024 textures, 256 of them the base's) |
 | `[[line]]` entries | 256, with at most 4096 points each |
 
-A list over a count is refused with `the edit list names too many faces or points`.
+A list over a count is refused with `the edit list names too many faces or points`; more than 256 lines with `the
+edit list has too many lines`, and a line of more than 4096 points with `<the line> has more than 4096 points`.
 
 ### What refuses a list
 
@@ -568,9 +571,11 @@ TOML's own words follow, for example `line 12: unknown field ...`), and then:
 
 - `format` is not 1 or 2:
   `the edit list is of format 3, this program reads formats 1 and 2`
+- `stage` is not the number in the file's name (the whole line, with no `the edit list: ` before it):
+  `the file srclvls/level42/cdat00c.edit.toml is an edit list of stage 41, not of stage 42`
 - An added face's `rest` given to an object, of all 0, or with a byte the other keys hold (or in a list of format 1):
   `the edit list's added face 4: a rest has a byte the face's own fields hold`
-- The counts and the added things do not go together:
+- The counts and the added things do not go together (give both counts or neither; a list that adds needs both):
   `an edit list that adds says how many faces and points the stage's file has (file_faces and file_points), and one that does not add leaves them out`
 - A face, point, slot or picture named twice (also `moves point`, `changes face`, `lights face`, `sets object slot`,
   `gives texture kind`, `loads picture`, `has line`):
@@ -618,7 +623,7 @@ same stage whichever comes first. The mod whose list overlaps an earlier one is 
 (on the mods page and in the Console):
 
 ```text
-its edit list of stage 42 and the mod a's both take away face 12: two mods cannot change the same thing, so the later one is refused
+its edit list of stage 42 and the mod a's both delete face 12: two mods cannot change the same thing, so the later one is refused
 ```
 
 Overlaps: both delete a face, both move a point, both change a face's look, corner lights or opacity, both give an

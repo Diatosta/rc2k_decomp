@@ -813,6 +813,8 @@ has the same fixed addresses, but its network mode could not be run here to see 
 
 ## The reverb can be chosen from a half-made sum
 
+*No longer in the game: it has no reverb now.*
+
 **What it is:** the game chooses its reverb (the EAX room) from how much of the course is close to the player's car: each nearby face adds a weight, summed again for every view drawn. The sum is made in place in a variable that the sound thread reads whenever it runs. If the sound thread runs while the sum is being made, it takes a partial value, as low as zero.
 
 **In game:** at most a moment of the wrong reverb, then the right one again on the next turn. Not reported; probably not audible. The port's own reverb has since been taken out, so nothing reads the sum any more (see [Sound and music](Sound-and-music)).
@@ -852,6 +854,8 @@ has the same fixed addresses, but its network mode could not be run here to see 
 **Fix:** the lights follow the shown car's own camera settings, read from the car itself.
 
 ## The reverb chosen by the mirror or the other player
+
+*No longer in the game: it has no reverb now.*
 
 **What it is:** the race's reverb (the EAX "room": open road, forest, tunnel...) is worked out while each view is drawn, from the course around that view's camera. Every view drawn sets it, so the rear-view mirror's, or in split screen the second player's view, replaced the first player's; the sound took whichever was set when it ran.
 

@@ -18,7 +18,7 @@ author = "A. Driver"
 
 ## Every key
 
-One manifest with every key there is. No mod needs them all; the parts are explained below.
+One manifest with every key there is but `default_language` (in the table below). No mod needs them all; the parts are explained below.
 
 <!-- example: manifest -->
 ```toml
@@ -86,7 +86,7 @@ races = "own"                       # only in races on a course this mod's build
 | Key | Needed | Rule |
 | --- | --- | --- |
 | `id` | yes | Lower-case letters, digits, `_` and `-`; 1 to 32 characters; not a Windows device name (`con`, `nul`, `com1` ...: `` id `con`: an id cannot be a Windows device name (`con`, `nul`, `com1`...) ``). It is the folder's name, and what options, replays, saved games and records call the mod. |
-| `name` | yes | 1 to 200 characters, no control character. The mods page has room for 30; a longer one ends with two dots there. |
+| `name` | yes | 1 to 200 characters, no control character. The mods page has room for 28 characters (27 from the tenth mod of the list); a longer one ends with two dots there. |
 | `version` | yes | Three numbers, `major.minor.patch`. Nothing else: no `v`, no `-beta`. |
 | `author` | yes | 1 to 200 characters, no control character. |
 | `default_language` | no | The language of `lang/` shown to a player whose own the mod lacks (default `en`); it needs a file ([Mod texts](Mod-texts)). |
@@ -115,8 +115,9 @@ instead of the key it does not know.
   one of the game's and has `races = "own"`: it is drawn in races on a course the mod's own program built, or a
   program of a mod that needs it ([Interface programs](Program-interface)).
 
-The manifest is not part of a mod's fingerprint: `game` and `depends` decide whether a mod is in force,
-and what it holds decides how it plays.
+The manifest is not part of a mod's fingerprint, but for what it declares of the settings that change play and
+their `files_if` ([Settings and variants](Mod-settings)): `name`, `version`, `game` and `depends` never change it.
+`game` and `depends` decide whether a mod is in force, and what it holds decides how it plays.
 
 ## `[[settings]]` and `[[files_if]]`
 
@@ -181,8 +182,8 @@ A mod has at most 12 pieces, and their rows together at most 12 (a piece that re
 **The player's own switch.** A piece that replaces one of the game's is drawn only where the player has the game's own
 piece switched on, in the game's HUD options. A piece switched off there is not drawn by the game, and neither is the
 piece that stands in for it. The start lights, the pause notice, the question to retire, the tyre change and the overview map have no switch of their
-own, so a piece that replaces one of them is drawn whenever the player has the mod's piece on. The last four are drawn
-for a moment only: the program is called for them only while it lasts ([Interface programs](Program-hud#replacing-a-piece-of-the-games-hud)).
+own, so a piece that replaces one of them is drawn whenever the player has the mod's piece on. They are drawn only at times
+(the countdown, a paused race, the question asked, a tyre change, a race of three players): the program is called for one only then ([Interface programs](Program-hud#replacing-a-piece-of-the-games-hud)).
 
 **Two mods and one piece.** Only one mod can replace a piece of the game's HUD in every race. When two mods in force
 have a piece with `replaces` of the same id and `races = "all"`, the mod later in the order is refused on the Mods page
@@ -192,7 +193,7 @@ the other mod's piece is drawn.
 
 ## What the game says
 
-Every problem of the manifest refuses the mod, with a reason that starts with `mod.toml:`. The ones met
+Every problem of the manifest refuses the mod. Most reasons start with `mod.toml:`. The ones met
 most:
 
 | Reason | Cause |
@@ -200,7 +201,7 @@ most:
 | `mod.toml cannot be read: ...` | There is no `mod.toml` at the mod's top, or it is not text. |
 | `mod.toml: unknown field ...` | A key the game does not know: a typing mistake, or a key of a later game. |
 | `mod.toml: missing field ...` | One of `id`, `name`, `version`, `author` is not there. |
-| `mod.toml: id ...: ids and names hold only lower-case letters, digits, _ and -` | A capital, a space or a dot in the id. |
+| ``mod.toml: id `Night`: ids and names hold only lower-case letters, digits, `_` and `-` `` | A capital, a space or a dot in the id. |
 | `mod.toml: the version ... is not major.minor.patch (three numbers)` | `"1.0"`, `"v1.0.0"`. |
 | `the folder is named X but the manifest's id is Y: the folder is named by the id` | Rename one of the two. |
 | `mod.toml: programs: ...: api 2 is newer than this game runs (it runs 1): the mod needs a newer game` | The module is for a later game. |

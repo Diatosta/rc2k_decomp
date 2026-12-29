@@ -12,7 +12,7 @@ does for it, and what a program in another language must do itself. A first prog
 
 The game runs one version of the API, `api = 1`. The `api` of the mod's `[[programs]]` table must be what the
 module's `rc2k_api` export answers. A larger number refuses the mod: `api 2 is newer than this game runs (it
-runs 1): the mod needs a newer game`. A mod built for a later game says so with `game = ">= x.y"` as well.
+runs 1): the mod needs a newer game`. So does a smaller one: `api 0 is not the one this game runs (it runs 1)`. A mod built for a later game says so with `game = ">= x.y"` as well.
 
 ## What the game gives: the imports
 
@@ -24,8 +24,8 @@ parameters, is refused when it is loaded, naming the import.
 | --- | --- | --- |
 | `read(path_ptr: i32, path_len: i32, offset: i64, dst_ptr: i32, dst_len: i32) -> i32` | the bytes copied; 0 at the end of the file | Copies up to `dst_len` bytes of a game file, from `offset`, into the module's memory. |
 | `size(path_ptr: i32, path_len: i32) -> i64` | the file's size | |
-| `log(level: i32, ptr: i32, len: i32) -> i32` | 0 | A line for `rc2k.log`, with the mod's name in front. Levels: 0 error, 1 warning, 2 info, 3 debug. |
-| `progress(done: i32, total: i32) -> i32` | 0, or 1 when the player cancelled | Moves the loading bar. On 1 the module should return soon. |
+| `log(level: i32, ptr: i32, len: i32) -> i32` | 0 (a line past the call's limit is dropped and answers `Quota`) | A line for `rc2k.log`, with the mod's name in front. Levels: 0 error, 1 warning, 2 info, 3 debug. |
+| `progress(done: i32, total: i32) -> i32` | 0, or 1 when the player cancelled (`BadArgument` when `done` is more than `total`) | Moves the loading bar. On 1 the module should return soon. |
 | `fail(ptr: i32, len: i32) -> i32` | 0 | The reason the module is about to give up with; the game shows it when the call answers a failure. |
 | `query(topic: i32, version: i32, args_ptr: i32, args_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the answer's length | A read-only answer from the game, copied into the module's memory as a block. The topics are on [Interface programs](Program-interface) and [Editor modes](Program-editor-modes). |
 | `store_get(key_ptr: i32, key_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the value's length | A key of the mod's own store, copied to `dst`; `NotFound` for a key that is not there. See [the store](Program-interface#the-programs-own-store). |
@@ -84,8 +84,8 @@ let mut entry = Entry::new("career", "Career");   // not: Entry { key: .., label
 entry.order = Order::After("rally.time_trial".into());
 ```
 
-The only enums that are complete are `HAnchor`, `VAnchor` and `TextAlign`, and the only records that can be written
-whole are `Point`, `RectF`, `Anchor`, `Circle` and `Key`.
+A few enums are complete (`HAnchor`, `VAnchor`, `TextAlign`, `Races` among them), and a few small records can be
+written whole (`Point`, `RectF`, `Anchor`, `Circle`, `Key` among them): the crate's documentation says which.
 
 `NotFound` is only for a path no file answers to. A file that is there and cannot be read (a link or
 an oversized file in the mod's `programs/` folder, the player's saved copy that fails to read, a
@@ -180,9 +180,9 @@ The game counts and enforces every limit; a program cannot ask for more. Each nu
 | Memory declared | 1 GB | refused at load |
 | Memory used, a course builder | 768 MB | `memory.grow` answers -1 |
 | Memory used, an interface program | 64 MB | `memory.grow` answers -1 |
-| Tables, and elements of one | 4, and 10 000 | refused at load |
+| Tables, and elements of one | 4, and 10 000 | refused at load; `table.grow` past it answers -1 |
 | Functions | 10 000 | refused at load |
-| Depth of calls | 4096 | the call traps |
+| Depth of calls | 4096 | the call traps (the interpreter; the compiled engine of the 64-bit desktops traps when the calls have used 1 MB of stack) |
 | Features | core WebAssembly, sign extension, saturating float-to-integer, multi-value, bulk memory, reference types | SIMD, threads, memory64, tail calls, a start function: refused at load |
 
 ### A call
@@ -203,7 +203,7 @@ compiled engine takes 0.8 of them for each of its own (an allowance of 400 000 i
 reports a call's cost in them the same way. That rate is the lowest measured on the game's own programs, so a
 program has at least as much room on a desktop as elsewhere, usually much more (most code runs two to four of the
 interpreter's instructions for one operator, painting with bulk memory instructions about one): test a program near
-an allowance on a build of the other kind (`RC2K_PROGRAM_ENGINE=interpreter` on a desktop build). Between a course build's slices the game looks at the clock and at the player's cancel.
+an allowance on a build of the other kind (`RC2K_PROGRAM_ENGINE=interpreter` on a desktop build; the variable takes `interpreter` or `compiled`, and another word refuses every program). Between a course build's slices the game looks at the clock and at the player's cancel.
 Making a program's instance copies its data into its memory, and that is counted too, as `memory.init` would be, on
 every system and either engine, against an allowance of at least 50 million: far more than any module's data takes (a
 megabyte of it takes less than 2 million).
@@ -243,9 +243,9 @@ The limits of what an interface program answers (entries, pages, drawing command
 
 | What happens | What the game does |
 | --- | --- |
-| The module cannot be loaded: an import the game does not give, a feature it does not run, too much declared | The program is not started; the reason is in the log and on the mod's row of the debug window's Console tab. |
+| The module cannot be loaded: an import the game does not give, a feature it does not run, too much declared | The program is not started; the reason is in the log and on the mod's row of the debug window's Console tab. A feature that is off comes with the hint "(built with a newer Rust than the game takes? Use the version in the project's rust-toolchain.toml)": it is the usual cause. |
 | A course build fails, runs over or answers what the checks refuse | The race does not start: a message gives the reason. Nothing is put in its place. |
 | An interface program traps, runs out of memory, fails its start or answers what the checks refuse | The program is stopped at once, with a notice naming the mod. |
-| A HUD frame runs over, draws wrongly or its handler returns `Err` | That frame is skipped. The third among the last 120 HUD calls stops the program. A trap or a memory fault in the handler still stops it at once. |
+| A HUD frame runs over, draws wrongly or its handler returns `Err` | That frame is skipped. The piece is switched off when 3 of its last 120 calls failed, when its reserve of instructions runs dry twice, or at once when its handler traps; the program goes on ([HUD pieces at the limit](Program-limits#hud-pieces-at-the-limit)). |
 
 A stopped program is off for its mod until the mods are read again.

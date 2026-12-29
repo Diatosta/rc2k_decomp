@@ -12,11 +12,11 @@ source is in the repository's `tools/programs/career_test/`; the `README.md` the
 | --- | --- |
 | Money, a car and upgrades that stay between sessions | the program's [own store](Program-interface#the-programs-own-store) (`store_get`, `store_put`) |
 | A way in | one entry, "Career", in the rally modes menu (`menu.entries` for `rally.modes`, `menu.pick` answered with `OpenPage`) |
-| Screens | the program's own [pages](Program-pages#pages): home, garage, events, a question and the last race's results (`page.build`, `page.event`); the game asks for the page again after each change, so a figure follows the state |
+| Screens | the program's own [pages](Program-pages#pages): home, garage, events, a question, the last race's results and the repair page (`page.build`, `page.event`); the game asks for the page again after each change, so a figure follows the state |
 | A whole rally with the car's upgrades, the damage it carries and a field of rivals | `StartRace` with the rally's id: power, grip and brakes [modifiers](Program-races#start-state-modifiers-and-opponents), a start state, 1 to 7 rivals of a skill; the game runs the rally [as the championship does](Program-races#a-whole-rally) |
 | The fee, the prize, the damage | `race.started` (the fee at stage 1) and `rally.finished` with the race's token (the event's number): the final place and total, or why the rally ended early |
 | The result on show | `rally.finished` answered with `OpenPage`: the results page is shown when the player is back from the rally |
-| The cars and the events | the queries `Cars`, `Rallies` and `Stages` |
+| The cars and the events | the queries `Cars` and `Rallies` (once), and `ServiceTable` for the car's repair times |
 
 ## Where it is, and how it plays
 
@@ -88,7 +88,7 @@ sessions; the results page is only for the session's last rally.
 | `tools/programs/career_test/src/service.rs` | the repair page's state: the service between stages and the garage's |
 | `tools/programs/career_test/src/catalog.rs` | the game's cars and rallies, asked of the game once |
 
-A release has it as `career_test.zip`; a build of your own has it in `mods/career_test` (`./build.sh` builds its program). To try it from the source:
+A release has it in `sample_mods.zip` (unzip that into the game's `mods` folder); a build of your own has it in `mods/career_test` (`./build.sh` builds its program). To try it from the source:
 `tools/programs/build_mods.sh`, copy `mods/career_test` (with its `programs/`) to the game's `mods` folder, and
 switch it on at options, mods, then pick Career in the rally modes menu. The career is saved in `var/mods/career_test/store.rc2m`; take that file away to
 start from nothing.

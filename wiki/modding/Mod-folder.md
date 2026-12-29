@@ -34,7 +34,7 @@ mods/
 | `srclvls/levelNN/cdat00c.edit.toml` | an edit list: changes to the game's stage NN | behaviour | [Stages of a mod](Mod-stages#the-edit-list) |
 | `srclvls/levelNN/sections.toml`, `<name>.look` beside it | sections for the game's stage NN | behaviour | [Course sections](Course-sections) |
 | `stages/<id>/stage.toml`, `cdat00c` | a stage of the mod: its manifest and its course (both needed) | behaviour | [Stages of a mod](Mod-stages) |
-| `stages/<id>/localdat`, `map.sq`, `sections.toml`, `<name>.look`, `tx0902.pcx` .. `tx0988.pcx` | the stage's settings, route map, sections, looks and own pictures | behaviour | [Stages of a mod](Mod-stages) |
+| `stages/<id>/localdat`, `map.sq`, `menu.png`, `pacenotes.toml`, `sections.toml`, `<name>.look`, `tx0902.pcx`, `tx0904.pcx` .. `tx0988.pcx` (even numbers) | the stage's settings, route map, sections, looks and own pictures | behaviour | [Stages of a mod](Mod-stages) |
 | `rallies/<id>.toml` | a rally | behaviour, of the rally only | [Rallies and cars](Mod-rallies-and-cars) |
 | `cars/<NN>.toml`, `cars/<id>.toml` | a changed car, a new car (with a model of its own: [Making a car](Making-a-car)) | behaviour | [Car files](Car-files) |
 | `lang/<code>.toml` | the mod's texts in one language | neither (a look) | [Mod texts](Mod-texts) |
@@ -51,7 +51,6 @@ Not allowed:
   refused.
 - A file in `stages/<id>/` that is none of the stage's files, and a file in `models/` or `pictures/` that
   `assets.toml` does not name: the mod is refused, naming the file.
-- A mod with no file besides its manifest.
 
 Any other file is taken as a data file of the game's, and **a data file counts as behaviour**. A
 `README.txt` in a mod gives it a fingerprint and takes the game's own records out of use while the mod is
@@ -81,10 +80,10 @@ a mod on the mods page takes it out of the list.
 ## Names
 
 - **The mod's id**, which is the folder's name: lower-case letters, digits, `_` and `-`, 1 to 32
-  characters, and not a Windows device name (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to
-  `lpt9`).
+  characters, and not a Windows device name (`con`, `prn`, `aux`, `nul`, `com0` to `com9`, `lpt0` to
+  `lpt9`; for a file also `conin$` and `conout$`).
 - **Content names** (a stage's folder, a rally's and a new car's file name, a setting's id, an added
-  model's or picture's name): the same letters, 1 to 48 characters. A new car's name is not all digits. A look
+  model's or picture's name): the same letters, 1 to 48 characters. A new car's file name is 1 to 32 characters and not all digits. A look
   file's name is at most 24 characters before `.look`.
 - **Files**: ASCII letters, digits, space and `._-+=,()[]!#$&'@~`. No other character: not a letter with
   an accent, and none of `: * ? " < > |`. A part of a path does not start with a space, does not end with a
@@ -189,8 +188,8 @@ mod**, with the file's name and the reason, instead of a missing picture, a sile
 | File | Must be |
 | --- | --- |
 | `.pcx` | A head of 128 bytes; the first byte 10; 8 bits a pixel; 1 plane (a palette at the end) or 3 planes (full colour); the right and bottom edges not before the left and top. |
-| `.png` of a screen (any `.png` that is not a texture's) | 8 bits a channel; grey, RGB or palette, no alpha; not interlaced; at most 800 x 600. |
-| `.png` of a texture (`txNNNN.png`) | As the [replacement textures](Replacement-textures) are: any size, alpha allowed. Only its header is looked at when the mod is found; the data is read when the picture is loaded. |
+| `.png` of a screen (any `.png` but a texture's, one in `pictures/` or `programs/`, and a stage's `menu.png`) | 8 bits a channel; grey, RGB or palette, no alpha; not interlaced; at most 800 x 600. |
+| `.png` of a texture (`txNNNN.png`), of `pictures/`, of `programs/`, a stage's `menu.png` | As the [replacement textures](Replacement-textures) are: any size, alpha allowed. Only its header is looked at when the mod is found; the data is read when the picture is loaded. |
 | `.wav` | A RIFF WAVE file in PCM (format tag 1), 1 or 2 channels, 8 or 16 bits, its `fmt ` chunk in the first 4 KB and before the `data` chunk. |
 | `.ro3` | At most 262144 bytes, and every count of the head, the points, the faces and the normals inside the file ([Object files](Object-files)). |
 

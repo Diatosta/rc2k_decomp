@@ -51,6 +51,9 @@ otherwise by the program's own software rasteriser, which needs no GPU at all.
 
 ## Per-platform notes
 
+**The debug window.** It is on 64-bit Windows, Linux and macOS only
+([The debug window](The-debug-window#which-builds-have-it)). Mods work on every platform.
+
 **Windows, 32 bits.** No [debug window](The-debug-window). Everything else is the same as the
 64-bit build.
 

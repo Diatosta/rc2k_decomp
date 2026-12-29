@@ -46,7 +46,8 @@ as it did.
 | New textures, sounds, screens | [Replacing the game's files](Replacing-the-games-files) | [Replacement textures](Replacement-textures), [Settings and variants](Mod-settings) |
 | A new stage, or a changed one | [Making a mod](Making-a-mod#1-a-track-mod) | [Making a stage](Making-a-stage), [Stages of a mod](Mod-stages) |
 | A rally | [Making a mod](Making-a-mod#3-a-rally-mod-that-needs-the-track-mod) | [Rallies and cars](Mod-rallies-and-cars) |
-| A car | [Making a mod](Making-a-mod#2-a-car-mod) | [Car files](Car-files) |
+| A car that borrows a game car's model | [Making a mod](Making-a-mod#2-a-car-mod) | [Car files](Car-files) |
+| A car with a model of its own | [Making a car](Making-a-car) | [Car files](Car-files) |
 | Models and pictures for stage makers | [Asset packs](Adding-models-and-pictures) | [Object files](Object-files) |
 | A program | [Mod programs](Mod-programs) | [The API](Program-API), then the page of its kind |
 | To give a mod away | [Packaging and sharing](Packaging-a-mod) | [Mods in play](Mods-in-play) |
@@ -90,8 +91,10 @@ The files, each with a whole example:
 | `sections.toml`, `<name>.look` | [Course sections](Course-sections) |
 | `srclvls/levelNN/cdat00c.edit.toml` (the edit list) | [Stages of a mod](Mod-stages#the-edit-list) |
 | `rallies/<id>.toml` | [Rallies and cars](Mod-rallies-and-cars) |
-| `cars/<id>.toml`, `cars/<NN>.toml` | [Car files](Car-files) |
+| `cars/<id>.toml`, `cars/<NN>.toml` | [Car files](Car-files); a car with a model made in Blender: [Making a car](Making-a-car) |
 | `assets.toml`, `models/*.ro3`, `pictures/*.pcx` | [Asset packs](Adding-models-and-pictures), [Object files](Object-files) |
+| `lang/<language>.toml`: the mod's words in several languages | [Mod texts](Mod-texts) |
+| `[[line]]` in an edit list: roads, walls, fences, streams | [Line files](Line-files) |
 
 The programs:
 
@@ -105,6 +108,7 @@ The programs:
 The tools:
 
 - [Making a stage](Making-a-stage): drawing a stage with RC2KEdit and putting it into a mod; [Line files](Line-files) has every key of a `[[line]]`, a table the removed editor wrote into edit lists.
+- The Blender extension: [installing it](Adding-models-and-pictures#installing-the-blender-extension); it makes [cars](Making-a-car) and [asset packs](Adding-models-and-pictures).
 - [The debug window](The-debug-window): its Console tab lists the mods and the log.
 
 ## Promises a mod can rely on

@@ -96,8 +96,8 @@ A table names a folder of the mod whose files stand in while a setting has a val
 
 ## The page
 
-On the mods page, Enter on a mod that offers settings opens its page (a mod without any is switched on or
-off by Enter).
+On the mods page, Enter on a mod with settings, HUD pieces or menu entries opens its page, and so does Enter
+on a refused mod. Any other mod is switched on or off by Enter.
 
 - The first row is the mod itself. Then a row for each setting, in the manifest's order.
 - Left and right, or Enter, step a value: a switch turns over, a slider stops at its ends, a choice goes
@@ -125,7 +125,7 @@ grip = 6
 sky = "cloud"
 ```
 
-- A mod whose settings all have their defaults has no file.
+- A mod no setting of which was ever changed has no file; "defaults" takes the file away again.
 - The file stays when the mod's files are taken out of `mods` by hand, so the mod put back has its
   values again. "Remove a mod" on the mods page deletes it with the mod.
 - A value the mod no longer allows is not used: the setting has its default, the log says so, and the
