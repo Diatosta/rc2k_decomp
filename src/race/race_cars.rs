@@ -836,10 +836,10 @@ pub fn opponent_kinds(shared: &RaceShared, first: u32) -> Result<Vec<u32>, BadIn
 /// until one is usable, within 5 places of the first's and not taken: the second, third and fourth
 /// cars' (`RaceVars.race_car_kinds[1]`, `60`, `64`), each logged with its place; with more
 /// different opponents in force (`race::opponents`), the cars after them the same way. With
-/// "any" in force the cars are drawn from the seed among the cars listed for the race
-/// (`rc2k_core::race::opponents::any_kinds`), and no random number is taken. Returns how many
-/// cars were drawn: as many as are in force while there are that many to draw. Refuses, before
-/// anything, a first kind with fewer than three cars to draw.
+/// "any" in force the cars are drawn from the level's own seed (`race::opponents::any_seed`)
+/// among the cars listed for the race (`rc2k_core::race::opponents::any_kinds`), and no random
+/// number is taken. Returns how many cars were drawn: as many as are in force while there are
+/// that many to draw. Refuses, before anything, a first kind with fewer than three cars to draw.
 fn choose_arcade_opponents(shared: &RaceShared) -> Result<u32, Refused> {
     use crate::race::race_shell::{index_of_kind, kind_unusable};
     use rc2k_core::race::opponents::{Which, any_kinds, kinds_drawn};
@@ -858,7 +858,11 @@ fn choose_arcade_opponents(shared: &RaceShared) -> Result<u32, Refused> {
     };
     let first_place = index_of_kind(shared, first)?;
     text(SEED_WORD, false);
-    number(shared.tables().noise_seed, true);
+    let seed = match any {
+        Some(_) => crate::race::opponents::any_seed(),
+        None => shared.tables().noise_seed,
+    };
+    number(seed, true);
     text(OPPONENT_WORDS[0], false);
     number(first, false);
     text(OPPONENT_WORDS[1], false);
@@ -871,7 +875,7 @@ fn choose_arcade_opponents(shared: &RaceShared) -> Result<u32, Refused> {
         number(place, true);
     };
     if let Some(cars) = any {
-        let drawn = any_kinds(shared.tables().noise_seed, &cars, count);
+        let drawn = any_kinds(seed, &cars, count);
         for (n, kind) in drawn.into_iter().enumerate() {
             shared.vars_mut().race_car_kinds[n + 1] = kind;
             log(n, kind, index_of_kind(shared, kind)?);
