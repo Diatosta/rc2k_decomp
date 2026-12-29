@@ -58,7 +58,7 @@ What the keys say:
 Use as many of the words as you like; what you leave out stays as in the stage's own look. A complete example to
 open and change is the sample mod `sample_track` (`stages/flat/sections.toml`, [Sample mods](Sample-mods)).
 
-**Where on the road is that?** Drive there and open the debug window ([Running and options](Running-and-options)): its
+**Where on the road is that?** Drive there and open [the debug window](The-debug-window): its
 tab **Sections** tells how many kilometres the car is from the start line, its checkpoint, the section it is in, and
 every figure of the look there.
 
