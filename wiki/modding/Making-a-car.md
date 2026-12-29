@@ -31,12 +31,41 @@ changes figures, or borrows one of the game's models, needs no Blender: it is on
    | its icon, sounds and menu pictures | [Its pictures and sounds](#its-pictures-and-sounds) |
    | its name and the rest | [The car's name and the rest](#the-cars-name-and-the-rest) |
 
+   [Where a car is edited in Blender](#where-a-car-is-edited-in-blender) shows where all of it is.
    Only the body and the four wheels are needed. Everything else is optional.
 4. **Export** it into your mod's folder: [Export](#export).
 5. **Switch the mod on** in the game's [mods page](Mods#the-mods-page).
 6. **Drive**: the car is in the car choice, after the game's cars. See [In the game](#in-the-game).
 
 The tables of every name, property and limit are at [the end](#reference).
+
+## Where a car is edited in Blender
+
+![Blender's window with the Box Racer, five places marked: 1 the tab Rally at the right edge of the 3D view; 2 its panels Camera views, Surface, Mud, Car pages, Pictures and sounds, and How it drives; 3 the car's collection rc2k_test_car in the outliner; 4 the white box icon of the Collection tab in the Properties editor; 5 the form Rally Championship: car pages there](images/car-where.png)
+
+Everything about the car but its shape is in the tab **Rally**:
+
+1. Put the pointer over the 3D view and press **N**. A bar opens at its right edge: click its tab **Rally** (1 in the
+   picture).
+2. Click a part of the car, then a panel's name to open it (2). Scroll with the mouse wheel over the panels, or drag the
+   bar's left edge to make it wider.
+
+| Panel | What you change there |
+| --- | --- |
+| **Camera views** | nothing: it shows the car as [the game's views](#the-cameras) do |
+| **Surface** | the paint's [shine and shade](#shine-shade-and-round-surfaces), round or flat |
+| **Mud** | where [mud](#mud) sticks |
+| **Car pages** | the car's name, and [the description and figures](#what-its-pages-say) the car choice shows |
+| **Pictures and sounds** | the images on the car, [the menus' pictures, the icon and the sounds](#its-pictures-and-sounds) |
+| **How it drives** | [power, gears, grip, weight](#how-it-drives) |
+
+The last three are also in the Properties editor, where there is more room: click the car's **collection** in the outliner
+(3), then the **Collection** tab, the white box (4), and scroll down to **Rally Championship** (5). Under them,
+**Custom Properties** holds [what has no form](#the-cars-name-and-the-rest).
+
+There is no tab **Rally**? The add-on is not installed or not switched on
+([installing it](Adding-models-and-pictures#installing-the-blender-extension)). The panels say "Import a car, or click
+one"? Click a part of the car.
 
 ## Start from the sample or a game car
 
