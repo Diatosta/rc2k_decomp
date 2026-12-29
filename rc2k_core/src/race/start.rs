@@ -94,6 +94,30 @@ pub fn side_offset(car: u32) -> u32 {
     (low + low).wrapping_sub(1).wrapping_mul(0x14000)
 }
 
+/// Whose start a car takes, and whether it stands to the side of the line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StartOf {
+    /// The car whose start it is.
+    pub car: u32,
+    pub aside: bool,
+}
+
+/// The start car `car` takes: its own, to the side when the cars line up two abreast (`aside`); in
+/// a race whose cars pass through each other (`ghost`) all take the first car's, in the middle of
+/// the road, so that no one starts behind another.
+pub fn start_of(car: u32, ghost: bool, aside: impl FnOnce() -> bool) -> StartOf {
+    if ghost {
+        return StartOf {
+            car: 0,
+            aside: false,
+        };
+    }
+    StartOf {
+        car,
+        aside: aside(),
+    }
+}
+
 /// The checks the car starts with: the checkpoint's count less one, held to 0 ..= 100 (signed).
 pub fn start_checks(count: u32) -> u32 {
     (count.wrapping_sub(1) as i32).clamp(0, 100) as u32
@@ -126,6 +150,16 @@ mod tests {
 
     #[test]
     fn car_starts() {
+        for car in 0..8 {
+            let one = StartOf {
+                car: 0,
+                aside: false,
+            };
+            assert_eq!(start_of(car, true, || true), one);
+            for aside in [false, true] {
+                assert_eq!(start_of(car, false, || aside), StartOf { car, aside });
+            }
+        }
         assert_eq!(start_checkpoint(10, 0, 5), 8);
         assert_eq!(start_checkpoint(10, 3, 5), 10);
         assert_eq!(start_checkpoint(1, 2, 7), u32::MAX - 1);

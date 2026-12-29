@@ -621,6 +621,22 @@ fn log_settings(ids: &[String], values: &Values) {
     }
 }
 
+/// Says in the log which stages of the mods `ids` in force no rally of theirs names: the stage
+/// choice does not offer them, which their maker would not see from the game.
+fn log_stages_in_no_rally(folders: &[Folder], ids: &[String]) {
+    let mods = || ids.iter().filter_map(|id| accepted_of(folders, id));
+    let stages = mods().flat_map(|m| m.stages.iter().map(|s| s.content_id(&m.manifest.id)));
+    let rallies = mods().flat_map(|m| &m.rallies);
+    for stage in rc2k_core::mods::rally::stages_in_no_rally(stages, rallies) {
+        log(&format!(
+            "{}: the stage {} is in no rally, so the stage choice does not offer it: name it in a \
+             file of rallies/",
+            stage.mod_id,
+            stage.name()
+        ));
+    }
+}
+
 /// Whether this run was started with no mods (`--no-mods`): nothing of the mods' folder is read, the
 /// list the player saved is kept as it is and changed by nothing.
 pub fn safe_mode() -> bool {
@@ -702,6 +718,7 @@ pub fn start() {
         ));
     }
     log_settings(&chosen.ids, &chosen.values);
+    log_stages_in_no_rally(&folders, &chosen.ids);
     log_programs(&folders);
     crate::files::mod_overlay::set(chosen.overlay);
     set_archives(&folders, &chosen.ids);
@@ -3099,6 +3116,7 @@ fn put_in_force(reach: Reach, chosen: Chosen, content: Changed) -> Result<(), Re
             chosen.ids.join(", ")
         ));
         log_settings(&chosen.ids, &chosen.values);
+        log_stages_in_no_rally(&s.folders, &chosen.ids);
         if menus.is_some() {
             s.menus.clone_from(&chosen.ids);
             s.menu_values.clone_from(&chosen.values);

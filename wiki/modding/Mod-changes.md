@@ -7,6 +7,7 @@ entry links to. What changed for players is on [Differences from the original](D
 
 ## Changes
 
+- **The mod check and the log name a stage that is in no rally**: such a stage is not in the stage choice, and nothing said why ([Testing a mod](Testing-a-mod#what-the-log-says)).
 - **A program's course has at most 64 sections, and the library says so** (`rc2k_program` 0.1.1, `limits::MAX_COURSE_SECTIONS`): version 0.1.0 said 4096, but a race never took more than 64, and such a course was refused when the race was set up. It is now refused when the course is read, with the count. Programs built with 0.1.0 work as before ([Course builders](Program-course-builders)).
 - **A streamed WAV file stops at the end of its sound**: what a sound editor writes after the data (tags, cue lists) was played as noise ([Fixed bugs](Fixed-bugs)).
 - **Data files under a mod's `programs/` belong to its program**: a mod of a program and its data alone (a course builder with its `programs/joins.toml`) leaves the game's own records in use, as a mod of a program alone always did. The files are still in the mod's fingerprints, so replays, network races and records by fingerprint tell two builds apart ([The mod folder](Mod-folder)).

@@ -917,11 +917,13 @@ fn cast_car_shadow(
 /// Turns the depth test off and sets `work.lift` to 0x1999; then for each race car whose state bits
 /// are not 0 reads its block directly and its corner count from its `probe_count`, and calls
 /// `cast_car_shadow` once with `graphics.car_shadows` set, then once more with the sun at height 0x40;
-/// the depth test goes back on. Refused (before anything): no cars or more than eight, or a null
-/// block.
+/// the depth test goes back on. A car hidden by ghost mode casts none. Refused (before anything): no
+/// cars or more than eight, or a null block.
 pub(super) fn cast_car_shadows(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
 ) -> Result<(), Refused> {
+    use crate::race::car_draw::ghost_look;
+    use rc2k_core::race::ghost::Look;
     use rc2k_core::race::shadow::{
         SHADOW_STRENGTH, SUN_PASS, casts_shadow, check_shadow_cars, first_pass,
     };
@@ -949,6 +951,11 @@ pub(super) fn cast_car_shadows(
                 .borrow()
                 .state_of(ctx.reads.work.block_number(n as usize)?)?,
         ) {
+            continue;
+        }
+        // A ghost standing on the view's own car is not drawn, so its shadow is not either: two
+        // shadows on one place are twice as dark.
+        if ghost_look(ctx, n, ctx.reads.work.block_number(n as usize)?)? == Look::Hidden {
             continue;
         }
         work.point_count.set(car.probe_count);

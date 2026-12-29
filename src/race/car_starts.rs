@@ -177,7 +177,8 @@ fn move_turned(course: &Course, shared: &RaceShared, x: u32, z: u32) {
 /// `run_kind` 1 or 3) into `line_place`, `line_fraction` 0 (both 0 with `Finish.no_place`);
 /// `place_car_on_line`; without `Finish.no_place` the car is moved back (0, -0x20000 turned by
 /// `place_heading`) and, with `session` or (`run_kind` 0 and `players` not 1), to the side
-/// (+-0x14000 by the car's number's low bit). Then `nearest_checkpoint` goes into `checkpoint`,
+/// (+-0x14000 by the car's number's low bit); in ghost mode every car takes the first car's place in
+/// the middle of the road (`rc2k_core::race::start::start_of`). Then `nearest_checkpoint` goes into `checkpoint`,
 /// `reset_checkpoint`, `last_pace_call`; its check count less one held to 0 .. 100 into
 /// `splits_passed` and `splits_recorded`; `reset_car_motion`; `reset_key_count`, `stopped_steps`,
 /// `tyre_change_state` 0. Refused: a nearest checkpoint past the lists (when met).
@@ -204,10 +205,21 @@ pub fn start_car(
     }
     if c.vars.borrow().run_kind != 4 || crate::race::free_play_start::is_on(c.shared) {
         // The start's pure parts are in `rc2k_core::race::start`.
-        use rc2k_core::race::start::{side_offset, start_checkpoint, starts_aside};
+        use rc2k_core::race::start::{side_offset, start_checkpoint, start_of, starts_aside};
         let first = crate::race::race_init::first_check_checkpoint(c.course, c.shared)?;
         let mode: u32 = c.vars.borrow().run_kind;
-        let place = start_checkpoint(first, mode, c.work.borrow().current_car);
+        let ghost = c
+            .shared
+            .ghost_cars
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let start = start_of(c.work.borrow().current_car, ghost, || {
+            starts_aside(
+                u32::from(net_race.is_on()),
+                || c.vars.borrow().run_kind,
+                || c.view.borrow().players,
+            )
+        });
+        let place = start_checkpoint(first, mode, start.car);
         {
             let mut line = c.shared.line_and_shake_mut();
             (line.line_place, line.line_fraction) = if c.no_place { (0, 0) } else { (place, 0) };
@@ -215,18 +227,8 @@ pub fn start_car(
         crate::race::start_place::place_car_on_line(c.shared, course)?;
         if !c.no_place {
             move_turned(c.course, c.shared, 0, 0xFFFE_0000);
-            let side = starts_aside(
-                u32::from(net_race.is_on()),
-                || c.vars.borrow().run_kind,
-                || c.view.borrow().players,
-            );
-            if side {
-                move_turned(
-                    c.course,
-                    c.shared,
-                    side_offset(c.work.borrow().current_car),
-                    0,
-                );
+            if start.aside {
+                move_turned(c.course, c.shared, side_offset(start.car), 0);
             }
         }
     }

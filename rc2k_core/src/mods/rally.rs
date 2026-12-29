@@ -1232,6 +1232,27 @@ impl Rally {
     }
 }
 
+/// The `stages` of mods that none of `rallies` names (as a stage of its own or as a part of a drive):
+/// the menus reach a mod's stage through a rally alone, so none of them offers these.
+pub fn stages_in_no_rally<'a>(
+    stages: impl IntoIterator<Item = ContentId>,
+    rallies: impl IntoIterator<Item = &'a Rally>,
+) -> Vec<ContentId> {
+    let named: std::collections::BTreeSet<&ContentId> = rallies
+        .into_iter()
+        .flat_map(Rally::stage_lists)
+        .flat_map(|(_, stages)| stages)
+        .filter_map(|stage| match &stage.place {
+            Place::Mod(id) => Some(id),
+            Place::Game { .. } => None,
+        })
+        .collect();
+    stages
+        .into_iter()
+        .filter(|id| !named.contains(id))
+        .collect()
+}
+
 #[cfg(test)]
 mod arcade_tests {
     use super::*;
@@ -1580,6 +1601,11 @@ mod tests {
             r.first_missing_stage(&[held[0].clone(), hills.clone()]),
             None
         );
+        // Of the mods' stages, those the rally names are offered with it.
+        let alone: ContentId = "other:alone".parse().unwrap();
+        let all = [held[0].clone(), alone.clone(), hills.clone()];
+        assert_eq!(stages_in_no_rally(all.clone(), [&r]), [alone]);
+        assert_eq!(stages_in_no_rally(all.clone(), []), all);
         for (bad, want) in [
             (
                 GOOD.replacen("course = 41", "course = 41\nstage = \"a\"", 1),
