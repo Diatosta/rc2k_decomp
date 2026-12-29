@@ -1517,3 +1517,12 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: a still loading screen after the host has gone.
 - **Seen or read**: read in `net::lets_rally` beside the lobby's loop, which has the check.
 - **Fix**: the wait ends when the session is gone, as when the player gives up.
+
+## Installing into the folder the game is installed from emptied every file
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. The folder to install into was never compared with the folder installed from; each file was then made anew as its own copy, which empties it before it is read.
+- **In game**: the player's copy of the game's files destroyed.
+- **Seen or read**: read in `install::install_files` and `install::installer::copy_file`.
+- **Fix**: such a folder is refused as a folder that cannot be used, and a file is never copied onto itself, by whatever path it is named (`installer::same_place`, tested).

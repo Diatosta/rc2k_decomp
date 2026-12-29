@@ -54,12 +54,26 @@ pub(super) fn push_string_by_id(
     crate::menu::event_flow::refuse_here(pushed, "install::installer: a string");
 }
 
+/// Whether `a` and `b` name one file or folder that is there, whatever way each names it (`.`,
+/// a link, another spelling).
+pub fn same_place(a: &str, b: &str) -> bool {
+    let real = |path: &str| std::fs::canonicalize(crate::files::host_path_text(path));
+    matches!((real(a), real(b)), (Ok(a), Ok(b)) if a == b)
+}
+
 /// Copies the file `from` to `to` (paths in the system's one form), its last write time with
 /// it; what stopped it, if something did. The copy is a new file: the source's permissions
 /// (a CD's files are read-only) are not copied.
 pub fn copy_file(from: &str, to: &str) -> Result<(), InstallError> {
     let failed = |step| move |reason: std::io::Error| IoFailure::new(step, reason.to_string());
     let copied = || {
+        // Made anew, the target would be emptied before a byte of it was read.
+        if same_place(from, to) {
+            return Err(IoFailure::new(
+                Step::OpenTarget,
+                "it is the file it would be copied from".to_owned(),
+            ));
+        }
         let mut source =
             File::open(crate::files::host_path_text(from)).map_err(failed(Step::OpenSource))?;
         let mut target =
@@ -216,4 +230,30 @@ pub fn logged<T>(what: &str, done: Result<T, Refused>) -> Result<T, Refused> {
         done.as_ref().map(|_| ())
     ));
     done
+}
+
+#[cfg(all(test, unix))]
+mod same_place_tests {
+    use super::*;
+
+    /// A file copied onto itself by another spelling is refused and keeps its bytes.
+    #[test]
+    fn a_file_is_not_copied_onto_itself() {
+        let dir = std::env::temp_dir().join(format!("rc2k_same_place_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let file = dir.join("game.dat");
+        std::fs::write(&file, b"the game's bytes").unwrap();
+        let plain = file.to_str().unwrap().to_owned();
+        let roundabout = format!("{}/sub/../game.dat", dir.to_str().unwrap());
+        assert!(same_place(&plain, &roundabout));
+        assert!(!same_place(&plain, &format!("{plain}.copy")));
+        assert!(copy_file(&plain, &roundabout).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"the game's bytes");
+        copy_file(&plain, &format!("{plain}.copy")).unwrap();
+        assert_eq!(
+            std::fs::read(format!("{plain}.copy")).unwrap(),
+            b"the game's bytes"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
