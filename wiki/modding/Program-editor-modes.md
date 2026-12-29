@@ -42,7 +42,7 @@ use rc2k_program::handlers::{EditorMode, Handlers};
 use rc2k_program::registration::InitIn;
 
 fn init(_game: InitIn) -> Result<Handlers, Failure> {
-    // The mode `notes` of the mod `my_mod`, on a stage of the game.
+    // The mode `notes` of the mod `my_mod`, on a stage of the mod's own.
     let mut mode = EditorMode::new(ModeSpec::new("my_mod:notes", "Notes"));
     // "Call `mode_opened` when the player opens the editor in this mode."
     mode.open(mode_opened);
@@ -64,10 +64,10 @@ rc2k_program::interface_program!(init);
 ```
 
 The functions of an `EditorMode`, one for each of the editor's events ([Events](#events)): `open`, `tool`, `command`,
-`menu_pick`, `translate`, `panel`, `panel_event` and `overlay`. Each is given the event's record and returns the event's
+`menu_pick`, `translate`, `panel`, `panel_event`, `overlay` and `places`. Each is given the event's record and returns the event's
 answer. An event that changes the document answers a list of ops (`Result<Vec<Op>, Failure>`). What the mode makes
 needs its function: tools a `tool` function, commands a `command` function, edits taken over (`host_edits`) a
-`translate` function, panel sections a `panel` function and overlays an `overlay` function; without it `init` fails and
+`translate` function, panel sections a `panel` function, overlays an `overlay` function and places a `places` function; without it `init` fails and
 the program does not start ("the editor mode my_mod:pins has tools and no EditorMode::tool"). A mode whose answer shows
 a popup menu (`Op::Popup`) needs a `menu_pick` function, or that call fails. A program has at most 4 modes, and adds them in `init` only
 ([Program interface](Program-interface#changing-the-handlers-while-the-program-runs)).
@@ -98,7 +98,7 @@ not have, or a kind applied after the build (`Phase::AfterBuild`) in a mode whos
 
 `DocumentSpec { name, template, max_bytes }`:
 
-- `name`: letters, digits, `_` and `-`, at most 32 bytes. Entry kinds name the document they live in.
+- `name`: letters, digits, `_` and `-`, at most 48 bytes. Entry kinds name the document they live in.
 - `template`: the file's path in the mod, with `{target}` once, for example `markers/{target}.toml`. At most 96 bytes of
   lower-case letters, digits and `_ - . /`, ending in `.toml` (the game writes every document as TOML), with no empty part and no part that
   begins with a dot. Two documents may not share a file.
@@ -118,7 +118,7 @@ not have, or a kind applied after the build (`Phase::AfterBuild`) in a mode whos
 | `max_entries` | 1 to 8192: the most entries of the kind a document has. |
 
 `Field { tag, key, label, ty, required }`: `tag` is the record tag of the value in a payload (not 0, not twice in a
-kind); `key` is the name in the file (letters, digits, `_` and `-`, at most 32 bytes); `label` at most 64 characters.
+kind); `key` is the name in the file (letters, digits, `_` and `-`, at most 48 bytes); `label` at most 64 characters.
 
 | `FieldType` | Holds |
 | --- | --- |
@@ -152,7 +152,7 @@ lists and the overlays' switches; the command palette shows it as the line under
 after the delay of the editor's own tooltips. Empty (the default) is none; a longer one refuses the mode. Say what the
 control is for in the first sentence; a command whose label says it all needs none. A mode's panel section gives its
 controls' tooltips with a `State` widget ([Pages](Program-pages#pages)).
-Ids are names of letters, digits, `_` and `-`, at most 32 bytes.
+Ids are names of letters, digits, `_` and `-`, at most 48 bytes.
 
 - `PickMode` of a tool: `None` (the click's screen place only), `Face` (the face under the cursor and the point of it
   the click met), `CornerPlace` (the face, and the place of its corner nearest the click), `GroundPoint` (the point of
@@ -162,7 +162,8 @@ Ids are names of letters, digits, `_` and `-`, at most 32 bytes.
 - `PanelWhen`: `Always`, `Faces`, `Places` or `Entry`.
 - `OverlayValidity`: `Static`, `UntilChange(mask)` with the bits `CHANGE_DOCUMENT` (1), `CHANGE_SELECTION` (2) and
   `CHANGE_COURSE` (4) (another bit refuses the program; with 0 the drawing is kept whatever changes), `Camera(metres)` (while the camera is within that distance of where it was), or `Every`.
-- Keys: `Key::plain(b'K')`, `Key::with(KeyCode::Char(b'K'), CTRL)` or a function key. The game keeps these: function
+- Keys: `Key::plain(b'J')` or `Key::with(KeyCode::Char(b'K'), CTRL)`. A function key can be written
+  (`KeyCode::Function(n)`), but the editor keeps all twelve, so no mode can take one. The game keeps these: function
   keys F1, F2, F3 (the editor's second view; Shift+F3 swaps it with the main view), F4 (the editor's outliner) and F9 to F12, and F5 to F8 (the editor's workspaces); the letters W A S D Q E C M R T N G H X Y Z V B O I with no modifier but Shift, and L (lays the picture from above), F (frames the picked faces) and K (the texture browser; Shift+K the knife) the same way; the digits 1 to 5;
   Ctrl+S, Z, Y, W, F, T, E and D; Ctrl+0; Alt+H (shows the hidden faces) and Alt+A (lets go of the selection). (Ctrl+Space, the command palette, cannot be named: a key is a letter, a digit or F1 to F12; a mode's tools and commands are listed in the palette and the right-click menu with their keys.) (P and Ctrl+J are the editor's too, but a mode with a command on one of them has
   it while the mode is open.) A key on one of them, or on two specs of one mode, refuses the program.
@@ -498,7 +499,7 @@ colour = "blue"
 ## Opening a mode
 
 - **A mode with a course builder** is opened by a menu entry of the mod: the pick returns `Action::OpenEditor { mode,
-  target }`. Only from the pick of a menu entry, only a mode of the mod's own program, a target of `a-z 0-9 _ -` up to
+  target }`. From the pick of a menu entry or an event of a page (a button of the mod's page), only a mode of the mod's own program, a target of `a-z 0-9 _ -` up to
   48 characters. The target is the document of a drive of a rally in force whose course the mod's builder makes: the
   game gives the program those documents with the menu's entries (`menu.drive_documents`: each a target and a title),
   and the course built is that drive's stages. So a mod with such a mode has a rally whose `[course]` names its builder
@@ -548,7 +549,7 @@ The first phase:
   place. A mode with no `BeforeBuild` kind has no such button. A build that fails leaves the course shown and says
   why; when it is the second phase that fails on the new course, the new course is shown without the document's
   `AfterBuild` entries and the document is left as it is;
-- may carry an `Origins` part: a table of up to 64 sources (stage, road, ...) with a label of at most 64 bytes and,
+- may carry an `Origins` part: a table of up to 66 sources (stage, road, ...) with a label of at most 64 bytes and,
   for each face in the course's order, its source and number there. The editor shows it in the picked face's facts and
   the queries answer with it.
 
@@ -614,7 +615,7 @@ What the game does with the second phase's result:
 | Numbers, places of a list query | 32 768, 16 384 (the faces and points they answer: the call's bytes) |
 | Entries of a `Document` query, pick hits, gaps, checkpoints of a `Route` query | 512, 16, 4096, 4096 |
 | Radius of `FacesNear`, of `Gaps` | 400 m, 200 m |
-| Sources of an origins table | 64 |
+| Sources of an origins table | 66 |
 | Skipped entries, reason | 64, 240 bytes |
 | Overlay commands, vertices | 2048, 16 000 |
 | Overlay label, line width, marker size | 64 characters, 8 px, 32 px |
@@ -636,8 +637,9 @@ mods/markers/
   rallies/sample.toml   the rally whose course the mode opens on
 tools/programs/markers/
   README.md             a walk through the mod's files and the program, function by function
-  Cargo.toml            the crate (cdylib, depends on rc2k_program)
-  src/lib.rs            the program (about 600 lines)
+  modes/                the interface program with the modes (about 600 lines)
+  builder/              the course builder
+  kinds/                the kind of entry both use
 ```
 
 What it does: a tool (key J) puts a named marker where a face is clicked; a command (P) puts one at the picked corner;
@@ -720,7 +722,7 @@ fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
 In the game: options, mods, the mod's own page, "menu entries", then "Markers on: Markers sample, forwards". The stage
 editor's list of stages has the course too.
 
-The entry kind (`src/lib.rs`):
+The entry kind (`kinds/src/lib.rs`):
 
 ```rust
 fn marker_kind() -> EntryKind {
@@ -737,7 +739,7 @@ fn marker_kind() -> EntryKind {
 }
 ```
 
-The mode is described in `init` (`src/lib.rs`, shortened): one document, one tool, three commands, one panel section,
+The mode is described in `init` (`modes/src/lib.rs`, shortened): one document, one tool, three commands, one panel section,
 one overlay.
 
 ```rust
@@ -752,7 +754,7 @@ place_mode.kinds = vec![marker_kind()];
 let mut put_tool = ToolSpec::new("put", "Put a marker", PickMode::Face);
 put_tool.key = Some(Key::plain(b'J'));
 put_tool.hint = "Click a face to put a marker there".into();
-put_tool.tip = "Puts a marker pole on the face you click; rename it later from the list.".into();
+put_tool.tip = "Puts a marker pole on the face you click. Pick its height and colour in the Markers section first.".into();
 place_mode.tools = vec![put_tool];
 
 place_mode.commands = vec![/* at_corner (P), rename (Ctrl+K), clear */];

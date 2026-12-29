@@ -24,8 +24,8 @@ parameters, is refused when it is loaded, naming the import.
 | --- | --- | --- |
 | `read(path_ptr: i32, path_len: i32, offset: i64, dst_ptr: i32, dst_len: i32) -> i32` | the bytes copied; 0 at the end of the file | Copies up to `dst_len` bytes of a game file, from `offset`, into the module's memory. |
 | `size(path_ptr: i32, path_len: i32) -> i64` | the file's size | |
-| `log(level: i32, ptr: i32, len: i32) -> i32` | 0 | A line for `rc2k.log`, with the mod's name in front. Levels: 0 error, 1 warning, 2 info, 3 debug. |
-| `progress(done: i32, total: i32) -> i32` | 0, or 1 when the player cancelled | Moves the loading bar. On 1 the module should return soon. |
+| `log(level: i32, ptr: i32, len: i32) -> i32` | 0 (a line past the call's limit is dropped and answers `Quota`) | A line for `rc2k.log`, with the mod's name in front. Levels: 0 error, 1 warning, 2 info, 3 debug. |
+| `progress(done: i32, total: i32) -> i32` | 0, or 1 when the player cancelled (`BadArgument` when `done` is more than `total`) | Moves the loading bar. On 1 the module should return soon. |
 | `fail(ptr: i32, len: i32) -> i32` | 0 | The reason the module is about to give up with; the game shows it when the call answers a failure. |
 | `query(topic: i32, version: i32, args_ptr: i32, args_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the answer's length | A read-only answer from the game, copied into the module's memory as a block. The topics are on [Interface programs](Program-interface) and [Editor modes](Program-editor-modes). |
 | `store_get(key_ptr: i32, key_len: i32, dst_ptr: i32, dst_len: i32) -> i32` | the value's length | A key of the mod's own store, copied to `dst`; `NotFound` for a key that is not there. See [the store](Program-interface#the-programs-own-store). |
@@ -84,8 +84,8 @@ let mut entry = Entry::new("career", "Career");   // not: Entry { key: .., label
 entry.order = Order::After("rally.time_trial".into());
 ```
 
-The only enums that are complete are `HAnchor`, `VAnchor` and `TextAlign`, and the only records that can be written
-whole are `Point`, `RectF`, `Anchor`, `Circle` and `Key`.
+A few enums are complete (`HAnchor`, `VAnchor`, `TextAlign`, `Races` among them), and a few small records can be
+written whole (`Point`, `RectF`, `Anchor`, `Circle`, `Key` among them): the crate's documentation says which.
 
 `NotFound` is only for a path no file answers to. A file that is there and cannot be read (a link or
 an oversized file in the mod's `programs/` folder, the player's saved copy that fails to read, a
@@ -180,9 +180,9 @@ The game counts and enforces every limit; a program cannot ask for more. Each nu
 | Memory declared | 1 GB | refused at load |
 | Memory used, a course builder | 768 MB | `memory.grow` answers -1 |
 | Memory used, an interface program | 64 MB | `memory.grow` answers -1 |
-| Tables, and elements of one | 4, and 10 000 | refused at load |
+| Tables, and elements of one | 4, and 10 000 | refused at load; `table.grow` past it answers -1 |
 | Functions | 10 000 | refused at load |
-| Depth of calls | 4096 | the call traps |
+| Depth of calls | 4096 | the call traps (the interpreter; the compiled engine of the 64-bit desktops traps when the calls have used 1 MB of stack) |
 | Features | core WebAssembly, sign extension, saturating float-to-integer, multi-value, bulk memory, reference types | SIMD, threads, memory64, tail calls, a start function: refused at load |
 
 ### A call
@@ -193,9 +193,9 @@ The game counts and enforces every limit; a program cannot ask for more. Each nu
 | An interface program's `rc2k_init` | 200 million | 5 s | 256 KB |
 | A menu or page call | 20 million | 0.5 s | 256 KB |
 | A HUD frame | 400 000 | 0.1 s | 16 KB |
-| An editor overlay | 40 million | 20 ms | 256 KB |
-| Another editor event | 100 million | 1 s | 256 KB |
-| An editor document read or written | 400 million | 2 s | |
+| An editor overlay | 40 million | 20 ms | 1 MB |
+| Another editor event | 100 million | 1 s | 1 MB |
+| The editor's own edits turned into entries (`editor.translate`) | 2 000 million | 5 s | 1 MB |
 
 The instructions are counted, so a call is the same on every machine of a kind; the clock is a stop for a call that
 has run away. The game has two engines that count in different units: the 64-bit desktop builds (Windows, Linux,
@@ -249,6 +249,6 @@ The limits of what an interface program answers (entries, pages, drawing command
 | The module cannot be loaded: an import the game does not give, a feature it does not run, too much declared | The program is not started; the reason is in the log and on the mod's row of the debug window's Console tab. |
 | A course build fails, runs over or answers what the checks refuse | The race does not start: a message gives the reason. Nothing is put in its place. |
 | An interface program traps, runs out of memory, fails its start or answers what the checks refuse | The program is stopped at once, with a notice naming the mod. |
-| A HUD frame runs over, draws wrongly or its handler returns `Err` | That frame is skipped. The third among the last 120 HUD calls stops the program. A trap or a memory fault in the handler still stops it at once. |
+| A HUD frame runs over, draws wrongly or its handler returns `Err` | That frame is skipped. The piece is switched off when 3 of its last 120 calls failed, when its reserve of instructions runs dry twice, or at once when its handler traps; the program goes on ([HUD pieces at the limit](Program-limits#hud-pieces-at-the-limit)). |
 
 A stopped program is off for its mod until the mods are read again.

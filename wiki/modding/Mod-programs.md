@@ -280,7 +280,7 @@ The same lines as above are in `rc2k.log`, in the game's folder. On the mod's pa
 | `build.sh: the game's mods folder is not known`, or `there is no mod speed_line in ...` | The game or the project was moved. Write the path of the game's `mods` folder as the one line of `rc2k_mods_folder.txt`, or set `RC2K_MOD_DIR` to it. |
 | `the game's program was not found in ..., so the mod was not checked` | The program was built and copied; the script did not find `rc2k` beside the mods folder. Start the game and look at the mods page. |
 | A line with `refused` | The manifest or the module is wrong: the line says why ([Why a mod is refused](Mod-refusals)). |
-| The mod is on and nothing is drawn | The program was stopped. A notice names the mod, and `rc2k.log` has the reason: a trap, a call over its budget, an answer the checks refused. |
+| The mod is on and nothing is drawn | The piece was switched off (the program goes on), or the program was stopped. A notice names the mod, and `rc2k.log` has the reason: a trap, a call over its budget, an answer the checks refused. |
 
 A stopped program stays off until the mods are read again: "look in the mods folder again" on the mods
 page, or a change of the mods in force.

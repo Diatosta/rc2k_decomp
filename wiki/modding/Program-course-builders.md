@@ -51,7 +51,8 @@ course = 46
 
 - `program` names the mod that holds the builder. That mod must be in force when the race starts, so a
   rally that uses another mod's builder lists that mod in its own `depends`.
-- The 2 to 64 stages are stages of the game (each once) or of mods, all driven the same way.
+- The 2 to 64 stages are stages of the game or of mods, all driven the same way. A stage may come more than once,
+  but not straight after itself.
 - The menus show the rally as **one drive**: one stage in the stage choice, one race in the arcade.
 - A rally may instead have six `[[drive]]`s, each a course a builder makes from 2 to 64 stages.
 - `[course.args]` gives the builder up to 16 named values. A value may be a whole number, a switch (`true` or `false`,
@@ -100,8 +101,8 @@ A builder is one function, `fn(BuildIn) -> Result<Course, Failure>`, made into a
 | Field | Holds |
 | --- | --- |
 | `stages` | The rally's stages, in the order of its file (2 to 64; 1 to 64 for a race a program starts), each a `StageIn`: `number`, the stage's number in the game (the course number the rally file names; for a stage of a mod, the game's stage it is driven as); `backwards`, whether it is driven from its finish to its start; `mod_stage`, for a stage of a mod the name of its folder in the mod. |
-| `args` | The rally's `[course.args]` (or the numbers of the race a program starts), at most 16, each a name and a whole number. `job.arg("name")` is the value of one, if the rally gives it. |
-| `document` | In a race: the key of the document the rally keeps this drive's hand work in, when it has one (below). None for a race a program starts. |
+| `args` | The rally's `[course.args]` (or the numbers of the race a program starts), at most 16, each a name and a whole number. `job.arg("name")` is the value of one, if the rally gives it. Empty in the first phase of a build in two phases, which is kept by the stages, the target and the entries alone. |
+| `document` | In a race built in one call: the key of the document the rally keeps this drive's hand work in, when it has one (below). In a build in two phases it is `None`, and the same key is `editor.target`. `None` for a race a program starts. |
 | `editor` | The entries of a stage editor mode's document, in the editor and in a race on a drive whose document has entries: [Editor modes](Program-editor-modes#two-phases-on-a-built-course). A builder with no editor mode has `None`, and so has a race a program starts. |
 | `revision` | The build revision the game asks for (1 today). A builder written for another returns `Err`. |
 
@@ -120,8 +121,8 @@ from the mod, rally and drive ([Rallies and cars](Mod-rallies-and-cars#course-a-
 A builder's `read` of a game stage's course (`srclvls/level<NN>/cdat00c`) gives the course **as it will be raced**: with
 the edit lists of the mods in force applied ([The edit list](Mod-stages#the-edit-list)), in the mods' order and under
 the rules a race applies them. With no mod's list for the stage the course is the game's, byte for byte. A list that
-does not fit the course makes the read fail (`not found`) and the reason is in `rc2k.log`, as the same list refuses the
-stage's own load. The stage's `localdat`, a mod's own stage (`stages/<id>/cdat00c`) and every other file are read as
+does not fit the course refuses the build: the player is told `the edit lists of stage 41 do not fit its course`
+with the reason, which is in `rc2k.log` too, as the same list refuses the stage's own load. The stage's `localdat`, a mod's own stage (`stages/<id>/cdat00c`) and every other file are read as
 they are; only the game's stages have edit lists.
 
 The player is told which mods' edits a build includes, never left to guess:
@@ -139,9 +140,8 @@ again. The records of a mod's rally follow as well: an edit list is a file that 
 race fingerprint the rally's records are kept under ([Mods in play](Mods-in-play#a-mods-rallies)). In a network game
 the host's mods that change play are the players' set, edit lists included, so everyone builds the same course
 ([Mods in play](Mods-in-play#network-games)); the arguments and rules are the host's, and the hashes of the courses
-built are compared before the race starts. A builder that reads anything else (the time, a random seed it was not
-given) builds a different course on each machine, and no network race on it ever starts. A program of the interface kind (HUD pieces, menus) reads the stages
-as they are.
+built are compared before the race starts. A builder has nothing else to read (no clock, no random numbers), so every machine builds
+the same course. Only a course builder reads stages: an interface program (HUD pieces, menus) reads none.
 
 ### What the crate reads and writes for you
 
@@ -166,11 +166,11 @@ A builder returns a `Course`: make one with `Course::new(course_file)`, with the
 
 | Part | How | Holds |
 | --- | --- | --- |
-| `banks` | `course.banks.push(Bank::new(sky_slot, &preferences))` | A look: the object slot the sky is drawn from (1 to 255) and the preferences of a stage's `localdat`. At least one. |
+| `banks` | `course.banks.push(Bank::new(sky_slot, &preferences))` | A look: the object slot the sky is drawn from (1 to 255) and the preferences of a stage's `localdat`. 1 to 64. |
 | `sections` | `course.sections.push(Section::new(first, last, bank))` | A stretch of the road, from its first checkpoint to its last, driven with the bank of that number from 0. At least one. |
-| `lines` | `course.lines.push(Line::new(LineRole::Start \| Split \| Finish, checkpoint))` | The timed lines: a start, any number of splits, a finish, at rising checkpoints. |
+| `lines` | `course.lines.push(Line::new(LineRole::Start \| Split \| Finish, checkpoint))` | The timed lines: a start, any number of splits, a finish, at rising checkpoints. At most 256. |
 | `report` | `course.report = text` | A text for the game's log about what was built. May be empty. |
-| `parts` | `course.parts` | What a course of more than one stage may need beyond these: the records below that are not needed. |
+| `parts` | `course.parts` | What a course of more than one stage may need beyond these: the optional records of the next table. |
 
 ### What the crate writes for you
 
@@ -184,14 +184,14 @@ bank a section names; the rest are for a course that goes beyond one stage's tab
 | `OUT_SECTIONS` | `0x0183` | A `u32` count, then for each section three `u32`: first checkpoint, last checkpoint, bank. |
 | `OUT_PLACES` | `0x0184` | The timed places: a `u32` count, then for each a `u8` role (0 start, 1 split, 2 finish) and a `u32` checkpoint. |
 | `OUT_REPORT` | `0x0185` | The report: UTF-8 text, lines ended by a newline, no other control character, up to 64 KB. |
-| `OUT_PREFS` | `0x0186` | The preferences the race loads, in place of the stage's `localdat`. |
+| `OUT_PREFS` | `0x0186` | The preferences the race loads, in place of the stage's `localdat` (its exact size). Left out, the first bank's are the race's. |
 | `OUT_TEXTURES` | `0x0187` | The course's one texture table, up to 1024 entries. The pictures of its kinds past the first 256 are loaded with the stage, so the stage's picture lists must have room for them; the pictures the result loads itself as `OUT_PICTURES` (kinds from `EXTRA_FIRST_KIND`) need no place there. A course the lists cannot hold is refused (see [Mod refusals](Mod-refusals#programs)). |
 | `OUT_SLOTS`, `OUT_PICTURES` | `0x0188`, `0x0189` | Object slots (up to 256) and pictures beyond the stage's lists (up to 192, `built::MOST_PICTURES`). |
 | `OUT_SHEET` | `0x018A` | A fade sheet, once for each: up to 48, one for each picture 2000 to 2047 (`built::SHEET_PICTURES`). |
 | `OUT_INFO`, `OUT_TEXTURE_RECORDS` | `0x018B`, `0x0192` | Texture info records the game's own info has none of. |
 | `OUT_MAP` | `0x018C` | The route's map, as tiles. |
 | `OUT_NO_MAP` | `0x0195` | Never with `OUT_MAP`: why the course has no map of its own though it should have one (`built::Parts::no_map`; one line of plain text, 1 to 240 bytes). The game shows a notice naming the mod, the course and this reason, and races the course with its first stage's map. A course with neither record lies on its first stage's ground and takes that stage's map, told only in the log. |
-| `OUT_TIMED` | `0x018D` | The timed places with the stage each belongs to. |
+| `OUT_TIMED` | `0x018D` | The timed places with the stage each belongs to: when given, one for each place of `OUT_PLACES`, at the same checkpoints and in the same order. |
 | `OUT_ORIGINS`, `OUT_SKIPPED`, `OUT_PLAN_TARGET`, `OUT_PLAN_ENTRY` | `0x018E` .. `0x0191` | For an editor mode: [Editor modes](Program-editor-modes). |
 | `OUT_FACE_PICTURES` | `0x0194` | Faces that carry picture corners of their own (`built::FacePicture`: a `u32` count, then for each the face's number and its four corners' u, v as `u32` in 2^-24 of a page; rising, each face once): a face cut out of a tile shows its part of the picture. The game puts them in the course's `FPIC` section ([Course files](Course-files#the-extended-course-format)); with a course that is a container already they are refused. |
 | `OUT_PLAN_MODE_DOCUMENTS` | `0x0193` | A plan's answer, empty, with `OUT_PLAN_TARGET` and no `OUT_PLAN_ENTRY`: the game reads the entries from the target's documents of the mod's modes on a built course (above). |
@@ -214,13 +214,10 @@ What the needed records hold, to the byte:
 - **`OUT_PLACES`**: at least two, at rising checkpoints: a start (role 0), any number of splits (1), a finish
   (2).
 
-A stage's course read with `read` is the game's file (or a mod's file of that name): the mods' edit lists
-are not laid on it.
-
 Every part is checked before any of it is used: the course as a course file is, every count against its
 limit and against the bytes, every checkpoint and texture a record names against the course. A result that
-is not exactly what the format says is refused, and the message says what was wrong after the word
-"returned": `returned a result that has no sections`.
+is not exactly what the format says is refused, and the player reads what was wrong:
+`The course of <rally> could not be built: the program returned something the game refuses: it is a result that has no sections`.
 
 ### What the game makes of a good result
 

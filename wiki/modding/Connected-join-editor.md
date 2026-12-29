@@ -32,7 +32,7 @@ them under "Go to a join" in the Item panel, marks them on its map and goes thro
 mod's files, which is where the editor saves it for a mod in a folder; for a zipped mod the player's own is kept under `var/mods/connected/documents/`. The name is `document` of the drive's `[course]` in the
 rally file with `_fwd` or `_back` added; the six drives of the connected rally name `manx`, `scotland`, `wales`,
 `ireland`, `kielder` and `jimclark`, so a document saved as `wales_fwd` is still Wales forwards. A drive with no
-`document` gets a name made of its mod, rally and place (`my_tour__three_lands_fwd`). The game gives the list of
+`document` gets a name made of its mod, rally and place (`my_tour__three_lands_fwd`; a drive of a rally of drives has its number too, `my_tour__three_lands__2_fwd`). The game gives the list of
 documents to the mod's page (the builder and the editor read no rally file), so there is one list, the rally files in
 force. A replay of the connected rally made before the files named the documents
 has no document in its record and is built with the one of the old rally its stages make (`legacy_target_of`), as it
@@ -295,7 +295,7 @@ its top, bottom or middle) make a *Delete a face* entry for each face left with 
 entries of the faces beyond them, one step of undo; the stage editor's own pairing rule is `rc2k_program::pairing`.
 The mode's own commands are in the editor's menus, the command palette and the Joins section's buttons:
 
-![The Tools panel with the join editor open: under Mod modes, Connected rally joins and Close the mode, then the commands Foot to the ground, Join the ends, Barrier run here, Drop the wall of trees here, Widen the road's land here and Light of the land here](images/join-editor-commands.png)
+![The tool shelf with the join editor open: under Mod modes, Connected rally joins and Close the mode, then the commands Foot to the ground, Join the ends, Barrier run here, Drop the wall of trees here, Widen the road's land here and Light of the land here](images/join-editor-commands.png)
 
 - **Foot to the ground** (Ctrl+G, one picked face): the two lowest corners of the picked wall or fence go straight
   down to the ground under them (the highest lying face not above the corner, within 14 m of the face), as *Move a
@@ -389,8 +389,8 @@ kind = 3
 **Lamp light.** In this mode the Light section also has **Set lamp light** (with its field, 1 to 255) and **Clear
 lamp light**, and says what lamp light is and how much the picked corners have (host edit bit `LAMP`, call `LampTo` of
 `editor.translate`; 0 clears). Lamp light is the light of a night stage's street lamps: a lamp-lit face adds the
-stage's two lamp colours to its corners' light by an amount at each corner (see "Lamp light at lit stage ends"
-above). Each makes *Lamp light of corners* entries (`[[join.corner_lamp]]`, the fields of a corner light: `to` or
+stage's two lamp colours to its corners' light by an amount at each corner (see "Lamp light at lit stage ends" on
+[The connected rally's internals](Connected-rally-internals)). Each makes *Lamp light of corners* entries (`[[join.corner_lamp]]`, the fields of a corner light: `to` or
 `step`, 0 none to 255 full, and a `[[join.corner_lamp.corner]]` for each face's own corner), for the picked places'
 corners or, with faces picked and no place, every corner of the faces. The amount is of the first lamp colour (the
 game's lamp-lit faces have the second at none, or next to none; a face newly lit has none of it); a face that was not
@@ -445,8 +445,9 @@ course the first phase made: it opens the course again from its
 own numbers (the origins part names each face's stage and number, the sections the route's stages), applies the
 entries and, in a race, packs the course for the loader
 (hidden faces deleted, faces and points grouped by cell); in the editor it keeps the numbers (hidden faces marked,
-new faces and points after the last). A race builds both phases
-in one call from the rally's document, and a build with the entries equals, byte for byte, a build of the same entries
+new faces and points after the last). A race is built in the same two phases: the builder
+tells the game its document (the plan), the game builds or reads the kept first phase, then runs the second with the
+course packed. A build with the entries equals, byte for byte, a build of the same entries
 as tables of the joins file (the golden test
 `connected_joins_golden`, all twelve targets). On the game's interpreter the second phase of a whole rally's
 document of about 1,560 entries (Wales forwards, Isle of Man backwards) takes 6.5 to 7.5 s on a desktop PC whatever the

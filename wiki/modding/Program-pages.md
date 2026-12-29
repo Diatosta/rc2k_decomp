@@ -6,7 +6,7 @@ The pages an [interface program](Program-interface) shows: pages of its own made
 
 ## Pages
 
-A page is data: a title and widgets, laid out by the game in its own style under the mod's name. No text input.
+A page is data: a title and widgets, laid out by the game in its own style under the mod's name.
 A program makes its pages when the game asks (`page.build`, given the page's number) and opens one with the verb
 `OpenPage(n)` from the pick of its entry, from a change on a page or from a result event.
 
@@ -46,7 +46,7 @@ under the rows while the row is the one chosen. A non-empty `tip` is the **toolt
 editor's panel (a mode's section, [Program editor modes](Program-editor-modes)) shows it, wrapped, when the pointer rests on the button,
 switch, number, slider, entry, choice, question or list or table row, in the style and after the delay of the editor's own tooltips;
 the game's own screens have no pointer and use `help`. Leave it empty for none. It is a paragraph of at most 240 characters
-(no new line, nothing a screen could be fooled by, as any text), is not counted in the page's text bytes, and may be a `text:<key>`
+(no new line, nothing a screen could be fooled by, as any text), is not counted in the page's text characters, and may be a `text:<key>`
 of the mod's texts. A tip over the length refuses the page. Say first what the control is for, then at most a sentence or two
 more (what it does with what is picked, what is kept); a button whose label says it all (Apply, Delete, Cancel) needs none.
 
@@ -81,15 +81,16 @@ in the table); a row with `highlight` is drawn in the colour the game gives the 
 of the rows are unique within the table (0 is no token).
 
 A number's `min`, `max`, `step` and `value` are whole counts of the least unit shown: 12.50 with 2 decimals is 1250. A
-page has at most 64 widgets, 512 list items in all and 4096 characters of text; labels are at most 64 characters; the
-tokens are unique in the page. The same widgets are the stage
+page has at most 64 widgets, 512 list items in all and 4096 characters of text; labels are at most 64 characters; a
+widget's token is its own in the page, a list's items each have their own within the list, and a table's rows
+theirs within the table (0: none). The same widgets are the stage
 editor's panel sections ([Program editor modes](Program-editor-modes#tools-commands-panels-and-overlays)), where they are shown.
 
 ### Texts of a program
 
 A program's texts may be keys of the mod's own texts ([Mod texts](Mod-texts)): a text that begins with `text:` is replaced by
 the host, in the player's language, before the game uses it. This holds for a page's title and the labels, values,
-options, paragraphs and tooltips of its widgets, for a menu entry's label and the reason of a locked entry and for the text of `show_message`; the program learns
+options, paragraphs and tooltips of its widgets, for a menu entry's label and the reason of a locked entry and for the text of `ShowMessage`; the program learns
 nothing of the language and reads no file. A key no language of the mod has makes the reply refused (the program is told
 nothing, and counts it as a failed reply). A key is a whole text; a text that holds figures follows its key with the figures
 after `|`s, `text:over|30|0:20`, and the text's `{0}`, `{1}` ... are replaced by them in order (`"{0} s (over {1})"` in
@@ -99,7 +100,7 @@ behind a label is then sized to the words of the player's language): each key is
 program stays loaded, so a frame costs nothing more; the words must be what the game's fonts can draw (ASCII and Latin-1, at
 most the length of a drawn text), else the list is refused, naming the key. A label and its number are two texts
 (a key is a whole text). The debug section's texts are not looked up. The protocol is not changed:
-a program built for an earlier game works, its texts being plain. The `rules::fit` of a program that cuts labels must leave a
+a program built for an earlier game works, its texts being plain. A program that cuts its labels to a length must leave a
 `text:` key whole.
 
 ### The page screen
@@ -143,19 +144,19 @@ shown as any widgets are.
 
 The pad works as the keys (the d-pad moves, the south button is Enter, the east button Escape); the game's menus take no
 pointer, so the page does not either.
-Escape closes the page shown (from the first page it leaves, as the bottom-left button does at any time: back to
+Escape closes the page shown, as the back button does; from the first page it leaves (back to
 the rally modes menu, or to the options from the Mods page). After
 **every** change the program answers with its verb, and the game asks it for the page again (`page.build`), so what the
 program says drives what is shown: a program that ignores a change shows the same page. The verbs on a page:
 
 - `Nothing`: the page is built again.
-- `OpenPage(n)`: page `n` is put on top of the open ones and shown from its first row. A page that is open already is gone
+- `OpenPage(n)`: page `n` is put on top of the open ones and shown as it was left (the first time, from its first row). A page that is open already is gone
   back to, closing those opened after it (so a program that opens its home page from a deeper one does not pile pages up);
   16 pages at most.
 - `ClosePage`: the page shown is closed and the one under it built again; when it is the first, the pages end and the
   rally modes menu (or the mod's entries on the Mods page) is shown.
 - `StartRace`, `ShowMessage`, `SetOwnSetting`, `OpenEditor`: as from a menu entry; after a race the page is built again,
-  and the page a result event asked for (`OpenPage` from `race.finished` or `rally.finished`) is shown on top. A race started from a page
+  and the page a result event asked for (`OpenPage` from `stage.finished`, `race.finished`, `rally.finished`, `rally.service` or `series.progress`) is shown on top. A race started from a page
   ends back on that page, also when the player chose the main menu on the race's own screens: after the race's own
   result screens (the times, the review menu with the replay offer) the player is on the page, never in the single stage's
   next round (its stage choice is not offered again).
