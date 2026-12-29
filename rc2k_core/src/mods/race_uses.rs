@@ -428,6 +428,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
         }
     }

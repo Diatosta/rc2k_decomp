@@ -199,6 +199,17 @@ pub struct Display {
     /// in the new file; off when missing).
     #[serde(default, skip_serializing_if = "is_off")]
     pub auto_save_progress: bool,
+    /// How many different cars the computer drivers of the arcade and of a network race drive
+    /// (only in the new file; the original's three when missing).
+    #[serde(
+        default = "least_opponent_kinds",
+        skip_serializing_if = "is_least_opponent_kinds"
+    )]
+    pub opponent_kinds: u32,
+    /// Which cars those are, as `race::opponents::Which::word` (only in the new file; as the
+    /// original chooses them when missing).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub opponents: u32,
     /// The layout of a split screen of three or four players, by its place in the layouts the
     /// race cycles through (only in the new file; the first when missing).
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -259,6 +270,14 @@ fn is_zero(value: &u32) -> bool {
     *value == 0
 }
 
+fn least_opponent_kinds() -> u32 {
+    crate::race::opponents::LEAST_KINDS
+}
+
+fn is_least_opponent_kinds(value: &u32) -> bool {
+    *value == crate::race::opponents::LEAST_KINDS
+}
+
 impl Default for Display {
     fn default() -> Self {
         Display {
@@ -285,6 +304,8 @@ impl Default for Display {
             hires_memory: None,
             auto_save_replays: false,
             auto_save_progress: false,
+            opponent_kinds: least_opponent_kinds(),
+            opponents: 0,
             split_layout: 0,
             discord_status: true,
             discord_application_id: None,

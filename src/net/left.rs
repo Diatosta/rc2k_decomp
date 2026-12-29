@@ -5,6 +5,9 @@
 //! The others are told on the race's frame ("<name> left the race"): in the race's notice style
 //! like the game's own warnings, blinking for a few seconds, one message after another.
 //!
+//! A race in ghost mode shows a line the same way as it begins ("ghost mode: cars pass through
+//! each other").
+//!
 //! The flags are cleared when a network race begins and when it ends, so no race that follows
 //! (a single machine's included) ever sees one.
 
@@ -71,6 +74,14 @@ pub(super) fn begin_race(net: &Net) {
         }
     }
     RACING.store(true, Ordering::SeqCst);
+    // Every player is told of ghost mode as the race starts.
+    if crate::net::bots::host_ghost(net) {
+        notices().push(Notice {
+            id: rc2k_core::strings::own::id::GHOST_NOTICE,
+            name: Vec::new(),
+            since: None,
+        });
+    }
 }
 
 /// Whether a live network race (not a replay of one) is being played.

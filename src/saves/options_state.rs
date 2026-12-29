@@ -63,6 +63,9 @@ pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
     options.display.hires_memory = crate::render::hires::budget_mb();
     options.display.auto_save_replays = crate::saves::auto_save::replays_on();
     options.display.auto_save_progress = crate::saves::auto_save::progress_on();
+    let opponents = crate::race::opponents::chosen();
+    options.display.opponent_kinds = opponents.kinds;
+    options.display.opponents = opponents.which.word();
     options.display.split_layout = crate::race::split_layout::index();
     options.display.video = crate::race::render_row::kept();
     options.mods = crate::mods::list();
@@ -151,6 +154,11 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
     crate::race::blend::set_smooth(options.display.smooth_frames || crate::video::active());
     crate::saves::auto_save::set_replays_on(options.display.auto_save_replays);
     crate::saves::auto_save::set_progress_on(options.display.auto_save_progress);
+    // A choice the file names that this program does not know is the original's.
+    crate::race::opponents::set_chosen(rc2k_core::race::opponents::Rules::held(
+        options.display.opponent_kinds,
+        rc2k_core::race::opponents::Which::from_word(options.display.opponents).unwrap_or_default(),
+    ));
     crate::race::split_layout::set_index(options.display.split_layout);
     crate::race::render_row::set_kept(options.display.video.clone());
     Ok(())

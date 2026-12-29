@@ -7,6 +7,9 @@
 //!
 //! Returns the cars' count (at least 1) in modes 0 and 2.
 //!
+//! In ghost mode (`RaceShared::ghost_cars`) nothing is done: the cars pass through each other,
+//! with no push, no damage and no sound between them.
+//!
 //! Refuses (before anything) more than eight cars or a null block among them, and what
 //! `corner_hits_car` refuses (what was written is put back).
 
@@ -38,6 +41,13 @@ const CORNERS: [[f32; 3]; 8] = [
 pub fn car_collisions(c: &CollisionInputs<'_>, car: &mut Car) -> Result<(), Refused> {
     let (work, car_now) = (c.contact.work, car);
     if !matches!(c.vars.borrow().run_kind, 0 | 2) {
+        return Ok(());
+    }
+    if c.contact
+        .shared
+        .ghost_cars
+        .load(std::sync::atomic::Ordering::Relaxed)
+    {
         return Ok(());
     }
     let n = cars(&c.view.borrow());

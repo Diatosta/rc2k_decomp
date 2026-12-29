@@ -21,6 +21,8 @@ pub fn credits_race(race: &'static Race, o: crate::owners::Owners<'static>) -> R
     race.physics.split_tables_mut().arcade_kind = 2;
     race.shared.switches.borrow_mut().editor_mode = false;
     crate::race::set_up_credits_race::set_up_credits_race(race, &o)?;
+    // The demonstration is the original's: its three opponents, no ghost mode.
+    crate::race::opponents::clear(race);
     crate::race::race_cars::set_up_arcade_cars(race)?;
     crate::race::race_shell::set_start_states(race, &o.net.race_slot)?;
     race.shared.work_mut().in_credits = 1;

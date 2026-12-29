@@ -318,9 +318,16 @@ pub mod id {
     /// The network lobby's computer drivers button, with the number of bots: off, then 1 .. 7
     /// (8 ids).
     pub const BOTS: u32 = FIRST + 0x78;
-    /// The network lobby's button for the way the bots start: on the grid, then like the
-    /// arcade's opponents (2 ids).
-    pub const BOT_START: u32 = FIRST + 0xF6;
+    /// The network lobby's ghost mode button: off, then on (2 ids).
+    pub const GHOST: u32 = FIRST + 0xF6;
+    /// The line a network race in ghost mode shows every player as it starts.
+    pub const GHOST_NOTICE: u32 = FIRST + 0x159;
+    /// The advanced page's rows of the opponents: how many different cars they drive, and
+    /// which cars; then the names of the choices of which (as the original, any).
+    pub const OPPONENT_KINDS: u32 = FIRST + 0x15A;
+    pub const OPPONENTS: u32 = FIRST + 0x15B;
+    pub const OPPONENTS_ORIGINAL: u32 = FIRST + 0x15C;
+    pub const OPPONENTS_ANY: u32 = FIRST + 0x15D;
     /// The message shown when a replay could not be saved.
     pub const REPLAY_NOT_SAVED: u32 = FIRST + 0xD9;
     /// The tag the replays list puts after the name of a slot that holds only the base game's
@@ -761,8 +768,13 @@ pub const KEYS: &[(&str, u32)] = &[
     ("lobby.bots_5", id::BOTS + 5),
     ("lobby.bots_6", id::BOTS + 6),
     ("lobby.bots_7", id::BOTS + 7),
-    ("lobby.bot_start_grid", id::BOT_START),
-    ("lobby.bot_start_arcade", id::BOT_START + 1),
+    ("lobby.ghost_off", id::GHOST),
+    ("lobby.ghost_on", id::GHOST + 1),
+    ("lobby.ghost_notice", id::GHOST_NOTICE),
+    ("advanced.opponent_kinds", id::OPPONENT_KINDS),
+    ("advanced.opponents", id::OPPONENTS),
+    ("advanced.opponents_original", id::OPPONENTS_ORIGINAL),
+    ("advanced.opponents_any", id::OPPONENTS_ANY),
     ("lobby.not_ready", id::NOT_READY),
     ("viewer.render_title", id::RENDER_TITLE),
     ("viewer.render_size", id::RENDER_SIZE),

@@ -212,7 +212,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
             screens::upper_buttons(
                 replay_kept,
                 crate::net::bots::host_setting(net),
-                crate::net::bots::host_arcade_start(net),
+                crate::net::bots::host_ghost(net),
                 net.vars.own.state().is_host(),
             )
             .to_vec(),
@@ -274,6 +274,9 @@ const CHAT_Y: u32 = 0x14C;
 const STAGE_AT: (i32, i32) = (0xA8, 0x6F);
 /// Where the bots' label is drawn (centred): on the same line, between the stage's name and the headings.
 const BOTS_AT: (i32, i32) = (0x178, 0x6F);
+
+/// Where the ghost mode's label is drawn: over the bots' label, left of the mods' label.
+const GHOST_AT: (i32, i32) = (0x110, 0x57);
 
 /// The stage the host has chosen, by its name, over the table (nothing while no host is listed
 /// or the stage is none of the loaded pack's).
@@ -353,8 +356,9 @@ fn draw_mods_label(
     Ok(())
 }
 
-/// The computer drivers the race will have ("bots: 3", "bots: off"), for every player to read:
-/// the players' table lists the players only.
+/// The computer drivers the race will have ("bots: 3", "bots: off") and, on the line above
+/// when the host has it on, ghost mode ("ghost: on"), for every player to read: the players'
+/// table lists the players only, and the host's buttons are the host's alone.
 fn draw_bots_label(
     o: crate::owners::Owners<'static>,
     canvas: &mut GameCanvas,
@@ -364,5 +368,11 @@ fn draw_bots_label(
     push_id(o, &mut text, rc2k_core::strings::own::id::BOTS + count)?;
     let text = store_text(o.strings, text)?;
     crate::text::draw_text::draw_text_at(HEADING_FONT, &text, BOTS_AT.0, BOTS_AT.1, canvas)?;
+    if crate::net::bots::host_ghost(o.net) {
+        let mut text = Vec::new();
+        push_id(o, &mut text, rc2k_core::strings::own::id::GHOST + 1)?;
+        let text = store_text(o.strings, text)?;
+        crate::text::draw_text::draw_text_at(HEADING_FONT, &text, GHOST_AT.0, GHOST_AT.1, canvas)?;
+    }
     Ok(())
 }

@@ -174,6 +174,9 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
         // An arcade race's level, stage, rivals, pace and clock as its race had them.
         let arcade = race.replay.v2().lock().ext.as_ref().and_then(|e| e.arcade);
         crate::race::arcade_level::set_for_replay(&mut shared.vars_mut(), arcade);
+        // The opponents' settings and ghost mode its race was played by.
+        let rules = race.replay.v2().lock().ext.as_ref().and_then(|e| e.rules);
+        crate::race::opponents::begin_replay(race, rules);
         // A replay looks the same at every viewing: its random numbers start from its own seed.
         crate::menu::launch::seed_next_stage(rc2k_core::race::replay::viewing_seed(
             race.replay_work().header_seed,

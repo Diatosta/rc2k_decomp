@@ -107,6 +107,7 @@ pub fn replay_name(file: &[u8]) -> Option<[u8; SETUP_NAME_LEN]> {
             [
                 crate::race::replay_v2::VERSION,
                 crate::race::replay_v2::VERSION_MODDED,
+                crate::race::replay_v2::VERSION_RULES,
             ]
             .into_iter()
             .find_map(|version| {
@@ -245,12 +246,13 @@ mod tests {
     use super::*;
 
     /// A replay of the own format is listed by its name whether or not a mod that changes play was
-    /// used for it.
+    /// used for it, or rules the original does not have.
     #[test]
-    fn a_replay_of_either_own_version_has_its_name() {
+    fn a_replay_of_any_own_version_has_its_name() {
         for version in [
             crate::race::replay_v2::VERSION,
             crate::race::replay_v2::VERSION_MODDED,
+            crate::race::replay_v2::VERSION_RULES,
         ] {
             let head = slot_head(
                 crate::race::replay_v2::MAGIC.to_le_bytes(),
@@ -262,7 +264,7 @@ mod tests {
         }
         let other = slot_head(
             crate::race::replay_v2::MAGIC.to_le_bytes(),
-            crate::race::replay_v2::VERSION + 2,
+            crate::race::replay_v2::VERSION_RULES + 1,
             1,
             &[b'r'; SETUP_NAME_LEN],
         );

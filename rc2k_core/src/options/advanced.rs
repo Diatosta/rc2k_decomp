@@ -32,6 +32,11 @@ pub enum Kind {
     /// The championship saved on its own after each stage into the auto saved games
     /// (`rc2k.toml`).
     AutoSaveProgress,
+    /// How many different cars the computer drivers of the arcade and of a network race drive
+    /// (`rc2k.toml`): the original's three, up to five.
+    OpponentKinds,
+    /// Which cars those are (`rc2k.toml`): as the original chooses them, or any car.
+    Opponents,
     /// A `ral.cfg` switch: the key; `inverted` when the key names what is off (`nofmv`), so the
     /// page shows the feature, not its absence.
     Flag { key: &'static str, inverted: bool },
@@ -62,7 +67,7 @@ const fn flag(key: &'static str, inverted: bool, when: When) -> Row {
 
 /// The rows in the order the page shows them: the first part the drawing and the screen, the
 /// second driving, sound and controls.
-pub const ROWS: [Row; 16] = [
+pub const ROWS: [Row; 18] = [
     Row {
         kind: Kind::Threads,
         when: When::Now,
@@ -102,6 +107,15 @@ pub const ROWS: [Row; 16] = [
     },
     Row {
         kind: Kind::AutoSaveProgress,
+        when: When::Now,
+    },
+    // Read when a race is set up, so a change counts from the next race.
+    Row {
+        kind: Kind::OpponentKinds,
+        when: When::Now,
+    },
+    Row {
+        kind: Kind::Opponents,
         when: When::Now,
     },
     // The last row, below the settings of the second part.
@@ -439,6 +453,8 @@ pub struct Values {
     pub auto_save_replays: bool,
     /// Championships saved on their own.
     pub auto_save_progress: bool,
+    /// The opponents: how many different cars they drive, and which.
+    pub opponents: crate::race::opponents::Rules,
     /// Each `Flag` row's switch as the page shows it (on = the feature on), in `ROWS` order
     /// (the other rows' entries are unused).
     pub flags: [bool; ROWS.len()],
@@ -461,6 +477,8 @@ impl Values {
             Kind::SmoothFrames => self.smooth_frames = !self.smooth_frames,
             Kind::AutoSaveReplays => self.auto_save_replays = !self.auto_save_replays,
             Kind::AutoSaveProgress => self.auto_save_progress = !self.auto_save_progress,
+            Kind::OpponentKinds => self.opponents.kinds = self.opponents.kinds_stepped(up),
+            Kind::Opponents => self.opponents.which = self.opponents.which.stepped(up),
             Kind::Flag { .. } => self.flags[row] = !self.flags[row],
             Kind::DeleteData | Kind::Extra | Kind::StageEditor => {}
         }
@@ -739,9 +757,11 @@ mod tests {
         assert!(matches!(ROWS[1].kind, Kind::Renderer));
         assert!(matches!(ROWS[3].kind, Kind::SmoothFrames));
         assert!(matches!(ROWS[PAGE_ROWS].kind, Kind::StageEditor));
-        assert!(matches!(ROWS[ROWS.len() - 6].kind, Kind::QuitPictures));
-        assert!(matches!(ROWS[ROWS.len() - 4].kind, Kind::AutoSaveReplays));
-        assert!(matches!(ROWS[ROWS.len() - 3].kind, Kind::AutoSaveProgress));
+        assert!(matches!(ROWS[ROWS.len() - 8].kind, Kind::QuitPictures));
+        assert!(matches!(ROWS[ROWS.len() - 6].kind, Kind::AutoSaveReplays));
+        assert!(matches!(ROWS[ROWS.len() - 5].kind, Kind::AutoSaveProgress));
+        assert!(matches!(ROWS[ROWS.len() - 4].kind, Kind::OpponentKinds));
+        assert!(matches!(ROWS[ROWS.len() - 3].kind, Kind::Opponents));
         assert!(matches!(ROWS[ROWS.len() - 2].kind, Kind::DeleteData));
         assert!(matches!(ROWS[ROWS.len() - 1].kind, Kind::Extra));
         // Every part fits the menu's row items.
@@ -782,9 +802,9 @@ mod tests {
                 )
             })
             .unwrap();
-        // The last of the settings but the auto-saves, on the second part of the page, above
+        // The last of the settings but the auto-saves and the opponents, on the second part of the page, above
         // the deletion row.
-        assert_eq!(at, ROWS.len() - 5);
+        assert_eq!(at, ROWS.len() - 7);
         assert!(rows_on_page(1, false, false).contains(&at));
         // Not inverted: on means the saved game's own controls come back.
         assert!(matches!(
@@ -814,6 +834,7 @@ mod tests {
             smooth_frames: true,
             auto_save_replays: false,
             auto_save_progress: false,
+            opponents: crate::race::opponents::Rules::default(),
             flags: [false; ROWS.len()],
         };
         v.step(0, false, 4, false);
@@ -826,7 +847,7 @@ mod tests {
         assert_eq!(v.renderer, Renderer::Software);
         v.step(2, false, 4, false);
         assert!(v.flags[2]);
-        v.step(ROWS.len() - 6, true, 4, false);
+        v.step(ROWS.len() - 8, true, 4, false);
         assert!(!v.quit_pictures);
         // The deletion row and the share row step to nothing.
         let before = v;
@@ -835,9 +856,21 @@ mod tests {
         assert_eq!(v, before);
         v.step(3, true, 4, false);
         assert!(!v.smooth_frames);
-        v.step(ROWS.len() - 4, true, 4, false);
-        v.step(ROWS.len() - 3, true, 4, false);
+        v.step(ROWS.len() - 6, true, 4, false);
+        v.step(ROWS.len() - 5, true, 4, false);
         assert!(v.auto_save_replays && v.auto_save_progress);
+        // The opponents: three to five different cars, and which, round again.
+        use crate::race::opponents::Which;
+        v.step(ROWS.len() - 4, false, 4, false);
+        assert_eq!(v.opponents.kinds, 3);
+        for _ in 0..4 {
+            v.step(ROWS.len() - 4, true, 4, false);
+        }
+        assert_eq!(v.opponents.kinds, 5);
+        v.step(ROWS.len() - 3, true, 4, false);
+        assert_eq!(v.opponents.which, Which::Any);
+        v.step(ROWS.len() - 3, true, 4, false);
+        assert_eq!(v.opponents.which, Which::Original);
     }
 
     #[test]

@@ -428,9 +428,10 @@ pub fn arcade_number(number: u32, first: u32, second: Option<u32>) -> u32 {
     n
 }
 
-/// An arcade car's type drawn from noise: (the product's low half, its high half 0 ..= 2).
-pub fn arcade_type_draw(noise: u32, car: u32) -> (u32, u32) {
-    let p = noise.rotate_right(car & 0x1F) as u64 * 3;
+/// An arcade car's type drawn from noise among `kinds` types (the original's three): (the
+/// product's low half, its high half 0 .. `kinds`).
+pub fn arcade_type_draw(noise: u32, car: u32, kinds: u32) -> (u32, u32) {
+    let p = noise.rotate_right(car & 0x1F) as u64 * kinds as u64;
     (p as u32, (p >> 32) as u32)
 }
 
@@ -585,8 +586,10 @@ mod tests {
         assert_eq!(arcade_number(3, 3, Some(4)), 5);
         assert_eq!(arcade_number(3, 4, Some(3)), 4);
         assert_eq!(arcade_number(3, 3, None), 4);
-        assert_eq!(arcade_type_draw(0x8000_0000, 0), (0x8000_0000, 1));
-        assert_eq!(arcade_type_draw(1, 1), (0x8000_0000, 1));
+        assert_eq!(arcade_type_draw(0x8000_0000, 0, 3), (0x8000_0000, 1));
+        assert_eq!(arcade_type_draw(1, 1, 3), (0x8000_0000, 1));
+        assert_eq!(arcade_type_draw(0xFFFF_FFFF, 0, 5), (0xFFFF_FFFB, 4));
+        assert_eq!(arcade_type_draw(0, 7, 5), (0, 0));
         assert_eq!(arcade_swap_draw(0xFFFF_FFFF, 4), (0xFFFF_FFFC, 3));
     }
 
