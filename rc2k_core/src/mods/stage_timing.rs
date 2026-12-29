@@ -174,7 +174,7 @@ pub fn timed_places(course: &[u8]) -> Result<Vec<f64>, String> {
 }
 
 /// The first leg between the timed places at `ways` that has no length, if one has not.
-pub fn leg_of_no_length(ways: &[f64]) -> Option<usize> {
+fn leg_of_no_length(ways: &[f64]) -> Option<usize> {
     legs_of(ways)
         .iter()
         .position(|&leg| leg.is_nan() || leg <= 0.0)

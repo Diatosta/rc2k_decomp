@@ -269,13 +269,10 @@ pub enum Part {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Written {
     /// The stage as the manifest has it. What a fault is about is as it is written (a start or a
-    /// total time that is not a time is left out here, and is in `start` or `duration`).
+    /// total time that is not a time is left out).
     pub def: StageDef,
     /// Everything that is not right, each with the reason a refusal gives (the file named first).
     pub faults: Vec<(Part, String)>,
-    /// The start and the total time as they are written.
-    pub start: Option<String>,
-    pub duration: Option<String>,
 }
 
 /// The details a manifest's `raw` sets, and in `faults` the reason each one that is not right is
@@ -494,8 +491,6 @@ impl StageDef {
                 times_left_out: None,
             },
             faults,
-            start: raw.start,
-            duration: raw.duration.map(|written| written.text()),
         })
     }
 
