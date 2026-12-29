@@ -770,6 +770,9 @@ impl MenuLists {
                 .copied()
                 .unwrap_or(u32::MAX));
         }
+        if list == CarList::CheatChampionship {
+            return self.taken_cheat_entry(parts, list, n);
+        }
         let added = Self::added_cars(list);
         if added.is_empty() {
             return self.stored_car_entry(parts, list, n);
@@ -784,19 +787,42 @@ impl MenuLists {
         }
     }
 
-    /// The cars the mods in the menus add to `list`, as places among them: the A8 ones to
-    /// the A8 championship's, none to the lists that are not a choice of
-    /// the player's car (the cars shown, the cars won), all to the others.
+    /// Entry `n` of the cheat's cars that `list` takes, then the mods' it takes, then the end.
+    fn taken_cheat_entry(
+        &self,
+        parts: CarListParts,
+        list: CarList,
+        n: u32,
+    ) -> Result<u32, crate::errors::BadInput> {
+        use crate::game_data::cars_store::{car_of, group_of_car};
+        let mut taken = Vec::new();
+        for k in 0..self.stored_list_len(parts, CarList::Cheat)? {
+            let entry = self.stored_car_entry(parts, CarList::Cheat, k)?;
+            let group = group_of_car(car_of(entry)? as u32)
+                .ok_or(crate::errors::BadInput("a list's car that is not in force"))?;
+            if list.takes(&group) {
+                taken.push(entry);
+            }
+        }
+        let added = Self::added_cars(list).into_iter();
+        taken.extend(added.map(|k| car_handle(rc2k_core::race::car_def::CARS + k)));
+        Ok(taken.get(n as usize).copied().unwrap_or(u32::MAX))
+    }
+
+    /// The cars the mods in the menus add to `list`, as places among them: those a championship's
+    /// takes, none to the lists that are not a choice of the player's car (the cars shown, the
+    /// cars picked), all to the others.
     fn added_cars(list: CarList) -> Vec<usize> {
         match list {
             CarList::First
             | CarList::Second
             | CarList::WithClio
-            | CarList::Championship
             | CarList::Cheat
             | CarList::NetFirst
             | CarList::NetWithClio => (0..crate::mods::menu_new_car_count()).collect(),
-            CarList::A8 => crate::mods::menu_new_cars_for_a8(),
+            CarList::A8 | CarList::Championship | CarList::CheatChampionship => {
+                crate::mods::menu_new_cars_for(list)
+            }
             CarList::Shown | CarList::Picked => Vec::new(),
         }
     }
@@ -866,7 +892,8 @@ impl MenuLists {
             CarList::WithClio | CarList::NetWithClio => 19,
             CarList::Championship => 16,
             CarList::A8 => 17,
-            CarList::Cheat => 34,
+            // The championship's is the cheat's with cars left out (`car_entry` answers it first).
+            CarList::Cheat | CarList::CheatChampionship => 34,
             CarList::Shown => 23,
             // Never read through the game's memory (`car_entry` answers it first).
             CarList::Picked => 23,
@@ -1228,6 +1255,31 @@ mod run_on_tests {
                 .is_err()
         );
         assert_eq!(l.car_entry(parts, CarList::Shown, 0).unwrap(), shown_before);
+    }
+
+    /// The first championship's lists hold no A8 car, the cheat's cars there every other one.
+    #[test]
+    fn the_first_championship_lists_no_a8_car() {
+        let data = crate::test_support::own::data();
+        let menus = crate::test_support::own::menus();
+        let parts = CarListParts::of(menus, data);
+        let l = MenuLists::new();
+        let cars = |list: CarList| -> Vec<u32> {
+            (0..most_list_entries())
+                .map(|n| l.car_entry(parts, list, n).unwrap())
+                .take_while(|&entry| entry != u32::MAX)
+                .map(|entry| crate::game_data::cars_store::car_of(entry).unwrap() as u32)
+                .collect()
+        };
+        let a8 = |car: &u32| {
+            let group = crate::game_data::cars_store::group_of_car(*car).unwrap();
+            CarList::A8.takes(&group)
+        };
+        assert!(!cars(CarList::Championship).iter().any(a8));
+        let every = cars(CarList::Cheat);
+        assert!(every.iter().any(a8));
+        let others: Vec<u32> = every.into_iter().filter(|car| !a8(car)).collect();
+        assert_eq!(cars(CarList::CheatChampionship), others);
     }
 
     /// Each car list's place in `runs_from_map_overlays` is its own field's, and a list read on

@@ -4,13 +4,13 @@
 //! (`borrow`), a loaded one takes the groups its drivers have (`resume`), and the drivers are
 //! the game's again when it is over or left (`around_championship`).
 //!
-//! With no player in a category (nor in an A8 car in the first championship) nothing is
-//! borrowed and every table is made as without this.
+//! With no player in a category nothing is borrowed and every table is made as without this.
 
 use crate::errors::{BadInput, Refused};
 use crate::game_data::owner::GameData;
 use crate::menu::owner::Menus;
 use crate::menu::standings::{counted_players, walked};
+use rc2k_core::menu::car_lists::CarList;
 use rc2k_core::menu::categories::{self as rules, FIRST_GROUP};
 use rc2k_core::menu::modes::EventMode;
 use rc2k_core::race::car_class::Group;
@@ -95,8 +95,8 @@ fn players(menus: &Menus, data: &GameData) -> Result<Vec<Group>, Refused> {
         .collect()
 }
 
-/// The numbers of the cars there are of the category `group`; none are looked for of a class, whose
-/// drivers keep their cars.
+/// The numbers of the cars there are of the category `group`; none are looked for of a class, which
+/// borrows no drivers.
 fn cars_of(group: &Group) -> Vec<u32> {
     if group.category().is_none() {
         return Vec::new();
@@ -128,6 +128,12 @@ fn put_in_force(groups: Vec<Group>) -> Result<(), BadInput> {
 /// players are of their groups.
 pub(super) fn borrow(menus: &Menus, data: &GameData) -> Result<(), Refused> {
     let players = players(menus, data)?;
+    if !players
+        .iter()
+        .all(|group| CarList::Championship.takes(group))
+    {
+        return Err(BadInput("an A8 car in the first championship").into());
+    }
     let groups = rules::borrowed(&players);
     put_in_force(groups.clone())?;
     if groups.is_empty() {
@@ -333,24 +339,12 @@ mod tests {
     }
 
     #[test]
-    fn an_a8_car_in_the_first_championship_has_a8_rivals() {
-        with_players(&[AN_A8_CAR], |menus, data| {
-            let before = drivers(data);
-            around_championship(
-                || {
-                    borrow(menus, data)?;
-                    assert_eq!(classes(data, 1), [4]);
-                    assert_eq!(borrowed_name(4).as_deref(), Some("A8"));
-                    assert_eq!(class_time(4, [10, 20, 30, 40]), Some(10));
-                    // The rivals keep their own cars.
-                    let now = drivers(data);
-                    assert!((0..20).all(|n| now[n] == (4, before[n].1)));
-                    assert_eq!(now[20..], before[20..]);
-                    Ok(())
-                },
-                data,
-            )
-            .unwrap();
+    fn an_a8_car_does_not_drive_the_first_championship() {
+        with_players(&[AN_A7_CAR, AN_A8_CAR], |menus, data| {
+            let before = (drivers(data), classes(data, 2));
+            assert!(borrow(menus, data).is_err());
+            assert_eq!((drivers(data), classes(data, 2)), before);
+            assert!(resume(menus, data).unwrap().is_err());
         });
     }
 

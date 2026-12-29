@@ -193,7 +193,7 @@ front ones at -Y, and the left and the right ones as far from the middle (X = 0)
 **The glass.** Model it as sheets (a windscreen, side panes) named `windows`. It is seen from outside only: the game
 does not draw it from the seats, so it cannot be in the driver's way.
 
-**The hull** is what the car hits walls and scenery with.
+**The hull** is what the car hits walls, scenery and the ground with.
 
 ![The Box Racer from the front right and from the back right: the hull is a wire box around it, rain_windscreen is on the glass, and empties mark light_head, light_spot_1, light_spot_2 and light_spot_3 at the front, light_brake, light_tail, light_reverse, light_fog and light_brake_middle at the back, and exhaust at the pipe's end](images/car-helpers.png)
 
@@ -201,6 +201,9 @@ does not draw it from the seats, so it cannot be in the driver's way.
 - Keep every point at least 0.14 m above the ground. The game adds the four wheels' contact points on the ground and a
   little clearance itself, and takes the lowest points of the hull for the wheels. So a hull needs no wheel points and
   must not go lower.
+- **Take it up to the roof**, with a point at each of the roof's corners, as the game's own hulls have. Turned over, a car
+  lies on its hull: what stands above the hull goes into the ground. The exporter warns of a hull that ends more than
+  0.2 m under the car's top.
 - With no `hull` mesh the car's bounding box is used, lifted to 0.14 m.
 
 **Limits.** At most 4096 points and 4096 faces in the body, faces of 3 to 64 corners (triangles and quads are the
@@ -571,8 +574,8 @@ editor > Collection > Custom Properties, at the bottom), where you can write it 
 - The icon, the pictures and the sounds are easier to give in [a form](#its-pictures-and-sounds), and what the pages of
   the car choice say has [another](#what-its-pages-say).
 - The menus show the car's **class** after its name, "Sunrise (A7)": the class of its base car, or the **Category** you
-  give it in the panel. The sample has one of its own, `BR7`: "Box Racer (BR7)". Do not write it in the name. An A8 car can be driven in the
-  A8 championship too; one with a category of its own cannot.
+  give it in the panel. The sample has one of its own, `BR7`: "Box Racer (BR7)". Do not write it in the name. An A8 car drives the
+  A8 championship and not the first one; every other car the first one and not the A8's.
 - How the car drives has [a form](#how-it-drives). Its `[flags]` are written by hand in the car's file after the first
   export: the exporter keeps them ([below](#export)).
 - **What the car keeps from its base car**: the sounds, the figures of `[spec]` and `[flags]`, and the menu pages'

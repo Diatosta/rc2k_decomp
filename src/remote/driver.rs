@@ -930,6 +930,27 @@ fn run(o: &Owners<'static>, line: &str) {
                 _ => Some("error: no race".to_string()),
             }
         }
+        // The viewed car turned upside down where it is, a little above the ground, for the look
+        // of a car on its roof.
+        ("overturn", []) => {
+            let viewed =
+                crate::race::blocks_store::CarBlocks::index_of(o.race.shared.view().view_blocks[0]);
+            match viewed {
+                Some(n) if course.in_race() => {
+                    let mut blocks = o.race.car_blocks_mut();
+                    let car = &mut blocks.cars[n];
+                    // Half a turn about the car's length: its side and up axes the other way.
+                    for value in &mut car.crash_matrix[..7] {
+                        *value = -*value;
+                    }
+                    // The place is kept as whole units in the field's bits.
+                    let height = car.position[1].to_bits().wrapping_add(OVERTURNED_LIFT);
+                    car.position[1] = f32::from_bits(height);
+                    Some("ok".to_string())
+                }
+                _ => Some("error: no race".to_string()),
+            }
+        }
         // The race paused as when the window loses its focus: it waits for a key (`key Return`),
         // `tools/remote.py pause`.
         ("pause", []) => {
@@ -1036,6 +1057,10 @@ struct Pace {
     /// Each frame's number and the milliseconds since the frame before it.
     frames: Vec<(u32, f32)>,
 }
+
+/// How far a car turned upside down is lifted (two metres): clear of the ground with its roof, as its
+/// place is the wheels' foot.
+const OVERTURNED_LIFT: u32 = 2 * rc2k_core::stage_edit::image::UNIT as u32;
 
 /// A frame slower than this many milliseconds is counted as slow: two frames of a 60 Hz screen.
 const SLOW_FRAME_MS: f32 = 33.0;

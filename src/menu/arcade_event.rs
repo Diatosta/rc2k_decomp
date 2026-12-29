@@ -157,7 +157,8 @@ impl arcade::Arcade for Game<'_> {
             }
             Step::SecretCarList => {
                 self.cars = Some(
-                    m::cheat_car_list::cheat_car_list(self.owners.data).unwrap_or(CarList::Second),
+                    m::cheat_car_list::cheat_car_list(self.owners.data, CarList::Second)
+                        .unwrap_or(CarList::Second),
                 );
             }
             Step::SelectCarLoop => {

@@ -111,7 +111,8 @@ game itself runs in. Names are compared without regard to capitals, spaces or pu
   because a car's place in the list changes with what is unlocked.
 - A mod's car goes by its name with or without its class or category: `"Box Racer"` or `"Box Racer (BR7)"`.
 - A car that is not unlocked yet can still be named: it is taken from the list of every car,
-  as the game's "Unlock Cars" cheat shows it. The A8 championship takes only the A8 cars of its own list.
+  as the game's "Unlock Cars" cheat shows it. The A8 championship takes only the A8 cars of its own list,
+  and the first championship no A8 car.
 
 **Events.** Each event runs the menus' own flow for it, with the launch's answers to the car and
 stage choices; the rest is the player's, as in the menus.

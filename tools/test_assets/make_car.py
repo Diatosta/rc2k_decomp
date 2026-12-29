@@ -55,7 +55,7 @@ WIPER_LENGTH, WIPER_RISE = 0.47, 0.02
 
 MOD_TOML = """id = "rc2k_test_car"
 name = "Box Racer"
-version = "1.8.0"
+version = "1.8.1"
 author = "rc2k"
 description = "text:description"
 game = ">= 0.1"
@@ -143,8 +143,8 @@ is fine (wheel_fl.001), and a mesh named none of these is part of the body.
   outside         the air scoop on the roof: seen from outside and from the bonnet, never from the seats
   rain_windscreen four corners on the glass (drawn here as wire; the game does not draw it): where the
                   drops gather, and the plane the wipers turn in
-  hull            what the car hits walls with: 2 to 55 points, none lower than 0.14 m (drawn
-                  here as wire; the game does not draw it)
+  hull            what the car hits walls and the ground with, up to its roof: 2 to 55 points,
+                  none lower than 0.14 m (drawn here as wire; the game does not draw it)
 
 The wheels, wipers, lights and the things below are in collections of their own inside the car's.
 
@@ -462,12 +462,25 @@ PANES = panes()
 GLASS_CELLS = car_pictures.glass_cells({shape(name): (2 * right.length, 2 * up.length) for name, _, right, up in PANES})
 
 
+# The roof: its middle and its size.
+ROOF, ROOF_SIZE = (0, 0.35, 1.28), (1.5, 1.8, 0.06)
+
+
 def cabin(bm):
     """The roof, its posts between the panes."""
-    box(bm, (0, 0.35, 1.28), (1.5, 1.8, 0.06))
+    box(bm, ROOF, ROOF_SIZE)
     for x in POSTS_X:
         for y in POSTS_Y:
             box(bm, (x, y, 1.03), (POST_WIDTH, POST_WIDTH, 0.46))
+
+
+def hull(bm):
+    """What the car hits things with: a box round the body, and one round the cabin up to the roof's top, so that the
+    car turned over lies on its roof."""
+    middle, height = 0.6, 0.7
+    box(bm, (0, 0, middle), (1.7, 4.0, height))
+    foot, top = middle + height / 2, ROOF[2] + ROOF_SIZE[2] / 2
+    box(bm, (ROOF[0], ROOF[1], (foot + top) / 2), (ROOF_SIZE[0], ROOF_SIZE[1], top - foot))
 
 
 def cockpit(bm):
@@ -692,7 +705,7 @@ def main():
         ("lamps", skin, lambda bm: box(bm, (0, -1.85, 0.7), (1.05, 0.1, 0.12))),
         ("mirror_a", skin, lambda bm: box(bm, (-0.85, -0.35, 0.95), (0.12, 0.1, 0.1))),
         ("mirror_b", skin, lambda bm: box(bm, (0.85, -0.35, 0.95), (0.12, 0.1, 0.1))),
-        ("hull", skin, lambda bm: box(bm, (0, 0, 0.6), (1.7, 4.0, 0.7))),
+        ("hull", skin, hull),
     ]
     objects = {}
     for name, mat, fill in parts:

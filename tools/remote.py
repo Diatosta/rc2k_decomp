@@ -48,6 +48,7 @@
     remote.py speed N                    the game's clock speed, 1 to 16 times the wall clock (the debug window's game speed)
     remote.py hurt [SHARE]               the viewed car hurt: its four parts that fall when hit come off and its eight dent marks are put at SHARE (0 to 1, default 0.8)
     remote.py puncture                   the viewed car's four tyres lost: standing in neutral for three seconds starts the roadside tyre change
+    remote.py overturn                   the viewed car turned upside down where it is, a little above the ground
     remote.py pause                      the race paused as when the window loses its focus: it waits for a key (key Return ends it)
     remote.py teleportat X Y Z DEG       the first player's car put at a place (metres) and heading (degrees), at rest
     remote.py teleport N                 the first player's car put on checkpoint N (the debug window's teleport)
@@ -599,6 +600,8 @@ def main():
         print(ask('speed ' + rest[0]))
     elif command == 'puncture' and not rest:
         print(ask('puncture'))
+    elif command == 'overturn' and not rest:
+        print(ask('overturn'))
     elif command == 'pause' and not rest:
         print(ask('pause'))
     elif command == 'hurt' and len(rest) <= 1:
