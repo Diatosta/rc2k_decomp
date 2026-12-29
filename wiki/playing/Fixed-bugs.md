@@ -161,6 +161,8 @@ how it was found and what the game does now.
 | [The best times file left open, and a short write passed](Fixed-bugs-in-detail#the-best-times-file-left-open-and-a-short-write-passed) | Nothing visible. A file left open could keep the next save from opening it on some systems; a full disk lost the best times with no word. |
 | [A saved game or set-up that could not be written kept its name in the list](Fixed-bugs-in-detail#a-saved-game-or-set-up-that-could-not-be-written-kept-its-name-in-the-list) | The list showed a saved game or set-up that was not there. |
 | [A save code's question showed a slot with a game saved with mods as empty](Fixed-bugs-in-detail#a-save-codes-question-showed-a-slot-with-a-game-saved-with-mods-as-empty) | Taking in a save code replaced a game saved with mods without its name ever being shown: the question listed its slot as holding nothing. |
+| [Auto-saved games with mods that change play kept one game and showed none](Fixed-bugs-in-detail#auto-saved-games-with-mods-that-change-play-kept-one-game-and-showed-none) | With a mod that changes play on, "auto-save progress" wrote every game over the same file, and the Auto page showed that row as empty. |
+| [A save code part with a letter outside ASCII in its head ended the game](Fixed-bugs-in-detail#a-save-code-part-with-a-letter-outside-ascii-in-its-head-ended-the-game) | Showing the camera a QR code made to look like a part of a save code could end the game. |
 
 ## Seen only with mods
 

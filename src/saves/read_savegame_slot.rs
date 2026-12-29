@@ -72,8 +72,18 @@ fn read_own(path: &[u8]) -> Result<Own, BadInput> {
 /// The name of the game in the own-format file of the slot whose original file is at `path`,
 /// when it holds one.
 pub fn own_name(path: &[u8]) -> Result<Option<Vec<u8>>, BadInput> {
+    Ok(own_head(path)?.map(|(_, name)| name.to_vec()))
+}
+
+/// The time and the name of the game in the own-format file of the slot whose original file is
+/// at `path`, when it holds one.
+pub fn own_head(path: &[u8]) -> Result<Option<(u32, [u8; SLOT_NAME_LEN])>, BadInput> {
     Ok(match read_own(path)? {
-        Own::Game(game) => Some(game.name.to_vec()),
+        Own::Game(game) => {
+            let mut name = [0; SLOT_NAME_LEN];
+            name.copy_from_slice(&game.name[..SLOT_NAME_LEN]);
+            Some((game.time, name))
+        }
         Own::Absent | Own::Damaged => None,
     })
 }

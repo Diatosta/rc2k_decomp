@@ -182,9 +182,31 @@ pub fn newer_is_original(own_time: u32, original_time: u32) -> bool {
     original_time > own_time
 }
 
+/// The time and name of the game a slot's two files stand for, from each file's head (none: no
+/// such file, or not a saved game): the own one's, unless the original's is from a later minute.
+pub fn head_to_take<Name>(
+    original: Option<(u32, Name)>,
+    own: Option<(u32, Name)>,
+) -> Option<(u32, Name)> {
+    match (original, own) {
+        (Some(original), Some(own)) if newer_is_original(own.0, original.0) => Some(original),
+        (original, own) => own.or(original),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slots_head_is_its_own_files_unless_the_original_is_later() {
+        assert_eq!(head_to_take::<u8>(None, None), None);
+        // A game saved with mods has only the own file.
+        assert_eq!(head_to_take(None, Some((5, 'o'))), Some((5, 'o')));
+        assert_eq!(head_to_take(Some((5, 'g')), None), Some((5, 'g')));
+        assert_eq!(head_to_take(Some((5, 'g')), Some((5, 'o'))), Some((5, 'o')));
+        assert_eq!(head_to_take(Some((6, 'g')), Some((5, 'o'))), Some((6, 'g')));
+    }
     use crate::mods::fingerprint::{Area, Fingerprint};
     use crate::mods::id::ModId;
     use crate::mods::manifest::Version;

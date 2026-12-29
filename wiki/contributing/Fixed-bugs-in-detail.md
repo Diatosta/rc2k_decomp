@@ -1472,3 +1472,21 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: a player with a modded game in a slot who took in a code with a game for the same slot lost the modded game without having been shown its name.
 - **Seen or read**: read in the save code's gathering and its writing (`save_code::gather`, `save_code::apply`); not seen in the game.
 - **Fix**: the question's "now" column lists every slot's game, the own-format ones by their names too (`rc2k_core::saves::code::with_own_games`, tested). What a code carries is unchanged.
+
+## Auto-saved games with mods that change play kept one game and showed none
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. A game saved with mods that change play has only its own-format file (`autoN.rc2s`). The auto files' list read the original format's files alone, so every file read as empty: the next save always took the first, and the page had no name to show.
+- **In game**: one auto-saved game instead of ten, on a row with no name.
+- **Seen or read**: read in `saves::auto_save` and the saved game's writer; not seen in the game.
+- **Fix**: the list takes each file's head by the slot reader's rule, the own-format file's unless the original's is from a later minute (`rc2k_core::saves::own_savegame::head_to_take`, tested).
+
+## A save code part with a letter outside ASCII in its head ended the game
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. A part's head is twelve characters cut by bytes into its numbers; a head holding a letter of more than one byte was cut inside that letter, which ends the program.
+- **In game**: nothing with codes the game makes; a crafted code shown to the camera or pasted ended the game.
+- **Seen or read**: read in `rc2k_core::saves::code::parts`.
+- **Fix**: a head that is not plain ASCII is no part (tested).
