@@ -136,6 +136,22 @@ before it (same states, same texture, same corner opacity: the snow's flakes are
 these) goes straight onto that fan's batch without its draw being worked out again; the batches
 are the same as without that shortcut.
 
+### A see-through car
+
+In a network race's ghost mode a car near the view's own is drawn see-through **as one thing**
+(`CommandList::see_through`, the states' rules in `rc2k_core/src/draw_calls/see_through.rs`; how strong a
+car is at which distance: `rc2k_core/src/race/ghost.rs`). The car is noted as always, then its fans are
+changed in the list:
+
+1. Each fan stays in its place but writes the **depth alone** (the blend keeps the target's colour). The glass, the
+   gloss and what is laid on a face are left out here, so the inside is still seen through the windows.
+2. All the fans follow once more in their colours, with their alpha (the gloss: its colour) lowered to the car's
+   strength. Only the nearest side passes the depth test, so no far side or inner part shows through the bodywork, and
+   at full strength the picture is the solid car's.
+
+The fans of the first pass give the same depth in any order, so the batches may gather them past each other: a
+see-through car costs about as many draws as a solid one. Its shadow has no first pass, only the lower alpha.
+
 What a frame's 3D, 2D and background need from the card is planned once for both GPU backends
 (`render/flush.rs`): the textures to bring up, the canvas's written runs, the 2D quads, the
 menu's background and the 3D's scale. The GPU API backend draws the plan where it stands; the

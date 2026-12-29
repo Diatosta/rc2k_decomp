@@ -25,10 +25,13 @@ rc2k_test_car/
   models/rc2k_test_car_body.ro3     the body
   models/rc2k_test_car_dent.ro3     the dented body (same points and faces as the body)
   models/rc2k_test_car_hull.ro3     the hull the car collides with (a few points)
-  pictures/rc2k_test_car_paint.pcx  the body's picture, 256 x 256
-  pictures/rc2k_test_car_tyre.pcx   the tyres' picture, 256 x 256
-  pictures/rc2k_test_car_marks.pcx  the digits, the plates, the rev display and the lamps' colours
-  pictures/rc2k_test_car_rims.pcx   the wheels' rims, slow and fast
+  pictures/rc2k_test_car_<name>.png  the car's pictures as they are drawn, 512 x 512; beside each a .pcx of 256 x 256, the
+                                    small copy the game needs (software drawing, the game's small screens)
+  pictures/rc2k_test_car_paint      the body
+  pictures/rc2k_test_car_tyre       the tyres
+  pictures/rc2k_test_car_glass      the windows: black trim, clear inside it (the PNG's alpha; magenta in the .pcx)
+  pictures/rc2k_test_car_marks      the digits, the plates, the rev display and the lamps' colours
+  pictures/rc2k_test_car_rims       the wheels' rims, slow and fast
   pictures/box_icon.pcx             the HUD icon sheet
   pictures/box_icon_mask.pcx        the icon's mask
   media/box_revs.wav                the engine's revs sound

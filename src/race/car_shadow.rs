@@ -922,6 +922,7 @@ fn cast_car_shadow(
 pub(super) fn cast_car_shadows(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
 ) -> Result<(), Refused> {
+    use crate::draw_calls::fans::noted;
     use crate::race::car_draw::ghost_look;
     use rc2k_core::race::ghost::Look;
     use rc2k_core::race::shadow::{
@@ -955,9 +956,11 @@ pub(super) fn cast_car_shadows(
         }
         // A ghost standing on the view's own car is not drawn, so its shadow is not either: two
         // shadows on one place are twice as dark.
-        if ghost_look(ctx, n, ctx.reads.work.block_number(n as usize)?)? == Look::Hidden {
+        let look = ghost_look(ctx, n, ctx.reads.work.block_number(n as usize)?)?;
+        if look == Look::Hidden {
             continue;
         }
+        let from = noted::noted_len(ctx.part);
         work.point_count.set(car.probe_count);
         let body_matrix = ctx
             .reads
@@ -969,6 +972,10 @@ pub(super) fn cast_car_shadows(
             cast_car_shadow(ctx, &work, &car, &body_matrix, sun)?;
         }
         cast_car_shadow(ctx, &work, &car, &body_matrix, SUN_PASS)?;
+        // A see-through car's shadow is as faint as the car.
+        if let Look::SeeThrough(strength) = look {
+            noted::see_through(ctx.part, from, strength, false);
+        }
     }
     crate::scene::depth_test_on::depth_test_on(ctx.part);
     Ok(())

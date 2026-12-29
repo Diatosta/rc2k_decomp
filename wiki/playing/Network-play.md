@@ -235,7 +235,8 @@ through each other, players and bots alike: no contact, no push, no contact soun
 - Walls, objects and the ground stay solid.
 - All players start on the same spot, in the middle of the road, so no one starts behind another. (Without ghost mode they
   line up two abreast, each pair behind the one before.) The bots start spread on the course as always.
-- A car near your own is drawn see-through, the more the nearer (solid from 14 m), so you see the road through it; one
+- A car near your own is drawn see-through, the more the nearer (solid from 14 m), so you see the road through it. You
+  see its outside only, not the parts inside or on the far side, and its shadow is as faint as the car. One
   that is on yours, as at the start, is not drawn until the two are a metre apart.
 - Every player reads "ghost: on" at the top left of the lobby, and a line under the top of the screen says so as
   the race starts.

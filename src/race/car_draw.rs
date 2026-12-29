@@ -3,6 +3,7 @@
 //! `place_matrix`) are the four parts', the body's and the turn. The entry points are
 //! `draw_car_entry`, `draw_car_shined` and `draw_car`.
 
+use crate::draw_calls::fans::noted;
 use crate::errors::{BadInput, Refused};
 use crate::race::car_draw_state::CarDrawState;
 use crate::race::car_parts_store::CarPartsReads;
@@ -529,16 +530,16 @@ pub fn draw_car_entry(
     }
     let drawn = ctx.view.cars.borrow().cars_drawn;
     ctx.view.cars.borrow_mut().cars_drawn = drawn.wrapping_add(1);
-    // In ghost mode a car near the view's own is see-through, every face of it.
-    let amount = match ghost_look(ctx, n, car)? {
+    // In ghost mode a car near the view's own is see-through, as one thing.
+    let strength = match ghost_look(ctx, n, car)? {
         ghost::Look::Solid => return draw_car_shined(ctx, car),
         ghost::Look::Hidden => return Ok(()),
-        ghost::Look::SeeThrough(amount) => amount,
+        ghost::Look::SeeThrough(strength) => strength,
     };
-    ctx.view.object.borrow_mut().all_see_through = amount;
-    let done = draw_car_shined(ctx, car);
-    ctx.view.object.borrow_mut().all_see_through = 0;
-    done
+    let from = noted::noted_len(ctx.part);
+    draw_car_shined(ctx, car)?;
+    noted::see_through(ctx.part, from, strength, true);
+    Ok(())
 }
 
 /// How car `n` (its block `car`) is drawn: solid outside ghost mode, for the car the view follows
