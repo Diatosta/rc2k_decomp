@@ -17,14 +17,14 @@ Paths are relative to the game's folder (the one that holds `files` and `var`).
 | File | What it is |
 | --- | --- |
 | `var/tmprpl` | The last race's replay. Written during every race, overwritten by the next. In the own format (see "The own format"). |
-| `savedata/replay/replayNN` | A saved replay in the original's format, `NN` = slot `00` .. `99`. Made from the last race's replay or from the viewer. |
-| `savedata/replay/replayNN.rc2r` | The same slot's replay in the own format, beside the original's. |
+| `savedata/replay/replayNN.rc2r` | A saved replay, in the own format, `NN` = slot `00` .. `99`. Made from the last race's replay or from the viewer. |
+| `savedata/replay/replayNN` | The same slot's replay in the original's format, written beside it only when that format can hold the race (below) and deleted when it cannot. A replay opened from an original's file alone is saved as this file alone. |
 | `savedata/replay/autoN` (and `.rc2r`) | An auto-saved replay (the advanced page's "auto-saving replays"), `N` = `0` .. `19` (twenty, as many as a page of the replay list holds): written like a slot's, after each stage the player's car finished, into the file after the newest (an empty one first), so the oldest is replaced. The replay load list shows them as its last page, "Auto", newest first by the time stamp in each header. The viewer knows them as slots from 512 (512 + N). |
 | `files/replay/replayNN` (and `.rc2r`) | Replays shipped with the game (the viewer knows them as slots 100 and up). The folder may be empty. |
 
 The original's files and the own format's share the layout of the header, the blocks' packing and the index; the
 own format adds what is described under "The own format" below. Everything before that section describes
-the original's format (which this program still reads and, for races it can hold, writes). (A video the viewer renders from a replay goes to `savedata/videos`; see Running-and-options.) The files have no extension. The game names them with
+the original's format (which this program still reads and, for races it can hold, writes). (A video the viewer renders from a replay goes to `savedata/videos`; see Running-and-options.) The original's files have no extension. The game names them with
 backslashes and looks names up without regard to case, as Windows does; on Linux and macOS the
 program does that matching itself.
 
@@ -62,7 +62,7 @@ to find each block.
 | --- | --- | --- | --- |
 | `0x000` | 4 | text | `REPL` |
 | `0x004` | 4 | u32 | 0 |
-| `0x008` | 4 | u32 | Version, `0x00050400`; `0x00050401` for a race of more than two players (see "The extra tape"). The game refuses any other value. |
+| `0x008` | 4 | u32 | Version, `0x00050400`; `0x00050401` for a race of more than two players (see "The extra tape"). The original refuses any other value; this game also reads the own format's (below). |
 | `0x00C` | 4 | u32 | Date and time the file was made (see below). |
 | `0x010` | `0x20` | text | The replay's name, padded with zero bytes. `tmpreplay` in `var/tmprpl`; the name typed in when a replay is saved. |
 | `0x030` | `0x40` | 16 × u32 | The race's settings (next table). |
@@ -91,7 +91,7 @@ The race's settings, each a u32:
 | `0x038` | Number of players (1 or 2; 3 or 4 in a replay with the extra tape). |
 | `0x03C` | Number of cars in the race. |
 | `0x040`, `0x044`, `0x048`, `0x04C` | Car model of cars 0 .. 3 (0 .. 33). Only as many as there are cars mean anything. |
-| `0x050` | 1 for a one-player race, 2 for two players. |
+| `0x050` | The players on the recording machine, 1 .. 4. |
 | `0x054`, `0x058` | The co-driver's voice for car 0 and car 1 (0 or 1). |
 | `0x05C` | Arcade mode: the start place. |
 | `0x060` | Arcade mode: the number of arcade cars. |
@@ -226,8 +226,8 @@ A block's size is positive when the block is stored plain (then it is `0x2810`) 
 when it is stored packed: the size is then minus the number of bytes it takes in the file.
 Entries past the block count are zero.
 
-1800 blocks is the most a replay can hold: 30 minutes. A recording that reaches it is closed
-there.
+1800 blocks is the most the original's file holds: 30 minutes. The original program closed a
+recording there; this one records on in the own format and cuts only the original's twin.
 
 The blocks are played in the index's order. In a file the game has written they also lie in
 that order, the first at `0x430`, each starting where the one before ends, the last ending
@@ -289,8 +289,8 @@ of each, is in `src/drive/replay_state.rs` (`car_fields`), and their meanings in
 
 The camera bytes are the first 8 bytes of car 0's record. Bytes 0 and 1 choose the replay
 camera for car 0 and car 1 during this second; bytes 2 .. 5 are view switches (2 and 3: whether the first and the second car's HUD shows; 4: the replay's speed, 0 normal, 1 half, 2 a quarter; 5: the layout, below). A recording
-leaves them 0 (byte 5 is 2 or 3 in a two-player race, and in a network race 0 or 1: the car of
-the machine that recorded it); the viewer's camera editing fills them in when a replay is saved.
+leaves them 0 (byte 5 is 2 in a two-player race, the split layout 10, 13, 14 or 15 in a local race of three or
+four, and in a network race the layout of the recording machine's player: 0, 1, or 4 .. 9); the viewer's camera editing fills them in when a replay is saved.
 Byte 5 is the layout: 0 the first car alone, 1 the second alone, 2 and 3 both cars (side by side, or
 one above the other); in a replay with the extra tape also 4 the third car alone and 5 the fourth. In the own
 format the layouts name players (see "The own format"), and 10 to 18 split the screen between players (see below).
@@ -341,7 +341,9 @@ more than two players adds the inputs of cars 2 and 3 after the block: see "The 
 ### The extra tape
 
 A single rally of three or four players racing together has more human cars than the block's
-inputs hold. Its replay is written with the version `0x00050401` in the header, and each block is
+inputs hold. A replay of such a race made by an earlier build has the version `0x00050401` in the
+header; the game reads it and saves it again as it was, and records a new race of three or four
+players in the own format only. In such a file each block is
 `0x2E50` (11856) bytes once unpacked: the plain block above, then the **extra tape**, `0x640`
 (1600) bytes laid out as the inputs: 100 entries of 16 bytes, 8 bytes for car 2 and then 8 bytes
 for car 3, each as in the table above. A race of three players leaves car 3's bytes zero. The
@@ -381,7 +383,8 @@ sizes and rules, with tests).
 
 The index is only written when a race ends. If the program is stopped in the middle of a race,
 `var/tmprpl` is left as a header followed by blocks, with no index, and the game will not open
-it. Its blocks can still be read: they start at `0x430` and each packed block ends at its end
+it. Its blocks can still be read: they start at `0x430` plus the extension's length (the u32 at
+`0x1B0`) and each packed block ends at its end
 byte, rounded up to a multiple of 4.
 
 ## The own format
@@ -391,8 +394,8 @@ than the original's file can: its blocks keep four cars' states and the inputs o
 tape), and a network race's other machines' cars could not be recorded at all (they drifted in playback).
 This project's own format (version `0x00020000`, magic `RC2R`) records **every car of the race, up to eight**.
 Every race is recorded in it (`var/tmprpl`), and a replay saved from the viewer is written in it; when the
-original's format can hold the race (one or two players, none of them on another machine, no car recorded by
-its motion) the same replay is also written in the original's format beside it, as before.
+original's format can hold the race (one or two players, all on this machine, no mod kept in the file, no stage or built course of
+a mod, no teleport, the original's rules) the same replay is also written in the original's format beside it, as before.
 The code is `rc2k_core/src/race/replay_v2.rs` (the format, with its tests) and `src/race/replay_v2_*.rs`,
 `src/drive/replay_v2_step.rs` (recording and playback).
 
@@ -420,7 +423,7 @@ sections. The sections of this version:
 | `MODS` | `4 + 0x38` a mod | Only in a race made with [mods](Mods): a u32 count (up to 64), then for each mod the race needed (in a file without `MNED`, each mod in force), in their order: `0x20` bytes of the mod's id (zero padded), u32 major, minor and patch of its version, u64 fingerprint of its behaviour files, u32 set of the areas it has files in (bit 0 course files, 1 car models, 2 scenery models, 3 menu models, 4 unused files, 5 pictures, 6 sounds, 7 tunes, 8 films, 9 maps, 10 language files, 11 data files, 12 programs that build courses, 13 interface programs, 14 added pictures). After the records, only when a mod has settings that change play: UTF-8 text, a line `<mod id> <setting id>=<value>\n` for each (the value as `true`, a number or a choice's id; at most 16 KiB), which are the values the race was made with. A damaged section makes the file unreadable. A race made with no mod has no such section and its bytes are as ever. |
 | `MNED` | 0 | Only with `MODS`: present when `MODS` holds only the mods the race needed ([Mods in play](Mods-in-play#replays-and-saved-games)), whose files or settings decided it; a file without it (written before) keeps every mod that was in force, and its mods are weighed at viewing. |
 | `RALY` | the text | Only in a race in a rally a [mod](Mods) adds: its content id as text, `modid:rally` (a damaged one makes the file unreadable). |
-| `PROG` | the record | Only in a race on a course a mod's program built ([Course builders](Program-course-builders#replays)): version `u16` (1), the mod id and the rally id (length byte, text), the module's SHA-256, the API version and host revision (`u32` each), the arguments (count `u32`, each a name and an `i64`), the stages (count `u32`, each the course number `u32` and a direction byte) and the SHA-256 of the program's output. The file has the modded version number; a damaged record makes the file unreadable. |
+| `PROG` | the record | Only in a race on a course a mod's program built ([Course builders](Program-course-builders#replays)): version `u16` (1), the mod id and the rally id (length byte, text), the module's SHA-256, the API version and host revision (`u32` each), the arguments (count `u32`, each a name and an `i64`), the stages (count `u32`, each the course number `u32`, a direction byte plus a text (length byte, text): the mod's stage name, empty for a game stage), the SHA-256 of the program's output, a damage byte (0 as the stage, 1 full, 2 a third, 3 a half), a tyres byte (0 or 1) and a text (length byte, text): the drive's document, empty for none. The file has the modded version number; a damaged record makes the file unreadable. |
 | `RIVL` | 4 + 12 n | The rivals a car's time at a checkpoint is ranked against in a championship (n, at most 90): a u32 count, then for each a u32 name (numbered as in the best-times files), car and time (hundredths). Playback ranks against them; a file without the section (written before it was kept, or damaged) is ranked against the rivals the game holds when it plays. |
 | `LEAG` | 680 | The league table a car's time at a checkpoint is compared against in a time trial: ten u32 names, then for each of the sixteen splits the ten drivers' times there (u32, hundredths). Playback compares against it; a file without the section is compared against the table the game holds. |
 | `DIRN` | 4 | The direction the race drove its stage in, u32: 0 forward, 1 reverse (the race's own setting, before the few stages that run their course the other way turn it). Playback loads the stage that way. A file without it (written before it was kept, or damaged) takes the direction from the sealed part (above). |
@@ -464,11 +467,12 @@ versions 1 and 2: it was made by a newer game").
 A file with a `PLAY` section has the version `0x00020001` (below).
 
 **The version** is `0x00020000`. A race made with a mod that changes how the game plays (course files, car
-models, scenery models or data files; not pictures, sounds, tunes, films, maps or language files), or with a `PLAY`
-section, is written with the
+models, scenery models, data files, course programs, pictures a mod adds, or a setting that changes play; not
+replaced pictures, sounds, tunes, films, maps or language files), or with a `STGE` or `PROG` section or a `PLAY`
+section that changes play, is written with the
 version `0x00020001`, so that a program that does not know mods refuses the file instead of playing it with the
 wrong content; one made with mods of looks only keeps `0x00020000` and an older program plays it with the original's
-looks. A replay with such a mod is never also written in the original's format.
+looks. A replay that keeps any mod is never also written in the original's format.
 
 A file with a `RULE` section has the version `0x00020002`, with or without mods, so that a program that does not
 know the rules refuses the file instead of playing another race (cars that pass through each other would collide,
@@ -494,7 +498,17 @@ the loose parts, the computer driver's state, the inputs of cars 0 .. 3 for the 
 | --- | --- | --- |
 | `0x0000` | 4 x `0x684` | The state of cars 4 .. 7 at the second's start, as a car's state in the original's block. |
 | `0x1A10` | 100 x 4 x 8 | The inputs of cars 4 .. 7, as the original's tape (8 bytes a car and step). |
-| `0x2690` | 4 + up to `42000` | The **motion** of the cars recorded by it: a u32 length, then a count byte (the steps that follow, up to 100) and for each step, each car of the `BLKS` mask in order (car number ascending), 40 numbers each. Each number is the difference (modulo 2^32) of the car's number (the bits of a float, or a position) at this step from the same number one step before (the first step's from the car's state at the second's start), as a zigzag varint (7 bits at a time, low bits first, a set top bit meaning more). The 40 numbers, as the dwords of the car's state in the block (offset / 4): `0x134` (position, 3), `0xB4` (orientation, 16), `0x198` (velocity, 3), `0x1A4` (velocity along the car, 3), `0x1C4` (speed), `0x1D4` (gear), `0x1D8` (engine revs), `0x1E4` (the revs the sound follows), `0x1F8` (the driven wheels' turn, 2), `0x288` (slip and the sound's levels, 4), `0x64C` (steering angle, and as drawn), `0x184` (spin, 3). A second that needs more than the room is cut after the last step that fits; the car then stays where the last step put it until the next second's state. The rest of the tail is zero. |
+| `0x2690` | 4 + up to `42000` | The **motion** of the cars recorded by it: a u32 length, then a count byte (the steps that follow, up to 100) and for each step, each car of the `BLKS` mask in order (car number ascending), 40 numbers each. Each number is a difference (modulo 2^32), coded by its kind (the table under this one), as a zigzag varint (7 bits at a time, low bits first, a set top bit meaning more). The 40 numbers, as the dwords of the car's state in the block (offset / 4): `0x134` (position, 3), `0xB4` (orientation, 16), `0x198` (velocity, 3), `0x1A4` (velocity along the car, 3), `0x1C4` (speed), `0x1D4` (gear), `0x1D8` (engine revs), `0x1E4` (the revs the sound follows), `0x1F8` (the driven wheels' turn, 2), `0x288` (slip and the sound's levels, 4), `0x64C` (steering angle, and as drawn), `0x184` (spin, 3). A second that needs more than the room is cut after the last step that fits; the car then stays where the last step put it until the next second's state. The rest of the tail is zero. |
+
+How a number of the motion is coded:
+
+| Kind | The numbers | The difference is |
+| --- | --- | --- |
+| A float | orientation (16), velocity (3), velocity along the car (3), speed, engine revs, slip and the sound's levels (4), spin (3) | of the float's bits cut to their top 22, rounded (`c = (bits + 512) >> 10`), to the `c` of the step before. Reading gives `c << 10`: the low 10 bits come back 0. |
+| A steady whole number | position (3), the driven wheels' turn (2) | to a straight-line guess from the two steps before: `2 x last - before`. |
+| A stepping whole number | gear, the revs the sound follows, steering angle and as drawn | to the step before. |
+
+Before the first step, "last" and "before" are both the car's state at the block's start.
 
 **Which cars are recorded how.** A local player's car is replayed by the physics from its state at the start of each second and
 its recorded inputs. A computer car on the recording machine (single player, arcade) has its state at the start of each
@@ -509,12 +523,12 @@ players only), 4 and up the third player and on (4 the third, 5 the fourth, ... 
 **Size.** A one-player race is about 130 KB a minute (the keyframe and the inputs). For eight cars with one
 driven on the recording machine, seven are recorded by their motion: about 1.5 to 2 MB a minute at the most (the
 room of `42000` bytes a second bounds it at 2.5 MB a minute). A race of eight cars on one machine records
-their states once a second, about 0.5 MB a minute. The index holds 5400 blocks (90 minutes), three times the original's, so a long stage is not cut short; a race that fills it is closed there. The original's twin of a replay longer than 1800 blocks is written cut at its first 1800 blocks (30 minutes), as the original's recording would have ended; the own-format file keeps it whole.
+their states once a second, about 0.5 MB a minute. The index holds 5400 blocks (90 minutes), three times the original's, so a long stage is not cut short. The original's twin of a replay longer than 1800 blocks is written cut at its first 1800 blocks (30 minutes), as the original's recording would have ended; the own-format file keeps it whole.
 
 **A replay of any length.** A replay of 5400 blocks or fewer has the usual index above, byte for byte as before. A longer one (the connected rally's race takes about 96 minutes, a 3 hour race 10800 blocks) has an index of exactly its blocks: `RCIB`, the sealed time, the block count, the steps, the (offset, size) pairs of every block, and then the **trailer**, eight bytes: the block count again (a u32) and the text `RCLN`. A reader looks at the file's last four bytes: `RCLN` says the index begins `16 + 8 x blocks + 8` bytes before the end; anything else is the usual index. The extension is the same (`BLKS` still says 5400, the usual index's room), so a program that does not know the long index reads the end of such a file as a usual index, finds no `RCIB` there and calls the file damaged; it plays nothing wrong. The file's offsets and its size stay below 2 GiB (the places are signed 32 bits): a recording that would pass it is closed there, which is about 190 hours of one car and 14 hours of eight cars at the most. The viewer's tables (the places, the cameras of each block, the undo and the clipboard) are as long as the replay needs, 8 bytes a block each: a 3 hour replay holds about half a megabyte of them (the index's and the five tables') in memory beside the block being played; the blocks themselves stay in the file and are read one at a time. A block of one car takes about 3 KB in the file (the connected rally's 97 minute race, 5855 blocks, took 18 MB), so 3 hours take about 34 MB on disk.
 
 **Reading.** The viewer reads both formats: the version at `0x008` tells which (`0x50400` and `0x50401` the
-original's, `0x00020000` this one). The replays list marks a slot "old" (after its name) when it has only the original's
+original's; `0x00020000`, `0x00020001` and `0x00020002` this one). The replays list marks a slot "old" (after its name) when it has only the original's
 file (a replay copied in by hand), and shows an own-format slot's name alone; a slot with both loads the own-format
 file. A replay of the original's format that is viewed and saved is saved as it was (in the original's format
 alone).
@@ -576,9 +590,9 @@ item, the drawing, the cameras and the HUD ask.
 The format is the 1999 game's; this project adds the extra tape of races of more
 than two players and, for every race, an own format (see "The own format"). A replay recorded by the original program
 plays in this one; one recorded here of one or two players has the same bytes, so the original
-should play it too. There are three version numbers: `0x00050400` (the original's layout), `0x00050401` (the same with the extra
-tape: for races of three or four players, still read) and `0x00020000` (the own
-format).
+should play it too. There are five version numbers: `0x00050400` (the original's layout), `0x00050401` (the same with the extra
+tape: for races of three or four players, still read), and the own format's `0x00020000`, `0x00020001` (with
+a mod that changes play) and `0x00020002` (with rules the original has not).
 
 Playback only gives the recorded race if the physics behaves exactly as it did when recording.
 Two things in the file serve that:
