@@ -551,7 +551,7 @@ fn race_cars(race: &Race) -> Vec<crate::physics::car_store::Car> {
 fn chat_lines(o: &Owners<'static>) -> String {
     let chat = o.net.lobby().chat.read();
     let end = chat.iter().position(|&b| b == 0).unwrap_or(chat.len());
-    String::from_utf8_lossy(&chat[..end])
+    rc2k_core::strings::letters::text_of(&chat[..end])
         .split('\n')
         .filter(|line| !line.is_empty())
         .collect::<Vec<_>>()

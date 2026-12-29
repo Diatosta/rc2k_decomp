@@ -16,6 +16,7 @@ use crate::strings::append_string_by_id::own_text;
 use crate::text::draw_text::{Canvas, draw_text};
 use rc2k_core::options::advanced::shorten_to_width;
 use rc2k_core::programs::interface::picker::{beside, chosen};
+use rc2k_core::strings::letters;
 use rc2k_core::strings::text::FontMode;
 use std::sync::{Mutex, MutexGuard};
 
@@ -119,13 +120,9 @@ fn shown_offer(menus: &Menus) -> Option<Offer> {
     shown_offer_in(open_picker().as_ref()?, menus)
 }
 
-fn latin1(bytes: &[u8]) -> String {
-    bytes.iter().map(|&b| char::from(b)).collect()
-}
-
 /// The words for a car that may not be chosen and has no reason of its own.
 fn fallback(o: Owners<'static>) -> String {
-    latin1(&own_text(
+    letters::text_of(&own_text(
         o.strings,
         rc2k_core::strings::own::id::PICKER_REFUSED,
     ))
@@ -158,10 +155,10 @@ fn draw_in_box(
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
     let width = |t: &str, canvas: &mut dyn Canvas| {
-        crate::text::measure_text::text_width(font, &crate::files::ansi_bytes(t), canvas)
+        crate::text::measure_text::text_width(font, &letters::bytes_of(t), canvas)
     };
     let fits = shorten_to_width(text, room, |t| width(t, canvas));
-    let mut bytes = crate::files::ansi_bytes(&fits);
+    let mut bytes = letters::bytes_of(&fits);
     bytes.push(0);
     let mut placed = font.object(canvas.typefaces()).get();
     placed.mode = mode;

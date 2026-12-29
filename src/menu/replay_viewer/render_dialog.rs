@@ -14,6 +14,7 @@ use crate::platform::pointer;
 use crate::text::draw_text::{GameCanvas, draw_text_at};
 use rc2k_core::input::scan_codes;
 use rc2k_core::race::render_dialog::{Dialog, Key, Outcome, Part, Row, Settings};
+use rc2k_core::strings::letters;
 use rc2k_core::strings::own::id;
 
 /// The sizes the graphics page lists: its own list when the page has made it, else the one the
@@ -88,7 +89,7 @@ fn key_of(code: u8) -> Option<Key> {
 
 /// The own text `id` in the language in use, as text.
 fn own(o: Owners<'static>, id: u32) -> String {
-    rc2k_core::files::ansi::ansi_text(&crate::strings::append_string_by_id::own_text(
+    letters::text_of(&crate::strings::append_string_by_id::own_text(
         o.strings, id,
     ))
 }
@@ -213,7 +214,7 @@ fn draw(
     let measure = |s: &str| {
         width_of(
             fonts::LIST,
-            &rc2k_core::files::ansi::ansi_bytes(s),
+            &letters::bytes_of(s),
             &mut GameCanvas::new(o.gfx),
         )
     };
@@ -256,7 +257,7 @@ fn draw(
     let (left, top) = panel.origin();
     fill(o, [left, top, panel_w, panel_h], PANEL);
     let put = |text: &str, x: i32, y: i32, canvas: &mut GameCanvas| {
-        let mut bytes = rc2k_core::files::ansi::ansi_bytes(text);
+        let mut bytes = letters::bytes_of(text);
         bytes.push(0);
         let _ = draw_text_at(fonts::LIST, &bytes[..], x, y - TEXT_UP, canvas);
     };

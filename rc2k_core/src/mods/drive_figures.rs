@@ -60,15 +60,11 @@ pub fn description_with_note(text: &[u8], note: Option<&str>) -> Vec<u8> {
     let wrap = |plain: &str, most: usize| -> Vec<Vec<u8>> {
         crate::options::advanced::wrap_note(plain, DESCRIPTION_WIDTH, most)
             .iter()
-            .map(|line| {
-                line.chars()
-                    .map(|c| u8::try_from(c).unwrap_or(b'?'))
-                    .collect()
-            })
+            .map(|line| crate::strings::letters::bytes_of(line))
             .collect()
     };
     let note_lines = note.map(|n| wrap(n, NOTE_LINES)).unwrap_or_default();
-    let plain: String = text.iter().map(|&b| char::from(b)).collect();
+    let plain: String = crate::strings::letters::text_of(text);
     let mut lines = wrap(&plain, DESCRIPTION_LINES - note_lines.len());
     lines.extend(note_lines);
     lines.join(&b'\n')

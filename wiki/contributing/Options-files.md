@@ -88,7 +88,7 @@ The values are written readably:
 | A number (u32) | an integer | `port = 0` |
 | A time or other value that can be -1 | a signed integer | `first = -1` |
 | A list of numbers | an array of integers, of a fixed length | `audio = [3, 1, 0, 0, 0, 1]` |
-| A text (a name, an address) | a string; the game's Windows-1252 characters are the same characters in the file | `name = "Ann"` |
+| A text (a name, an address) | a string; the game's letters are the same characters in the file | `name = "Ann"` |
 | A GUID | the usual text, `XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX` (braces and lower case are read too) | `saved_connection = "36E95EE0-8577-11CF-960C-0080C7534E82"` |
 | A float (the car's impact marks, 0 .. 1) | a number | `impact_marks = [0.0, 0.25, ...]` |
 

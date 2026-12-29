@@ -284,7 +284,7 @@ fn draw_scan(
     camera: (usize, usize),
 ) {
     let own = |n| {
-        rc2k_core::files::ansi::ansi_text(&crate::strings::append_string_by_id::own_text(
+        rc2k_core::strings::letters::text_of(&crate::strings::append_string_by_id::own_text(
             o.strings, n,
         ))
     };

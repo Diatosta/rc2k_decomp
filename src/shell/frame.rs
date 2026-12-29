@@ -394,15 +394,12 @@ fn answer_labels(
 ) -> Vec<touch::Label> {
     use rc2k_core::strings::own::id;
     let word = |id| {
-        // Windows-1252 text: the Latin-1 small letters (but the division sign) have capitals 32 less.
+        let letters = rc2k_core::strings::letters::installed();
         let mut bytes = crate::strings::append_string_by_id::own_text(o.strings, id);
         for b in &mut bytes {
-            *b = match *b {
-                b'a'..=b'z' | 0xE0..=0xF6 | 0xF8..=0xFE => *b - 32,
-                other => other,
-            };
+            *b = letters.upper(*b);
         }
-        let plain = bytes.iter().map(|&b| char::from(b)).collect::<String>();
+        let plain = letters.text(&bytes);
         touch::Label {
             runs: crate::gfx::notice_text::runs(o, &bytes),
             plain,

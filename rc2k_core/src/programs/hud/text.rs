@@ -3,6 +3,7 @@
 //! The game draws a run with the font's own glyphs, scaled to the run's height.
 
 use super::view::PxRect;
+use crate::strings::letters::Layout;
 use rc2k_program::draw::{Rgba, TextAlign};
 
 /// The fonts a program may name, by number: the race's notice font in its own colours (0) and in
@@ -37,36 +38,26 @@ impl GameFont {
     }
 }
 
-/// The first byte of the fonts' glyph sheet is the space (0x20) and its last the Latin-1 `ÿ`
-/// (0xFF), but the sheet has glyphs only for 0x20 .. 0x7E and 0xA1 .. 0xFF: the range between
-/// is the code page's controls and the non-breaking space.
 const SPACE: u8 = 0x20;
-const LAST_ASCII: u8 = 0x7E;
 const NO_BREAK_SPACE: u8 = 0xA0;
 
 /// The byte the fonts draw `c` as, if they have a glyph for it.
 ///
-/// The fonts hold the ASCII graphics, the space and the Latin-1 letters and signs (`é ç ã ü ñ ß
-/// ¿ £ ...`), and every letter is drawn as its capital: an `é` as the `É` glyph, a `ß` and a `ÿ`
-/// (whose capitals are not one Latin-1 letter) as themselves. The no-break space is a space.
-/// Nothing else has a glyph: no control character, no letter outside Latin-1 (`ő`, `ž`, `ж`,
-/// the euro sign), no combining mark (a letter with its accent must come as the one precomposed
-/// character, `é` and not `e` and U+0301).
+/// The fonts hold the ASCII graphics, the space, the Latin-1 letters and signs (`é ç ã ü ñ ß
+/// ¿ £ ...`) and the letters of the installed language's own places (`strings::letters`), and
+/// every letter is drawn as its capital: an `é` as the `É` glyph, a `ß` and a `ÿ` (whose capitals
+/// are not one letter of the fonts) as themselves. The no-break space is a space. Nothing else
+/// has a glyph: no control character, no other letter (`ő`, `ж`, the euro sign), no combining
+/// mark (a letter with its accent must come as the one precomposed character, `é` and not `e`
+/// and U+0301).
 pub fn font_byte(c: char) -> Option<u8> {
-    let latin1 = |c: char| u8::try_from(u32::from(c)).ok();
-    let mut capitals = c.to_uppercase();
-    // A capital that is one Latin-1 character stands for the letter; else the letter itself.
-    let drawn = match (capitals.next(), capitals.next()) {
-        (Some(capital), None) if latin1(capital).is_some() => capital,
-        _ => c,
-    };
-    match latin1(drawn)? {
+    font_byte_in(crate::strings::letters::installed(), c)
+}
+
+fn font_byte_in(letters: Layout, c: char) -> Option<u8> {
+    match letters.upper(letters.drawn(c)?) {
         NO_BREAK_SPACE => Some(SPACE),
-        byte @ SPACE..=LAST_ASCII => Some(byte),
-        // Latin-1's signs and letters; the division sign (0xF7) and the multiplication sign
-        // (0xD7) have glyphs of their own.
-        byte if byte > NO_BREAK_SPACE => Some(byte),
-        _ => None,
+        byte => Some(byte),
     }
 }
 
@@ -141,6 +132,15 @@ mod tests {
     }
 
     #[test]
+    fn a_languages_own_letters_are_drawn_as_their_capitals() {
+        assert_eq!(font_byte_in(Layout::Polish, 'ł'), Some(0x93));
+        assert_eq!(font_byte_in(Layout::Polish, 'Ł'), Some(0x93));
+        assert_eq!(font_byte_in(Layout::Polish, 'é'), Some(0xC9));
+        assert_eq!(font_byte_in(Layout::Polish, '\u{83}'), None);
+        assert_eq!(font_byte_in(Layout::Western, 'ł'), None);
+    }
+
+    #[test]
     fn what_the_fonts_have_not_is_named() {
         assert_eq!(font_bytes("ok \u{20ac}"), Err('\u{20ac}'));
         assert_eq!(font_bytes("\u{17e}"), Err('\u{17e}'));
@@ -169,7 +169,7 @@ mod tests {
         // Every character there is gives a byte of the sheet's range or none, never a control.
         for c in char::MIN..=char::MAX {
             if let Some(byte) = font_byte(c) {
-                assert!((SPACE..=LAST_ASCII).contains(&byte) || byte > NO_BREAK_SPACE);
+                assert!((SPACE..=b'~').contains(&byte) || byte > NO_BREAK_SPACE);
             }
         }
     }

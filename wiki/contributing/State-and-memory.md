@@ -110,8 +110,8 @@ someone else's memory.
 ## Buffers and places
 
 Text and byte buffers are `Bytes<N>` or `PlainBuffer<N>`: a fixed number of bytes. The
-game's texts are bytes in the Windows-1252 encoding, ending in a zero byte, as in the original
-(file names and menu texts both).
+game's texts are bytes in [the letters of the language's fonts](Language-files#the-letters), ending in a zero byte, as in the original
+(file names are Windows-1252).
 
 Many old routines took "a pointer to where the next character goes". Their Rust versions take
 a **place**: a buffer together with an offset into it (`BytePlace`, `rc2k_base/src/memory/place.rs`). A

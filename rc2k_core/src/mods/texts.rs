@@ -42,7 +42,8 @@ pub const MOST_CODE_CHARS: usize = 12;
 
 /// The code the language files of a mod name the game's language by: the two letters of the
 /// languages the game ships in, else the lower-case name of the game's own language file
-/// (`portuges.loc`), which a mod may use for a language not listed here.
+/// (`portuges.loc`), which a mod may use for a language not listed here (and for a listed one:
+/// `Texts::wanted`).
 pub fn code_of(game_language: &str) -> String {
     let name = game_language.to_ascii_lowercase();
     match name.as_str() {
@@ -58,6 +59,7 @@ pub fn code_of(game_language: &str) -> String {
         "norwegian" => "no",
         "finnish" => "fi",
         "japanese" => "ja",
+        "polish" => "pl",
         _ => return name,
     }
     .to_owned()
@@ -218,13 +220,25 @@ impl Texts {
         self.languages.keys().map(String::as_str)
     }
 
+    /// The code the mod has the game's language under: `code_of`, or the language file's name for
+    /// a mod that uses it (one written before the language had two letters here).
+    fn wanted(&self, game_language: &str) -> String {
+        let code = code_of(game_language);
+        let name = game_language.to_ascii_lowercase();
+        if !self.languages.contains_key(&code) && self.languages.contains_key(&name) {
+            name
+        } else {
+            code
+        }
+    }
+
     /// The language shown to a player whose game is in `game_language`; none for a mod with no
     /// language files.
     pub fn shown(&self, game_language: &str) -> Option<Shown> {
         if self.is_empty() {
             return None;
         }
-        let wanted = code_of(game_language);
+        let wanted = self.wanted(game_language);
         Some(if self.languages.contains_key(&wanted) {
             Shown {
                 code: wanted,
@@ -294,7 +308,7 @@ impl Texts {
         } else {
             self.default.as_str()
         };
-        let wanted = code_of(game_language);
+        let wanted = self.wanted(game_language);
         let mut versions = vec![
             language_version(&wanted, path),
             language_version(default, path),
@@ -360,7 +374,21 @@ mod tests {
     fn the_game_languages_have_codes() {
         assert_eq!(code_of("english"), "en");
         assert_eq!(code_of("PORTUGES"), "pt");
+        assert_eq!(code_of("POLISH"), "pl");
         assert_eq!(code_of("Klingon"), "klingon");
+    }
+
+    #[test]
+    fn a_language_is_found_by_its_letters_or_its_files_name() {
+        for code in ["pl", "polish"] {
+            let t = Texts::from_files(None, &files(&[("en", "a = \"A\""), (code, "a = \"Ą\"")]))
+                .unwrap();
+            assert_eq!(t.text("polish", "a").unwrap(), "Ą", "{code}");
+            assert_eq!(
+                t.versions_of("polish", "x.wav")[0],
+                format!("lang/{code}/x.wav")
+            );
+        }
     }
 
     #[test]

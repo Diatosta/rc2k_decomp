@@ -58,7 +58,7 @@ fn state() -> std::sync::MutexGuard<'static, State> {
 
 /// What a field gets when it asks.
 pub struct Typed {
-    /// The characters typed since the last ask, in order (Windows-1252).
+    /// The characters typed since the last ask, in order (the installed language's letters).
     pub chars: Vec<u8>,
 }
 
@@ -73,7 +73,7 @@ pub fn take() -> Typed {
 
 fn push(st: &mut State, text: &str) {
     for c in text.chars() {
-        if let Some(byte) = rc2k_core::files::ansi::typed_byte(c)
+        if let Some(byte) = rc2k_core::strings::letters::installed().typed(c)
             && st.queue.len() < QUEUE_MOST
         {
             st.queue.push_back(byte);

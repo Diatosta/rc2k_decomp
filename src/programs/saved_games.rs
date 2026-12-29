@@ -9,6 +9,7 @@ use crate::owners::Owners;
 use crate::text::draw_text::Canvas;
 use rc2k_core::menu::places::{Contribution, Row, resolve};
 use rc2k_core::screens::savegame_preview::{SavedRow, fitted};
+use rc2k_core::strings::letters;
 use rc2k_program::menu::{Place, SavedGame};
 use std::sync::Mutex;
 
@@ -76,11 +77,7 @@ pub(crate) fn page_names(k: u32, canvas: &mut dyn Canvas) -> Result<Vec<Vec<u8>>
         .collect();
     labels
         .iter()
-        .map(|label| {
-            fitted(&rc2k_core::files::ansi::ansi_bytes(label), |t| {
-                fits_a_name(t, canvas)
-            })
-        })
+        .map(|label| fitted(&letters::bytes_of(label), |t| fits_a_name(t, canvas)))
         .collect()
 }
 
@@ -116,16 +113,14 @@ pub(crate) fn panel(
         return Ok(None);
     }
     let title_font = crate::gfx::typefaces::fonts::RANKING_TITLE;
-    let title = fitted(&rc2k_core::files::ansi::ansi_bytes(&line), |t| {
+    let title = fitted(&letters::bytes_of(&line), |t| {
         Ok::<_, Refused>(
             width_of(title_font, t, canvas)? < rc2k_core::screens::savegame_preview::TITLE_WIDEST,
         )
     })?;
     let mut players = Vec::new();
     for player in &saved.players {
-        let name = fitted(&rc2k_core::files::ansi::ansi_bytes(&player.name), |t| {
-            fits_a_name(t, canvas)
-        })?;
+        let name = fitted(&letters::bytes_of(&player.name), |t| fits_a_name(t, canvas))?;
         let car = (!player.car.is_empty())
             .then(|| super::game_tables::car_number(o, &player.car))
             .flatten()

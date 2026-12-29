@@ -300,7 +300,7 @@ pub(super) fn draw_series_end(
     };
     let mut screen = ScoresScreen::new(canvas, o);
     let id = rc2k_core::screens::best_scores::scores_heading(None, event.then_some(group as u32));
-    let title = rc2k_core::files::ansi::ansi_bytes(&page.title);
+    let title = rc2k_core::strings::letters::bytes_of(&page.title);
     let line = || Ok(title.clone());
     rc2k_core::screens::best_scores::heading(&mut screen, id, Some(&line))?;
     draw_series_scores(o, &page, &EVENT_BEST_SCORES, screen.canvas)?;

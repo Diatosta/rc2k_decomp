@@ -145,7 +145,7 @@ pub(super) fn session_lost(net: &Net) {
             continue;
         };
         if block.record.state().is_host() {
-            let name = rc2k_core::files::ansi::ansi_text(
+            let name = rc2k_core::strings::letters::text_of(
                 block
                     .name
                     .text()

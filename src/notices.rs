@@ -61,7 +61,7 @@ static WAITING: AtomicBool = AtomicBool::new(false);
 pub fn text_with(id: u32, with: &str) -> String {
     let template = match SINK.with(Cell::get) {
         Some(sink) => (sink.own_text)(id),
-        None => rc2k_core::files::ansi::ansi_text(
+        None => rc2k_core::strings::letters::text_of(
             rc2k_core::strings::own::text(id, None).unwrap_or_default(),
         ),
     };
