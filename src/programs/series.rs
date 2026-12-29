@@ -12,7 +12,9 @@ use crate::menu::standings::player;
 use crate::owners::Owners;
 use rc2k_core::gfx::big_picture::{BigPicture, decode_png_unkeyed};
 use rc2k_core::menu::player::NOT_NUMBERED;
-use rc2k_core::programs::race_setup::{ClassMask, MadeRally, SeriesPlan, series_section};
+use rc2k_core::programs::race_setup::{
+    ClassMask, MadeRally, SeriesPlan, series_section, stages_before,
+};
 use rc2k_core::screens::championship_table::{RoundHead, round_head_box};
 use rc2k_program::event::Event;
 use rc2k_program::limits::{MAX_MENU_PICTURE_FILE_BYTES, MAX_SERIES_STATE_BYTES};
@@ -275,7 +277,8 @@ pub(crate) fn lay_round_heads(gfx: &crate::gfx::owner::Gfx) -> Result<(), Refuse
 
 /// The section about to run gets its rally of the series: the rally made of its stages takes the
 /// place of the one before, its run is the section's records (its welcome, its services with the
-/// series' times, its stages, and its end), and the whole rally's counts begin again.
+/// series' times, its stages, and its end), and the whole rally's counts begin again, or go on
+/// from the stages behind the record the event stands at in a series that goes on.
 pub(crate) fn section(o: Owners<'static>) -> Result<(), Refused> {
     let section = o.menus.screens.event.read().section;
     let (owner, rally, last) = {
@@ -310,12 +313,13 @@ pub(crate) fn section(o: Owners<'static>) -> Result<(), Refused> {
         ));
         return Err(BadInput("a series' rally could not be made").into());
     }
-    o.system.records().stage_tables().set_series_run(
-        section as usize,
-        &series_section(&rally.legs),
-        last,
-    )?;
-    super::race_setup::series_rally(made);
+    let slots = series_section(&rally.legs);
+    o.system
+        .records()
+        .stage_tables()
+        .set_series_run(section as usize, &slots, last)?;
+    let index = o.menus.screens.event.read().stage_in_section;
+    super::race_setup::series_rally(made, stages_before(&slots, index));
     log(&format!(
         "{owner}: rally {} of the series, {:?}",
         section + 1,
@@ -375,7 +379,7 @@ pub(crate) fn over(o: Owners<'static>) {
             return;
         };
         let section = o.menus.screens.event.read().section;
-        series.told != Some(section) && super::race_setup::rally_stages_started() > 0
+        series.told != Some(section) && super::race_setup::rally_was_driven()
     };
     if left_in_a_rally {
         rally_over(o);

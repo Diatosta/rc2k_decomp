@@ -45,6 +45,8 @@ struct Rally {
     /// The stages started so far. With several players taking turns, a stage is started once
     /// for all of them: by its first race.
     stage: u32,
+    /// The stages of `stage` that were driven before the state the rally went on from was kept.
+    before: u32,
     /// The player (0 for the first) of the last race started: a race of a player not after it
     /// is the next stage's first.
     race_player: Option<u32>,
@@ -57,6 +59,25 @@ struct Rally {
     /// The championship's drivers as they were before the field replaced them (the table's bytes)
     /// and the player's class as the car gave it.
     kept: Option<(Vec<u8>, u32)>,
+}
+
+impl Rally {
+    /// The next rally of the series, in the place of this one: its made rally, its number of
+    /// stages, and the counts of its stages started and finished, which go on from the `before`
+    /// stages that a state kept inside the rally has behind it (0 for a rally from its start). A
+    /// player who goes on with a rally finished every one of those.
+    fn next_of_series(&mut self, made: rc2k_core::programs::race_setup::MadeRally, before: u32) {
+        if let Some(plan) = self.setup.rally.as_mut() {
+            plan.stages = made.stages.len() as u32;
+        }
+        self.setup.made = Some(made);
+        self.stage = before;
+        self.before = before;
+        self.race_player = None;
+        self.finished = before;
+        self.last = None;
+        self.counts = true;
+    }
 }
 
 /// How the last stage of a rally ended for the player.
@@ -350,6 +371,7 @@ pub(crate) fn begin_rally(setup: RaceSetup, look: Option<GivenLook>, owner: &str
         look,
         owner: owner.to_string(),
         stage: 0,
+        before: 0,
         race_player: None,
         finished: 0,
         last: None,
@@ -358,25 +380,23 @@ pub(crate) fn begin_rally(setup: RaceSetup, look: Option<GivenLook>, owner: &str
     });
 }
 
-/// The next rally of the series that runs takes the place of the one before: its made rally, its
-/// number of stages, and the counts of its stages started and finished from nothing.
-pub(crate) fn series_rally(made: rc2k_core::programs::race_setup::MadeRally) {
+/// The next rally of the series that runs takes the place of the one before
+/// (`Rally::next_of_series`).
+pub(crate) fn series_rally(made: rc2k_core::programs::race_setup::MadeRally, before: u32) {
     if let Some(rally) = state().rally.as_mut() {
-        if let Some(plan) = rally.setup.rally.as_mut() {
-            plan.stages = made.stages.len() as u32;
-        }
-        rally.setup.made = Some(made);
-        rally.stage = 0;
-        rally.race_player = None;
-        rally.finished = 0;
-        rally.last = None;
-        rally.counts = true;
+        rally.next_of_series(made, before);
     }
 }
 
 /// How many stages of the rally that runs have started.
 pub(crate) fn rally_stages_started() -> u32 {
     state().rally.as_ref().map_or(0, |r| r.stage)
+}
+
+/// Whether a stage of the rally that runs has started since the rally began, or went on from a
+/// kept state.
+pub(crate) fn rally_was_driven() -> bool {
+    state().rally.as_ref().is_some_and(|r| r.stage > r.before)
 }
 
 /// The rally is over (or was refused): what it kept is given back.
@@ -1061,6 +1081,7 @@ mod tests {
                 look: None,
                 owner: "prog_a".into(),
                 stage: 0,
+                before: 0,
                 race_player: None,
                 finished: 0,
                 last: None,
@@ -1136,6 +1157,7 @@ mod tests {
                 look: None,
                 owner: "mod".to_owned(),
                 stage: 0,
+                before: 0,
                 race_player: None,
                 finished: 0,
                 last: None,
@@ -1180,6 +1202,7 @@ mod tests {
                 look: None,
                 owner: "mod".to_owned(),
                 stage: 0,
+                before: 0,
                 race_player: None,
                 finished: 0,
                 last: None,
@@ -1197,6 +1220,51 @@ mod tests {
                 stage,
                 "player {player}"
             );
+        }
+    }
+
+    /// The first stage driven after a kept state is told as the stage it is, and starts with the
+    /// damage the car has, not with the start's.
+    #[test]
+    fn a_rally_gone_on_with_counts_the_stages_behind_it() {
+        use rc2k_core::programs::race_setup::MadeRally;
+        use rc2k_program::action::StageRef;
+        let mut setup = fielded(Some(RallyPlan {
+            section: 0,
+            stages: 1,
+            mod_rally: None,
+        }));
+        setup.cars[0].start = vec![(3, 50)];
+        let mut state = State {
+            rally: Some(Rally {
+                setup,
+                look: None,
+                owner: "mod".to_owned(),
+                stage: 0,
+                before: 0,
+                race_player: None,
+                finished: 0,
+                last: None,
+                counts: true,
+                kept: None,
+            }),
+            ..State::default()
+        };
+        // The rally's stages behind the player, the stage told and the car's start in it.
+        for (before, stage, start) in [(2, 3, vec![]), (0, 1, vec![(3, 50)])] {
+            let made = MadeRally {
+                table: 0,
+                stages: vec![StageRef::new(41, false); 3],
+                course: None,
+            };
+            let rally = state.rally.as_mut().unwrap();
+            rally.next_of_series(made, before);
+            assert_eq!((rally.stage, rally.finished), (before, before));
+            let none = |_: &Field| -> Result<Vec<Rival>, String> { Ok(Vec::new()) };
+            let started = state.race_starting(none, None, 0).unwrap().unwrap();
+            assert_eq!(started.setup.cars[0].start, start);
+            let told = state.active.as_ref().unwrap().in_rally;
+            assert_eq!((told.stage, told.stages), (stage, 3));
         }
     }
 }
