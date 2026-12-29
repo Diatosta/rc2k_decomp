@@ -213,17 +213,90 @@ usual), and a model file of at most 262144 bytes.
   sharp enough; keep the whole mod under 32 MB if you want others to get it from you in a network game.
 - Each is written as a 256 x 256 PCX file, which every player's game can show. A bigger image is **also written at its
   full size**, as a PNG beside it, and the game shows that one.
-- **See-through parts** (grilles, holes, what is between a wheel's spokes) are the image's own transparency, at any
-  size: save it as a PNG with an alpha channel. Such an image is written as a PNG too, and its PCX gets the game's
-  see-through colour, magenta (255, 0, 255), wherever the image is more clear than solid. An image may have pure magenta
-  painted there instead. To see an image's transparency in Blender, connect the Image Texture's **Alpha** to the
-  Principled BSDF's **Alpha**. (Tinted glass is the part [`windows`](#the-parts), not a clear picture.)
+- **See-through parts** (grilles, holes, the glass inside a window's trim) are the image's own transparency, or magenta:
+  [See-through parts](#see-through-parts).
 - Turn on **Backface Culling** in your materials (Material properties > Settings). The game draws a face from one side
   only, the side its corners go counter-clockwise from, and a car has inner and outer faces at the same place (the
   inside of the wheels, the interior under the roof). Without culling the inside faces show through in Blender. The
   sample's materials and an imported car's have it on.
 - A material may show one of the game's pictures instead: set its custom property `rc2k_game_picture` to the
   picture's number (an imported game car's glass has it). The image in Blender is then only for you to see.
+
+### See-through parts
+
+Save the image as a **PNG with transparency** (an alpha channel). Any size works, and nobody needs to paint magenta. The
+exporter writes such an image as a PNG, and gives its small PCX the game's see-through colour wherever the image is more
+clear than solid.
+
+**Magenta** (255, 0, 255) works too, as in the game's own pictures. An image may have magenta in one place and
+transparency in another: the exporter makes both see-through. For a PNG you put into a mod yourself:
+
+| The PNG | What is see-through |
+| --- | --- |
+| has no alpha channel | what is magenta |
+| has an alpha channel | what its alpha says, and only that: magenta stays pink |
+
+**To see the transparency in Blender**, connect the image's alpha to the material:
+
+![Blender's window with the Box Racer above and the Shader Editor below: the image node "glass" has its Color connected to Base Color and its Alpha to Alpha of the Principled BSDF, and the car's windows are clear inside a black trim](images/car-transparency.png)
+
+1. Select the object and open the **Shading** tab at the top of the window (or a **Shader Editor**).
+2. Drag from the Image Texture's **Alpha** to the Principled BSDF's **Alpha**. **Color** stays connected to **Base
+   Color**: the exporter finds the picture by it.
+3. Look at the car in **Material Preview** or **Rendered** view (the round buttons at the top right of the 3D view).
+4. If clear parts look wrong against each other, open Material properties > Settings and set the **Render Method** to
+   **Dithered**.
+
+This only changes what Blender shows. The game goes by the picture.
+
+<details><summary>To see magenta as clear in Blender (a script)</summary>
+
+Blender knows nothing of the game's magenta. Open the **Scripting** tab, press **New**, paste this and press the play
+button. It works on every material whose image feeds Base Color, changes no picture, and does not disturb the export. Cars
+[imported](#importing-a-car) with the extension have no need of it.
+
+```python
+# Shows magenta (255, 0, 255) as see-through on every material that has a picture.
+# The pictures themselves are not changed. Running it twice does no harm.
+import bpy
+
+for mat in bpy.data.materials:
+    tree = mat.node_tree
+    if tree is None or "Magenta key" in tree.nodes:
+        continue
+    shader = next((n for n in tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    links = shader.inputs["Base Color"].links if shader else None
+    picture = links[0].from_node if links else None
+    if picture is None or picture.type != "TEX_IMAGE":
+        continue
+    picture.interpolation = "Closest"
+
+    distance = tree.nodes.new("ShaderNodeVectorMath")
+    distance.operation = "DISTANCE"
+    distance.inputs[1].default_value = (1, 0, 1)
+    distance.location = (picture.location.x + 20, picture.location.y - 300)
+
+    key = tree.nodes.new("ShaderNodeMath")
+    key.name = key.label = "Magenta key"
+    key.operation = "GREATER_THAN"
+    key.inputs[1].default_value = 0.08
+    key.location = (distance.location.x + 180, distance.location.y)
+
+    tree.links.new(picture.outputs["Color"], distance.inputs[0])
+    tree.links.new(distance.outputs["Value"], key.inputs[0])
+    tree.links.new(key.outputs["Value"], shader.inputs["Alpha"])
+
+    if hasattr(mat, "surface_render_method"):
+        mat.surface_render_method = "DITHERED"
+    else:
+        mat.blend_method = "HASHED"
+```
+
+</details>
+
+**Windows**: the glass is the part [`windows`](#the-parts). The game tints it itself, so its picture is only what lies on
+the glass: the Box Racer's `glass` is a black trim round each window with nothing inside it. A window whose picture is
+solid cannot be seen through.
 
 ### Shine, shade and round surfaces
 

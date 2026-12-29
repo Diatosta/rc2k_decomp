@@ -31,7 +31,10 @@ sys.path.insert(0, HERE)
 import car_pictures  # noqa: E402
 import sample_blend  # noqa: E402
 
+# The places on the pictures are counted on a square of this side; the pictures have twice as many pixels, so each is
+# exported as a PNG too.
 SIDE = 256
+PIXELS = 2 * SIDE
 CAR_ID = "rc2k_test_car"
 WHEEL_CORNERS, WHEEL_RADIUS, WHEEL_WIDTH = 12, 0.3, 0.22
 # How far a face that lies on another stands off it, metres, and one on that.
@@ -52,7 +55,7 @@ WIPER_LENGTH, WIPER_RISE = 0.47, 0.02
 
 MOD_TOML = """id = "rc2k_test_car"
 name = "Box Racer"
-version = "1.7.0"
+version = "1.8.0"
 author = "rc2k"
 description = "text:description"
 game = ">= 0.1"
@@ -170,12 +173,15 @@ Empties named light_head, light_brake ... are where the lights glow, on the car'
 game mirrors them. Without any the car has its base car's. The one named exhaust is where the smoke comes out.
 
 PICTURES: each face's material has an Image Texture node feeding Base Color (the images
-"paint", "tyre", "marks" and "rims", 256 x 256, packed in this file; bigger ones are kept at their size). At most 8
+"paint", "tyre", "marks", "rims" and "glass", PNGs of 512 x 512 packed in this file). At most 8
 images; UVs give the place.
 Faces are lit as Blender shades them: the tyres are Shade Smooth with sharp edges, the rest is flat.
 The material "paint" has the custom property rc2k_shine, 3: how much of the sky it reflects (0 when it is not
 set, 5 for the windows). Another, rc2k_shade, darkens faces (1 the darkest, 255 hardly; the interior has 112 when it
 is not set). The panel Surface (the 3D view's sidebar, N, the tab Rally) has sliders for both and shows them on the car.
+THE GLASS: the picture "glass" is a PNG with an alpha: black trim round each window, and clear inside it, where the
+game shows its own tint of the glass and what is behind it. The material's Image Texture feeds its Alpha to the
+Principled BSDF's Alpha, so Blender shows the glass clear too (Material Preview, or Solid with its Color on Texture).
 MUD: the pictures "paint", "tyre" and "marks" have a mud map each ("mud paint", ...; white gathers the most, black
 none), made with the panel Mud of the add-on (the 3D view's sidebar, N, the tab Rally). Its slider shows the
 car clean to filthy, "Paint mud" paints the maps on the car, "Make again" makes them by the car's shape.
@@ -246,15 +252,18 @@ def lay_beside(collection, folder, beside):
         shutil.copyfile(os.path.join(folder, name), os.path.join(beside, name))
 
 
-def picture(name, colour_at):
-    image = bpy.data.images.new(name, SIDE, SIDE, alpha=False)
+def picture(name, colour_at, alpha=False):
+    """The picture of a function of a place (`car_pictures`); with `alpha`, its colours have an alpha."""
+    image = bpy.data.images.new(name, PIXELS, PIXELS, alpha=alpha)
     pixels = []
-    for row in range(SIDE):
-        y = SIDE - 1 - row
-        for x in range(SIDE):
-            r, g, b = colour_at(x, y)
-            pixels += (r, g, b, 1.0)
+    for row in range(PIXELS):
+        y = (PIXELS - 1 - row) * SIDE / PIXELS
+        for x in range(PIXELS):
+            colour = colour_at(x * SIDE / PIXELS, y)
+            pixels += colour if alpha else (*colour, 1.0)
     image.pixels = pixels
+    # The colour of a clear pixel is kept: the alpha is a channel of its own.
+    image.alpha_mode = "STRAIGHT"
     image.pack()
     return image
 
@@ -443,7 +452,14 @@ def panes():
     return found
 
 
+def shape(name):
+    """The shape of a window: the four at the sides are alike."""
+    return name if name in ("windscreen", "back") else "side"
+
+
 PANES = panes()
+# Each shape's place on the picture "glass".
+GLASS_CELLS = car_pictures.glass_cells({shape(name): (2 * right.length, 2 * up.length) for name, _, right, up in PANES})
 
 
 def cabin(bm):
@@ -514,7 +530,7 @@ def sort_out(collection, collection_of):
         collection.objects.unlink(obj)
 
 
-def changing_parts(collection, body, marks, rims, cracks):
+def changing_parts(collection, body, marks, rims, clear, cracks):
     """The car's things that change: their meshes, in collections of their own, and the empties of the lights."""
     inner = {}
     for title in ("numbers", "lamps", "cracks"):
@@ -573,10 +589,10 @@ def changing_parts(collection, body, marks, rims, cracks):
         for look, cell in (("slow", car_pictures.SLOW), ("fast", car_pictures.FAST)):
             flat_faces("%s_%s" % (wheel_name, look), [rim(side, axle, cell)], rims, collection)
 
-    glass = [sheet(middle, right, up, colour("glass")) for _, middle, right, up in PANES]
+    glass = [sheet(middle, right, up, GLASS_CELLS[shape(name)]) for name, middle, right, up in PANES]
     # The panes from inside, too.
-    glass += [sheet(middle, -Vector(right), up, colour("glass")) for _, middle, right, up in PANES]
-    flat_faces("windows", glass, marks, collection)
+    glass += [sheet(middle, -Vector(right), up, GLASS_CELLS[shape(name)]) for name, middle, right, up in PANES]
+    flat_faces("windows", glass, clear, collection)
     for name, middle, right, up in PANES:
         out = Vector(right).cross(Vector(up)).normalized()
         flat_faces("crack_" + name, [sheet(Vector(middle) + out * OFF, right, up, car_pictures.CRACKS)], cracks,
@@ -656,6 +672,8 @@ def main():
     skin["rc2k_shine"] = PAINT_SHINE
     marks = material("marks", picture("marks", car_pictures.marks))
     rims = material("rims", picture("rims", car_pictures.rims))
+    clear = material("glass", picture("glass", car_pictures.glass(GLASS_CELLS), alpha=True))
+    exporter.assets.see_through_magenta(clear)
     cracks = material("cracks", picture("cracks", car_pictures.cracks))
     cracks["rc2k_game_picture"] = GAME_CRACKS
     # Blender's axes: the car's front is -Y, its left +X (its right -X), the ground z = 0. Length 4 m, width 1.7 m.
@@ -684,7 +702,7 @@ def main():
         else:
             unwrap(obj)
         objects[name] = obj
-    changing_parts(collection, objects["body"], marks, rims, cracks)
+    changing_parts(collection, objects["body"], marks, rims, clear, cracks)
     rain_and_exhaust(collection, rubber)
     crumple(collection.all_objects)
     sort_out(collection, exporter.looks.collection_of)

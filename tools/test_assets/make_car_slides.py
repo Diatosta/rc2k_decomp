@@ -57,12 +57,19 @@ def plain(name, colour, strength=0.0):
     return mat
 
 
-def glass():
-    """Glass thin enough to look through, tinted as the game draws a car's windows."""
+def glass(picture):
+    """Glass thin enough to look through, tinted as the game draws a car's windows, with the trim of its picture."""
     mat = plain("slide_glass", (0.02, 0.04, 0.06))
-    shader = mat.node_tree.nodes["Principled BSDF"]
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    shader = nodes["Principled BSDF"]
     shader.inputs["Roughness"].default_value = 0.05
-    shader.inputs["Alpha"].default_value = 0.3
+    image = nodes.new("ShaderNodeTexImage")
+    image.image = picture
+    # The picture is solid at the trim and clear at the glass, which is seen this much.
+    seen = nodes.new("ShaderNodeMapRange")
+    seen.inputs["To Min"].default_value = 0.3
+    links.new(image.outputs["Alpha"], seen.inputs["Value"])
+    links.new(seen.outputs["Result"], shader.inputs["Alpha"])
     return mat
 
 
@@ -128,7 +135,7 @@ def prepare():
     bpy.context.view_layer.active_layer_collection = bpy.context.view_layer.layer_collection
     windows = bpy.data.objects["windows"]
     for n in range(len(windows.data.materials)):
-        windows.data.materials[n] = glass()
+        windows.data.materials[n] = glass(bpy.data.images["glass"])
     # The lamps' lit faces give light; the tail lamps' are red.
     for obj in bpy.data.objects:
         if obj.name.startswith("lit_"):

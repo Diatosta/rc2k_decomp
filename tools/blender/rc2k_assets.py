@@ -1233,10 +1233,13 @@ if bpy:
         width, height = image.size
         return width, height, image_pixels(image)[:, :, :3].tobytes()
 
+    def is_keyed(pixels):
+        """Which pixels have the game's see-through colour (as `keyed_alpha`)."""
+        return (pixels[:, :, :3] & 0xF8 == (0xF8, 0, 0xF8)).all(axis=2)
+
     def has_own_alpha(pixels):
         """Whether an image is see-through anywhere but where the game's see-through colour makes it so."""
-        keyed = (pixels[:, :, :3] & 0xF8 == (0xF8, 0, 0xF8)).all(axis=2)
-        return bool((pixels[:, :, 3][~keyed] < 255).any())
+        return bool((pixels[:, :, 3][~is_keyed(pixels)] < 255).any())
 
     def keyed_rgb(pixels):
         """The pixels (`image_pixels`) as RGB bytes for a file without alpha: what is more clear than solid has the
@@ -1253,6 +1256,9 @@ if bpy:
         with open(path + ".pcx", "wb") as f:
             f.write(pcx_bytes(PICTURE_SIDE, PICTURE_SIDE, scaled_rgb(width, height, keyed_rgb(pixels), PICTURE_SIDE)))
         alpha = has_own_alpha(pixels)
+        if alpha:
+            # The game goes by the alpha alone in a PNG that has one: what is painted magenta is made clear in it.
+            pixels[:, :, 3][is_keyed(pixels)] = 0
         if alpha or max(width, height) > PICTURE_SIDE:
             with open(path + ".png", "wb") as f:
                 f.write(png_bytes(width, height, (pixels if alpha else pixels[:, :, :3]).tobytes(), alpha))
