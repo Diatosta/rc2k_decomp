@@ -422,6 +422,15 @@ pub fn series_section(legs: &[rc2k_program::action::Leg]) -> Vec<SeriesSlot> {
         .collect()
 }
 
+/// How many stages of a series rally's section are before its record `index`.
+pub fn stages_before(slots: &[SeriesSlot], index: u32) -> u32 {
+    slots
+        .iter()
+        .take(index as usize)
+        .filter(|slot| matches!(slot, SeriesSlot::Stage(_)))
+        .count() as u32
+}
+
 /// Why a series' kept state cannot go on with the start that gives it back: it was kept with
 /// `kept_players` players on an event of `kept_kind` (as its saved game's head has them), and
 /// the series is started with `players` players, on one split screen when `split`. None: the
@@ -1067,6 +1076,9 @@ mod series_tests {
                 SeriesSlot::Stage(2),
             ]
         );
+        // The stages behind a player who stands at each record, and past the last.
+        let behind: Vec<_> = (0..=7).map(|index| stages_before(&slots, index)).collect();
+        assert_eq!(behind, [0, 0, 0, 1, 2, 2, 3, 3]);
         // 13:00, 13:55, then 14:50 and the service's quarter of an hour: 15:05.
         assert_eq!(
             series_times(&slots, 1300),

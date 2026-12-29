@@ -112,6 +112,8 @@ struct LastRally {
     /// The place and the time, or why there is no result: a text with its figures.
     result: String,
     prize: i64,
+    /// Whether the rally counts: the page says why it pays nothing when it does not.
+    counts: bool,
     /// What repairing everything the rally left would cost.
     repairs: i64,
 }
@@ -473,11 +475,18 @@ fn rally_finished(finished: RallyFinishedIn) -> Result<Action, Failure> {
     // The result as texts with their figures: one line for the results page, one for the
     // home page's "Last race". They are keys of mods/career_test/lang/en.toml with the figures
     // after `|`s: `race_finished = "Place {0} in {1}"`, `last_finished = "Place {0} in {1}, +{2}"`,
+    // for a rally that does not count `race_uncounted` and `last_uncounted`,
     // and for a rally not driven to its end `race_retired`, `last_retired`, `race_quit`,
     // `last_quit`, `race_crashed_out` and `last_crashed_out`.
     let result;
     let mut prize = 0;
     match rally.outcome {
+        // The computer drove the car in one of its stages, or a debug tool moved, froze or held it:
+        // the rally pays nothing, and its place and total mean nothing.
+        Outcome::Finished if !rally.counts => {
+            result = "text:race_uncounted".into();
+            career.last = "text:last_uncounted".into();
+        }
         Outcome::Finished => {
             // The place the game ranked the player at among the rivals, and the rally's time.
             let place = usize::from(rally.position);
@@ -508,6 +517,7 @@ fn rally_finished(finished: RallyFinishedIn) -> Result<Action, Failure> {
         event: event.name.clone(),
         result,
         prize,
+        counts: rally.counts,
         repairs,
     }));
     // The game shows the page when the player is back in the menus.

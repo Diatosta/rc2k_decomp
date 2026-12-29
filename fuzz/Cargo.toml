@@ -176,13 +176,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "program_conditions"
-path = "fuzz_targets/program_conditions.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "program_editor_mode"
 path = "fuzz_targets/program_editor_mode.rs"
 test = false

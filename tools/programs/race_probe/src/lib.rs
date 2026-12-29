@@ -296,13 +296,14 @@ fn rally_finished(finished: RallyFinishedIn) -> Result<Action, Failure> {
     };
     let seen = STARTED_TOKEN.with(|t| t.take());
     let text = format!(
-        "rally.finished: outcome={:?} token={} started_token={seen:?} ms={} place={} tyres={:?} gauges={}",
+        "rally.finished: outcome={:?} token={} started_token={seen:?} ms={} place={} tyres={:?} gauges={} counts={}",
         rally.outcome,
         rally.token,
         rally.total_ms,
         rally.position,
         rally.tyre_wear,
-        rally.damage.len()
+        rally.damage.len(),
+        rally.counts
     );
     log(Level::Info, &text);
     Ok(Action::ShowMessage {
@@ -312,7 +313,8 @@ fn rally_finished(finished: RallyFinishedIn) -> Result<Action, Failure> {
 }
 
 /// What the two handlers of a race's end answer: a message with the event's name and what its results
-/// hold (the outcome, the token, and the first car's time, place, tyres and damage gauges). The
+/// hold (the outcome, the token, and the first car's time, place, tyres, damage gauges and whether
+/// its race counts). The
 /// same line goes to the log.
 fn show_results(event: &str, results: ResultsIn) -> Result<Action, Failure> {
     let results = results.results;
@@ -322,13 +324,14 @@ fn show_results(event: &str, results: ResultsIn) -> Result<Action, Failure> {
         .ok_or_else(|| Failure(format!("{event} has no car")))?;
     let seen = STARTED_TOKEN.with(|t| t.take());
     let text = format!(
-        "{event}: outcome={:?} token={} started_token={seen:?} ms={} place={} tyres={:?} gauges={}",
+        "{event}: outcome={:?} token={} started_token={seen:?} ms={} place={} tyres={:?} gauges={} counts={}",
         results.outcome,
         results.token,
         car.total_ms,
         car.position,
         car.tyre_wear,
-        car.damage.len()
+        car.damage.len(),
+        car.counts
     );
     log(Level::Info, &text);
     Ok(Action::ShowMessage {

@@ -1137,6 +1137,8 @@ pub enum Event {
     ///   them. A program gives them back in [`StartState::damage`] to start a later race with
     ///   the same damage.
     /// - `tyre_wear`: the wear of each tyre, 0 to 100.
+    /// - `counts`: `false` when the computer drove the car for the player, or a debug tool of the
+    ///   game moved, froze or held it. The other fields still say what the car did.
     ///
     /// # What it must return
     ///
@@ -1354,6 +1356,8 @@ pub enum Event {
     ///   are 0.
     /// - `retirement`, `damage`, `tyre_wear`: as the last stage driven left them, as in a
     ///   [`CarResult`].
+    /// - `counts`: whether every stage the player drove counts, as in a [`CarResult`]. When it is
+    ///   `false`, `position` and `total_ms` mean nothing.
     ///
     /// [`RallyFinishedIn::Championship`], for the game's own championship, holds a
     /// [`ChampionshipResults`]:

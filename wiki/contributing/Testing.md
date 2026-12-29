@@ -248,6 +248,9 @@ choice of the removal page ("remove all", "keep savedata", "cancel") it installs
 (a saved game, a file of the player's own, a neighbouring folder), runs the uninstaller (`rc2k -u`)
 from the installed copy, and lists what is left; with two builds the lists must be identical. It
 prints `UNINSTALL_OK` or `UNINSTALL_FAILED <reason>`.
+It works in `target/sandbox/uninstest`, which it empties first; `RC2K_SANDBOX` names another
+sandbox folder and `ROOT` another folder inside it. It refuses a sandbox that holds your home, the repository or
+your installation, and never empties a folder it did not make.
 
 ## Fuzzing
 

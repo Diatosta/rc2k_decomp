@@ -16,7 +16,8 @@ garage, events, a question before the career is deleted, the repair page and the
   The second event is run in the rain, the third at night, the fourth in snow: the row says so, and so does the
   game's stage page before each stage.
 - Between the stages of the rally the career's repair page takes the place of the game's service area.
-- After the rally the results page shows the place, the prize and what the repairs would cost. The money, the
+- After the rally the results page shows the place, the prize and what the repairs would cost. A rally in which
+  the computer drove or a debug tool moved, froze or held the car pays nothing, and the page says so. The money, the
   car, its upgrades and its damage are kept for the next time the game runs.
 
 [Sample: career test](../../wiki/modding/Sample-career-test.md) walks through a whole career.

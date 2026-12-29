@@ -1988,6 +1988,7 @@ mod race_probe {
                     0
                 }
             }),
+            counts: true,
         }];
         let results = rc2k_core::programs::race_events::results_of(
             4242,
@@ -1996,7 +1997,11 @@ mod race_probe {
             rc2k_core::programs::race_events::InRally::default(),
         )
         .unwrap();
-        let input = ResultsIn { results }.block().unwrap();
+        let input = ResultsIn {
+            results: results.clone(),
+        }
+        .block()
+        .unwrap();
         // A whole rally's end has its own record: the same figures, of the rally.
         let rally = rc2k_core::programs::race_events::rally_results_of(
             4242,
@@ -2006,6 +2011,7 @@ mod race_probe {
                 last: (rc2k_program::results::Outcome::Finished, 0),
                 total: 6150,
                 gauges: cars[0].gauges,
+                counts: true,
             },
             &[],
         );
@@ -2024,8 +2030,15 @@ mod race_probe {
                 text.contains("ms=61500 place=1 tyres=[10, 20, 30, 40]"),
                 "{text}"
             );
-            assert!(text.contains("gauges=51"), "{text}");
+            assert!(text.contains("gauges=51 counts=true"), "{text}");
         }
+        // A race that does not count says so beside the same figures.
+        let mut apart = results.clone();
+        apart.cars[0].counts = false;
+        let apart = ResultsIn { results: apart }.block().unwrap();
+        let text = message(host.call("probe", &call(Event::RaceFinished, &apart), &mut sources));
+        assert!(text.contains("ms=61500 place=1"), "{text}");
+        assert!(text.contains("counts=false"), "{text}");
         // The token of the start was seen by the first finish only.
         let again = message(host.call("probe", &call(Event::RaceFinished, &input), &mut sources));
         assert!(again.contains("started_token=None"), "{again}");
@@ -2043,6 +2056,7 @@ mod race_probe {
                 time: 0,
                 splits: Vec::new(),
                 gauges: [0; 51],
+                counts: true,
             }],
             &[],
             rc2k_core::programs::race_events::InRally::default(),

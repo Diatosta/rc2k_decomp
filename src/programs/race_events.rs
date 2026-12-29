@@ -177,7 +177,7 @@ pub(crate) fn race_ended(o: Owners<'static>, ended: Ended, cars: &[CarEnd]) {
     };
     if let Some(player) = results.cars.first() {
         let gauges = std::array::from_fn(|n| player.damage.get(n).copied().unwrap_or(0));
-        super::race_setup::stage_ended(results.outcome, player.retirement, gauges);
+        super::race_setup::stage_ended(results.outcome, player.retirement, gauges, player.counts);
     }
     let input = match (ResultsIn { results }).block() {
         Ok(input) => input,
@@ -238,6 +238,7 @@ pub(crate) fn program_rally_ended(o: Owners<'static>, total: u32, rival_totals: 
         last: (outcome, retirement),
         total,
         gauges,
+        counts: progress.counts,
     };
     let results = rally_results_of(super::race_setup::rally_token(), end, rival_totals);
     match RallyFinishedIn::Rally(results).block() {

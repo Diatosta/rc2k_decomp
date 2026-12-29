@@ -1,5 +1,9 @@
 # Source this: the Android tools' places (everything lives in $RC2K_ANDROID_HOME, nothing system-wide).
-export RC2K_ANDROID_HOME=${RC2K_ANDROID_HOME:-/mnt/discoIII/android}
+if [ -z "${RC2K_ANDROID_HOME:-}" ]; then
+    echo "Set RC2K_ANDROID_HOME to the folder that holds the Android SDK (as sdk/) and the build's work; see tools/android/README.md." >&2
+    return 1
+fi
+export RC2K_ANDROID_HOME
 export ANDROID_HOME=$RC2K_ANDROID_HOME/sdk
 export ANDROID_SDK_ROOT=$ANDROID_HOME
 export NDK_VERSION=${NDK_VERSION:-28.2.13676358}

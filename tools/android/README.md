@@ -2,7 +2,7 @@
 
 See the wiki page `wiki/playing/Android.md` for what the port does. Here: the tools.
 
-- `env.sh` the places of everything (`RC2K_ANDROID_HOME`, default `~/.local/share/rc2k_android`) and
+- `env.sh` the places of everything (`RC2K_ANDROID_HOME`, which you must set) and
   `android_cargo_env <x86_64|arm64>` (cargo's linker and compilers from the NDK).
 - `sdl.sh <abi>` SDL3's shared library for an ABI (build.sh calls it when missing).
 - `build.sh [x86_64] [arm64] [--debug] [--debuggable]` the `.apk` into `dist/android/` (not debuggable unless `--debuggable`).
