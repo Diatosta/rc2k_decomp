@@ -23,9 +23,9 @@ All numbers are little-endian. "u32" is an unsigned 32-bit number.
 | Stage times, second set | `0x1D868` | `0xDB60` | 36 stages × 10 best times (the stage screen's other set of stages). |
 | Time trial stage times | `0x2B3C8` | `0xDB60` | 36 stages × 10 best times. |
 
-The file is `0x38F28` (233256) bytes. The four tables of stage times have one block of ten for
-each stage the championship's table lists, which is 36 in the game as shipped; the sizes above
-follow from that.
+The file is `0x38F28` (233256) bytes. The championship's and the time trial's tables of stage times have one block of ten
+(`0x618` bytes) for each stage the championship's table lists, which is 36 in the game as shipped; the arcade's
+and the second set are always `0xDB60` bytes.
 
 Every list of ten is kept in order, best first. A new result is written over the tenth entry
 and moved up to its place.
@@ -45,7 +45,7 @@ and moved up to its place.
 
 | Offset | Size | Type | Meaning |
 | --- | --- | --- | --- |
-| `0x00` | 4 | u32 | A reference to the name that only meant something while the game ran. Ignore it; write 0. |
+| `0x00` | 4 | u32 | A reference to the name that only meant something while the game ran. Ignore it; write 0, never `0xFFFFFFFF`: that ends the list. |
 | `0x04` | 4 | u32 | The player, 1 .. 4, who made the entry; 0 for a made-up driver. |
 | `0x08` | 4 | u32 | Nationality. |
 | `0x0C` | 4 | u32 | Car. |
@@ -109,7 +109,8 @@ u32 at `0x14`.
 ## How the game reads and writes it
 
 Reading: the file is taken if it begins with `R5HS` and has the version at `0x08`; the six
-tables are then read one after another in the sizes above. Without the file, every list is
+tables are then read one after another in the sizes above. A file that is there and is cut short, cannot be read or has another head is
+damaged: the player is told and the lists stay the made-up ones. Without the file, every list is
 filled with made-up drivers and times.
 
 Writing: the head with the current time, then the six tables, in one go.

@@ -42,7 +42,7 @@ Two command-line switches change this:
 | `--load-old-options` | Read `var/ral.dat` at start-up even if `var/rc2k.toml` exists. |
 | `--save-old-options` | Also write `var/ral.dat` whenever the options are saved, so that the original game sees them. |
 
-`var/rc2k.toml` is written whole to a temporary name beside it (`rc2k.toml.tmp`) and then put
+`var/rc2k.toml` is written whole to a temporary name beside it (`rc2k.toml.<number>-<number>.tmp`) and then put
 in place, so a crash while saving cannot leave half a file.
 
 ## `var/rc2k.toml`
@@ -94,7 +94,8 @@ The values are written readably:
 
 A text ends at its first NUL in the old file's buffers, and what a buffer holds after that
 is not kept (the game never reads it): the file holds the text only. A text that is longer than
-its buffer (`machine_name` and `host_address` 64 characters, the others 32) is an error.
+its buffer (`machine_name`, `host_address`, `password` and `last_host` 64 characters, the names 32) is not
+valid: the key is reset.
 
 The two lists of car numbers leave out their "none" entries at the end (`0xFFFFFFFF` in the old
 file); reading puts them back, so `first_numbers = [13, 21, 18]` is those three cars and 37
@@ -123,7 +124,7 @@ each, written in decimal in the file; to read one, turn it into hexadecimal (`32
 | `anisotropic_filtering` | The graphics page's anisotropic filtering of the textures, as the number of samples: 2, 4, 8 or 16 (a value between goes down to the one below; 0 or over 16 is an error). Left out for off. The renderer caps it at what the card takes, and the software rasteriser and the handheld ignore it (the value stays in the file). |
 | `multisampling` | The graphics page's anti-aliasing of the 3D, as the number of samples: 2, 4 or 8 (a value between goes down to the one below; 0 or over 8 is an error). Left out for off. Capped and ignored as `anisotropic_filtering`. |
 | `sharp_scaling` | The graphics page's sharp scaling: `true` enlarges a 3D drawn smaller than the screen (`render_scale` under 100) with each pixel crisp across the middle of its width and blended only across its edges, in place of the nearest pixel. Left out for off. All renderers carry it out. |
-| `renderer` | The advanced page's renderer, swapped in at once on the desktop and tried first at start: `"gpu"` (the GPU first, the normal order) or `"software"`. Left out until chosen. `--renderer` and `RC2K_RENDERER` outrank it; when it cannot start, the normal order runs and the file is not changed. |
+| `renderer` | The advanced page's renderer, swapped in at once on the desktop and tried first at start: `"gpu"` (the GPU first, the normal order), `"gl"` (OpenGL; the desktop only) or `"software"`. Left out until chosen. `--renderer` and `RC2K_RENDERER` outrank it; when it cannot start, the normal order runs and the file is not changed. |
 | `pointer` | How the pages are laid out: `"mouse"` (the keys and the mouse) or `"touch"` (taller buttons, more room between them, hints for a finger's slides). Left out for the build's own: `touch` on the phones and tablets, `mouse` elsewhere. `--pointer` outranks it. Setting `"touch"` on a desktop shows the touch layout there (the taps themselves are taken by touch builds only). A word other than the two is reset and named in the notice. |
 | `draw_threads` | The advanced page's number of parts of a frame drawn at once, 1 or more (more than the machine can draw at once counts as the most). Left out for the most. |
 | `quit_pictures` | The advanced page's "buttons in the quit question" switch (it also covers the tyre change's prompt): `false` draws the race's quit question as the game's own line, without the controller's pictures and their dark box, and the tyre change's prompt without the button's picture. Left out when on (the default). |
@@ -192,7 +193,7 @@ and guests running the same program ([Network play](Network-play)).
 
 | Key | What it does |
 | --- | --- |
-| `machine_name` | The name this machine gives itself in a network game: it names the session when hosting, and is the host's name in the lobby. Up to 63 characters. When it is empty at start, the computer's name is put in; if that is empty too, a default name is made. |
+| `machine_name` | The name this machine gives itself in a network game: it names the session when hosting, and is the host's name in the lobby. Up to 64 characters. When it is empty at start, the computer's name is put in; if that is empty too, a default name is made. |
 | `most_players` | The most players a hosted session takes (the host's limit; the network page's "most players" row). In one language edition of the game's texts it is held to 4. |
 | `host_address` | The address a joining player connects to: a host name or an IP address, up to 63 characters. Empty: look for games on the local network. |
 | `port` | The port used with the address, on both TCP and UDP. 0 means the default, 47624 (`0xBA08`). Every machine in a game must use the same one. |
@@ -420,8 +421,10 @@ Rules for reading:
   set by hand) is taken out of the file.
 - A file that is not valid TOML is not used: the options are the built-in values, `rc2k.log` says
   why, a notice names the file, and the next save writes the file anew.
-- A list of the wrong length, a text too long for its buffer or a GUID that is not one stops the
-  program with a message in `rc2k.log`.
+- A list of the wrong length, a text too long for its buffer or a GUID that is not one is a value that is
+  not valid: the key keeps its built-in value and the notice names it. A list of tables, such as
+  `championship`, is one value: it is reset whole.
+- A file over 1 MB is not read: the program stops with "an options file could not be read or written".
 - A `version` higher than this program knows (2) stops it too: the file is from a newer build.
 - A file of version 1 (the first, which held the names, records and tables as strings of
   hexadecimal digits) is not read: it counts as not there, so the options come from
