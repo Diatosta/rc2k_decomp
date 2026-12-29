@@ -578,7 +578,7 @@ macro_rules! fall {
 const DRY: &[Figure] = &[figure("fall_least", 0), figure("fall_most", 0)];
 
 /// The words, in the order they are laid over a look: a later one wins over an earlier one that
-/// sets the same figure.
+/// sets the same figure (but see `Choice::is_dry`).
 pub const WORDS: [Word; 4] = [
     Word {
         key: "time",
@@ -755,6 +755,12 @@ pub fn word(key: &str, name: &str) -> Result<&'static Choice, String> {
 }
 
 impl Choice {
+    /// Whether it only says that nothing falls. Such a word is laid before the others: a look with
+    /// `rain = "light", snow = "none"` has its rain.
+    pub fn is_dry(&self) -> bool {
+        self.figures == DRY
+    }
+
     /// Lays the figures the word stands for over a look.
     pub fn put(&self, prefs: &mut [u8], sky_slot: &mut u32) {
         for (key, value) in self.figures {

@@ -171,7 +171,7 @@ It prints the look as a `[section.settings]` ready to paste, and ends.
 ### What the words stand for
 
 They are laid in the order of this table: with `time` and `fog` both given, the fog is the one of `fog`; with `rain` and
-`snow` both given, it snows.
+`snow` both given, it snows (a `"none"` of one of them does not stop the other).
 
 | Word | The settings it stands for |
 | --- | --- |

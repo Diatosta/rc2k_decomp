@@ -246,7 +246,7 @@ fn read_look(raw: &mut RawSection, faults: &mut Vec<String>) -> LookDef {
             if let Some(from) = table.remove(FROM) {
                 told(LookFrom::read(&from).map(|from| look.from = from));
             }
-            // In the words' own order, whatever the file's.
+            // In the words' own order, whatever the file's; those that say nothing falls first.
             for word in &WORDS {
                 let Some(value) = table.remove(word.key) else {
                     continue;
@@ -256,6 +256,7 @@ fn read_look(raw: &mut RawSection, faults: &mut Vec<String>) -> LookDef {
                     .map_or_else(|| value.to_string(), str::to_owned);
                 told(look_settings::word(word.key, &name).map(|choice| look.words.push(choice)));
             }
+            look.words.sort_by_key(|choice| !choice.is_dry());
             // What is left is no word: a setting written in the wrong table, or a slip.
             for (key, _) in table {
                 told(if look_settings::find(&key).is_ok() {
@@ -727,6 +728,24 @@ blend = [300, 400]
         ] {
             let why = look_of(&format!("look = {written}")).unwrap_err();
             assert!(why.contains(wanted), "{written}: {why}");
+        }
+    }
+
+    #[test]
+    fn a_word_that_nothing_falls_does_not_stop_what_the_other_says() {
+        for (words, falls, amount) in [
+            ("rain = \"light\", snow = \"none\"", "rain", 70),
+            ("snow = \"heavy\", rain = \"none\"", "snow", 230),
+            ("rain = \"none\", snow = \"none\"", "rain", 0),
+        ] {
+            let look = look_of(&format!("look = {{ {words} }}")).unwrap();
+            let (prefs, sky) = look.finish(vec![0; PREFS_SIZE]);
+            let value = |key: &str| {
+                let setting = look_settings::find(key).unwrap();
+                setting.get(&prefs, sky).to_string()
+            };
+            assert_eq!(value("fall_most"), amount.to_string(), "{words}");
+            assert_eq!(value("fall"), format!("\"{falls}\""), "{words}");
         }
     }
 
