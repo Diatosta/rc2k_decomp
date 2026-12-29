@@ -175,6 +175,7 @@ fn view_rest(
         &ctx, o.system, o.sound, gfx, cheats, effects,
     )?;
     if car == 0 {
+        crate::net::car_names::view_drawn(o.race, o.net, o.system, &ctx)?;
         crate::race::sound_spots::find_sound_spots(o.race, view)?;
         o.race.shared.heard_turn.get().keep(&view.matrices);
     }

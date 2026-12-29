@@ -70,10 +70,11 @@ pub(crate) struct Transport {
     state: Mutex<State>,
 }
 
-/// A name's text up to its NUL (or its end).
+/// A name's text up to its NUL (or its end), as characters: a session's machines may each have
+/// their letters at other bytes.
 pub(super) fn name_text(name: &[u8]) -> String {
     let n = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-    String::from_utf8_lossy(&name[..n]).into_owned()
+    rc2k_core::strings::letters::text_of(&name[..n])
 }
 
 /// A new instance GUID (random).
@@ -388,7 +389,7 @@ impl Transport {
 fn listed<Id>(id: Id, name: &str) -> Listed<Id> {
     Listed {
         id,
-        name: std::ffi::CString::new(name)
+        name: std::ffi::CString::new(rc2k_core::strings::letters::name_bytes_of(name))
             .unwrap_or_default()
             .into_bytes_with_nul(),
     }

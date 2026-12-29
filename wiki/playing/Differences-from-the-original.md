@@ -528,6 +528,10 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
 
 - **Password**: a host can lock its session; the session list marks it "[locked]" and a joiner is
   asked for the password. It is checked without being sent.
+- **Names over the cars**: every other player's car has its player's name and ping over it in a race, in the colour of its
+  marker on the map; a key and a controller button of your choice show and hide them
+  ([Network play](Network-play#names-over-the-cars)).
+- **The host's address is asked on joining** over TCP/IP, and Ctrl+V pastes in every field where you type.
 - **Ping** is shown after each player's name in the lobby. **Un-ready**: the ready button becomes
   "not ready" and takes the ready back before the start.
 - **Finding hosts**: with no address typed, the search also asks the peers of a Tailscale network

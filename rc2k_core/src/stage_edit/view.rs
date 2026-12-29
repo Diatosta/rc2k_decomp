@@ -46,6 +46,12 @@ impl Projection {
         std::array::from_fn(|n| m[n] * p[0] + m[n + 4] * p[1] + m[n + 8] * p[2] + m[n + 12])
     }
 
+    /// The point (16.16 numbers) on the screen; none behind the near plane.
+    pub fn project(&self, p: [f64; 3]) -> Option<[f64; 2]> {
+        let eye = self.eye(p);
+        (eye[2] >= NEAREST).then(|| self.flatten(eye))
+    }
+
     /// The polygon with these corners (16.16 numbers, each with a picture place) on the screen, cut
     /// at the near plane as `project_polygon_units` cuts it: each corner with its place on the
     /// screen, how far ahead of the eye it is (whole 16.16 numbers) and its picture place (the

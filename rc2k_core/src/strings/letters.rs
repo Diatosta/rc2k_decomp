@@ -43,6 +43,26 @@ const POLISH: [(u8, char); 21] = [
     (0x9A, 'Š'),
 ];
 
+/// The Polish letters without their marks, for a language whose fonts lack them.
+const PLAIN: [(char, u8); 16] = [
+    ('ą', b'a'),
+    ('ć', b'c'),
+    ('ę', b'e'),
+    ('ł', b'l'),
+    ('ń', b'n'),
+    ('ś', b's'),
+    ('ź', b'z'),
+    ('ż', b'z'),
+    ('Ą', b'A'),
+    ('Ć', b'C'),
+    ('Ę', b'E'),
+    ('Ł', b'L'),
+    ('Ń', b'N'),
+    ('Ś', b'S'),
+    ('Ź', b'Z'),
+    ('Ż', b'Z'),
+];
+
 impl Layout {
     /// The layout of the language a `.loc` file names (its name without the ending, any case).
     pub fn of_language(name: &str) -> Layout {
@@ -101,6 +121,23 @@ impl Layout {
             .collect()
     }
 
+    /// `text` as the bytes of a name shown here that was typed on another machine, whose language
+    /// may have other letters: one this layout lacks is the letter without its mark, or a `?`.
+    pub fn name_bytes(self, text: &str) -> Vec<u8> {
+        let plain = |letter| {
+            let (_, plain) = PLAIN.iter().find(|(marked, _)| *marked == letter)?;
+            Some(*plain)
+        };
+        text.chars()
+            .map(|c| self.byte(c).or_else(|| plain(c)).unwrap_or(b'?'))
+            .collect()
+    }
+
+    /// Whether a byte is one of the letters only this layout has at its place.
+    pub fn is_own(self, byte: u8) -> bool {
+        self == Layout::Polish && POLISH.iter().any(|(code, _)| *code == byte)
+    }
+
     /// The byte a typed character enters a text field as: none for a control character and for
     /// one the layout lacks.
     pub fn typed(self, letter: char) -> Option<u8> {
@@ -156,9 +193,29 @@ pub fn bytes_of(text: &str) -> Vec<u8> {
     installed().bytes(text)
 }
 
+/// `Layout::name_bytes` of the installed language.
+pub fn name_bytes_of(text: &str) -> Vec<u8> {
+    installed().name_bytes(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_from_a_machine_of_another_language_keeps_its_letters() {
+        let name = "Łukasz Żółć";
+        assert_eq!(Layout::Polish.name_bytes(name), Layout::Polish.bytes(name));
+        assert_eq!(Layout::Western.name_bytes(name), b"Lukasz Z\xF3lc");
+        assert_eq!(Layout::Polish.name_bytes("José"), b"Jos\xE9");
+        assert_eq!(Layout::Western.name_bytes("\u{436}"), b"?");
+    }
+
+    #[test]
+    fn only_the_polish_layout_has_letters_of_its_own() {
+        assert!(Layout::Polish.is_own(0x83) && !Layout::Polish.is_own(0x98));
+        assert!(!Layout::Western.is_own(0x83) && !Layout::Polish.is_own(b'a'));
+    }
 
     #[test]
     fn polish_letters_have_their_places() {

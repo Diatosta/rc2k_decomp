@@ -117,6 +117,24 @@ A new entry goes at the top here, with one row in its group on [Fixed bugs](Fixe
 
 **Fix:** the bots have one authority until every human has finished or left: the host's machine while its car races, then the machine of the lowest-numbered player not yet done. Every machine works out who that is from the same facts (cars out of the race, players who left, records that say "raced"), the new authority sends the bots' messages from its own copies (already corrected by the host's), and the others take them from it only if their own machine agrees it is the authority (a message from anyone else is dropped, the first with a line in the log; the previous authority is still heard for a second after a handover). The host goes on to its results and the lobby as before. Races without bots, single-player and arcade races and replays are unchanged. Code: `src/net/bot_authority.rs`, `rc2k_core/src/net/bots.rs` (`authority`).
 
+## Accented letters in a player's name were lost online
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. A name was sent as text, but turned from and into the game's font as if every font had the same letters, and the name's cleaning dropped the bytes 0x80 to 0x9F, where the Polish font has some of its letters.
+- **In game**: a Polish player's name lost letters in the lobby, or showed others in their place.
+- **Seen or read**: told by a player, who sent a fix; read in `net::transport` and `strings::case::printable`.
+- **Fix**: the name is turned into text and back by the installed language's own letters, and a letter the font lacks is written without its mark (`rc2k_core::strings::letters`, tested).
+
+## A refused player was not told why
+
+*Fixed*: 2026-12-29.
+
+- **What**: this version's own mistake. The host closed the connection as soon as its last message was written; what the other side had still sent made the system throw the message away before it was read.
+- **In game**: a joiner with a wrong password, or one turned away from a full session, could be told only that the connection was lost.
+- **Seen or read**: told by a player, who sent a fix; read in `net::dp_session`.
+- **Fix**: the side that ends a connection waits up to two seconds for the other to close it (`dp_session::wire::tell_and_end`).
+
 ## Network race: a player who left while the race loaded kept everyone waiting
 
 **What it is:** the waits for every player (the race's start, the host's call that starts it, the wait for every result) skip a player whose record is marked as left out, but in this version nothing marked one: a player who left after the race was set going and before it started (Escape while the stage loaded or while a mod's program built its course, or a lost connection) kept a row that never became "waiting".

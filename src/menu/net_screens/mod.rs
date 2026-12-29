@@ -2,6 +2,7 @@
 //! its chat and buttons, and the messages between them. The transport and the session they drive
 //! are in `net`.
 
+pub(crate) mod address_prompt;
 pub(crate) mod begin_chat;
 pub(crate) mod begin_edit;
 pub(crate) mod begin_setting_edit;

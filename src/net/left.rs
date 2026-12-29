@@ -244,8 +244,11 @@ pub fn draw(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refu
         &name,
     );
     // The race's notice font has capitals, as the game's messages are written.
-    line.make_ascii_uppercase();
     line.pop();
+    let letters = rc2k_core::strings::letters::installed();
+    for byte in &mut line {
+        *byte = letters.upper(*byte);
+    }
     crate::gfx::notice_text::draw(o, &line, TOP, 255);
     Ok(())
 }

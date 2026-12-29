@@ -1,6 +1,7 @@
 //! Network play: the players' records and blocks, the messages, the lobby's rules.
 pub mod address;
 pub mod bots;
+pub mod car_names;
 pub mod cars;
 pub mod chat;
 pub mod course;

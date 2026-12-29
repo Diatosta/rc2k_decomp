@@ -97,6 +97,8 @@ how it was found and what the game does now.
 | [Cars warp and jerk in network races](Fixed-bugs-in-detail#cars-warp-and-jerk-in-network-races) | The other player's car jerked, and now and then jumped tens of metres back along the road. |
 | [A network client's dashboard is blurred](Fixed-bugs-in-detail#a-network-clients-dashboard-is-blurred) | A client's dashboard and other cockpit textures were visibly blurred compared with the host's. |
 | [Race messages lost their bytes when they arrived out of order](Fixed-bugs-in-detail#race-messages-lost-their-bytes-when-they-arrived-out-of-order) | A late message lost an update of the other car. |
+| [Accented letters in a player's name were lost online](Fixed-bugs-in-detail#accented-letters-in-a-players-name-were-lost-online) | A Polish or other accented name reached the lobby with letters missing or wrong. |
+| [A refused player was not told why](Fixed-bugs-in-detail#a-refused-player-was-not-told-why) | A joiner with a wrong password could be told only that the connection was lost. |
 | [A lobby kept showing after its session was gone](Fixed-bugs-in-detail#a-lobby-kept-showing-after-its-session-was-gone) | The joiner stayed in a lobby that no longer worked (a frozen list of players) instead of going back to the join screen. |
 | [The network lobby's total drawn at the wrong height](Fixed-bugs-in-detail#the-network-lobbys-total-drawn-at-the-wrong-height) | The totals of players still to finish sat a few pixels lower than the others'. |
 | [Escape on the sessions list said the session failed](Fixed-bugs-in-detail#escape-on-the-sessions-list-said-the-session-failed) | The message "session failed" came up after backing out of the list. |

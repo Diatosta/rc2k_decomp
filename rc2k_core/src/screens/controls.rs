@@ -109,15 +109,18 @@ pub fn control_bindings<S: Screen<Font = Font, Work = Work>>(
     Ok(too_wide)
 }
 
-/// The keys' places drawn, in order (place 8 is not).
-pub const KEY_PLACES: [usize; 11] = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11];
+/// The keys' places in the order the page lists them: place 8, the names over the cars, is the
+/// last row (the original has no row for it: its key is the wipers', which its race never reads).
+pub const KEY_PLACES: [usize; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, NAMES_PLACE];
+/// The place of the key that shows and hides the players' names over their cars.
+pub const NAMES_PLACE: usize = 8;
 
 /// The keys' names (row n at x 0x1CC, y 0xAF + n x 0x1D); at the row being redefined the
 /// cursor (string 4) while the blink is 1, else nothing.
 /// Returns the last row's `too_wide`.
 pub fn redefined_keys<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
-    names: &[Vec<u8>; 11],
+    names: &[Vec<u8>; 12],
     redefined: Option<usize>,
     blink: bool,
 ) -> Result<bool, S::Error> {

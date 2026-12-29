@@ -178,7 +178,7 @@ rc2k --host --port 47700
 | --- | --- |
 | `--host` | Host a session. It takes no value. |
 | `--join` | The host to join: its name or its IPv4 number, with `:port` after it if the port is not the usual one. The session found at that address is joined as soon as it is listed; if the host is not up yet, the program waits for it (Escape gives up). |
-| `--name` | Your name in the lobby, up to 30 letters, digits, spaces or signs of ASCII. Without it, player 1's name. For this run only. |
+| `--name` | Your name in the lobby, up to 30 characters: ASCII and the accented letters of the game's languages. Without it, player 1's name. For this run only. |
 | `--port` | The TCP/IP port, 1 .. 65535, the same on every machine. Without it, the saved one (`port` in the `network` table of `var/rc2k.toml`) or 47624. For this run only; not saved. |
 | `--then` | As for a race: `menus` (the default) or `quit` when the lobby is left. |
 

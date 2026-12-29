@@ -325,6 +325,23 @@ impl Devices {
         }
     }
 
+    /// Whether key `key` of that table is down.
+    fn is_key_down(&self, key: u8) -> bool {
+        let key = key as usize;
+        if key < KEYS {
+            self.keys_down.is_down(key)
+        } else {
+            self.keys_now.is_down(key - KEYS)
+        }
+    }
+
+    /// Whether a Ctrl key is held without an Alt key (with one it is AltGr, which types letters).
+    pub fn is_ctrl_shortcut(&self) -> bool {
+        use rc2k_core::input::scan_codes as k;
+        let held = |keys: [u8; 2]| keys.into_iter().any(|key| self.is_key_down(key));
+        held([k::LEFT_CTRL, k::RIGHT_CTRL]) && !held([k::LEFT_ALT, k::RIGHT_ALT])
+    }
+
     /// The mouse.
     pub fn mouse(&self) -> Mouse {
         Mouse::unpack(self.mouse_word.load(Relaxed))

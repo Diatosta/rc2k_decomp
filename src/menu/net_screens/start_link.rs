@@ -76,6 +76,14 @@ fn link(o: Owners<'static>, how: How) -> Result<Way, Refused> {
         }
     };
     keep_connection::keep_connection(net, connection)?;
+    // Joining from the menu over TCP/IP begins with the host's address.
+    if matches!(how, How::Menu)
+        && net.lobby().mode.get() == LinkMode::Join
+        && net.setup().saved_connection.read() == rc2k_core::net::address::SP_TCPIP
+        && !address_prompt::ask(o)?
+    {
+        return Ok(Way::End);
+    }
     if !connecting::connecting(o, lines, connection)? {
         why("the connection could not be made");
         return Ok(Way::Message(NO_CONNECTION));

@@ -71,6 +71,11 @@ pub fn take() -> Typed {
     }
 }
 
+/// Whether characters wait for the field.
+pub fn waiting() -> bool {
+    !state().queue.is_empty()
+}
+
 fn push(st: &mut State, text: &str) {
     for c in text.chars() {
         if let Some(byte) = rc2k_core::strings::letters::installed().typed(c)
@@ -89,6 +94,20 @@ pub fn typed_by_keyboard(text: &str) {
         st.osk = None;
         push(&mut st, text);
     }
+}
+
+/// The clipboard's text pasted (Ctrl+V) into the field being edited, if one is: its first line,
+/// without the spaces around it.
+pub fn pasted(clipboard: impl FnOnce() -> Option<String>) {
+    if text_mode()
+        && let Some(text) = clipboard()
+    {
+        typed_by_keyboard(first_line(&text));
+    }
+}
+
+fn first_line(text: &str) -> &str {
+    text.trim().lines().next().unwrap_or_default().trim_end()
 }
 
 /// Who last confirmed in the menus: a controller (true) or the keyboard. A field entered next
@@ -208,6 +227,12 @@ pub fn osk_close() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_paste_is_its_first_line_without_spaces_around() {
+        assert_eq!(first_line(" 203.0.113.7 \r\nhello"), "203.0.113.7");
+        assert_eq!(first_line("\n"), "");
+    }
 
     #[test]
     fn queue_and_keyboard() {

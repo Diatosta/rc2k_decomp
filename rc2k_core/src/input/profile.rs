@@ -67,7 +67,9 @@ pub enum Action {
     GearDown,
     Handbrake,
     Lights,
-    Wipers,
+    /// The players' names over their cars shown or not (the original's wipers, which its race
+    /// never read: an old file's `wipers` binding is passed over).
+    Names,
     Camera,
     Pause,
     Reset,
@@ -231,6 +233,8 @@ pub struct Bindings {
     pub lights: Option<Digital>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset: Option<Digital>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<Digital>,
     /// The gears of an H shifter (the controller page's switch): the input held while the
     /// shifter is in gear n, or in reverse. Absent: not bound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -425,8 +429,7 @@ impl Bindings {
             Action::GearDown => self.gear_down,
             Action::Handbrake => self.handbrake,
             Action::Lights => self.lights,
-            // The race reads no wipers bit: a profile binds none (an old file's key is passed over).
-            Action::Wipers => None,
+            Action::Names => self.names,
             Action::Camera => self.camera,
             Action::Pause => self.pause,
             Action::Reset => self.reset,
@@ -443,7 +446,7 @@ impl Bindings {
             Action::GearDown => &mut self.gear_down,
             Action::Handbrake => &mut self.handbrake,
             Action::Lights => &mut self.lights,
-            Action::Wipers => return None,
+            Action::Names => &mut self.names,
             Action::Camera => &mut self.camera,
             Action::Pause => &mut self.pause,
             Action::Reset => &mut self.reset,
@@ -896,7 +899,7 @@ const BUTTON_BITS: [(Action, u32); 8] = [
     (Action::GearDown, 0x02),
     (Action::Handbrake, 0x04),
     (Action::Lights, 0x08),
-    (Action::Wipers, 0x10),
+    (Action::Names, 0x10),
     (Action::Camera, 0x20),
     (Action::Pause, 0x40),
     (Action::Reset, 0x80),
@@ -978,6 +981,7 @@ pub enum Row {
     Pause,
     Lights,
     Reset,
+    Names,
     /// The axis that steers.
     SteeringAxis,
     /// The axis that accelerates.
@@ -992,7 +996,7 @@ pub enum Row {
 
 impl Row {
     /// The rows in the order the page lists them, without the H shifter's.
-    pub const LISTED: [Row; 14] = [
+    pub const LISTED: [Row; 15] = [
         Row::SteeringAxis,
         Row::AccelerateAxis,
         Row::BrakeAxis,
@@ -1007,10 +1011,11 @@ impl Row {
         Row::Pause,
         Row::Lights,
         Row::Reset,
+        Row::Names,
     ];
 
     /// Every row, the H shifter's last.
-    pub const ALL: [Row; 22] = [
+    pub const ALL: [Row; 23] = [
         Row::SteeringAxis,
         Row::AccelerateAxis,
         Row::BrakeAxis,
@@ -1025,6 +1030,7 @@ impl Row {
         Row::Pause,
         Row::Lights,
         Row::Reset,
+        Row::Names,
         Row::Shifter(Gear::Forward(1)),
         Row::Shifter(Gear::Forward(2)),
         Row::Shifter(Gear::Forward(3)),
@@ -1048,7 +1054,7 @@ impl Row {
     ];
 
     /// The rows that bind the car's own actions to a button or a hat direction.
-    pub const DRIVING: [Row; 11] = [
+    pub const DRIVING: [Row; 12] = [
         Row::Left,
         Row::Right,
         Row::Accelerate,
@@ -1060,6 +1066,7 @@ impl Row {
         Row::Pause,
         Row::Lights,
         Row::Reset,
+        Row::Names,
     ];
 
     /// The H shifter's rows.
@@ -1096,7 +1103,7 @@ impl Row {
         }
     }
 
-    /// The row of control `control` (1 ..= 23).
+    /// The row of control `control` (1 ..= 32).
     pub fn of_control(control: u32) -> Option<Row> {
         Some(match control {
             1 => Row::Accelerate,
@@ -1116,6 +1123,7 @@ impl Row {
             16..=22 => Row::Shifter(Gear::Forward(control as u8 - 15)),
             23 => Row::Shifter(Gear::Reverse),
             24..=31 => Row::MENU[control as usize - 24],
+            32 => Row::Names,
             _ => return None,
         })
     }
@@ -1146,6 +1154,7 @@ impl Row {
             Row::Pause => Action::Pause,
             Row::Lights => Action::Lights,
             Row::Reset => Action::Reset,
+            Row::Names => Action::Names,
             Row::SteeringAxis
             | Row::AccelerateAxis
             | Row::BrakeAxis
@@ -1178,9 +1187,9 @@ impl Row {
 }
 
 /// The control number of each of `Row::ALL`, then of `Row::MENU`.
-const LISTED_CONTROLS: [u32; 30] = [
-    13, 14, 15, 3, 4, 1, 2, 5, 6, 7, 8, 9, 10, 11, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-    28, 29, 30, 31,
+const LISTED_CONTROLS: [u32; 31] = [
+    13, 14, 15, 3, 4, 1, 2, 5, 6, 7, 8, 9, 10, 11, 32, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+    27, 28, 29, 30, 31,
 ];
 
 /// How far an axis must move from where it rested (of -32768 .. 32767) to count.
@@ -1515,7 +1524,8 @@ mod tests {
         assert_eq!(Row::pages(false, 8), 3);
         assert_eq!(Row::pages(true, 8), 4);
         assert_eq!(Row::on_page(false, 8, 1, 5), Some(Row::Reset));
-        assert_eq!(Row::on_page(false, 8, 1, 6), None);
+        assert_eq!(Row::on_page(false, 8, 1, 6), Some(Row::Names));
+        assert_eq!(Row::on_page(false, 8, 1, 7), None);
         assert_eq!(
             Row::on_page(false, 8, 2, 0),
             Some(Row::Menu(MenuControl::Enter))
@@ -1671,7 +1681,7 @@ mod tests {
         // a key: all of it, with its flag, over the axis
         keys.0[Action::Accelerate as usize] = true;
         keys.0[Action::Left as usize] = true;
-        keys.0[Action::Wipers as usize] = true;
+        keys.0[Action::Names as usize] = true;
         keys.0[Action::Brake as usize] = true;
         let r = readings(Some(&p), Some(&raw(0, 20000)), &keys, false);
         assert_eq!(r.steering, FULL_LEFT);
@@ -1798,7 +1808,7 @@ mod tests {
     #[test]
     fn gears_are_learnt_shown_and_saved() {
         let mut p = Profile::new(id(), Kind::Wheel);
-        for (n, row) in Row::ALL[14..].iter().enumerate() {
+        for (n, row) in Row::ALL[Row::LISTED.len()..].iter().enumerate() {
             assert!(!row.takes_axis());
             assert_eq!(shown(&p, *row), Shown::Nothing);
             learn(
@@ -1829,8 +1839,8 @@ mod tests {
         let bare = toml::to_string(&Profile::new(id(), Kind::Wheel)).unwrap();
         assert!(!bare.contains("gear_1") && !bare.contains("reverse"));
         // the page lists the gears only with the switch on
-        assert_eq!(Row::listed(false).len(), 14);
-        assert_eq!(Row::listed(true).len(), 22);
+        assert_eq!(Row::listed(false).len(), 15);
+        assert_eq!(Row::listed(true).len(), 23);
     }
 
     #[test]
@@ -1929,8 +1939,6 @@ mod tests {
         assert_eq!(shown(&p, Row::Accelerate), Shown::Button(10));
         assert_eq!(shown(&p, Row::BrakeAxis), Shown::Axis(4, Some(true)));
         assert_eq!(shown(&p, Row::Right), Shown::Hat(HatDirection::Right));
-        // the wipers have no row and no binding: the race reads none
-        assert_eq!(p.bindings.digital(Action::Wipers), None);
         // every listed row has its control number back
         for row in Row::ALL {
             assert_eq!(Row::of_control(row.control()), Some(row));
@@ -2064,7 +2072,7 @@ mod tests {
             .filter(|row| !row.takes_axis())
             .collect();
         assert_eq!(driving, Row::DRIVING);
-        assert_eq!(Row::ALL[14..], Row::SHIFTER);
+        assert_eq!(Row::ALL[Row::LISTED.len()..], Row::SHIFTER);
         for row in Row::DRIVING {
             assert_eq!(row.group(), Row::DRIVING);
         }

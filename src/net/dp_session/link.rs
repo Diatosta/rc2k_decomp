@@ -13,6 +13,10 @@ const QUEUED_MOST: usize = 4096;
 /// is queued as these are written, so a transfer never holds more than this in memory.
 const BULK_QUEUED_MOST: usize = 4;
 
+/// How long the connection stays after the last frame, for the machine to read it: ended at once,
+/// the frame could be lost with it (`wire::tell_and_end`).
+const LAST_FRAME_STAYS: Duration = Duration::from_millis(150);
+
 enum Outgoing {
     /// A frame to write.
     Frame(Vec<u8>),
@@ -53,7 +57,11 @@ impl Link {
                 };
                 let result = write_frame(&mut writer, &bytes);
                 written.fetch_sub(1, Ordering::Relaxed);
-                if result.is_err() || last {
+                if result.is_err() {
+                    break;
+                }
+                if last {
+                    std::thread::sleep(LAST_FRAME_STAYS);
                     break;
                 }
             }

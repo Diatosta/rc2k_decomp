@@ -1,6 +1,6 @@
 //! Copies a name, leaving out what cannot be shown.
 //! At most room - 1 characters are looked at, up to the text's end. One whose low seven bits are
-//! under 0x20 is left out; the others are written, in lower case through the language's lower-case
+//! under 0x20 is left out, unless it is a letter of the installed language; the others are written, in lower case through the language's lower-case
 //! table unless the case is kept (`printable_from` and `printable` keep it, `printable_lowered`
 //! does not). A NUL ends what was written. A room of 0 would look at 2^32 - 1 characters: refused.
 

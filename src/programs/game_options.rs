@@ -28,6 +28,7 @@ enum Home {
     Quality,
     RainAndSnow,
     SmoothFrames,
+    CarNames,
     AutoSaveReplays,
     AutoSaveProgress,
 }
@@ -75,6 +76,7 @@ fn home(name: &str) -> Option<Home> {
         "headlights" => Switch(OptionSwitch::Headlights),
         "rain_and_snow" => RainAndSnow,
         "smooth_frames" => SmoothFrames,
+        "car_names" => CarNames,
         _ => return None,
     })
 }
@@ -93,6 +95,7 @@ fn value_of(o: Owners<'static>, name: &str) -> Option<i64> {
         Home::RainAndSnow => i64::from(crate::menu::advanced_items::rain_and_snow_on(o)),
         Home::SmoothFrames => i64::from(crate::race::blend::smooth_on()),
         Home::AutoSaveReplays => i64::from(crate::saves::auto_save::replays_on()),
+        Home::CarNames => i64::from(crate::net::car_names::on()),
         Home::AutoSaveProgress => i64::from(crate::saves::auto_save::progress_on()),
     })
 }
@@ -143,6 +146,7 @@ pub(crate) fn set(o: Owners<'static>, name: &str, value: i64) -> Result<(), Unab
             Home::RainAndSnow => set_rain_and_snow(o, number == 1)?,
             Home::SmoothFrames => crate::race::blend::set_smooth(number == 1),
             Home::AutoSaveReplays => crate::saves::auto_save::set_replays_on(number == 1),
+            Home::CarNames => crate::net::car_names::set_on(number == 1),
             Home::AutoSaveProgress => crate::saves::auto_save::set_progress_on(number == 1),
         }
         Ok(())
