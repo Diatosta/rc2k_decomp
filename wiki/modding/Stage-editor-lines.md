@@ -20,6 +20,7 @@ The tool works in any stage. While a mod's mode is open (a course a mod's progra
 | To | Do this |
 | --- | --- |
 | Start a line | Press a button of the Item panel's **New line** row (Road, Wall, Poles, Stream) and click the ground: the line starts there, on another line's curve too (more below). |
+| Choose a line | Click a point or the curve of any line: that line (and the point) is chosen, whichever line was edited last. So does its row in the [outliner](Stage-editor-windows#the-outliner) (F4). A box over empty ground chooses the points of the first line with some in it. |
 | Add a point at the end | Click the ground again. |
 | Put a point into the line | Click the line's curve. |
 | Move a point | Drag it; the other chosen points move with it. |
