@@ -1450,7 +1450,7 @@ has the same fixed addresses, but its network mode could not be run here to see 
 
 *Fixed*: 2026-12-29.
 
-- **What**: a streamed sound (the speech and the long sounds played from the file as they go) is read from where the WAV file's `data` chunk starts to the end of the file, not to the end of the chunk. Whatever chunks follow the data (a `LIST` of tags, a cue list) were played as sound.
-- **In game**: nothing with the game's own files, whose data runs to the file's end. A mod's WAV file saved by a sound editor that writes its tags after the data ended with a click or a short burst of noise.
+- **What**: a streamed sound (one played from its file as it goes, as the menus' speech is) is read from where the WAV file's `data` chunk starts to the end of the file, not to the end of the chunk. Whatever chunks follow the data (a `LIST` of tags, a cue list) were played as sound.
+- **In game**: not known with the game's own files. A mod's WAV file saved by a sound editor that writes its tags after the data ended with a click or a short burst of noise.
 - **Seen or read**: read in the stream's start and its refill (`audio::stream`); not seen in the game.
 - **Fix**: the stream takes the `data` chunk's own length from the file's header and reads no further (`rc2k_core::audio::samples::stream_data_length`, `AudioStream::take`, both tested). Raw data with no header is still read to the file's end.

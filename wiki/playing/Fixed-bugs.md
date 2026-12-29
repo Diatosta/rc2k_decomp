@@ -121,7 +121,7 @@ how it was found and what the game does now.
 | [A sound that could not be started would have slowed the audio thread to one turn a second](Fixed-bugs-in-detail#a-sound-that-could-not-be-started-would-have-slowed-the-audio-thread-to-one-turn-a-second) | Sounds would have come up to a second late. |
 | [The menus' tune not restarted after a saved replay](Fixed-bugs-in-detail#the-menus-tune-not-restarted-after-a-saved-replay) | The menus stayed silent after watching a saved replay. |
 | [The music volume's "up" key in a race set a stale number plus four](Fixed-bugs-in-detail#the-music-volumes-up-key-in-a-race-set-a-stale-number-plus-four) | After the music's volume had been changed in the race, raising it set it to the saved level plus four, not to the current volume plus four. |
-| [A streamed sound played what follows its data in the file](Fixed-bugs-in-detail#a-streamed-sound-played-what-follows-its-data-in-the-file) | A WAV file with anything after its sound (a list of tags, as sound editors write) ended with a short burst of noise. None of the game's own files has it. |
+| [A streamed sound played what follows its data in the file](Fixed-bugs-in-detail#a-streamed-sound-played-what-follows-its-data-in-the-file) | A WAV file with anything after its sound (a list of tags, as sound editors write) ended with a short burst of noise. Not known in the game's own files. |
 
 ## Drawing
 
