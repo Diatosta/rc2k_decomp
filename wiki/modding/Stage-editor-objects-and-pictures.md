@@ -271,7 +271,8 @@ Each face is given the gift once however often the brush passes over it.
 ## The texture browser
 
 The browser is **a window of its own**: a wide strip of thumbnails, so there is one scroll (the grid's own) and no
-wheeling through the Item panel to find a texture.
+wheeling through the Item panel to find a texture. Animated textures move on the stage in the editor
+as they do in the race.
 
 - **K** shows and hides it, as do the button in the Item panel's "Textures" section and the shelf's. It is closed the
   first time the editor opens, so the view's lower part is free, and then stays as it was left.

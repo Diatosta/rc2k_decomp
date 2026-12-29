@@ -28,24 +28,24 @@ The original game has no editor: all of it is new. What changed in play is on
 - **A history of what the editor said**; a refusal shows beside the mouse: [The shelf, the status bar and the rest](Stage-editor-windows#the-shelf-the-status-bar-and-the-rest).
 - **One undo timeline** for every tool: [Blender-style keys](Stage-editor-windows#blender-style-keys).
 - **Undo and redo name the change of a line** ("undone: Road line 1: section started at point 6"): [Blender-style keys](Stage-editor-windows#blender-style-keys).
-- **One word, Delete**, for what goes for good; Hide for what is only not shown: [Deleting faces](Stage-editor#deleting-faces).
+- **One word, Delete**, for what goes for good; Hide (H, Alt+H shows all again) for what is only not shown: [Deleting faces](Stage-editor#deleting-faces), [Every command](Stage-editor-windows#every-command).
 - **A gamepad** flies the camera and picks with a cursor at the screen's centre: [Gamepad](Stage-editor#gamepad).
 - **The undo history survives a test drive**, with the picks, the tool and the view: [Test drive](Stage-editor-windows#test-drive).
 
 ## Picking and changing faces
 
-- **Faces and corners are picked** with a click, a box or Shift+Alt+click; hidden and deleted faces are skipped; picks of any number stay through an edit: [Picking](Stage-editor#picking).
+- **Faces and corners are picked** with a click, a box or Alt+click (the next face under the cursor); hidden and deleted faces are skipped; picks of any number stay through an edit: [Picking](Stage-editor#picking).
 - **Faces are deleted and put back**, several at once: [Deleting faces](Stage-editor#deleting-faces).
 - **Move (G), turn (R) and scale (S)** about the selection's middle, along an axis with X, Y or Z, by a typed number: [Moving](Stage-editor#moving), [Turning and scaling](Stage-editor#turning-and-scaling).
 - **The knife** (Shift+K) cuts faces into the simplest pieces: [Cutting faces: the knife](Stage-editor#cutting-faces-the-knife).
 - **Split faces off, extrude an edge, duplicate faces**: [Splitting, extruding and duplicating faces](Stage-editor#splitting-extruding-and-duplicating-faces).
 - **New faces and walls** from clicked corners, joined to the corners they meet: [Adding faces](Stage-editor#adding-faces).
-- **Corners merged**: up to 12 at once, two rows in pairs, or a strip of faces collapsed in one step: [Merging corners](Stage-editor-windows#merging-corners), [Merging in pairs and collapsing a strip](Stage-editor-windows#merging-in-pairs-and-collapsing-a-strip).
+- **Corners merged**: any number at once, two rows in pairs, or a strip of faces collapsed in one step: [Merging corners](Stage-editor-windows#merging-corners), [Merging in pairs and collapsing a strip](Stage-editor-windows#merging-in-pairs-and-collapsing-a-strip).
 - **Collision follows the moved geometry**: [Collision follows the moved geometry](Stage-editor#collision-follows-the-moved-geometry).
 
 ## The ground
 
-- **A Sculpt tool** raises and lowers the ground within a circle, with a choice of falloffs, and adds bumps: [Sculpting the ground](Stage-editor#sculpting-the-ground).
+- **A Sculpt tool** raises and lowers the ground within a circle, with a choice of curves, and adds bumps: [Sculpting the ground](Stage-editor#sculpting-the-ground).
 - **Land face size** makes the land finer for sculpting, down to 1 m: [Land face size](Stage-editor-roads#land-face-size).
 
 ## Objects, painting and textures
@@ -57,7 +57,7 @@ The original game has no editor: all of it is new. What changed in play is on
 - **The picture on a face** is laid, turned, repeated and laid from above; a **second picture over a face's own** has an opacity at each corner: [The picture on a face](Stage-editor-objects-and-pictures#the-picture-on-a-face).
 - **Light shafts** and the light at a face's corners: [Light shafts](Stage-editor-objects-and-pictures#light-shafts).
 - **More than 256 textures** on a stage, and pictures brought from other stages and from mods: [More than 256 textures](Stage-editor-objects-and-pictures#more-than-256-textures).
-- **Animated textures move** in the editor as in the race.
+- **Animated textures move** in the editor as in the race: [The texture browser](Stage-editor-objects-and-pictures#the-texture-browser).
 
 ## Lines: walls, fences, poles and streams
 
@@ -119,8 +119,8 @@ The original game has no editor: all of it is new. What changed in play is on
 - **A test drive saves only a stage with something unsaved**: [Test drive](Stage-editor-windows#test-drive).
 - **The game's own course format** unless something needs the extended one; a Format line says which and why: [Saving](Stage-editor-stages#saving).
 - **New stages**: flat ground with a straight road, or a copy of a stage, with a form that lists the mods; **New mod...** makes the mod: [New stages](Stage-editor-stages#new-stages).
-- **Stage details**: the stage's name, figures, computer drivers' times and arcade clock; **Time the stage** has the game's own driver drive it: [Stage details](Stage-editor-stages#stage-details).
-- **Time the stage tells a class slower than the next** and where the driver lost the time, and fills nothing until you keep the times: [The computer drivers' times](Mod-stages#the-computer-drivers-times-times).
+- **Stage details**: the stage's description, figures, computer drivers' times and arcade clock; **Time the stage** has the game's own driver drive it: [Stage details](Stage-editor-stages#stage-details).
+- **Time the stage tells a class slower than the next** and where the driver lost the time, and fills nothing until you keep the times: [Time the stage](Stage-editor-stages#time-the-stage).
 - **The stage's map** is made from the stage, one map for the stage page and the race: [The stage's map](Stage-editor-stages#the-stages-map).
 - **Sections**: look and weather along a stage, shown live: [Sections](Stage-editor-stages#sections-look-and-weather-along-a-stage).
 - **Pace notes**: a window that lists, places and plays the co-driver's calls, and suggests them from the road: [Pace notes](Stage-editor-stages#pace-notes).
@@ -137,7 +137,7 @@ The original game has no editor: all of it is new. What changed in play is on
 ## Mod modes and the join editor
 
 - **A mod's program can add a mode** to the editor, opened on a course its program builds, with its own tool, commands, panel section and overlays: [Editor modes](Program-editor-modes).
-- **The join editor** is such a mode: it changes a connected drive's joins and keeps each change as an entry of a document: [The connected rally's join editor](Connected-join-editor).
+- **The join editor** is such a mode: it changes a connected drive's joins and keeps each change as an entry of a document (it merges up to 12 places at once): [The connected rally's join editor](Connected-join-editor).
 - **The join editor's "... here" commands say where the entry went**: with nothing picked they work from where the camera is: [The connected rally's join editor](Connected-join-editor).
 - **The editor's own tools work in a mode**: picking, moving, the knife, paint, the Lines tool, new objects, light shafts: [The connected rally's join editor](Connected-join-editor#the-connected-rallys-join-editor).
 - **Changes the course is not built with yet are counted** over the view, and the course is built again on request: [Editor modes](Program-editor-modes).

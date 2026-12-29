@@ -6,34 +6,58 @@ Saving into a mod, the stage's map, new stages and the Stage details, the Sectio
 
 ## Saving
 
-The panel's "Mod" field names the folder `mods/<name>/` the edits are saved into: the mod that
-already holds an edit list of this stage (if one is in force), else `stage_edits`. "Save into the
-mod" writes the stage's edit list there. A folder that is not there is made, with a `mod.toml`; a
-new mod is switched on when the editor is closed (it holds only what was just made; a mod you switched off stays off, and the "5 Mod on" step of the strip switches it on). When the editor is closed the game reads the `mods`
-folder again, so what was saved is in force at once, with no restart (a rally of the mod that names a saved stage
-can be raced from the menus; a mod folder made by other means, outside the game, is still found at the next start). A mod that is a `.zip` is refused: archives are read, never written. A folder that exists but was not made on this machine (it is not in the game's list of such mods, `var/mods/own.toml`: a sample or a downloaded mod) is asked about before the first save into it: "Save into it anyway", "Choose another name" or "Cancel". "Save into it anyway" puts the mod in the list, so it is not asked about again. After every save the panel's line names the mod's folder and display name, and when the mod is off says so: switch it on in the options menu's mods page to race it or open it in the editor (a new mod says it is switched on when the editor is closed). The list is the
-whole of the stage's edits, so a face put back after an earlier save disappears from the file at the
-next save, and a list with nothing in it removes the file. The saved list says what it holds: faces deleted,
-points moved, faces and points added, looks changed. A point added for a face that was deleted again is left
-out of the saved list (the others numbered anew), and a face that uses a texture the stage's table has no entry
-for is refused when saved and when the stage loads.
+The tool shelf's "Mod" field names the folder `mods/<name>/` the edits are saved into. It starts as the mod that
+already holds an edit list of this stage (if one is in force), else the mod that gives the stage its sections, else
+`stage_edits`. **Save** (Ctrl+S; "Save *" while something is unsaved) writes the stage's edit list there.
+
+**The mod.**
+
+- A folder that is not there is made, with a `mod.toml`. A new mod is switched on when the editor is closed (it holds
+  only what was just made). A mod you switched off stays off: the "5 Mod on" step of the strip switches it on.
+- When the editor is closed the game reads the `mods` folder again, so what was saved is in force at once, with no
+  restart: a rally of the mod that names a saved stage can be raced from the menus. A mod folder made by other means,
+  outside the game, is found at the next start.
+- A mod that is a `.zip` is refused: archives are read, never written.
+- A folder that exists but was not made on this machine (it is not in the game's list of such mods,
+  `var/mods/own.toml`: a sample or a downloaded mod) is asked about before the first save into it: "Save into it
+  anyway", "Choose another name" or "Cancel". "Save into it anyway" puts the mod in the list, so it is not asked about
+  again.
+- After every save the status line names the mod's folder and display name, and when the mod is off says so: switch it
+  on in the options menu's mods page to race it or open it in the editor.
+
+**The list of a game's stage.**
+
+- The list is the whole of the stage's edits, so a face put back after an earlier save disappears from the file at the
+  next save, and a list with nothing in it removes the file.
+- The saved list says what it holds: faces deleted, points moved, faces and points added, looks changed.
+- A point added for a face that was deleted again is left out of the saved list (the others numbered anew).
+- A face that uses a texture the stage's table has no entry for is refused when saved and when the stage loads.
+
+**The format of a mod's stage.** Save writes the course in the game's own format whenever the stage fits it, and in the
+extended format only when something needs it. The **Format** line under the shelf's Save button says which, and why
+([What is saved](Stage-editor-objects-and-pictures#what-is-saved)).
 
 **A stage of a mod is saved in the background.** Ctrl+S on a stage of a mod takes the stage as it is at the press and
 writes it on a thread of its own: the status line shows "Saving..." where the "unsaved *" mark is, and the editor stays
-usable. What is edited while the files are written is not in them: it stays unsaved, and the mark says so when the save is
-done. Ctrl+S pressed again meanwhile saves once more after the first. Closing the editor, a test drive, the Stage details'
-Save and making a new stage of the open one wait for the save. A save that cannot be written says why in red (and in the
-Messages window) and leaves the files as they were, the edits unsaved. What a save cannot go through with for what
-the stage is (pace notes that do not fit the course, say) is told before its longer work,
-and a refused save leaves no folder it made behind. A save that wrote the stage but not a part beside it (the sections,
-the pace notes) says so in red, the stage's own line first and then `NOT saved:` with the part and the reason: the stage
-is saved, and only that part stays unsaved. After a save the editor goes on with the stage it
-holds, with nothing loaded again: **every step can still be undone** (the save is a point of the history, not its start;
-undoing past it marks the stage unsaved). The route map of a road line's stage is the one the last Apply made: a save
-writes it when the roads were applied since the map in the folder was written, and builds the roads for it only when no
-Apply's map is at hand (a `map.sq` put there by hand stays until the roads are applied again). The log (`rc2k.log`) has
-the time of each step of a save. A stage **made new** (the New stage form) is still written at once, and the editor goes
-on from the new stage's own files, as when it is opened.
+usable.
+
+- What is edited while the files are written is not in them: it stays unsaved, and the mark says so when the save is
+  done. Ctrl+S pressed again meanwhile saves once more after the first.
+- Closing the editor, a test drive, the Stage details' Save and making a new stage of the open one wait for the save.
+- A save that cannot be written says why in red (and in the Messages window) and leaves the files as they were, the
+  edits unsaved. What a save cannot go through with for what the stage is (pace notes that do not fit the course, say)
+  is told before its longer work, and a refused save leaves no folder it made behind.
+- A save that wrote the stage but not a part beside it (the sections, the pace notes) says so in red, the stage's own
+  line first and then `NOT saved:` with the part and the reason: the stage is saved, and only that part stays unsaved.
+- After a save the editor goes on with the stage it holds, with nothing loaded again: **every step can be undone** as
+  before it (the save is a point of the history, not its start; undoing past it marks the stage unsaved).
+- The route map of a road line's stage is the one the last Apply made: a save writes it when the roads were applied
+  since the map in the folder was written, and builds the roads for it only when no Apply's map is at hand (a `map.sq`
+  put there by hand stays until the roads are applied again).
+- The log (`rc2k.log`) has the time of each step of a save.
+
+A stage **made new** (the New stage form) is written at once, and the editor goes on from the new stage's own files, as
+when it is opened.
 
 If several mods hold an edit list for the same stage they are all applied in the mods' order; a mod whose list changes
 what an earlier one's does is refused, with the reason on the mods page. The rules are in
@@ -79,20 +103,59 @@ or opened again in the editor (the stage choice lists the stages of the mods aft
 names the stage. Editing and saving the stage does not stop the replays of races on other stages, even those made
 while the mod was on ([Which mods a replay keeps](Mods-in-play#replays-and-saved-games)).
 
-**Making one.** Choose "new stage" in the list of stages ([Opening it](Stage-editor#opening-it)): the editor opens on a blank flat stage (not on a stage of the game) with the form (a window of its own, "New stage of a mod") open. "Look from" names the game's stage whose textures, sky, light and weather the new stage has (they are its base stage's): choosing another opens the blank stage again in that look, and the scene shown is the preview. Choose the mod in the **Mod** list: the mods of the mods folder, the ones the editor made first and then the others marked "(not made by the editor)", each as its id with the mod's name beside it, so a stage is added to a mod that is there in two clicks; the list opens on the mod the last stage was made in (`last_stage_mod` of the [interface settings](Stage-editor-windows#size-of-the-interface-and-compact-mode)), or on the tool shelf's Mod field's mod when that is one of the list. The entry "(a new mod...)" shows a field for the id of a mod to make; it is the list's first entry while the editor has made no mod yet, and the last once it has. A mod the editor did not make is asked about before the stage is written into it (as Save asks), and a stage name the mod has already is refused with the reason. Give the stage a **Name** (the one field: the stage page and the lists show it) and press "Create the stage in the mod" (the mod is the list's, which is also the tool shelf's "Mod" field). The stage's folder name follows the name (`Glen Ford` is `glen-ford`) until you press **Type a folder name** and type your own. The stage's description starts empty, not the base stage's text, and the stage page shows none until one is typed in Stage details ("Use the base stage's text" brings the base's back). Saving (Ctrl+S) before that opens the form and says what to fill in (the stage's name; the form has the same "Mod" field as the tool shelf). The same form is opened by the shelf's "New stage..." button (under the Mod field) and by the Item panel's "New stage of a mod from this one..." button on any stage of the game opened from the list, to make a copy of it. It is a window of its own with each label beside its field. When the stage is made, the form closes, the camera stands behind the car (not where it was in the old stage), the Lines tool is up and the status line says to draw the road:
+### Making one
 
-- *Flat ground with a straight road*: tiles of 8 units, six tiles of ground each side of an eight-unit road, a
-  route of checkpoints along it both ways (seven checkpoints to the start line, a split about every 30
-  checkpoints, a finish, seven after it) and a replay camera every 24 checkpoints. The road's and the ground's
-  look are the opened stage's (its road; its ground the look of the commonest *picture* among the ground faces that do not touch the road, with no picture over it, whichever way the faces turn it (a game stage lays its grass turned every way, so counting each turn apart would let a tidy paved look win): the faces beside the road carry the pictures that make its edge, which on all the ground would be a stripe on every tile). A road line started on the stage takes the same three looks; a line already saved keeps the pictures it has. A road line's verge, sidewalks and ground are laid by each face's corners with the picture's edge on the road's side, as the game's stages lay their verge, the far side mirrored (a picture of a stage that is laid from the world's x and z is given the same picture laid by the corners), so each picture runs along the road and round its bends, a picture once to a face as the road's own; the pieces a junction cuts the verge and ground into are laid from above instead (a picture laid by corners would squeeze on a piece of any shape), so beside a junction the picture changes direction. The form asks for the starting road's length in
-  metres (the **Length of road (m)** box, shown with its checkpoint count: 8 to 4000 checkpoints, about 8 m each); it is only the straight road the blank stage
-  starts with, and a road line laid later replaces it.
-- *A copy of this stage as it is now*, with the edits made so far in it. The copy holds the game's own course data
-  (made from the player's own files): keep it to yourself and do not share a mod that has one.
+1. Choose "new stage" in the list of stages ([Opening it](Stage-editor#opening-it)). The editor opens on a blank flat
+   stage (not on a stage of the game) with the form open: a window of its own, "New stage of a mod", with each label
+   beside its field.
+2. Fill in the form (the table below).
+3. Press **Create the stage in the mod**. It is greyed, with "name the stage first (Name)", until a name is typed.
 
-The stage is written into the mod (a mod that is not there is made, and switched on when the editor is closed), refused if the mod already has a stage of that name, and the editor goes
-on in it, loaded again from the saved file: from then on the panel saves the **whole course** ("Save the
-stage"), with every edit in it (faces deleted left out), and undo starts again from the saved file.
+| Field | What it is |
+| --- | --- |
+| **Look from** | The game's stage whose textures, sky, light and weather the new stage has (they are its base stage's). Choosing another opens the blank stage again in that look: the scene shown is the preview. |
+| **Made of** | "Flat ground, straight road" or "A copy of this stage" (below). |
+| **Mod** | The mods of the mods folder, each as its id with the mod's name beside it: the ones the editor made first, then the others marked "(not made by the editor)". The entry "(a new mod...)" shows the field **New mod's id**; it is the list's first entry while the editor has made no mod yet, and the last once it has. |
+| **Name** | The stage's name: the stage page and the lists show it. |
+| the folder name | Follows the name (`Glen Ford` is `glen-ford`) until you press **Type a folder name** and type your own; **Follow the name again** puts it back. |
+| **Length of road (m)** | Flat ground only: the starting road's length, shown with its checkpoint count (8 to 4000 checkpoints, about 8 m each). It is only the straight road the blank stage starts with, and a road line laid later replaces it. |
+
+- The Mod list opens on the mod the last stage was made in (`last_stage_mod` of the
+  [interface settings](Stage-editor-windows#size-of-the-interface-and-compact-mode)), or on the tool shelf's Mod
+  field's mod when that is one of the list. The mod chosen is also the tool shelf's "Mod" field. The shelf's
+  **New mod...** button makes a mod without a stage.
+- A mod the editor did not make is asked about before the stage is written into it (as Save asks), and a stage name the
+  mod has already is refused with the reason.
+- The stage's description starts empty, not the base stage's text, and the stage page shows none until one is typed in
+  Stage details ("Use the base stage's text" brings the base's back).
+- Saving (Ctrl+S) before the stage is made opens the form and says what to fill in.
+- The same form is opened by the shelf's "New stage..." button (under the Mod field) and by the Item panel's "New stage
+  of a mod from this one..." button on any stage of the game opened from the list, to make a copy of it.
+
+When the stage is made, the form closes, the camera stands behind the car (not where it was in the old stage), the
+Lines tool is up and the status line says to draw the road.
+
+**Flat ground, straight road.**
+
+- Tiles of 8 units, six tiles of ground each side of an eight-unit road, a route of checkpoints along it both ways
+  (seven checkpoints to the start line, a split about every 30 checkpoints, a finish, seven after it) and a replay
+  camera every 24 checkpoints.
+- The road's and the ground's look are the opened stage's: its road, and for its ground the look of the commonest
+  *picture* among the ground faces that do not touch the road, with no picture over it, whichever way the faces turn
+  it. (A game stage lays its grass turned every way, so counting each turn apart would let a tidy paved look win. The
+  faces beside the road carry the pictures that make its edge, which on all the ground would be a stripe on every
+  tile.)
+- A road line started on the stage takes the same three looks; a line already saved keeps the pictures it has. How a
+  road line lays the verge's, the sidewalks' and the ground's pictures is on
+  [Roads](Stage-editor-roads#how-the-pictures-lie-against-the-road-picture-turn).
+
+**A copy of this stage**, as it is now, with the edits made so far in it. The copy holds the game's own course data
+(made from the player's own files): keep it to yourself and do not share a mod that has one.
+
+The stage is written into the mod (a mod that is not there is made, and switched on when the editor is closed), refused
+if the mod already has a stage of that name, and the editor goes on in it, loaded again from the saved file. From then
+on Save (Ctrl+S) writes the **whole course**, with every edit in it (faces deleted left out), and undo starts again
+from the saved file.
 
 **What a saved stage must be.** The course must be one the game can run: both routes, a first checkpoint and a chain,
 a timed place on each, every texture in the table, a size within the game's room. The rules and the refusals are in
@@ -100,21 +163,152 @@ a timed place on each, every texture in the table, a size within the game's room
 
 ### Stage details
 
-The Tools window's **Stage details** button (under "Extras") opens a window with what a stage of a mod sets itself over its base stage's, kept in its `stage.toml` ([the keys and ranges](Mod-stages#stagetoml)):
+The tool shelf's **Stage details** button (its Stage and mod group) opens a window with what a stage of a mod sets
+itself over its base stage's, kept in its `stage.toml` ([the keys and ranges](Mod-stages#stagetoml)):
 
-- **Description**: the stage page's text (up to 400 characters, shown on the page in at most five lines; the box wraps its lines and is as tall as those five); left empty, the base stage's.
-- **Length** in metres (100 to 500000; the page shows it in the player's units; left as it is, the stage's route from the start line to the finish, which the box follows as the road changes), **Temperature** in degrees Celsius (-40 to 60) and **Start**, the time of day the stage starts at (`16:20`; the page's start and finish times follow it).
-- **Total time** (`1:30`, or minutes): the page's total, and the finish is the start plus it. Blank is made from the class times (the hint shows it), as the game's stages' totals follow theirs ([how](Mod-stages#stagetoml)).
-- **Road surface**: the shares of tarmac, gravel, mud and snow in per cent, all four, adding up to 100. Where the stage sets none, the boxes show the shares of the stage's own route (per cent of its length on each surface, from the faces it is driven on; the line under them names them), and that is what the page shows. **Fill from the road** makes them the stage's own (written to `stage.toml`, and kept when the road is changed later); **Back to the road's** (shown once they are set) deletes the setting again. A route with no road surface to count shows the base stage's.
-- The fields are never empty: they show what the stage page shows. A stage of a mod shows its own figures where its `stage.toml` has them and the base stage's from the game's stage tables where it has not; a stage of the game, or the look a new stage takes from another stage, shows the game's own description, length, surfaces, temperature and start time. A figure that is not the base's is drawn in colour and the label says what the base's is. A figure left as the base's (or emptied) is not a setting and is not written; when the stage looked from changes, the figures that were the old base's follow the new one. A refusal under the fields says which figure is not right and why.
-- "Save the details" writes the manifest of a stage already in the mod; for a new stage the details are written when it is created, and with every later save of the stage.
-- Details that are typed and not saved count as unsaved like any other edit: the status line's "unsaved *" mark shows, and closing the editor asks ("the stage details" among what is not saved). Typed while a save is being written, they are not in that save and stay unsaved. Details a save would refuse (the reason is in red at the window's foot) are unsaved too. The details typed on a stage of the game are kept nowhere (only a stage of a mod has them), so they are not asked about.
+| Field | What it is |
+| --- | --- |
+| **Description** | The stage page's text: up to 400 characters ("N of 400 characters"), shown on the page in at most five lines (the box wraps its lines and is as tall as those five). **Use the base stage's text** shows the base's; **Show no description** shows none until one is typed. |
+| **Length** | In metres, 100 to 500000 (the page shows it in the player's units). Left as it is, it is the stage's route from the start line to the finish, which the box follows as the road changes. |
+| **Temperature** | In degrees Celsius, -40 to 60. |
+| **Start** | The time of day the stage starts at (`16:20`); the page's start and finish times follow it. |
+| **Road surface** | The shares of tarmac, gravel, mud and snow in per cent, all four, adding up to 100 (below). |
+| **Total time** | `1:30`, or minutes: the page's total, and the finish is the start plus it. Blank is made from the class times (the hint shows it), as the game's stages' totals follow theirs ([how](Mod-stages#stagetoml)). |
 
-**Computer drivers' times.** The section under the road surface shows and sets the times of the computer drivers, ([the keys](Mod-stages#the-computer-drivers-times-times)). The times are typed as hundredths of a second (`8345`) or as minutes and seconds (`1:23.45`), each box labelled (Class 1 to 4, Split 1 and on, Finish) with the time it makes written beside it as `m:ss.cc`. The window reads the course: its timed places (the splits and the finish) and the route's length, with **Use the route's length** putting that in the Length field (the times are fitted from the Length field and the route: the base stage's four class times scaled by the length over the base's and by how much slower a metre of this route's bends and straights is than the base's, shown as "Fitted: ..."). The four **Class times** boxes show the fitted times as their hints; type all four to set them. **Quick mode**: one box per timed place for the fastest rival's time there (hints show the times the class time gives, by the share of the route's pace time at each place: a standing start and the bends take their time), and a **Gap between rivals** (hint: a twelfth of the finish time, the game's own proportion); "Fill the fastest times from the class time" fills the boxes, "Clear the fastest times" empties them all. Every rival then has the fastest times plus the gap for each place down the field; the first ten make the stage's ten best times. **Full mode** shows the table of all 90 rivals by timed place, each row with Edit (type a row's times and press Set), and a row set by hand is drawn in colour, kept when the fastest times or the gap change, with "Back to the quick mode" to take it back. A refusal under the fields says what is wrong: a time out of range, times that do not rise along the stage (class times too, and rivals' finishes), fewer or more boxes than the course has timed places, a gap without fastest times, three class times of four. The times are saved with the other details (a `[times]` table; blank is not written). **Time the stage** (at the top of the section): the stage is driven by the game's own computer driver, off screen and on a clock of its own (a hundredth of a second a step, nothing drawn or heard, so each run takes some seconds to a minute and the same stage always gives the same result), as a single rally drives it in a car of each class (A8, A7, A6, A5) and as the arcade drives it (in an A8 car). A run is only taken if the driver drove every stretch between two timed places: a run in which it got stuck for good (and was put on further along), or took one stretch more than two and a half times as long, for that stretch's length and bends, as it takes the rest of the stage (it left the road or stalled), is made again in the class's next car ([the cars](Mod-stages#what-the-stage-editor-timed-measured); the same cars every time). A class none of whose cars drives the whole stage is refused with the stretch ("A7: none of its cars ... drove the whole stage; in the last, the computer driver got stuck between split 9 and split 10 ...; move or ease that stretch, or set [times] by hand"), and then **nothing** is filled: no time from a stuck run is ever written. When every class and the arcade's run drove the whole stage, the times fill **all** the stage's times at once, in one step of undo: the four class times, the fastest times at each timed place and the gap, and the arcade clock. Each class time keeps the proportion the game's own stages have between the driver in that car and the class (the driver's times on each of the game's 36 stages in each of those cars are built in, timed the same way), so a stage as hard as its base is as fast for the rivals as the base; the class times are also 5 per cent slower than that proportion (a new road is not one a player has practised). The fastest rival's times share the first class time out over the timed places as the driver's A8 run does (the rivals are as fast on a slow corner as the driver is). Each arcade number is the seconds the driver took on that leg of the arcade's own run of the stage (which goes the other way round) with 30 per cent over, rounded up. Under the button each class has a line: the driver's time and the car, the class time it gives, and the route's estimate (what the times are while the stage is not timed), or why the class was refused, so the spread between the driver and the route's pace is seen. The button needs a saved stage (the run reads the mod's files, with only that mod switched on), shows a bar and a **Cancel** while the runs go, and the result is kept in the stage's manifest (a `[measured]` table, [the keys](Mod-stages#what-the-stage-editor-timed-measured)) at once, so that it is not run again; **Time the stage again** runs it anew after the road has changed, and **Fill the times from the timing** puts the kept timing's times in the boxes again after you typed over them. Until a stage is timed the window says its times are estimates (from the base stage's pace over this route's bends and straights, [the computer drivers' times](Mod-stages#the-computer-drivers-times-times)); a stage an older editor measured (in one car) is asked to be timed again. **When the splits change.** The times at each timed place (the fastest and the gap, the rows set by hand, the arcade clock and the measured runs) are made for the splits the stage had when they were read, timed or typed. When the course's splits are changed after that (one added or taken away, or moved so that a leg between two of them is more than a tenth, and at least 25 m, longer or shorter), the section says so in red ("The splits changed: time the stage again ...", with the leg that moved), and a save (Save, or Save the details) leaves them out of `stage.toml`, so the game never reads a stage whose times do not fit its course; the status line ends with "the splits changed: ... left out ...: time the stage again". The class times stay. The window keeps what was typed, so undoing the change to the splits and saving again writes them back; with as many splits as before, **Keep these times for the splits as they are now** takes them as made for the splits as they are. A stage whose file already had such times for other splits when the mod was read (its notice at the start said they were left out) opens without them: the section says so in red ("When the mod was read: ..."), and the next save writes the stage without them, its status line ending "saved without the per-place times left out when the mod was read (made for other splits): time the stage again". Every save also runs the game's own check of the stage's clocks against its course and refuses, with the reason, what the game would refuse. A timing that fails says why in red under the button; **Cancel** stops the run and keeps what the stage had.
+A **Name** field is there only while a stage of a refused mod is repaired; otherwise the name is the New stage form's.
 
-**Arcade clock.** The section under the computer drivers' times shows and sets the arcade's clock ([the keys](Mod-stages#the-arcade-clock-arcade)): the start time and one extension for each split of the course's route, in seconds, with the length of each leg (the way from one timed place to the next) shown. Blank boxes are the base stage's pace over each leg (the hints); "Fill from the base's pace" writes those numbers in the boxes to be changed, "Clear the clock" empties them. The numbers must be all typed or all blank, each 1 to 999, and as many as the route has legs (the start time and one for each split); a clock of another length than the route's is shown in red and is refused when the stage is saved, with the reason.
+- **Road surface.** Where the stage sets none, the boxes show the shares of the stage's own route (per cent of its
+  length on each surface, from the faces it is driven on; the line under them names them), and that is what the page
+  shows. **Fill from the road** makes them the stage's own (written to `stage.toml`, and kept when the road is changed
+  later); **Back to the road's** (shown once they are set) deletes the setting again. A route with no road surface to
+  count shows the base stage's.
+- **The fields always show what the stage page shows.** A stage of a mod shows its own figures where its `stage.toml`
+  has them and the base stage's from the game's stage tables where it has not. A stage of the game, or the look a new
+  stage takes from another stage, shows the game's own description, length, surfaces, temperature and start time.
+- A figure that is not the base's is drawn in colour and the label says what the base's is. A figure left as the
+  base's (or emptied) is not a setting and is not written; when the stage looked from changes, the figures that were
+  the old base's follow the new one.
+- A refusal under the fields says which figure is not right and why.
+- **Save the details** writes the manifest of a stage already in the mod. For a new stage the details are written
+  when it is created, and with every later save of the stage.
+- Details that are typed and not saved count as unsaved like any other edit: the status line's "unsaved *" mark shows,
+  and closing the editor asks ("the stage details" among what is not saved). Typed while a save is being written, they
+  are not in that save and stay unsaved. Details a save would refuse (the reason is in red at the window's foot) are
+  unsaved too. The details typed on a stage of the game are kept nowhere (only a stage of a mod has them), so they are
+  not asked about.
 
-The name, the map picture (a road line's stage has its own route map, `map.sq`), the wind and the weather's words of the page and the pictures are the base stage's; the sky, light, fog and weather along the stage are the [Sections](#sections-look-and-weather-along-a-stage) window's.
+### The computer drivers' times
+
+The section under the total time shows and sets the times of the computer drivers
+([the keys](Mod-stages#the-computer-drivers-times-times)). They are saved with the other details (a `[times]` table;
+blank is not written).
+
+- The times are typed as hundredths of a second (`8345`) or as minutes and seconds (`1:23.45`). Each box is labelled
+  (Class 1 to 4, Split 1 and on, Finish), with the time it makes written beside it as `m:ss.cc`.
+- The window reads the course: its timed places (the splits and the finish) and the route's length. **Use the route's
+  length** puts that in the Length field.
+- **Fitted times.** Until they are typed or timed, the times are fitted from the Length field and the route: the base
+  stage's four class times scaled by the length over the base's and by how much slower a metre of this route's bends
+  and straights is than the base's, shown as "Fitted: ...".
+- **Class times.** The four boxes show the fitted times as their hints; type all four to set them.
+
+| Mode | What it has |
+| --- | --- |
+| **Quick mode** | One box per timed place for the fastest rival's time there, and a **Gap between rivals**. The hints show the times the class time gives, by the share of the route's pace time at each place (a standing start and the bends take their time), and for the gap a twelfth of the finish time, the game's own proportion. "Fill the fastest times from the class time" fills the boxes, "Clear the fastest times" empties them all. Every rival then has the fastest times plus the gap for each place down the field; the first ten make the stage's ten best times. |
+| **Full mode** | The table of all 90 rivals by timed place, each row with Edit (type a row's times and press Set). A row set by hand is drawn in colour and kept when the fastest times or the gap change; "Back to the quick mode" takes it back. |
+
+A refusal under the fields says what is wrong: a time out of range, times that do not rise along the stage (class times
+too, and rivals' finishes), fewer or more boxes than the course has timed places, a gap without fastest times, three
+class times of four.
+
+### Time the stage
+
+**Time the stage** (at the top of the section) drives the stage with the game's own computer driver and fills the
+times from the runs.
+
+1. Save the stage: the run reads the mod's files, with only that mod switched on.
+2. Press **Time the stage**. A bar and **Cancel the timing** show while the runs go; cancelling keeps what the stage
+   had.
+3. When every class's run and the arcade's run drove the whole stage, the times fill **all** the stage's times at
+   once, in one step of undo: the four class times, the fastest times at each timed place and the gap, and the arcade
+   clock.
+
+The button is greyed, with the reason, for a stage that is not a mod's, a stage not saved yet, changes not saved ("the
+run drives the saved stage"), a course with no route with a finish, and a build that cannot start the program again
+(the web, iOS and Android builds).
+
+**The runs.** The stage is driven off screen and on a clock of its own (a hundredth of a second a step, nothing drawn
+or heard), so each run takes some seconds to a minute and the same stage always gives the same result. It is driven as
+a single rally drives it in a car of each class (A8, A7, A6, A5) and as the arcade drives it (in an A8 car).
+
+- A run is only taken if the driver drove every stretch between two timed places. A run in which it got stuck for good
+  (and was put on further along), or took one stretch more than two and a half times as long, for that stretch's length
+  and bends, as it takes the rest of the stage (it left the road or stalled), is made again in the class's next car
+  ([the cars](Mod-stages#what-the-stage-editor-timed-measured); the same cars every time).
+- A class none of whose cars drives the whole stage is refused with the stretch ("A7: none of its cars ... drove the
+  whole stage; in the last, the computer driver got stuck between split 9 and split 10 ...; move or ease that stretch,
+  or set [times] by hand"), and then **nothing** is filled: no time from a stuck run is ever written.
+- When a class's run comes out slower than the next, slower class's (the driver lost time in the faster car that it did
+  not lose in the slower one), nothing is filled. The window says how much slower and between which timed places the
+  time was lost ("the A8 run is 10.7 s slower than the A7 run: the computer driver lost 20.6 s between split 2 and split
+  3"), with **Keep these times** to take them as they are and **Leave them** to keep the times as they were. Ease that
+  stretch and time the stage again.
+- When a class's run is slower than the next, slower class's, nothing is filled either: the window says "Not filled:
+  ..." with the stretch where the time was lost. **Keep these times** takes them as they are; **Leave them** keeps the
+  times as they were.
+- A timing that fails says why in red under the button.
+
+**The times it makes.**
+
+- Each class time keeps the proportion the game's own stages have between the driver in that car and the class (the
+  driver's times on each of the game's 36 stages in each of those cars are built in, timed the same way). So a stage
+  as hard as its base is as fast for the rivals as the base. The class times are also 5 per cent slower than that
+  proportion: a new road is not one a player has practised.
+- The fastest rival's times share the first class time out over the timed places as the driver's A8 run does (the
+  rivals are as fast on a slow corner as the driver is).
+- Each arcade number is the seconds the driver took on that leg of the arcade's own run of the stage (which goes the
+  other way round) with 30 per cent over, rounded up.
+
+Under the button each class has a line: the driver's time and the car, the class time it gives, and the route's
+estimate (what the times are while the stage is not timed), or why the class was refused, so the spread between the
+driver and the route's pace is seen.
+
+**Kept.** The result is kept in the stage's manifest at once (a `[measured]` table,
+[the keys](Mod-stages#what-the-stage-editor-timed-measured)), so that it is not run again.
+
+- **Time the stage again** runs it anew after the road has changed.
+- **Fill the times from the timing** puts the kept timing's times in the boxes again after you typed over them.
+- Until a stage is timed the window says its times are estimates (from the base stage's pace over this route's bends
+  and straights, [the computer drivers' times](Mod-stages#the-computer-drivers-times-times)).
+- A `[measured]` table an older editor wrote (one car) refuses the mod. Open the stage
+  [for repair](#repairing-a-stage-of-a-refused-mod), press **Forget the measured runs** in Stage details, save, and
+  time the stage again.
+
+### When the splits change
+
+The times at each timed place (the fastest and the gap, the rows set by hand, the arcade clock and the measured runs)
+are made for the splits the stage had when they were read, timed or typed.
+
+- **The splits count as changed** when one is added or deleted, or moved so that a leg between two of them is more than
+  a tenth, and at least 25 m, longer or shorter.
+- The section then says so in red ("The splits changed: time the stage again ...", with the leg that moved), and a save
+  (Save, or Save the details) leaves those times out of `stage.toml`, so the game never reads a stage whose times do
+  not fit its course. The status line ends with "the splits changed: ... left out ...: time the stage again". The class
+  times stay.
+- The window keeps what was typed, so undoing the change to the splits and saving again writes them back. With as many
+  splits as before, **Keep these times for the splits as they are now** takes them as made for the splits as they are.
+- A stage whose file already had such times for other splits when the mod was read (its notice at the start said they
+  were left out) opens without them. The section says so in red ("When the mod was read: ..."), and the next save
+  writes the stage without them, its status line ending "saved without the per-place times left out when the mod was
+  read (made for other splits): time the stage again".
+- Every save also runs the game's own check of the stage's clocks against its course and refuses, with the reason,
+  what the game would refuse.
+
+### The arcade clock
+
+The section under the computer drivers' times shows and sets the arcade's clock ([the keys](Mod-stages#the-arcade-clock-arcade)): the start time and one extension for each split of the course's route, in seconds, with the length of each leg (the way from one timed place to the next) shown. Blank boxes are the base stage's pace over each leg (the hints); "Fill from the base's pace" writes those numbers in the boxes to be changed, "Clear the clock" empties them. The numbers must be all typed or all blank, each 1 to 999, and as many as the route has legs (the start time and one for each split); a clock of another length than the route's is shown in red and is refused when the stage is saved, with the reason.
+
+The map picture (a road line's stage has its own route map, `map.sq`), the wind and the weather's words of the page and the pictures are the base stage's; the sky, light, fog and weather along the stage are the [Sections](#sections-look-and-weather-along-a-stage) window's.
 
 ## Repairing a stage of a refused mod
 
@@ -149,12 +343,13 @@ These do not open, and the reason says what to do:
 
 ## Sections: look and weather along a stage
 
-The Tools window's **Sections** button (under "Extras") opens the Sections window. A stage of a mod can be cut into
+The tool shelf's **Sections** button (its Stage and mod group) opens the Sections window. A stage of a mod can be cut into
 [sections](Course-sections): stretches between two checkpoints, each with a look of its own (light, fog, sun,
 the cars' lights, rain or snow and the sky) that changes gradually between two checkpoints or all at once.
 
 - **The list** shows each section with where it starts, whether it has a look of its own and where its look changes.
-  The first section always begins at checkpoint 0.
+  The first section always begins at checkpoint 0 (**Begin it at checkpoint 0** puts one right that does not). A
+  course has at most 64 sections.
 - **Add a section**: the checkpoint it starts at is typed, or "Here" (the checkpoint nearest the camera, the one the
   preview follows), or "Pick on the route" and a click on a dot of the route (a right click gives up). A name, and
   "Look of": the stage's own look, any stage of the game's, or a stage of a mod's. Where there is room the look comes in over the 20
@@ -163,7 +358,8 @@ the cars' lights, rain or snow and the sky) that changes gradually between two c
   (it is the section's own where the section starts; at most the room after the section before), its sky (the stage's object slot), a
   look to take (another stage's, whole) and the look's figures: the dark, lit and fog colours, the light's level and
   strength, the sky's and sun's turn, the sun's height, how much rain or snow (least and most) and whether it is snow,
-  and whether the cars' lights are on. Delete deletes the section (the blend of the one after it with it, when it no longer fits).
+  whether the cars' lights are on and whether **the lamps along the road are lit**. The colours, the light and the
+  turns are 0 to 255, the sun's height -255 to 255, the rain or snow 0 to 999 (the race holds it to 255). Delete deletes the section (the blend of the one after it with it, when it no longer fits).
 - **On the route**: while the window is open each section is drawn along the route in its colour, a gradual change
   thick and passing from one colour to the next, the sections' starts with a name, the camera's checkpoint in white.
 - **The look shows live**: every change of a section's look (a colour, a slider while it is dragged, a tick, a look
@@ -181,7 +377,8 @@ the cars' lights, rain or snow and the sky) that changes gradually between two c
   the window lists them ("Mods with sections for this stage": the mod's name, its number of sections, and which one the race uses;
   hover for why). Clicking one loads its sections for editing (after the open ones are saved or undone) and makes it the mod
   Ctrl+S saves into. The race's rule does not change: it reads the first mod in force that has sections and leaves a later one out
-  (the mods page says so); a mod only installed is not read by the race at all.
+  (the mods page says so); a mod only installed is not read by the race at all. A mod in an archive is listed but
+  its sections cannot be loaded for editing: only a folder can be edited.
 - **A new mod's sections**: on a stage of the game the list is always shown, with a name field and two buttons under it.
   "Start from the stage's own (a new mod)" drops the sections shown (after the open ones are saved or undone) and opens one plain
   section in the stage's own look to add sections to; "Copy into a new mod" puts the sections being edited, looks and all, into the
@@ -243,7 +440,8 @@ adds an auto corner at the camera. A note moved past another is put back in orde
 
 **In the view.** While the window is open (and **Marks in the view** is on) each note of the window's direction has a pole
 at its start with its number (and its words, within 400 m of the camera) and a ring at its end. The selected note's
-stretch is drawn along the route, with a square where its call is heard. A click on a pole or a ring selects the note;
+stretch is drawn along the route, with a square where its call is heard. The marks are drawn within 1000 m of the
+camera. A click on a pole or a ring selects the note;
 dragged, the pole moves the note along the route (its end with it) and the ring moves its end; the right button gives the
 move back. A note the game would refuse is red.
 
@@ -285,7 +483,7 @@ What the editor does with the notes besides:
   **Suggested from the road** and press **Suggest**: the direction's suggestions are listed under its notes (where,
   how long, what the co-driver will say, with an `auto` corner's grade as the game will give it, what made it and why;
   a reason too long for its column is whole in its tooltip), each ticked, and marked in the view in violet (a ring
-  filled when it is ticked) while the list is open. **Take ticked**, **Take all** or **In place of the notes**.
+  filled when it is ticked) while the list is open. **Tick all** and **Tick none** tick them together. **Take ticked**, **Take all** or **In place of the notes**.
   Nothing changes until you take them; taking them is one step of the timeline, put among the notes already there (a
   suggestion that overlaps one of them is left out, and `rc2k.log` names it) or in place of them all. The list stays
   until the road is applied again. What is suggested:

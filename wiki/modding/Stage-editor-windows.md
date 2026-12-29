@@ -68,8 +68,8 @@ has a place.
 
      | Switch | Does |
      | --- | --- |
-     | solid wall | an invisible wall at the face's edges |
-     | the car does not drive on it | the car falls through it to the ground under it |
+     | solid wall | an invisible wall along the face's edges: a car whose wheel crosses one is stopped; the face is still drawn and driven on |
+     | the car does not drive on it | the face is only drawn (a fence, a wall, scenery) |
      | wet surface | the wheels have the grip of wet ground whatever the texture; the face's looks do not change |
 
   5. **Picture** ([Pictures](Stage-editor-objects-and-pictures)).
