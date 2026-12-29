@@ -3,6 +3,7 @@
 //! next variable.
 
 use crate::Invalid;
+use crate::race::car_class::{A8, Group};
 
 /// A list's end mark.
 pub const END: u32 = u32::MAX;
@@ -139,10 +140,13 @@ pub enum CarList {
     /// The cars a mod's program asked the car screen to pick from (`PickCar`), in its order: kept
     /// in memory for the one screen, never in the saved lists.
     Picked,
+    /// The cheat "Unlock Cars"'s in the first championship: its cars but the A8 ones, which have a
+    /// championship of their own.
+    CheatChampionship,
 }
 
 impl CarList {
-    const ALL: [CarList; 10] = [
+    const ALL: [CarList; 11] = [
         Self::First,
         Self::Second,
         Self::WithClio,
@@ -153,7 +157,30 @@ impl CarList {
         Self::NetFirst,
         Self::NetWithClio,
         Self::Picked,
+        Self::CheatChampionship,
     ];
+
+    /// The list of every car an event takes, whose own list is this one: what the cheat "Unlock
+    /// Cars" shows in its place, and a car named on the command line is looked for in. The A8
+    /// championship takes no car but its own list's, and the first none of the A8 class.
+    pub fn every_car(self) -> CarList {
+        match self {
+            Self::A8 => Self::A8,
+            Self::Championship | Self::CheatChampionship => Self::CheatChampionship,
+            _ => Self::Cheat,
+        }
+    }
+
+    /// Whether a car of `group` may be on the list. Only the two championships ask: the A8's cars
+    /// are of that class alone, the first's of any other class or category.
+    pub fn takes(self, group: &Group) -> bool {
+        let a8 = *group == Group::Class(A8);
+        match self {
+            Self::A8 => a8,
+            Self::Championship | Self::CheatChampionship => !a8,
+            _ => true,
+        }
+    }
 
     /// The number a game variable keeps for the list (0 stands for none).
     pub fn code(self) -> u32 {
@@ -309,7 +336,7 @@ mod tests {
             assert_eq!(CarList::from_code(list.code()), Ok(Some(list)));
         }
         assert_eq!(CarList::from_code(0), Ok(None));
-        assert!(CarList::from_code(11).is_err());
+        assert!(CarList::from_code(12).is_err());
         assert_eq!(shown_car(&[7, 8], 1), Ok(8));
         assert!(shown_car(&[7, 8], 2).is_err());
         assert_eq!(place_if_missing(&[5, 6], 6), None);
@@ -324,6 +351,18 @@ mod tests {
         assert_eq!(add_car(&mut cars, 3, 1), Ok(Added::AlreadyThere));
         assert_eq!(add_car(&mut cars, 3, 2), Ok(Added::Put));
         assert!(add_car(&mut cars, 3, 4).is_err());
+    }
+
+    #[test]
+    fn the_a8_cars_and_the_others_have_a_championship_each() {
+        let groups = ["A8", "A7", "A5", "BR7"].map(|name| Group::parse(name).unwrap());
+        let taken = |list: CarList| groups.each_ref().map(|group| list.takes(group));
+        assert_eq!(taken(CarList::A8), [true, false, false, false]);
+        for list in [CarList::Championship, CarList::Championship.every_car()] {
+            assert_eq!(taken(list), [false, true, true, true]);
+        }
+        assert_eq!(taken(CarList::Second.every_car()), [true; 4]);
+        assert_eq!(CarList::A8.every_car(), CarList::A8);
     }
 
     #[test]

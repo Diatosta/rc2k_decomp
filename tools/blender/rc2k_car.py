@@ -112,6 +112,9 @@ HULL_FLOOR = 0.14  # no hull point lower than this (metres)
 # alone (it is lifted then).
 HULL_LOWEST = math.ceil(HULL_FLOOR * assets.UNIT) / assets.UNIT
 HULL_ROUNDING = 1e-4
+# How far under the car's top its hull may end before the export warns (metres): the game's own cars' end up to 0.05 m
+# under it, and a scoop or an aerial may stand out.
+HULL_UNDER_TOP = 0.2
 # An empty of this name is where the exhaust ends.
 EXHAUST_NAME = "exhaust"
 # A mesh of this name is no part of the car: its corners are where the rain falls on the windscreen.
@@ -263,6 +266,15 @@ def box_hull(low, high):
     points = [(x, y, z) for x in xs for y in ys for z in zs]
     quads = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
     return points, quads
+
+
+def low_hull(points, top):
+    """What to tell of a hull (its points in the file's axes) that ends well under the car's `top`, or None."""
+    under = top - max(y for _, y, _ in points)
+    if under <= HULL_UNDER_TOP:
+        return None
+    return ("the hull ends %.2f m under the car's top: turned over, the car sinks that far into the ground. "
+            "Give the hull points at the roof's corners" % under)
 
 
 def lifted_hull(points):
@@ -915,6 +927,8 @@ def _self_test():
     lowest = min(y for _, y, _ in lifted_hull([assets.blender_to_car_file(p) for p in box]))
     assert HULL_FLOOR <= int(round(lowest * assets.UNIT)) / assets.UNIT < HULL_FLOOR + 1e-4
     assert lifted_hull([(0.0, 0.13995, 0.0), (0.0, 0.5, 0.0)]) == [(0.0, HULL_LOWEST, 0.0), (0.0, 0.5, 0.0)]
+    assert low_hull([(0.0, 0.2, 0.0), (0.0, 1.3, 0.0)], 1.39) is None
+    assert "0.44 m under" in low_hull([(0.0, 0.2, 0.0), (0.0, 0.95, 0.0)], 1.39)
     try:
         lifted_hull([(0.0, 0.13, 0.0)])
         raise AssertionError("a hull under the floor is let through")
@@ -1490,6 +1504,9 @@ if bpy:
                        if part not in exported] + (["hull (a box stands for it)"] if hull_obj is None else [])
             if missing:
                 self.report({"WARNING"}, "the car has no " + ", ".join(missing))
+            low = low_hull(hp, car_span[1][2])
+            if low:
+                self.report({"WARNING"}, low)
             if copied:
                 self.report({"INFO"}, "copied from beside the Blender file: " + ", ".join(copied))
             if brought:
