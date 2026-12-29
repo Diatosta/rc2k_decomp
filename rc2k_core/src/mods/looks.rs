@@ -226,7 +226,7 @@ fn model(file: &[u8]) -> Result<(), String> {
             .find(|(_, face)| face.corners.len() > MOST_FACE_CORNERS)
     {
         return Err(format!(
-            "face {} of the object has {} corners, and the game draws at most              {MOST_FACE_CORNERS} a face",
+            "face {} of the object has {} corners, and the game draws at most {MOST_FACE_CORNERS} a face",
             n + 1,
             face.corners.len()
         ));
