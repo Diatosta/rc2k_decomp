@@ -69,6 +69,15 @@ fn read_own(path: &[u8]) -> Result<Own, BadInput> {
     Ok(own_of(&bytes[..len]))
 }
 
+/// The name of the game in the own-format file of the slot whose original file is at `path`,
+/// when it holds one.
+pub fn own_name(path: &[u8]) -> Result<Option<Vec<u8>>, BadInput> {
+    Ok(match read_own(path)? {
+        Own::Game(game) => Some(game.name.to_vec()),
+        Own::Absent | Own::Damaged => None,
+    })
+}
+
 /// What an own-format file's bytes are.
 fn own_of(bytes: &[u8]) -> Own {
     match rc2k_core::saves::own_savegame::OwnSave::parse(bytes) {

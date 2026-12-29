@@ -60,7 +60,8 @@ of the options menu (below "advanced"; the options of the pause menu in a race h
 - A code that comes in (pasted or seen) is **decoded and checked whole before anything else happens**.
   A bad one gives a line under the buttons ("That is not a usable save code: ...") and nothing is
   changed. A good one opens a question: what the code holds (when it was made, by which program
-  version, how many best times and car set-ups, which saved games) beside what is here, and "yes,
+  version, how many best times and car set-ups, which saved games) beside what is here (a game saved
+  with mods too: no code carries it, but a code's game for its slot replaces it), and "yes,
   replace" or "no, keep" (no is chosen first; Escape is no). Yes writes the state the way the game
   saves it (the best times into its tables and `var/hst.dat`, the set-up and saved game files, and the
   game's lists of their names read again), so the game goes on with it at once.
@@ -93,7 +94,7 @@ In this order in the code:
 
 | Section | In the code | Replaces |
 | --- | --- | --- |
-| Saved games | Each slot's name and state (29,276 bytes, rearranged for packing: below) | The same slots; other slots stay |
+| Saved games | Each slot's name and state (29,276 bytes, rearranged for packing: below) | The same slots, a game saved with mods in one of them too; other slots stay |
 | Car set-ups | Each slot's name and six values | The same slots; other slots stay |
 | Best times | Only the entries a player made (below), with the tyre change record | The importing game's players' entries; its made-up ones stay |
 

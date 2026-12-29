@@ -63,7 +63,12 @@ pub fn plan(o: Owners<'static>, state: PlayerState) -> Result<Plan, Problem> {
 }
 
 fn plan_stores(o: Owners<'static>, state: PlayerState) -> Result<Plan, Problem> {
-    let now = gather::gather(o)?.summary();
+    let mut now = gather::gather(o)?.summary();
+    // What a code's games would replace: the games saved with mods too, which no code carries.
+    let own_games = gather::own_games()?;
+    now.games = now
+        .games
+        .map(|games| rc2k_core::saves::code::with_own_games(games, own_games));
     let mut options = None;
     let mut tables = None;
     if let Some(times) = &state.best {

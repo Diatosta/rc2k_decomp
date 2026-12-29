@@ -160,6 +160,7 @@ how it was found and what the game does now.
 | [A computer named "andrew" could not set the best tyre-change time](Fixed-bugs-in-detail#a-computer-named-andrew-could-not-set-the-best-tyre-change-time) | On such a computer the fastest tyre changes could not be made, so the tyre-change record could not be beaten with a near-perfect press. |
 | [The best times file left open, and a short write passed](Fixed-bugs-in-detail#the-best-times-file-left-open-and-a-short-write-passed) | Nothing visible. A file left open could keep the next save from opening it on some systems; a full disk lost the best times with no word. |
 | [A saved game or set-up that could not be written kept its name in the list](Fixed-bugs-in-detail#a-saved-game-or-set-up-that-could-not-be-written-kept-its-name-in-the-list) | The list showed a saved game or set-up that was not there. |
+| [A save code's question showed a slot with a game saved with mods as empty](Fixed-bugs-in-detail#a-save-codes-question-showed-a-slot-with-a-game-saved-with-mods-as-empty) | Taking in a save code replaced a game saved with mods without its name ever being shown: the question listed its slot as holding nothing. |
 
 ## Seen only with mods
 

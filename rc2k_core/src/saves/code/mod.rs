@@ -406,6 +406,19 @@ pub fn name_text(name: &[u8]) -> String {
     crate::strings::letters::text_of(&name[..end])
 }
 
+/// The saved games a question shows as held now, by slot: `games` (the slots' files of the
+/// original's format) and, for a slot with none, the game of its own-format file. A game saved
+/// with mods has only that file, and a code's game for the slot replaces it all the same.
+pub fn with_own_games(mut games: Vec<(u8, String)>, own: Vec<(u8, String)>) -> Vec<(u8, String)> {
+    for (slot, name) in own {
+        if !games.iter().any(|(held, _)| *held == slot) {
+            games.push((slot, name));
+        }
+    }
+    games.sort_by_key(|(slot, _)| *slot);
+    games
+}
+
 /// What a state holds, to be shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Summary {
@@ -427,6 +440,21 @@ mod tests {
         let mut n = [0; NAME_LEN];
         n[..text.len()].copy_from_slice(text);
         n
+    }
+
+    #[test]
+    fn a_slot_with_only_an_own_format_game_is_held() {
+        let games = vec![(0, "first".to_owned()), (4, "fifth".to_owned())];
+        let own = vec![(4, "older".to_owned()), (2, "with mods".to_owned())];
+        assert_eq!(
+            with_own_games(games.clone(), own),
+            [
+                (0, "first".to_owned()),
+                (2, "with mods".to_owned()),
+                (4, "fifth".to_owned())
+            ]
+        );
+        assert_eq!(with_own_games(games.clone(), Vec::new()), games);
     }
 
     /// A state that runs like a saved game: counting first dwords in the records.

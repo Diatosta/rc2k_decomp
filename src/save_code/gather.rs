@@ -106,6 +106,19 @@ pub fn games() -> Result<Vec<Game>, Refused> {
     Ok(out)
 }
 
+/// The games the slots' own-format files hold, by slot and name. A game saved with mods has only
+/// that file: a code does not carry it, but the question before a code is taken in shows it.
+pub fn own_games() -> Result<Vec<(u8, String)>, Refused> {
+    let mut out = Vec::new();
+    for slot in 0..SLOTS as u32 {
+        let path = numbered_path_bytes(SAVEGAME_TEMPLATE, slot)?;
+        if let Some(name) = crate::saves::read_savegame_slot::own_name(&path)? {
+            out.push((slot as u8, rc2k_core::saves::code::name_text(&name)));
+        }
+    }
+    Ok(out)
+}
+
 /// The whole state now.
 pub fn gather(o: Owners<'static>) -> Result<PlayerState, Refused> {
     // A code carries the game's own records, whatever mods are in force.
