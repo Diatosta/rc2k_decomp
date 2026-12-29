@@ -126,6 +126,15 @@ A new entry goes at the top here, with one row in its group on [Fixed bugs](Fixe
 - **Seen or read**: told by a player, who sent a fix; read in `net::transport` and `strings::case::printable`.
 - **Fix**: the name is turned into text and back by the installed language's own letters, and a letter the font lacks is written without its mark (`rc2k_core::strings::letters`, tested).
 
+## Racing against a Clio closed a game that has no Clio
+
+*Fixed*: 2026-12-29.
+
+- **What**: the Renault Clio came with the game's update disc, and an edition without it (the Polish one) has none of the car's files. The menus there do not offer it, but a network race puts in whatever car the other player chose: its missing model had no shape to keep off the walls, and the race refused to go on.
+- **In game**: the game closed as the race started; in the lobby the Clio's place was empty.
+- **Seen or read**: seen, with a game of the Portuguese edition hosting for one of the Polish edition.
+- **Fix**: where the Clio's files are missing, a car with its model has the Renault Megane's looks and sounds and keeps its own figures (`rc2k_core::race::car_def::without_clio`, tested), so it also covers replays, bots and mods' cars made from the Clio.
+
 ## A refused player was not told why
 
 *Fixed*: 2026-12-29.

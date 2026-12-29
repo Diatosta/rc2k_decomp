@@ -536,6 +536,14 @@ impl DescriptionTable {
 mod tests {
     use super::*;
 
+    /// The car that stands for a missing Clio races in its class.
+    #[test]
+    fn the_clios_stand_in_is_of_its_class() {
+        use rc2k_core::race::car_def::{CLIO, CLIO_STAND_IN};
+        assert_eq!(class_of(CLIO), class_of(CLIO_STAND_IN));
+        assert!(class_of(CLIO).is_some());
+    }
+
     #[test]
     fn the_car_table_finds_its_descriptions() {
         for car in 0..34 {

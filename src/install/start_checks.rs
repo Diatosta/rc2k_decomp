@@ -11,10 +11,16 @@ use crate::install::vars::fixed;
 use crate::memory::session::Flag;
 
 /// Whether the Clio's car is among the game's files: `files\b\obj0570.ro3` there sets the
-/// has-Clio flag, which makes the front end offer the car. Called once, at start.
+/// has-Clio flag, which makes the front end offer the car; without it another car's looks stand for
+/// the Clio of another player or a replay. Called once, at start.
 pub fn find_clio(install: &crate::install::owner::Install) -> Result<(), Refused> {
     if crate::files::file_exists::file_exists(crate::install::store::CLIO_FILE)? {
         install.vars.has_clio.set(true);
+    } else {
+        crate::program_log::log(
+            "cars: the game's files have no Clio: another player's is shown as a Megane",
+        );
+        crate::race::active_cars::no_clio();
     }
     Ok(())
 }

@@ -330,6 +330,12 @@ copy its own game folder, or they will share `var` and `savedata` (see "Two copi
 folder" on [Running and options](Running-and-options)). Each copy keeps the last race's replay
 in a file of its own.
 
+## Different editions of the game
+
+Players with different editions of the game's files can race each other. The Renault Clio came with the game's update
+disc, and some editions (the Polish one, for example) lack it: such a game shows another player's Clio as a Renault
+Megane. It drives the same, and its own player sees the Clio.
+
 ## If it does not work
 
 - The controller stops working once Steam has started (the keyboard still does): Steam Input is on

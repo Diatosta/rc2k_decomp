@@ -952,6 +952,26 @@ pub fn cars_with(patches: &[ModPatch]) -> Vec<CarDef> {
         .collect()
 }
 
+/// The Clio of the game's update disc: an edition without the disc has none of its files.
+pub const CLIO: usize = 33;
+/// The car whose looks stand for the Clio's there: the same maker's, of the same class.
+pub const CLIO_STAND_IN: usize = 0;
+
+/// The cars of a game without the Clio's files: every car with its model has `CLIO_STAND_IN`'s in
+/// its place, with the figures it had. Another player's Clio, or a replay's, is then drawn and
+/// heard as that car and drives as itself.
+pub fn without_clio(cars: &mut [CarDef]) {
+    let looks = cars[CLIO_STAND_IN];
+    for car in cars {
+        if car.model == CLIO && car.own.is_none() {
+            car.model = looks.model;
+            car.own = looks.own;
+            car.icon = car.icon.or(looks.icon);
+            car.kinds = looks.kinds;
+        }
+    }
+}
+
 /// The dwords a field's value stands for.
 fn field_words(field: &Field, value: &toml::Value) -> Result<Vec<u32>, String> {
     let items: Vec<&toml::Value> = match value {
@@ -1056,6 +1076,25 @@ mod tests {
     const MODEL: &str = "[model]\nbody = \"b\"\nhull = \"h\"\n\
         pictures = [\"p\", \"p\", \"p\", \"p\", \"p\", \"p\", \"p\", \"p\"]\n\
         [model.wheels]\ntrack = 0.8\nfront = 1.3\nrear = 1.3\nheight = 0.3\n";
+
+    /// Without the Clio's files its car keeps its own figures and has the stand-in's looks; a Clio a
+    /// mod gave a model of its own keeps that, and no other car changes.
+    #[test]
+    fn a_missing_clio_borrows_only_the_looks() {
+        let whole = cars_with(&[]);
+        let mut cars = whole.clone();
+        without_clio(&mut cars);
+        assert_eq!(cars[CLIO].spec, whole[CLIO].spec);
+        assert_eq!(cars[CLIO].name, whole[CLIO].name);
+        assert_eq!(cars[CLIO].kinds, whole[CLIO_STAND_IN].kinds);
+        assert_eq!(cars[CLIO].model, CLIO_STAND_IN);
+        assert_eq!(cars[..CLIO], whole[..CLIO]);
+        let mut own = cars_with(&[mod_patch("m", "33", MODEL, 700)]);
+        assert!(own[CLIO].own.is_some());
+        let kept = own.clone();
+        without_clio(&mut own);
+        assert_eq!(own, kept);
+    }
 
     #[test]
     fn a_patch_gives_a_car_of_the_game_another_model_in_its_own_place() {
