@@ -460,6 +460,63 @@ fn a_session_runs_over_an_in_memory_connection() {
     panic!("the guest never lost the session");
 }
 
+/// The host's ghost mode and its settings of the opponents travel in its player's record: a
+/// machine that joined reads the same bytes, so both set the race up by the same rules, and a
+/// change of the host's reaches the guest.
+#[test]
+fn the_hosts_rules_of_the_race_reach_every_machine() {
+    use rc2k_core::net::{bots, record};
+    use rc2k_core::race::opponents::{Rules, Which};
+    let rules_of = |session: &Session, player: PlayerId| {
+        let world = session.world();
+        let data = &world.players.get(&player.get()).expect("the player").data;
+        let bytes: [u8; record::LEN] = data[..record::LEN].try_into().expect("a record");
+        let record = record::Record::from_bytes(&bytes);
+        (
+            bots::setting(record.direction),
+            bots::ghost(record.direction),
+            Rules::from_byte(record.opponents),
+        )
+    };
+    let record_with = |ghost: bool, rules: Rules| {
+        let direction = bots::with_ghost(bots::with_setting(1, 5), ghost);
+        record::Record {
+            direction,
+            opponents: rules.byte(),
+            ..record::Record::default()
+        }
+        .to_bytes()
+    };
+    let host = Session::host_over(wire_desc(), 0, b"");
+    let (host_end, guest_end) = Pipe::pair();
+    host.serve_wire(Box::new(host_end));
+    let guest = Session::join_over(Box::new(guest_end), 0, b"").expect("joined");
+    let five_any = Rules::held(5, Which::Any);
+    let mine = host
+        .create_player("host", &record_with(true, five_any), None)
+        .expect("the host's player");
+    guest
+        .create_player("guest", &record_with(false, Rules::default()), None)
+        .expect("the guest's player");
+    wait_until(|| guest.world().players.len() == 2);
+    wait_until(|| {
+        guest
+            .world()
+            .players
+            .get(&mine.get())
+            .is_some_and(|p| p.data.len() == record::LEN)
+    });
+    let wanted = (5, true, Some(five_any));
+    assert_eq!(rules_of(&host, mine), wanted);
+    assert_eq!(rules_of(&guest, mine), wanted);
+    // The host switches ghost mode off and goes back to the original's opponents.
+    host.set_player_data(mine, &record_with(false, Rules::default()))
+        .expect("the record set");
+    wait_until(|| rules_of(&guest, mine) == (5, false, Some(Rules::default())));
+    assert_eq!(rules_of(&host, mine), rules_of(&guest, mine));
+    host.close();
+}
+
 /// The host measures each machine's round trip once a second and tells every machine; the host's
 /// own players have none.
 #[test]

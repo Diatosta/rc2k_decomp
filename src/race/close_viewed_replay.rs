@@ -18,6 +18,8 @@ pub fn close_viewed_replay(race: &Race) -> Result<(), Refused> {
         crate::programs::race_setup::race_over();
         // So do its arcade level's settings.
         crate::race::arcade_level::clear_for_replay();
+        // And the rules its race was played by.
+        crate::race::opponents::clear(race);
     }
     Ok(())
 }

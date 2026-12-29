@@ -67,7 +67,7 @@ mod championship_standings;
 mod championship_standings_loop;
 mod championship_standings_review_loop;
 mod championship_welcome;
-mod cheat_car_list;
+pub(crate) mod cheat_car_list;
 mod check_cheat_name;
 mod choose_key;
 mod class_championship_pass;

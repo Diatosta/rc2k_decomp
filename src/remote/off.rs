@@ -58,6 +58,11 @@ pub fn records_count_anyway() -> bool {
 }
 
 #[inline(always)]
+pub fn local_ghost() -> bool {
+    false
+}
+
+#[inline(always)]
 pub fn held_race() -> bool {
     false
 }

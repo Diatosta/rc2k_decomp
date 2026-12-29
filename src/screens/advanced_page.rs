@@ -52,6 +52,8 @@ fn row_name(row: usize) -> u32 {
         Kind::SmoothFrames => id::SMOOTH_FRAMES,
         Kind::AutoSaveReplays => id::AUTO_SAVE_REPLAYS,
         Kind::AutoSaveProgress => id::AUTO_SAVE_PROGRESS,
+        Kind::OpponentKinds => id::OPPONENT_KINDS,
+        Kind::Opponents => id::OPPONENTS,
         Kind::Flag { key, .. } => match key {
             "framecounter" => first(2),
             "nofmv" => first(3),
@@ -296,6 +298,11 @@ fn draw_settings(
                 id::ON
             } else {
                 id::OFF
+            }),
+            Kind::OpponentKinds => decimal(values.opponents.kinds, Pad::None),
+            Kind::Opponents => own(match values.opponents.which {
+                rc2k_core::race::opponents::Which::Original => id::OPPONENTS_ORIGINAL,
+                rc2k_core::race::opponents::Which::Any => id::OPPONENTS_ANY,
             }),
             Kind::Flag { .. } => own(if values.flags[n] { id::ON } else { id::OFF }),
             // An action: no value beside the name.

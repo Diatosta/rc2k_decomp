@@ -46,10 +46,14 @@ pub const VERSION: u32 = 0x0002_0000;
 /// The header's version of a replay made with a mod that changes how the game plays: a program that
 /// does not know mods refuses the file instead of playing it with the wrong content.
 pub const VERSION_MODDED: u32 = 0x0002_0001;
+/// The header's version of a replay of a race played by rules the original game does not have
+/// (ghost mode, other opponents), with or without mods: a program that does not know the rules
+/// refuses the file instead of playing another race.
+pub const VERSION_RULES: u32 = 0x0002_0002;
 
 /// Whether `version` is one of this format's.
 pub fn is_own_version(version: u32) -> bool {
-    version == VERSION || version == VERSION_MODDED
+    version == VERSION || version == VERSION_MODDED || version == VERSION_RULES
 }
 /// Where the header keeps its magic.
 pub const MAGIC_AT: usize = 0;
@@ -646,6 +650,56 @@ pub struct Extension {
     /// The cars teleported in the race, in their order (`TELE`): none in a race without one, and
     /// in a file written before teleports waited for a frame (whose viewer does not put cars).
     pub teleports: Vec<TeleportRecord>,
+    /// The rules the race was played by that the original game does not have (`RULE`): none for
+    /// a race played by the original's, and in a file written before there were any.
+    pub rules: Option<RaceRules>,
+}
+
+/// The rules of a race that the original game does not have: its opponents' settings and ghost
+/// mode. A replay played by other rules plays another race.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RaceRules {
+    /// How many different cars the computer drivers have, and which.
+    pub opponents: crate::race::opponents::Rules,
+    /// The race's cars pass through each other.
+    pub ghost: bool,
+}
+
+/// The dwords of a `RULE` section: the opponents' two (`opponents::Rules::words`), ghost mode
+/// (0 or 1).
+const RULES_DWORDS: usize = 3;
+
+impl RaceRules {
+    /// Whether these are the original game's rules, which a replay does not keep.
+    pub fn is_original(self) -> bool {
+        self == RaceRules::default()
+    }
+
+    fn to_bytes(self) -> Vec<u8> {
+        let [kinds, which] = self.opponents.words();
+        [kinds, which, u32::from(self.ghost)]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect()
+    }
+
+    /// The rules from their section's body; none when it is damaged or names rules this
+    /// program does not know.
+    fn from_bytes(body: &[u8]) -> Option<Self> {
+        if body.len() != 4 * RULES_DWORDS {
+            return None;
+        }
+        let w = |k: usize| u32::from_le_bytes(body[4 * k..4 * k + 4].try_into().expect("4"));
+        let ghost = match w(2) {
+            0 => false,
+            1 => true,
+            _ => return None,
+        };
+        Some(Self {
+            opponents: crate::race::opponents::Rules::from_words([w(0), w(1)])?,
+            ghost,
+        })
+    }
 }
 
 /// A car teleported in the race: on the step of the car's clock `clock` (one
@@ -864,6 +918,7 @@ const TAG_PLAY: [u8; 4] = *b"PLAY";
 const TAG_DIRECTION: [u8; 4] = *b"DIRN";
 const TAG_ARCADE: [u8; 4] = *b"ARCD";
 const TAG_TELEPORTS: [u8; 4] = *b"TELE";
+const TAG_RULES: [u8; 4] = *b"RULE";
 
 /// What the sound for more than two cars and the split-screen replay use, in words: kept in the
 /// file as the `NEXT` section so that a reader sees it. Every car's engine, gear and speed
@@ -938,6 +993,9 @@ impl Extension {
             let body: Vec<u8> = self.teleports.iter().flat_map(|t| t.to_bytes()).collect();
             put_section(&mut out, TAG_TELEPORTS, &body);
         }
+        if let Some(rules) = self.rules.filter(|r| !r.is_original()) {
+            put_section(&mut out, TAG_RULES, &rules.to_bytes());
+        }
         if let Some(play) = self.play.as_ref().filter(|p| p.changes_play()) {
             put_section(&mut out, TAG_PLAY, &play.to_bytes());
         }
@@ -975,10 +1033,13 @@ impl Extension {
         out
     }
 
-    /// The header's version a file with this extension has: `VERSION_MODDED` when a mod changed how
+    /// The header's version a file with this extension has: `VERSION_RULES` when the race was
+    /// played by rules the original game does not have, `VERSION_MODDED` when a mod changed how
     /// the game plays.
     pub fn version(&self) -> u32 {
-        if self.stage.is_some()
+        if self.rules.is_some_and(|r| !r.is_original()) {
+            VERSION_RULES
+        } else if self.stage.is_some()
             || self.program.is_some()
             || self.play.as_ref().is_some_and(PlayRecord::changes_play)
             || self.mods.iter().any(ModRecord::changes_play)
@@ -1001,6 +1062,7 @@ impl Extension {
         let mut direction = None;
         let mut arcade = None;
         let mut teleports = Vec::new();
+        let mut rules = None;
         let mut league_by_class = false;
         let mut needed_only = false;
         let mut added = Vec::new();
@@ -1043,6 +1105,8 @@ impl Extension {
                 TAG_ARCADE => arcade = Some(ArcadeRecord::from_bytes(body)?),
                 // A damaged list is not skipped: the viewer would drive another race.
                 TAG_TELEPORTS => teleports = TeleportRecord::list_from_bytes(body)?,
+                // Damaged rules are not skipped: the race would be played by the original's.
+                TAG_RULES => rules = Some(RaceRules::from_bytes(body)?),
                 _ => {}
             }
         }
@@ -1069,6 +1133,7 @@ impl Extension {
             direction,
             arcade,
             teleports,
+            rules,
             needed_only,
         };
         layout_ok.then_some(ext)
@@ -1149,10 +1214,11 @@ impl Extension {
 
     /// Whether the first format's file can hold the race and what it was made with: as
     /// `old_format_holds`, made with no mod (that format has no place for them, and its files
-    /// are read by programs that do not know mods) and with no car teleported (its viewer would
-    /// not put the car).
+    /// are read by programs that do not know mods), with no car teleported (its viewer would
+    /// not put the car) and played by the original's rules (its viewer knows no others).
     pub fn fits_old_format(&self) -> bool {
         self.old_format_holds()
+            && self.rules.is_none_or(RaceRules::is_original)
             && self.teleports.is_empty()
             && self.mods.is_empty()
             && self.stage.is_none()
@@ -1658,6 +1724,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
@@ -1707,6 +1774,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
         };
         let bytes = ext.to_bytes();
@@ -1723,6 +1791,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
             ..ext.clone()
         };
@@ -1751,6 +1820,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
             cars: vec![
                 entry(1, flag::COMPUTER | flag::LOCAL, "C"),
@@ -1780,6 +1850,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
             cars: vec![
                 entry(1, flag::PLAYER, "a"),
@@ -1817,6 +1888,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
             cars: (0..players)
                 .map(|n| entry(n as u32, flag::PLAYER | flag::LOCAL, "p"))
@@ -1882,6 +1954,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
             cars: (0..n)
                 .map(|k| entry(k as u32, flag::PLAYER | flag::STATES, "p"))
@@ -1974,6 +2047,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
@@ -2000,6 +2074,43 @@ mod tests {
         assert_eq!(ReplayFile::parse(&bytes[..0x500]), None);
     }
 
+    #[test]
+    fn the_races_own_rules_are_kept_only_when_not_the_originals() {
+        use crate::race::opponents::{Rules, Which};
+        let plain = one_car(Vec::new());
+        assert!(!plain.to_bytes().windows(4).any(|w| w == b"RULE"));
+        assert_eq!(plain.version(), VERSION);
+        // The original's rules written out are no section either: the file is as it always was.
+        let original = Extension {
+            rules: Some(RaceRules::default()),
+            ..plain.clone()
+        };
+        assert_eq!(original.to_bytes(), plain.to_bytes());
+        assert_eq!(original.version(), VERSION);
+        let rules = RaceRules {
+            opponents: Rules::held(5, Which::Any),
+            ghost: true,
+        };
+        let ghost = Extension {
+            rules: Some(rules),
+            ..plain.clone()
+        };
+        assert_eq!(ghost.version(), VERSION_RULES);
+        // The original's format has no place for the rules.
+        assert!(plain.fits_old_format() && original.fits_old_format());
+        assert!(!ghost.fits_old_format());
+        let bytes = ghost.to_bytes();
+        assert_eq!(Extension::parse(&bytes), Some(ghost));
+        // Rules this program does not know are not skipped.
+        let at = bytes.windows(4).position(|w| w == b"RULE").expect("RULE") + 8;
+        let mut unknown = bytes.clone();
+        unknown[at + 8] = 2;
+        assert_eq!(Extension::parse(&unknown), None);
+        let mut unknown = bytes;
+        unknown[at + 4] = 1;
+        assert_eq!(Extension::parse(&unknown), None);
+    }
+
     fn one_car(teleports: Vec<TeleportRecord>) -> Extension {
         Extension {
             mods: vec![],
@@ -2012,6 +2123,7 @@ mod tests {
             direction: Some(0),
             arcade: None,
             teleports,
+            rules: None,
             needed_only: false,
             cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
         }
@@ -2206,6 +2318,7 @@ mod tests {
                 direction: None,
                 arcade: None,
                 teleports: Vec::new(),
+                rules: None,
                 needed_only: false,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
@@ -2250,6 +2363,7 @@ mod tests {
                 direction: None,
                 arcade: None,
                 teleports: Vec::new(),
+                rules: None,
                 needed_only: false,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
@@ -2325,6 +2439,7 @@ mod tests {
                 direction: None,
                 arcade: None,
                 teleports: Vec::new(),
+                rules: None,
                 needed_only: false,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
@@ -2403,6 +2518,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
         };
         let bytes = ext.to_bytes();
@@ -2426,6 +2542,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
         };
         assert!(!ext.to_bytes().windows(4).any(|w| w == b"RALY"));
@@ -2458,6 +2575,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
         };
         // Nothing but the game's cars: no section, so the file is as it always was.
@@ -2495,6 +2613,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
         };
         // Looks only: the first version stays, so an older program still plays it.
@@ -2526,6 +2645,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
         };
         // An older file (every mod in force) has no mark.
@@ -2577,6 +2697,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
         };
         assert_eq!(ext.version(), VERSION_MODDED);
@@ -2607,6 +2728,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
         };
         assert_eq!(ext.version(), VERSION_MODDED);
@@ -2640,6 +2762,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
         };
         let file = ReplayFile {
@@ -2651,7 +2774,8 @@ mod tests {
         let back = ReplayFile::parse(&file.to_bytes()).expect("reads");
         assert_eq!(dword_at(&back.header, 8), Some(VERSION_MODDED));
         assert_eq!(back.extension, file.extension);
-        assert!(is_own_version(VERSION_MODDED) && !is_own_version(0x0002_0002));
+        assert!(is_own_version(VERSION_MODDED) && !is_own_version(0x0002_0003));
+        assert!(is_own_version(VERSION_RULES));
     }
 
     /// A file whose index points past its end (or whose numbers would wrap when added) is
@@ -2668,6 +2792,7 @@ mod tests {
                 direction: None,
                 arcade: None,
                 teleports: Vec::new(),
+                rules: None,
                 needed_only: false,
                 mods: vec![],
                 stage: None,
@@ -2714,6 +2839,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
         };
         let record = |boosts: Boosts| PlayRecord {
@@ -2772,6 +2898,7 @@ mod tests {
             direction,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
         };
         for way in [Some(0), Some(1), None] {
@@ -2803,6 +2930,7 @@ mod tests {
             direction: Some(1),
             arcade,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
         };
         let game = ArcadeRecord {
@@ -2863,6 +2991,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
         };
         assert_eq!(durable.version(), VERSION_MODDED);
@@ -2895,6 +3024,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            rules: None,
             needed_only: false,
         };
         // The same extension as a game before the durability wrote it: the section's body is the

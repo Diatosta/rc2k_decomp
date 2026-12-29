@@ -394,6 +394,21 @@ The layouts are on [Options files](Options-files) and [Settings files](Settings-
 
 *The last three items are this game's own: "avançado" (advanced), "código de gravação" (save code) and "mods". The picture is of the game in Portuguese; the pages look the same in every language.*
 
+### The opponents' cars
+
+Two rows of the advanced page's second part say which cars the computer drivers of the arcade and of a network
+race drive. Both start as the original game has them, and a change counts from the next race.
+
+| Row | Values | What it does |
+| --- | --- | --- |
+| different opponent cars | 3 (the original's), 4, 5 | How many different cars the opponents drive. When fewer cars can be drawn, the race has as many as there are. |
+| opponents | as the original, any car | "As the original": the game's own cars near yours in its order of cars, drawn as the original draws them. "Any car": any car you could choose yourself for the arcade, the mods' cars and a cheat's car while its cheat is on. |
+
+- With 3 and "as the original" an arcade race has exactly the original's opponents.
+- A network race takes the host's two rows ([Network play](Network-play)).
+- A replay keeps what its race had, whatever the rows say when it is watched.
+- In `var/rc2k.toml`: `opponent_kinds` (3 to 5) and `opponents` (0 as the original, 3 any car) in `[display]`, left out while they are the original's.
+
 The options menu's **Save code** page shows the player's saved games, car set-ups and best times as text and as QR codes, copies it,
 and takes one in from the clipboard or a camera: [Save code](Save-code).
 

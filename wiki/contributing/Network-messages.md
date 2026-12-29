@@ -167,11 +167,11 @@ without separate messages.
 | Offset | Size | Meaning |
 | --- | --- | --- |
 | 0 | 1 | State bits: `0x01` ready, `0x02` in the race and waiting for the others, `0x04` race done, `0x10` this player is the host, `0x80` not counted when the game asks "is everyone ...". |
-| 1 | 1 | Not used (0). The original's record had the car here, in a byte. |
+| 1 | 1 | In the host's record: its settings of the computer drivers' cars. Bits 0 and 1: how many different cars they drive, less 3 (0 to 2). Bits 2 and 3: which cars (0 as the original chooses them, 3 any car; 1 and 2 are kept for choices to come). 0 is the original's. A byte that names no settings (a count of 6, another choice, a higher bit set) is read as 0. The original's record had the car here, in a byte. |
 | 2 | 1 | The car's colours. |
 | 3 | 1 | Nationality. |
 | 4 | 1 | Stage. |
-| 5 | 1 | Bit 0: the stage's direction. Bits 1 to 3, in the host's record: the number of computer drivers the host asks for (0 = none; see `0x62`). Bit 4, in the host's record: the bots start spread on the course like the arcade's opponents (clear: on the grid). The record's layout is unchanged, so the protocol's mark is too; older programs read only bit 0 and would put the bots on the grid. |
+| 5 | 1 | Bit 0: the stage's direction. Bits 1 to 3, in the host's record: the number of computer drivers the host asks for (0 = none; see `0x62`). Bit 4, in the host's record: ghost mode (the race's cars pass through each other). The bots always start spread on the course like the arcade's opponents. Programs before `RC2KNETA` read bit 4 as the way the bots start; the mark keeps them out. |
 | 6 | 1 | Race number. |
 | 7 | 1 | A random byte. |
 | 8 | 4 | u32: this player's time in the race. |

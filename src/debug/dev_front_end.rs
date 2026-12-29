@@ -202,6 +202,7 @@ pub(crate) fn run_stage(
         // The player's settings, as a race from the menus; then this tab's.
         crate::race::settings_copy::copy_settings_in(race, o.gfx, &o.saves.best_tables)?;
         set_up_race(race)?;
+        crate::race::opponents::clear(race);
         crate::race::race_cars::set_up_arcade_cars(race)?;
         race_shell::set_start_states(race, &o.net.race_slot)?;
         // The course may be this one loaded again with edits: its faces are numbered anew.

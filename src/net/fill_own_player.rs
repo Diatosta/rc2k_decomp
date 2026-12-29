@@ -59,6 +59,8 @@ pub fn fill_own_player(
     let random = { race.shared.random.next_random() } as u8;
     net.vars.own.update(|r| {
         r.set_byte(record::RANDOM, random);
+        // The player's settings of the opponents: the race takes the host's.
+        r.set_byte(record::OPPONENTS, crate::race::opponents::chosen().byte());
         r.set_car(player.car_number);
         r.set_race_time(0);
         r.set_total(0);

@@ -727,6 +727,7 @@ mod tests {
         for byte in [0u8, 1, 2, 4, 0x10, 0x11, 0x14, 0x82, 0xFF] {
             let record = Record {
                 state: State::from_byte(byte),
+                opponents: 0b0110,
                 car: 0x0001_0203,
                 colours: 4,
                 nationality: 5,

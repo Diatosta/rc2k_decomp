@@ -3,7 +3,7 @@
 //! line behind or ahead of it when it has passed them by `pace_pass_gap` or they are too far
 //! ahead (when `drive::checkpoint_taken` allows), their start values cleared; the cars ahead and
 //! behind counted, their least gaps noted and the wanted gaps eased (`pace_gaps_eased`: the HUD's
-//! gaps to the neighbours, `race::panel_neighbours`, are these, not measured times); the four
+//! gaps to the neighbours, `race::panel_neighbours`, are these, not measured times); the race's
 //! cars' `pace_push` cleared and the two pushed apart when within 8 checkpoints. The game lists up
 //! to 89 opponents (`arcade_cars`) but only these two are simulated at a time. No rival is put
 //! ahead once the cars behind reach what the best place (`best_place`) leaves; on a course of
@@ -267,7 +267,9 @@ pub fn start_cars_behind(race: &Race) -> Result<(), Refused> {
             l.pace_gaps_eased[k] = ease_step(l.pace_gaps[k], l.pace_gaps_eased[k]).1;
         }
     }
-    for car in &mut race.car_blocks_mut().cars[..4] {
+    // The player's car and the opponents' (four with the original's three different cars).
+    let blocks = (race.shared.view().race_cars as usize).clamp(4, 8);
+    for car in &mut race.car_blocks_mut().cars[..blocks] {
         car.pace_push = 0.0;
     }
     let (first_slot, second_slot) = {

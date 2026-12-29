@@ -583,6 +583,19 @@ fn run(o: &Owners<'static>, line: &str) {
             set_driven_time_left(o.race, course, n);
             "ok".to_string()
         }),
+        // Ghost mode for this machine's races, so a test can see cars pass through each other
+        // and be drawn see-through without a network session (which alone sets it for
+        // players): switched in the race in hand, and kept for the races started after it,
+        // whose replays then keep it (a replay's header is written as its race starts).
+        ("ghost", [on @ ("on" | "off")]) => {
+            let on = *on == "on";
+            LOCAL_GHOST.store(on, std::sync::atomic::Ordering::Relaxed);
+            o.race
+                .shared
+                .ghost_cars
+                .store(on, std::sync::atomic::Ordering::Relaxed);
+            Some("ok".to_string())
+        }
         // The race clock put at a time (in hundredths), so a test can see times past an hour.
         ("clock", [n]) => n.parse().ok().map(|n: u32| {
             set_driven_stage_time(o.race, course, n);
@@ -1225,6 +1238,13 @@ static RECORDS_COUNT_ANYWAY: std::sync::atomic::AtomicBool =
 /// Whether a race the computer drove counts for the records all the same (`counting on`).
 pub fn records_count_anyway() -> bool {
     RECORDS_COUNT_ANYWAY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static LOCAL_GHOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this machine's own races are in ghost mode (`ghost on`).
+pub fn local_ghost() -> bool {
+    LOCAL_GHOST.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// A held race was asked for (`RC2K_HELD_RACE`, remote builds).

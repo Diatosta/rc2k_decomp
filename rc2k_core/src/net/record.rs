@@ -1,5 +1,6 @@
 //! A player's record, the 20 bytes of player data each machine keeps for its player: +0 the state
-//! (`crate::net::players`' bits), +1 nothing (the car, while a car's number was a byte), +2 its
+//! (`crate::net::players`' bits), +1 the opponents' settings (the host's: how many different cars
+//! the computer drivers have and which, `crate::race::opponents::Rules::byte`), +2 its
 //! colours, +3 the nationality, +4 the stage, +5 its direction, +6 the race number, +7 a random byte,
 //! +8 the race's time, +0xC the total, +0x10 the car, a dword (mods add any number of cars); and what
 //! a race is set up from it.
@@ -9,6 +10,8 @@ use crate::net::players::State;
 use crate::race::outcome::RaceOutcome;
 
 pub const STATE: usize = 0;
+/// The opponents' settings, read from the host's record.
+pub const OPPONENTS: usize = 1;
 pub const COLOURS: usize = 2;
 pub(crate) const NATIONALITY: usize = 3;
 pub const STAGE: usize = 4;
@@ -24,6 +27,8 @@ pub const LEN: usize = CAR + 4;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Record {
     pub state: State,
+    /// The opponents' settings as `crate::race::opponents::Rules::byte` packs them.
+    pub opponents: u8,
     pub car: u32,
     pub colours: u8,
     pub nationality: u8,
@@ -42,7 +47,8 @@ pub const NATIONALITIES: u8 = 40;
 impl Record {
     /// The record with what no honest machine sends put right, so that the lobby and the race
     /// set-up never index past their tables: a car past the `cars` in force becomes car 0, a
-    /// nationality past the flags nationality 0. Returns the record and whether it changed.
+    /// nationality past the flags nationality 0, opponents' settings that name none the
+    /// original's. Returns the record and whether it changed.
     pub fn sanitised(mut self, cars: usize) -> (Record, bool) {
         let mut changed = false;
         if self.car as usize >= cars {
@@ -53,6 +59,10 @@ impl Record {
             self.nationality = 0;
             changed = true;
         }
+        if crate::race::opponents::Rules::from_byte(self.opponents).is_none() {
+            self.opponents = crate::race::opponents::Rules::default().byte();
+            changed = true;
+        }
         (self, changed)
     }
 
@@ -60,6 +70,7 @@ impl Record {
     pub fn to_bytes(&self) -> [u8; LEN] {
         let mut b = [0u8; LEN];
         b[STATE] = self.state.byte();
+        b[OPPONENTS] = self.opponents;
         b[COLOURS] = self.colours;
         b[NATIONALITY] = self.nationality;
         b[STAGE] = self.stage;
@@ -75,6 +86,7 @@ impl Record {
     pub fn from_bytes(b: &[u8; LEN]) -> Record {
         Record {
             state: State::from_byte(b[STATE]),
+            opponents: b[OPPONENTS],
             car: u32::from_le_bytes([b[CAR], b[CAR + 1], b[CAR + 2], b[CAR + 3]]),
             colours: b[COLOURS],
             nationality: b[NATIONALITY],
@@ -196,6 +208,25 @@ mod tests {
     }
 
     #[test]
+    fn opponents_settings_that_name_none_become_the_originals() {
+        use crate::race::opponents::{Rules, Which};
+        let five_any = Rules::held(5, Which::Any).byte();
+        let honest = Record {
+            opponents: five_any,
+            ..Record::default()
+        };
+        assert_eq!(honest.sanitised(0x30), (honest, false));
+        assert_eq!(honest.to_bytes()[OPPONENTS], five_any);
+        let bad = Record {
+            opponents: 0xFF,
+            ..Record::default()
+        };
+        let (fixed, changed) = bad.sanitised(0x30);
+        assert!(changed);
+        assert_eq!(Rules::from_byte(fixed.opponents), Some(Rules::default()));
+    }
+
+    #[test]
     fn records() {
         assert_eq!(own_record(4, 5, 7, 1, 9), [0, 0, 4, 5, 7, 1, 9]);
         assert_eq!(own_record(4, 5, 0, 1, 9), [0, 0, 4, 5, 0x29, 0, 9]);
@@ -244,6 +275,7 @@ mod tests {
         for state in states {
             let record = Record {
                 state,
+                opponents: 0b1101,
                 car: 0x0B,
                 colours: 0x22,
                 nationality: 0x33,
