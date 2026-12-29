@@ -1,0 +1,648 @@
+# The class (0 A8 to 3 A5) and the pages' figures of the game's 34 cars, in their order, for the car's forms
+# (rc2k_drive.py). A test of the game (cars_store) writes this file when RC2K_WRITE_CARS is set, and else compares it.
+
+[[car]]
+class = 1
+capacity = 1995
+power = 260
+power_rpm = 7600
+torque = 258
+torque_rpm = 5900
+bore = 84
+stroke = 90
+front_brake_size = 355
+rear_brake_size = 254
+length = 3952
+width = 1832
+height = 1300
+wheelbase = 2492
+front_track = 1606
+rear_track = 1608
+weight = 960
+
+[[car]]
+class = 1
+capacity = 1998
+power = 275
+power_rpm = 8250
+torque = 260
+torque_rpm = 6500
+bore = 86
+stroke = 86
+front_brake_size = 303
+rear_brake_size = 280
+length = 4121
+width = 1828
+height = 1390
+wheelbase = 2632
+front_track = 1578
+rear_track = 1570
+weight = 960
+
+[[car]]
+class = 0
+capacity = 1995
+power = 300
+power_rpm = 5000
+torque = 480
+torque_rpm = 3500
+bore = 83
+stroke = 92
+front_brake_size = 376
+rear_brake_size = 376
+length = 4150
+width = 1770
+height = 1500
+wheelbase = 2443
+front_track = 1520
+rear_track = 1520
+weight = 1230
+
+[[car]]
+class = 1
+capacity = 1998
+power = 265
+power_rpm = 7500
+torque = 249
+torque_rpm = 5300
+bore = 82
+stroke = 94
+front_brake_size = 305
+rear_brake_size = 204
+length = 4340
+width = 1770
+height = 1313
+wheelbase = 2475
+front_track = 1465
+rear_track = 1450
+weight = 1030
+
+[[car]]
+class = 0
+capacity = 1994
+power = 300
+power_rpm = 5500
+torque = 469
+torque_rpm = 4000
+bore = 92
+stroke = 75
+front_brake_size = 0
+rear_brake_size = 0
+length = 4340
+width = 1770
+height = 1390
+wheelbase = 2520
+front_track = 1550
+rear_track = 1550
+weight = 1230
+
+[[car]]
+class = 2
+capacity = 1596
+power = 200
+power_rpm = 7500
+torque = 0
+torque_rpm = 0
+bore = 0
+stroke = 0
+front_brake_size = 295
+rear_brake_size = 265
+length = 3690
+width = 1720
+height = 0
+wheelbase = 2390
+front_track = 1525
+rear_track = 1429
+weight = 890
+
+[[car]]
+class = 0
+capacity = 1972
+power = 200
+power_rpm = 8750
+torque = 190
+torque_rpm = 6250
+bore = 79
+stroke = 82
+front_brake_size = 345
+rear_brake_size = 290
+length = 3740
+width = 1735
+height = 1320
+wheelbase = 2410
+front_track = 1565
+rear_track = 1485
+weight = 880
+
+[[car]]
+class = 0
+capacity = 1997
+power = 286
+power_rpm = 6000
+torque = 519
+torque_rpm = 3500
+bore = 85
+stroke = 88
+front_brake_size = 0
+rear_brake_size = 0
+length = 4330
+width = 1690
+height = 1415
+wheelbase = 2510
+front_track = 1514
+rear_track = 1500
+weight = 1230
+
+[[car]]
+class = 1
+capacity = 1995
+power = 266
+power_rpm = 8250
+torque = 244
+torque_rpm = 6500
+bore = 90
+stroke = 84
+front_brake_size = 335
+rear_brake_size = 280
+length = 3796
+width = 1721
+height = 1298
+wheelbase = 2305
+front_track = 1527
+rear_track = 1500
+weight = 1040
+
+[[car]]
+class = 1
+capacity = 1998
+power = 280
+power_rpm = 8500
+torque = 237
+torque_rpm = 6850
+bore = 88
+stroke = 92
+front_brake_size = 370
+rear_brake_size = 278
+length = 4120
+width = 1847
+height = 1380
+wheelbase = 2535
+front_track = 1645
+rear_track = 1645
+weight = 960
+
+[[car]]
+class = 0
+capacity = 1997
+power = 300
+power_rpm = 6500
+torque = 450
+torque_rpm = 4500
+bore = 85
+stroke = 85
+front_brake_size = 355
+rear_brake_size = 280
+length = 4310
+width = 1695
+height = 1395
+wheelbase = 2500
+front_track = 1450
+rear_track = 1460
+weight = 1255
+
+[[car]]
+class = 2
+capacity = 1596
+power = 200
+power_rpm = 8750
+torque = 190
+torque_rpm = 6250
+bore = 79
+stroke = 82
+front_brake_size = 345
+rear_brake_size = 290
+length = 3740
+width = 1735
+height = 1320
+wheelbase = 2410
+front_track = 1565
+rear_track = 1485
+weight = 880
+
+[[car]]
+class = 2
+capacity = 1598
+power = 220
+power_rpm = 8200
+torque = 190
+torque_rpm = 7000
+bore = 81
+stroke = 81
+front_brake_size = 295
+rear_brake_size = 254
+length = 4190
+width = 1700
+height = 1380
+wheelbase = 2760
+front_track = 1540
+rear_track = 1465
+weight = 1010
+
+[[car]]
+class = 3
+capacity = 1275
+power = 0
+power_rpm = 0
+torque = 0
+torque_rpm = 0
+bore = 0
+stroke = 0
+front_brake_size = 0
+rear_brake_size = 0
+length = 3710
+width = 0
+height = 1419
+wheelbase = 0
+front_track = 0
+rear_track = 0
+weight = 0
+
+[[car]]
+class = 0
+capacity = 1997
+power = 300
+power_rpm = 5250
+torque = 534
+torque_rpm = 3500
+bore = 85
+stroke = 85
+front_brake_size = 355
+rear_brake_size = 300
+length = 4005
+width = 1770
+height = 1426
+wheelbase = 2468
+front_track = 0
+rear_track = 0
+weight = 1230
+
+[[car]]
+class = 1
+capacity = 1998
+power = 260
+power_rpm = 8500
+torque = 235
+torque_rpm = 6000
+bore = 86
+stroke = 86
+front_brake_size = 355
+rear_brake_size = 264
+length = 4040
+width = 1710
+height = 1378
+wheelbase = 2530
+front_track = 1540
+rear_track = 1562
+weight = 960
+
+[[car]]
+class = 1
+capacity = 1998
+power = 265
+power_rpm = 6250
+torque = 251
+torque_rpm = 6500
+bore = 83
+stroke = 93
+front_brake_size = 366
+rear_brake_size = 280
+length = 4511
+width = 1731
+height = 1374
+wheelbase = 2512
+front_track = 1596
+rear_track = 1566
+weight = 980
+
+[[car]]
+class = 1
+capacity = 1984
+power = 265
+power_rpm = 7800
+torque = 220
+torque_rpm = 6500
+bore = 84
+stroke = 90
+front_brake_size = 376
+rear_brake_size = 280
+length = 3869
+width = 1763
+height = 1369
+wheelbase = 2441
+front_track = 1430
+rear_track = 1394
+weight = 965
+
+[[car]]
+class = 2
+capacity = 1490
+power = 154
+power_rpm = 7000
+torque = 170
+torque_rpm = 5500
+bore = 78
+stroke = 78
+front_brake_size = 0
+rear_brake_size = 0
+length = 3855
+width = 1705
+height = 0
+wheelbase = 2450
+front_track = 1500
+rear_track = 1480
+weight = 850
+
+[[car]]
+class = 2
+capacity = 1597
+power = 175
+power_rpm = 0
+torque = 176
+torque_rpm = 0
+bore = 0
+stroke = 0
+front_brake_size = 0
+rear_brake_size = 0
+length = 3990
+width = 1698
+height = 1360
+wheelbase = 2440
+front_track = 0
+rear_track = 0
+weight = 885
+
+[[car]]
+class = 1
+capacity = 1998
+power = 260
+power_rpm = 8500
+torque = 0
+torque_rpm = 0
+bore = 0
+stroke = 0
+front_brake_size = 355
+rear_brake_size = 264
+length = 0
+width = 0
+height = 0
+wheelbase = 0
+front_track = 0
+rear_track = 0
+weight = 960
+
+[[car]]
+class = 3
+capacity = 1396
+power = 150
+power_rpm = 0
+torque = 0
+torque_rpm = 0
+bore = 80
+stroke = 69
+front_brake_size = 330
+rear_brake_size = 266
+length = 3990
+width = 1698
+height = 1303
+wheelbase = 2440
+front_track = 1581
+rear_track = 1548
+weight = 790
+
+[[car]]
+class = 0
+capacity = 1997
+power = 286
+power_rpm = 6000
+torque = 519
+torque_rpm = 3500
+bore = 85
+stroke = 88
+front_brake_size = 0
+rear_brake_size = 0
+length = 4330
+width = 1690
+height = 1415
+wheelbase = 2510
+front_track = 1514
+rear_track = 1500
+weight = 1230
+
+[[car]]
+class = 0
+capacity = 1997
+power = 286
+power_rpm = 6000
+torque = 519
+torque_rpm = 3500
+bore = 85
+stroke = 88
+front_brake_size = 0
+rear_brake_size = 0
+length = 4330
+width = 1690
+height = 1415
+wheelbase = 2510
+front_track = 1514
+rear_track = 1500
+weight = 1230
+
+[[car]]
+class = 0
+capacity = 1972
+power = 303
+power_rpm = 5700
+torque = 510
+torque_rpm = 4000
+bore = 85
+stroke = 86
+front_brake_size = 0
+rear_brake_size = 0
+length = 4100
+width = 1770
+height = 1365
+wheelbase = 2485
+front_track = 1564
+rear_track = 1556
+weight = 1250
+
+[[car]]
+class = 1
+capacity = 1972
+power = 303
+power_rpm = 5700
+torque = 510
+torque_rpm = 4000
+bore = 85
+stroke = 86
+front_brake_size = 0
+rear_brake_size = 0
+length = 4100
+width = 1770
+height = 1365
+wheelbase = 2485
+front_track = 1564
+rear_track = 1556
+weight = 1250
+
+[[car]]
+class = 3
+capacity = 1972
+power = 303
+power_rpm = 5700
+torque = 510
+torque_rpm = 4000
+bore = 85
+stroke = 86
+front_brake_size = 0
+rear_brake_size = 0
+length = 4100
+width = 1770
+height = 1365
+wheelbase = 2485
+front_track = 1564
+rear_track = 1556
+weight = 1250
+
+[[car]]
+class = 0
+capacity = 1972
+power = 303
+power_rpm = 5700
+torque = 510
+torque_rpm = 4000
+bore = 85
+stroke = 86
+front_brake_size = 0
+rear_brake_size = 0
+length = 4100
+width = 1770
+height = 1365
+wheelbase = 2485
+front_track = 1564
+rear_track = 1556
+weight = 1250
+
+[[car]]
+class = 0
+capacity = 1972
+power = 303
+power_rpm = 5700
+torque = 510
+torque_rpm = 4000
+bore = 85
+stroke = 86
+front_brake_size = 0
+rear_brake_size = 0
+length = 4100
+width = 1770
+height = 1365
+wheelbase = 2485
+front_track = 1564
+rear_track = 1556
+weight = 1250
+
+[[car]]
+class = 2
+capacity = 1972
+power = 303
+power_rpm = 5700
+torque = 510
+torque_rpm = 4000
+bore = 85
+stroke = 86
+front_brake_size = 0
+rear_brake_size = 0
+length = 4100
+width = 1770
+height = 1365
+wheelbase = 2485
+front_track = 1564
+rear_track = 1556
+weight = 1250
+
+[[car]]
+class = 2
+capacity = 1972
+power = 303
+power_rpm = 5700
+torque = 510
+torque_rpm = 4000
+bore = 85
+stroke = 86
+front_brake_size = 0
+rear_brake_size = 0
+length = 4100
+width = 1770
+height = 1365
+wheelbase = 2485
+front_track = 1564
+rear_track = 1556
+weight = 1250
+
+[[car]]
+class = 1
+capacity = 1972
+power = 303
+power_rpm = 5700
+torque = 510
+torque_rpm = 4000
+bore = 85
+stroke = 86
+front_brake_size = 0
+rear_brake_size = 0
+length = 4100
+width = 1770
+height = 1365
+wheelbase = 2485
+front_track = 1564
+rear_track = 1556
+weight = 1250
+
+[[car]]
+class = 2
+capacity = 1972
+power = 303
+power_rpm = 5700
+torque = 510
+torque_rpm = 4000
+bore = 85
+stroke = 86
+front_brake_size = 0
+rear_brake_size = 0
+length = 4100
+width = 1770
+height = 1365
+wheelbase = 2485
+front_track = 1564
+rear_track = 1556
+weight = 1250
+
+[[car]]
+class = 1
+capacity = 2946
+power = 285
+power_rpm = 7400
+torque = 320
+torque_rpm = 5800
+bore = 0
+stroke = 0
+front_brake_size = 330
+rear_brake_size = 330
+length = 3770
+width = 1750
+height = 1410
+wheelbase = 0
+front_track = 0
+rear_track = 0
+weight = 1200

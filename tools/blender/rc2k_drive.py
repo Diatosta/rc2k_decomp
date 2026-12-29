@@ -5,7 +5,9 @@ A figure of its own is in the `[spec]` of the collection's `rc2k_figures`; one t
 What the form changed goes the way of the pages' fields (`rc2k_pages`), as `spec.<name>`. The base cars' figures are in
 `rc2k_cars.toml`, which a test of the game keeps the game's."""
 
+import functools
 import os
+import re
 
 if __package__:
     from . import rc2k_assets as assets
@@ -62,19 +64,46 @@ FORM = (
     )),
 )
 
-_cars = []
+NAME, BASE = "rc2k_name", "rc2k_base"
+USUAL_BASE, MOST_NAME = 3, 32
+CLASS_MARK = re.compile(r" *\([Aa][5-8]\)$")
+
+
+@functools.cache
+def cars_in(name):
+    return assets.read_toml(os.path.join(os.path.dirname(os.path.abspath(__file__)), name))["car"]
 
 
 def cars():
     """The game's cars, each a dict of its name and its figures."""
-    if not _cars:
-        _cars.extend(assets.read_toml(os.path.join(os.path.dirname(os.path.abspath(__file__)), "rc2k_cars.toml"))["car"])
-    return _cars
+    return cars_in("rc2k_cars.toml")
+
+
+def base_page(props, key):
+    """A figure of the base car's pages as words, "" when they do not say it."""
+    return str(cars_in("rc2k_car_pages.toml")[base_of(props)][key] or "")
 
 
 def base_of(props):
     """The number of the car's base car."""
-    return min(max(int(props.get("rc2k_base", 3)), 0), len(cars()) - 1)
+    return min(max(int(props.get(BASE, USUAL_BASE)), 0), len(cars()) - 1)
+
+
+def class_of(base):
+    """A base car's class as the menus write it after a car's name."""
+    return "A%d" % (8 - cars_in("rc2k_car_pages.toml")[base]["class"])
+
+
+def plain_name(name):
+    """A name without the class at its end: the menus write that themselves."""
+    return CLASS_MARK.sub("", name.strip())
+
+
+def name_problem(name):
+    """What the game refuses of a car's name, or None."""
+    if len(name) > MOST_NAME:
+        return "%d characters, at most %d" % (len(name), MOST_NAME)
+    return None if all(" " <= c <= "~" for c in name) else "plain letters, digits and signs only: no accents"
 
 
 def own(props):
@@ -122,6 +151,26 @@ def property_of(name, place):
 def register():
     import bpy
 
+    def put_name(collection, name):
+        name = plain_name(name)
+        if name:
+            collection[NAME] = name
+        else:  # No name of its own: the exporter gives the file's. The base car then marks the collection as the car's.
+            collection[BASE] = base_of(collection)
+            collection.pop(NAME, None)
+
+    def put_base_car(collection, number):
+        collection[BASE] = number
+    bpy.types.Collection.rc2k_car_name = bpy.props.StringProperty(
+        name="Name", get=lambda c: str(c.get(NAME, "")), set=put_name,
+        description="The car's name in the menus, up to %d characters. The class is shown after it. "
+                    "Left empty, it is the name of the exported file" % MOST_NAME)
+    bpy.types.Collection.rc2k_car_base = bpy.props.EnumProperty(
+        name="Base car", items=[("%02d" % n, "%02d %s (%s)" % (n, car["name"], class_of(n)), "") for n, car in enumerate(cars())],
+        get=base_of, set=put_base_car,
+        description="The game's car this one is made from: it gives the class, and whatever this car has none of its own of, "
+                    "as its sounds, its pages' pictures and how it drives")
+
     def access(name, place):
         return (lambda collection: value(collection, name, place),
                 lambda collection, new: put(collection, name, place, new))
@@ -142,6 +191,8 @@ def register():
 
 def unregister():
     import bpy
+    del bpy.types.Collection.rc2k_car_name
+    del bpy.types.Collection.rc2k_car_base
     delattr(bpy.types.Collection, property_of(DRIVE, None))
     for _, fields in FORM:
         for name, place, *_ in fields:
@@ -150,6 +201,11 @@ def unregister():
 
 def self_test():
     names = {name for _, fields in FORM for name, *_ in fields} | {DRIVE}
+    assert len(cars_in("rc2k_car_pages.toml")) == 34 and class_of(2) == "A8" and class_of(3) == "A7" and class_of(13) == "A5"
+    assert all(set(car) == {"class", *(k[6:] for k, most in pages.MOST.items() if most)} for car in cars_in("rc2k_car_pages.toml"))
+    assert plain_name(" Box Racer (a7) ") == "Box Racer" and plain_name("Box (II)") == "Box (II)"
+    assert name_problem("n" * MOST_NAME) is None and name_problem("n" * MOST_NAME + "n")
+    assert name_problem("Box Racer") is None and name_problem("Caf\u00e9")
     assert len(cars()) == 34 and all(names <= set(car) for car in cars())
     for _, fields in FORM:
         for name, place, _, least, most, low, high, _ in fields:

@@ -41,7 +41,7 @@ drawn, 1 the darkest, 0 not darkened; 112 is what the `interior` has when it is 
 UV maps and the Image Texture of each face's material give the pictures (at most 8 images; one bigger than 256 x 256 is written at its own size too);
 a material whose custom property `rc2k_game_picture` is set (an imported game car's glass) gives its faces that
 picture of the game instead, and a face of an imported car with no picture keeps its file's (`rc2k_texture`).
-Custom properties of the active collection: `rc2k_name` (the car's name, up to 21 characters), `rc2k_base` (the
+Custom properties of the active collection: `rc2k_name` (the car's name, up to 32 characters, without its class), `rc2k_base` (the
 game's car 0 to 33 whose sounds, menu pages and, without its own, lights the car takes; default 3), `rc2k_driver_eye`,
 `rc2k_interior_eye`, `rc2k_bonnet_eye` and `rc2k_bumper_eye` (x, y, z in metres, the views' eyes, for a view without
 its camera; optional), `rc2k_icon` with
@@ -108,7 +108,6 @@ HULL_FLOOR = 0.14  # no hull point lower than this (metres)
 # alone (it is lifted then).
 HULL_LOWEST = math.ceil(HULL_FLOOR * assets.UNIT) / assets.UNIT
 HULL_ROUNDING = 1e-4
-MOST_NAME = 21
 # An empty of this name is where the exhaust ends.
 EXHAUST_NAME = "exhaust"
 # A mesh of this name is no part of the car: its corners are where the rain falls on the windscreen.
@@ -275,6 +274,11 @@ def car_target(path, stands_for="NEW", game_car=0, mod_car=""):
         raise ValueError("cars/%s.toml: a file named by a number changes the game's car of that number, 00 to %d"
                          % (stem, len(GAME_CARS) - 1))
     return folder, stem
+
+
+def car_name(props, car_id):
+    """The name the car's file gets: its own without a class at the end, else the file's id."""
+    return drive.plain_name(str(props.get(drive.NAME, ""))) or car_id
 
 
 def is_new_car(stem):
@@ -1272,6 +1276,9 @@ if bpy:
             objects = [o for o in objects if not is_rain_windscreen(o)]
             if is_new_car(stem):
                 pages.check(car_collection(context, objects))
+                why = drive.name_problem(car_name(car_collection(context, objects), car_id))
+                if why:
+                    raise ValueError("the car's name: " + why)
             depsgraph = context.evaluated_depsgraph_get()
             collection = car_collection(context, objects)
             pieces, hull_obj = car_pieces(objects)
@@ -1317,7 +1324,6 @@ if bpy:
             hull = car_ro3(lifted_hull(hp), hf)
             lights = light_places(collection.all_objects)
             exhaust, windscreen = exhaust_place(collection.all_objects), windscreen_of(collection.all_objects)
-            name = str(collection.get("rc2k_name", car_id))[:MOST_NAME]
             eyes = view_eyes(collection)
             names = ["%s_%s" % (car_id, assets.clean_name(os.path.splitext(i)[0])) for i in images]
             for sub in ("cars", "models", "pictures"):
@@ -1363,7 +1369,7 @@ if bpy:
             brought = pages.write_texts(collection, folder, "\n".join([*description, figures]))
             description, figures, no_text = pages.without_missing_texts(folder, description, figures)
             with open(path, "w", encoding="utf-8") as f:
-                f.write(car_toml(name if is_new_car(stem) else None, int(collection.get("rc2k_base", 3)),
+                f.write(car_toml(car_name(collection, car_id) if is_new_car(stem) else None, int(collection.get("rc2k_base", 3)),
                                  "%s_body" % car_id, "%s_dent" % car_id if dent else None, "%s_hull" % car_id, used,
                                  wheels, eyes, icon, icon_mask, media, lights, description, figures, exhaust, windscreen))
             pages.exported(collection, is_new_car(stem))

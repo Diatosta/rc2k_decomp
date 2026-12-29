@@ -41,7 +41,7 @@ The tables of every name, property and limit are at [the end](#reference).
 
 ## Where a car is edited in Blender
 
-![Blender's window with the Box Racer, five places marked: 1 the tab Rally at the right edge of the 3D view; 2 its panels Camera views, Surface, Mud, Car pages, Pictures and sounds, and How it drives; 3 the car's collection rc2k_test_car in the outliner; 4 the white box icon of the Collection tab in the Properties editor; 5 the form Rally Championship: car pages there](images/car-where.png)
+![Blender's window with the Box Racer, five places marked: 1 the tab Rally at the right edge of the 3D view; 2 its panels The car, Camera views, Surface, Mud, Car pages, Pictures and sounds, and How it drives; 3 the car's collection rc2k_test_car in the outliner; 4 the white box icon of the Collection tab in the Properties editor; 5 the forms Rally Championship: the car and car pages there](images/car-where.png)
 
 Everything about the car but its shape is in the tab **Rally**:
 
@@ -52,16 +52,18 @@ Everything about the car but its shape is in the tab **Rally**:
 
 | Panel | What you change there |
 | --- | --- |
+| **The car** | its [name and its base car](#the-cars-name-and-the-rest) |
 | **Camera views** | nothing: it shows the car as [the game's views](#the-cameras) do |
 | **Surface** | the paint's [shine and shade](#shine-shade-and-round-surfaces), round or flat |
 | **Mud** | where [mud](#mud) sticks |
-| **Car pages** | the car's name, and [the description and figures](#what-its-pages-say) the car choice shows |
+| **Car pages** | [the description and figures](#what-its-pages-say) the car choice shows |
 | **Pictures and sounds** | the images on the car, [the menus' pictures, the icon and the sounds](#its-pictures-and-sounds) |
 | **How it drives** | [power, gears, grip, weight](#how-it-drives) |
 
-The last three are also in the Properties editor, where there is more room: click the car's **collection** in the outliner
+**The car** and the last three are also in the Properties editor, where there is more room: click the car's **collection** in the outliner
 (3), then the **Collection** tab, the white box (4), and scroll down to **Rally Championship** (5). Under them,
-**Custom Properties** holds [what has no form](#the-cars-name-and-the-rest).
+**Custom Properties** (closed at first: click it) holds everything by its property's name, `rc2k_name`, `rc2k_base` and
+the rest, also [what has no form](#the-cars-name-and-the-rest).
 
 There is no tab **Rally**? The add-on is not installed or not switched on
 ([installing it](Adding-models-and-pictures#installing-the-blender-extension)). The panels say "Import a car, or click
@@ -461,12 +463,13 @@ To see or change the maps, press **N** over the 3D view, open the tab **Rally** 
 
 ## The car's name and the rest
 
-These are **custom properties of the collection that holds the car** (Properties editor > Collection > Custom
-Properties). Each is optional.
+The name and the base car are in the panel **The car** (press **N** over the 3D view, tab **Rally**), also for a car you
+modelled from nothing. All of it is kept as **custom properties of the collection that holds the car** (Properties
+editor > Collection > Custom Properties, at the bottom), where you can write it by hand too. Each is optional.
 
 | Property | What it is | Not set |
 | --- | --- | --- |
-| `rc2k_name` | the name in the menus, up to 21 characters (a longer one is cut) | the file's id |
+| `rc2k_name` | the name in the menus, up to 32 characters, without the class: the menus write it after the name | the file's id |
 | `rc2k_base` | the **base car**: the game's car, 0 to 33, whose sounds, menu pages, figures and whatever else the model does not give it takes ([the cars' numbers](Car-files#the-cars-numbers)) | 3 |
 | `rc2k_icon`, `rc2k_icon_mask` | names of the two pictures of its icon in the race's corner; give both. The exporter lists them in `assets.toml` if it lacks them | the base car's icon |
 | `rc2k_sound_revs`, `rc2k_sound_throttle`, `rc2k_sound_announcer` | WAV files of the mod's folder, as `media/box_revs.wav` | the base car's |
@@ -526,7 +529,7 @@ Blender, click the car's collection in the outliner and open the **Collection** 
 
 ![The Collection tab with the form "Rally Championship: car pages": the language Portuguese, the seven lines of the Box Racer's description in their own fields, and under them the fields of the pages Engine and Technical](images/car-pages-form.png)
 
-- An empty field shows what the base car's page shows. An empty line of the description is an empty line, once another
+- An empty field is the **base car's**: its figure is there in grey, so fill in only what is different. An empty line of the description is an empty line, once another
   line is written.
 - **Other languages**: the button **Write in other languages too** makes the words you have the English ones. Then choose
   a language and write its words; a field with none shows the English in grey, which is what the game shows then. The languages are English, Portuguese,
@@ -545,7 +548,8 @@ drives**): the car's power, revs and torque, its gears, its grip and brakes, its
 
 ![The form "Rally Championship: how it drives" of the Box Racer: the parts Engine, Gears, Grip and brakes and Body, each field with its figure, and an arrow beside those that are the car's own](images/car-drive-form.png)
 
-- Each field shows what the car has. One the car does not give is its **base car's**, named at the top.
+- Every field is filled in: one you have not changed shows its **base car's** figure and follows it. Another base car
+  (in the panel **The car**) fills them in anew, but for those you changed. So a car that drives as its base car needs nothing here.
 - An **arrow** beside a field says that the figure is the car's own. Click it to take the base car's again.
 - Hold the mouse over a field to read what it does. The whole list is on [Car files](Car-files#spec-the-cars-figures).
 - Start from the base car nearest to yours, change a few figures and drive: the power (`Power`), the gears' top speeds
@@ -693,7 +697,7 @@ The game reads the parts from the groups, so the model needs no table of its own
 | images | 8, each up to 16384 x 16384 |
 | hull | 2 to 55 points, at least one face, none lower than 0.14 m |
 | an inside wiper | 64 points |
-| the car's name | 21 characters |
+| the car's name | 32 characters, without its class |
 | the file's id | 32 characters: lower-case letters, digits, `_`, `-`; not only digits |
 | pictures that take mud | 4 |
 | `rc2k_shine`, `rc2k_shade` | 0 to 255 |

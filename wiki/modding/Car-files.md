@@ -160,7 +160,7 @@ letters, digits, `_` and `-`, at most 32 characters, not only digits (those name
 ```toml
 # cars/sunrise.toml: a new car made from car 3
 [car]
-name = "Sunrise"      # 1 to 21 printable ASCII characters, no space at either end; shown after its number
+name = "Sunrise"      # 1 to 32 printable ASCII characters, no space at either end; shown after its number
 model = 3             # the game's car (0 to 33) whose model, pictures, lights and sounds it uses
 description = [       # optional: up to 7 lines of at most 48 characters for its spec page
   "A clone of car 3",
@@ -178,7 +178,7 @@ gets_mud = false
 | Key | Values | What it is |
 | --- | --- | --- |
 | `[car]` | needed | the section that makes the file a car |
-| `name` | 1 to 21 printable ASCII characters | the car's name; the title is its number and the name. The menus show the class of its `model` car after it, "Sunrise (A7)" |
+| `name` | 1 to 32 printable ASCII characters | the car's name; the title is its number and the name. The menus show the class of its `model` car after it, "Sunrise (A7)" |
 | `model` | whole, 0 to 33 | the game's car it is made from |
 | `description` | at most 7 lines, 48 characters each, letters with accents (Latin-1) among them; some 36 fit on the page beside the turning car | its spec page's lines (one not given is blank); none given: the model's. Each line may be in [several languages](#in-the-players-language) |
 | `icon`, `icon_mask` | names of pictures of the mod's `assets.toml`, both or neither | the car's icon in the race's corner and its mask (see below); none given: the model's icon |
@@ -457,7 +457,7 @@ reason names the file, the field and the range. Messages, quoted:
 - a whole figure with a fraction: `a whole number is expected`; a flag that is not `true` or `false`:
   ``flags.gets_mud: `true` or `false` is expected``
 - a light record out of range: `flags.lights: 34 is not a car's number, 0 to 33`
-- a bad name: `car.name: 1 to 21 printable ASCII characters, none of them a space at either end`
+- a bad name: `car.name: 1 to 32 printable ASCII characters, none of them a space at either end`
 - a model out of range: `car.model: 34 is not an original car's number, 0 to 33`
 - a bad description: `car.description: at most 7 lines of at most 48 characters, letters with accents (Latin-1) among them`
 
