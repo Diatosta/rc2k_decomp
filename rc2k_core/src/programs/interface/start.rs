@@ -430,18 +430,18 @@ fn players_of(
             let alike: Vec<&str> = registry
                 .cars()
                 .iter()
-                .filter(|c| Choice::names_alike(&c.record.name, &car.record.name))
+                .filter(|c| Choice::names_alike(&c.name, &car.name))
                 .map(|c| c.id.as_str())
                 .collect();
             if alike.len() != 1 {
                 return Err(format!(
                     "the car {:?} is named {:?}, as are {}: a race picks a car by its name, so it cannot tell them apart",
                     player.car,
-                    car.record.name,
+                    car.name,
                     alike.join(", ")
                 ));
             }
-            cars[n] = Some(Choice::Name(plain_letters(&car.record.name)));
+            cars[n] = Some(Choice::Name(plain_letters(&car.name)));
         }
         gearboxes[n] = player
             .gearbox

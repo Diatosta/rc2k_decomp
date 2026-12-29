@@ -8,6 +8,9 @@ the stage editor's own list is [Editor changes](Editor-changes).
 
 ## Changes
 
+- **The Blender add-on has a form for a car's pictures and sounds**: pick each file from any folder, and a picture of another size or kind is made into what the game takes. It also counts the images on the car, saves one as a file to paint, and puts another in its place ([Making a car](Making-a-car#its-pictures-and-sounds)). A file changed beside the `.blend` now goes into the mod with the next export, where the mod's older one used to stay.
+- **A mod's car shows its class after its name**, "Box Racer (A7)", as the game's cars do: its base car's. A program's `CarRecord::name` has it too ([Car files](Car-files#new-cars)).
+- **A mod's A8 car can drive the A8 championship** ([Making a car](Making-a-car#the-cars-name-and-the-rest)).
 - **The Blender add-on exports a car whose sounds, menu pictures or icon are not in the mod's folder**: it names the missing files and leaves them out, where it used to refuse. So the sample car exports into a mod of your own at once ([Making a car](Making-a-car#the-sample-car)).
 - **A release has the sample mods in one zip**, `sample_mods.zip`; the connected rally and the Box Racer keep a zip of their own. The stage Mod Track is no longer among them ([The mods](Installing-the-game#the-mods)).
 - **A mod's car without a `hull` mesh loads**: the box the Blender add-on made for it was a hair too low, and the game refused the car ([The parts](Making-a-car#the-parts)). The add-on also names the main parts a car has not got, exports a hidden hull, and "In place of a game car" starts at the car you imported.

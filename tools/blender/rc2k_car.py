@@ -60,6 +60,7 @@ export.
 """
 
 import contextlib
+import filecmp
 import json
 import math
 import os
@@ -72,6 +73,7 @@ if __package__:
     # Installed as part of the Blender extension: the asset pack's module is the package's.
     from . import rc2k_assets as assets  # noqa: E402
     from . import rc2k_looks as looks  # noqa: E402
+    from . import rc2k_media as media_files  # noqa: E402
     from . import rc2k_mud as mud  # noqa: E402
     from . import rc2k_pages as pages  # noqa: E402
     from . import rc2k_drive as drive  # noqa: E402
@@ -81,11 +83,12 @@ else:
     try:
         import rc2k_assets as assets  # noqa: E402
         import rc2k_looks as looks  # noqa: E402
+        import rc2k_media as media_files  # noqa: E402
         import rc2k_mud as mud  # noqa: E402
         import rc2k_pages as pages  # noqa: E402
         import rc2k_drive as drive  # noqa: E402
     except ImportError as why:
-        raise ImportError("rc2k_car.py needs rc2k_assets.py, rc2k_looks.py, rc2k_mud.py, rc2k_pages.py and rc2k_drive.py beside it") from why
+        raise ImportError("rc2k_car.py needs rc2k_assets.py, rc2k_looks.py, rc2k_media.py, rc2k_mud.py, rc2k_pages.py and rc2k_drive.py beside it") from why
 
 ROLES = [
     "body", "interior", "windows", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "front_bumper", "bonnet",
@@ -226,8 +229,8 @@ def lifted_hull(points):
 SOUND_KEYS = ("revs", "throttle", "announcer")
 PICTURE_KEYS = ("service", "pages", "slides", "results", "mud")
 # The pictures that are a list, and the collection's property that names them, separated by commas.
-PICTURE_LISTS = {"pages": "rc2k_pictures_pages", "slides": "rc2k_pictures_slides"}
-PAGES, MOST_SLIDES = 4, 100
+PICTURE_LISTS = {"pages": media_files.PAGE_LIST, "slides": media_files.SLIDE_LIST}
+PAGES, MOST_SLIDES = len(media_files.PAGE_NAMES), media_files.MOST_SLIDES
 # The views whose eye a car's model may give, as the file names them (`driver_eye`), each a camera `view_driver`.
 VIEWS = ("driver", "interior", "bonnet", "bumper")
 VIEW_NAME = "view_"
@@ -359,26 +362,36 @@ def picture_list(key, names):
     return files or None
 
 
-def bring_beside(folder, beside, media, icons):
-    """Copies into the mod's folder what the car names (`media` and `icons`, as in `split_missing`) that it lacks and
-    that is at the same place in the folder `beside`, the Blender file's; the files copied. What the mod has stays as it is.
+def bring_beside(folder, beside, media, icons, picked=()):
+    """Copies into the mod's folder what the car names (`media` and `icons`, as in `split_missing`) that is at the same
+    place in the folder `beside`, the Blender file's; the files copied. Of what the mod has already, only a file that was
+    `picked` in the form or is newer beside the Blender file is written over.
     A list, and the icon with its mask, is copied only when nothing of it would still be missing."""
     groups = [value if isinstance(value, list) else [value] for value in media.values() if value]
     pictures = assets.ModFolder(folder)
     groups.append(["pictures/%s.pcx" % name for name in icons
-                   if name and "/" not in name and not pictures.picture_file(name)])
+                   if name and "/" not in name
+                   and (not pictures.picture_file(name) or os.path.exists(os.path.join(folder, "pictures", name + ".pcx")))])
     copied = []
     for group in groups:
         lacking = [file for file in group if not os.path.exists(os.path.join(folder, file))]
         # Only a place inside the folder: no drive, no root, no way up.
-        inside = all(re.fullmatch(r"[\w.-]+(/[\w.-]+)*", file) and ".." not in file.split("/") for file in lacking)
+        inside = all(re.fullmatch(r"[\w.-]+(/[\w.-]+)*", file) and ".." not in file.split("/") for file in group)
         if not inside or not all(os.path.isfile(os.path.join(beside, file)) for file in lacking):
             continue
+        lacking += [file for file in group if file not in lacking and is_newer(folder, beside, file, picked)]
         for file in lacking:
             os.makedirs(os.path.dirname(os.path.join(folder, file)) or folder, exist_ok=True)
             shutil.copyfile(os.path.join(beside, file), os.path.join(folder, file))
         copied += lacking
     return copied
+
+
+def is_newer(folder, beside, file, picked):
+    """Whether a file the mod has is another beside the Blender file, picked in the form or changed later."""
+    old, new = os.path.join(folder, file), os.path.join(beside, file)
+    return (os.path.isfile(new) and not os.path.samefile(old, new) and not filecmp.cmp(old, new, shallow=False)
+            and (file in picked or os.path.getmtime(new) > os.path.getmtime(old)))
 
 
 def split_missing(folder, media, icons):
@@ -824,6 +837,15 @@ def _self_test():
             media["slides"] = ["media/s.png"]
             assert bring_beside(folder, beside, media, ["icon", "gone"]) == ["media/b.wav", "media/s.png"]
             assert bring_beside(folder, beside, {"revs": "../a.wav"}, ["icon", "mask"]) == ["pictures/icon.pcx", "pictures/mask.pcx"]
+            # Of what the mod has, a file picked in the form or changed later beside the Blender file is written over.
+            place = os.path.join("media", "b.wav")
+            for data, age, picked, written in ((b"old", -60, (), []), (b"old", -60, {"media/b.wav"}, ["media/b.wav"]),
+                                               (b"new", 60, (), ["media/b.wav"]), (b"new", 120, (), [])):
+                with open(os.path.join(beside, place), "wb") as f:
+                    f.write(data)
+                then = os.path.getmtime(os.path.join(folder, place)) + age
+                os.utime(os.path.join(beside, place), (then, then))
+                assert bring_beside(folder, beside, {"throttle": "media/b.wav"}, [], picked) == written, (data, age, picked)
             assert os.path.getsize(os.path.join(folder, "media", "p.png")) == 0 and not bring_beside(folder, beside, media, ["icon"])
     assert picture_list("slides", " a.png, b.png,") == ["a.png", "b.png"] and picture_list("pages", None) is None
     for key, count in (("pages", 3), ("slides", MOST_SLIDES + 1)):
@@ -864,6 +886,7 @@ def _self_test():
     mud.self_test()
     pages.self_test()
     drive.self_test()
+    media_files.self_test()
     assets_test = getattr(assets, "tomllib", None)
     here = os.path.join(HERE, "..", "..", "mods", "rc2k_test_car")
     if assets_test is not None and os.path.isdir(here):
@@ -1272,7 +1295,7 @@ if bpy:
             # A wheel's middle is that of its mesh and its rims' together.
             centres = {role: tuple((a + b) / 2 for a, b in zip(lo, hi)) for role, (lo, hi) in wheel_bounds.items()}
             if len(images) > MOST_PICTURES:
-                raise ValueError("the car uses %d images (at most %d)" % (len(images), MOST_PICTURES))
+                raise ValueError("the car uses %d images (at most %d): %s" % (len(images), MOST_PICTURES, ", ".join(images)))
             wheels = wheel_places(centres)
             body = car_ro3(*merged(body_parts))
             dent = car_ro3(*merged(dent_parts)) if has_dent else None
@@ -1317,7 +1340,8 @@ if bpy:
             media.update({k: collection.get("rc2k_picture_" + k) for k in ("service", "results")})
             media.update({key: picture_list(key, collection.get(prop)) for key, prop in PICTURE_LISTS.items()})
             icons = [collection.get("rc2k_icon"), collection.get("rc2k_icon_mask")]
-            copied = bring_beside(folder, os.path.dirname(bpy.data.filepath), media, icons) if bpy.data.filepath else []
+            copied = bring_beside(folder, os.path.dirname(bpy.data.filepath), media, icons,
+                                  media_files.picked_files(collection)) if bpy.data.filepath else []
             media, (icon, icon_mask), not_there = split_missing(folder, media, icons)
             if maps:
                 media["mud"] = "media/%s_mud.pcx" % car_id

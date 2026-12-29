@@ -445,6 +445,12 @@ pub fn description(table: &CarTable, handle: u32) -> Result<CarDescription, BadI
     Ok(description)
 }
 
+/// The class of the game's car `number` (0 the A8), which a car made from it has too; none past the
+/// game's cars.
+pub fn class_of(number: usize) -> Option<u32> {
+    DESCRIPTIONS.get(number).map(|words| words[2])
+}
+
 /// `description` set to `value`; only the game's own cars' descriptions are written.
 pub fn set_description(
     table: &CarTable,

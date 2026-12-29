@@ -86,6 +86,18 @@ impl Choice {
     /// names: by number its place (1-based); by name the one named whole, else the one name it
     /// is a part of.
     pub fn pick(&self, shown: &[Option<&[u8]>]) -> Pick {
+        let found = self.pick_as_given(shown);
+        // A mod's car goes by the name its file gives; the menus show its class after it.
+        match self {
+            Choice::Name(name) if found == Pick::None => {
+                Choice::Name(crate::race::car_class::without_mark(name).to_owned())
+                    .pick_as_given(shown)
+            }
+            _ => found,
+        }
+    }
+
+    fn pick_as_given(&self, shown: &[Option<&[u8]>]) -> Pick {
         let name = match self {
             // A number is a place; one past the list is a part of a name ("106").
             Choice::Number(n) => match (*n as usize).checked_sub(1) {

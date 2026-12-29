@@ -2328,6 +2328,23 @@ pub fn menu_new_car_count() -> usize {
     })
 }
 
+/// The cars the mods in force in the menus add that are of the class `class` (their model's), as
+/// their places among all those (`menu_new_car`).
+pub fn menu_new_cars_of_class(class: u32) -> Vec<usize> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    s.menus
+        .iter()
+        .filter_map(|id| accepted_of(&s.folders, id))
+        .flat_map(|m| &m.new_cars)
+        .enumerate()
+        .filter(|(_, car)| crate::game_data::cars_store::class_of(car.model) == Some(class))
+        .map(|(place, _)| place)
+        .collect()
+}
+
 /// The `place`th car the mods in force in the menus add, in the mods' order: the car numbered
 /// `34 + place` (the same as the cars in force when nothing aside is played).
 pub fn menu_new_car(place: usize) -> Option<rc2k_core::race::car_def::ModCar> {
@@ -2434,6 +2451,7 @@ fn level_name() -> Vec<u8> {
 /// Windows-1252; a name is ASCII, as `Rally::parse` and `NewCar::parse` demand); nothing for an id
 /// no mod gives.
 pub fn text(id: u32) -> Vec<u8> {
+    use rc2k_core::race::car_class::with_mark;
     use rc2k_core::race::car_def::DESCRIPTION_LINES;
     use rc2k_core::race::car_sheet::TEXTS;
     use rc2k_core::strings::own::{
@@ -2464,7 +2482,12 @@ pub fn text(id: u32) -> Vec<u8> {
     }
     if (MOD_CAR_FIRST..=MOD_CAR_LAST).contains(&id) {
         let place = (id - MOD_CAR_FIRST) as usize;
-        return menu_new_car(place).map_or_else(Vec::new, |c| c.car.name.into_bytes());
+        // The class after the name, as the game's cars have it in theirs.
+        return menu_new_car(place).map_or_else(Vec::new, |c| {
+            crate::game_data::cars_store::class_of(c.car.model)
+                .map_or(c.car.name.clone(), |class| with_mark(&c.car.name, class))
+                .into_bytes()
+        });
     }
     if id == rc2k_core::strings::own::MOD_MADE_RALLY_NAME {
         return crate::programs::made_rally::name_text();

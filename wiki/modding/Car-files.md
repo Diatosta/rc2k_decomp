@@ -178,7 +178,7 @@ gets_mud = false
 | Key | Values | What it is |
 | --- | --- | --- |
 | `[car]` | needed | the section that makes the file a car |
-| `name` | 1 to 21 printable ASCII characters | the car's name; the title is its number and the name |
+| `name` | 1 to 21 printable ASCII characters | the car's name; the title is its number and the name. The menus show the class of its `model` car after it, "Sunrise (A7)" |
 | `model` | whole, 0 to 33 | the game's car it is made from |
 | `description` | at most 7 lines, 48 characters each, letters with accents (Latin-1) among them; some 36 fit on the page beside the turning car | its spec page's lines (one not given is blank); none given: the model's. Each line may be in [several languages](#in-the-players-language) |
 | `icon`, `icon_mask` | names of pictures of the mod's `assets.toml`, both or neither | the car's icon in the race's corner and its mask (see below); none given: the model's icon |

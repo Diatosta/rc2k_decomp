@@ -28,7 +28,8 @@ changes figures, or borrows one of the game's models, needs no Blender: it is on
    | wipers, rain on the windscreen | [Wipers and the windscreen in the rain](#wipers-and-the-windscreen-in-the-rain) |
    | the driver's view | [The cameras](#the-cameras) |
    | mud | [Mud](#mud) |
-   | its name, icon, sounds and menu pictures | [The car's name and the rest](#the-cars-name-and-the-rest) |
+   | its icon, sounds and menu pictures | [Its pictures and sounds](#its-pictures-and-sounds) |
+   | its name and the rest | [The car's name and the rest](#the-cars-name-and-the-rest) |
 
    Only the body and the four wheels are needed. Everything else is optional.
 4. **Export** it into your mod's folder: [Export](#export).
@@ -174,7 +175,7 @@ usual), and a model file of at most 262144 bytes.
 ## Pictures
 
 - UV-unwrap each mesh and give each face a material whose **Image Texture node feeds Base Color**.
-- The car may use up to **8 different images**, of any size up to 16384 x 16384. Square ones of 512, 1024 or 2048 are
+- The car may use up to **8 different images** in all, its wheels, inside, lamps and plates included ([the form](#its-pictures-and-sounds) counts them), of any size up to 16384 x 16384. Square ones of 512, 1024 or 2048 are
   sharp enough; keep the whole mod under 32 MB if you want others to get it from you in a network game.
 - Each is written as a 256 x 256 PCX file, which every player's game can show. A bigger image is **also written at its
   full size**, as a PNG beside it, and the game shows that one. An image of 256 x 256 or less needs no PNG.
@@ -451,14 +452,41 @@ Properties). Each is optional.
 - The exporter writes the `[sounds]` and `[pictures]` of the car's file from these. A file that is not in the mod's
   folder is **copied from beside the `.blend`** when it is at the same place there (`media/box_revs.wav` in a folder
   `media` next to it; an icon as `pictures/<name>.pcx`), and otherwise **left out with a warning** that names it.
-  A file your mod has is never written over: to bring a changed one, copy it yourself or delete the mod's first. Making the files is up to you: their sizes and kinds are on
+  Of the files your mod has, one is written over when the one beside the `.blend` was changed later, or was picked in [the form](#its-pictures-and-sounds) since the last export. Their sizes and kinds are on
   [Car files](Car-files#new-cars). (`tools/test_assets/make_car_media.py` makes the Box Racer's; `make_car_slides.py` beside it renders its slideshow in Blender.)
-- What the pages of the car choice say has [a form of its own](#what-its-pages-say).
+- The icon, the pictures and the sounds are easier to give in [a form](#its-pictures-and-sounds), and what the pages of
+  the car choice say has [another](#what-its-pages-say).
+- The menus show the car's **class** after its name, "Box Racer (A7)": the class of its base car. Do not write it in the
+  name. An A8 car can be driven in the A8 championship too.
 - How the car drives has [a form](#how-it-drives). Its `[flags]` are written by hand in the car's file after the first
   export: the exporter keeps them ([below](#export)).
 - **What the car keeps from its base car**: the sounds, the figures of `[spec]` and `[flags]`, what the rev display
   shows, and the menu pages' pictures. Also, unless the model gives its own: the lights' places, the exhaust's place,
   the windscreen, the cameras and the icon.
+
+## Its pictures and sounds
+
+Press **N** over the 3D view, open the tab **Rally** and then **Pictures and sounds**. (The form is in the Properties
+editor's **Collection** tab too.) Save the `.blend` first: the car's files are kept beside it.
+
+![The form "Rally Championship: pictures and sounds" with the Box Racer: 4 of 8 images on the car, each with two buttons; the four pages of the car choice, the seven pictures of the slideshow, the other pictures and the sounds, each with the name of its file on a button and a cross to take it away](images/car-media-form.png)
+
+- **Click a file's name** (or "The base car's") to pick another, from any folder. The cross takes it away.
+- **Any picture will do** (PNG, JPEG, WebP, PCX and others). One the game does not take as it is gets made into what it
+  takes: a page, a slide or the service area is cut to the right shape round its middle and scaled.
+- For the **race icon** and the **results** picture, use a picture of the car with a see-through background, a PNG for
+  instance. The icon's shape is made with it.
+- **The slideshow** takes several files at once with **Add pictures**. The arrow shows a picture earlier.
+- **A sound must be right already**: WAV, mono, 16 bits. The add-on says what is wrong with one that is not.
+- What you pick is copied into `media` or `pictures` beside the `.blend`, and into your mod with the next [export](#export).
+
+**On the car** lists the images the model wears, out of the [8 it may have](#pictures), with some of the meshes that wear
+each:
+
+- **The folder** puts another image in this one's place, on every material that shows it.
+- **The arrow out of the box** saves an image kept inside the `.blend`, as an imported car's are, as a file in `textures`
+  beside it. Change that in a paint program and save it.
+- **The round arrows** then read the file again.
 
 ## What its pages say
 

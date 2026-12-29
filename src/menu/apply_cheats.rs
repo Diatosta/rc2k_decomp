@@ -3,8 +3,8 @@
 //! - bits 0, 1, 13 .. 16 stay set and do nothing more here (unlock arcade, unlock cars, no
 //!   damage, damage timer, 16, arcade timer: other code looks at them);
 //! - bits 2 .. 9, 11 and 12 are cleared and each adds one secret car to the second car list,
-//!   unless it is there already; bit 6, "Max Power", also adds its car to the A8 championship
-//!   car list, but only when it was not in the first;
+//!   unless it is there already; those of an A8 car (bits 2, 4, 5, 6 and 11) also
+//!   add it to the A8 championship car list;
 //! - bit 10 is cleared and does nothing; bits 17 and 18 (the A8 game, the reversed tracks)
 //!   stay set and store 1 in the leader-found flag.
 //!
@@ -80,5 +80,23 @@ pub fn apply_cheats(
             log(CHEATS[bit].0.to_bytes());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rc2k_core::race::car_class;
+
+    /// A cheat adds its car to the A8 championship's list exactly when the car is an A8 one.
+    #[test]
+    fn the_a8_championship_gets_the_a8_cheat_cars() {
+        for (does, (name, car)) in car_lists::CHEATS.into_iter().zip(CHEATS) {
+            let car_lists::Cheat::Car(both) = does else {
+                continue;
+            };
+            let class = crate::game_data::cars_store::class_of(car.unwrap());
+            assert_eq!(both, class == Some(car_class::A8), "{name:?}");
+        }
     }
 }

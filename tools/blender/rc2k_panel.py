@@ -1,9 +1,10 @@
 """The car add-on's panel in the 3D view's sidebar (N, the tab "Rally"): the car seen through the game's four camera
 views, with only what the game draws in each, the shine and shade of its materials (`rc2k_surface`), and its mud
 (`rc2k_mud`): made, painted and shown. And the form "Car pages", there and in the Properties editor's Collection tab:
-what the car choice's pages say of the car (`rc2k_pages`); and "How it drives", beside it (`rc2k_drive`)."""
+what the car choice's pages say of the car (`rc2k_pages`); and beside it "Pictures and sounds" (`rc2k_media`) and "How it drives" (`rc2k_drive`)."""
 
 import json
+import os
 
 import bpy
 
@@ -12,6 +13,7 @@ if __package__:
     from . import rc2k_car as car
     from . import rc2k_drive as drive
     from . import rc2k_looks as looks
+    from . import rc2k_media as media
     from . import rc2k_mud as mud
     from . import rc2k_pages as pages
     from . import rc2k_surface as surface
@@ -20,6 +22,7 @@ else:
     import rc2k_car as car
     import rc2k_drive as drive
     import rc2k_looks as looks
+    import rc2k_media as media
     import rc2k_mud as mud
     import rc2k_pages as pages
     import rc2k_surface as surface
@@ -415,6 +418,8 @@ def page_car(context):
 
 def draw_pages(layout, context, collection):
     """The form: a field for each line, word and figure the car's pages show."""
+    if "rc2k_name" in collection:
+        layout.prop(collection, '["rc2k_name"]', text="Name")
     language, translated = getattr(context.window_manager, pages.LANGUAGE), pages.in_languages(collection) is not None
     if translated:
         layout.prop(context.window_manager, pages.LANGUAGE)
@@ -474,6 +479,309 @@ class CollectionPagesPanel(bpy.types.Panel):
 
     def draw(self, context):
         draw_pages(self.layout, context, context.collection)
+
+
+# ---- the car's pictures and sounds ----
+
+FILTERS = {"loop": "*.wav", "speech": "*.wav", "mask": "*.pcx"}
+ANY_PICTURE = "*.png;*.pcx;*.jpg;*.jpeg;*.bmp;*.tga;*.tif;*.tiff;*.webp;*.exr"
+
+
+def beside_the_file():
+    """The folder of the Blender file, where the car's files are kept."""
+    if not bpy.data.filepath:
+        raise ValueError("save the Blender file first: the car's files are kept beside it")
+    return os.path.dirname(bpy.data.filepath)
+
+
+def pixels_of(path):
+    """The pixels of any picture Blender or the add-on reads."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if (media.picture_head(data) or [""])[0] == "pcx":
+        width, height, rgb = assets.read_pcx(data)
+        pixels = media.numpy.full((height, width, 4), 255, media.numpy.uint8)
+        pixels[:, :, :3] = media.numpy.frombuffer(bytes(rgb), media.numpy.uint8).reshape(height, width, 3)
+        return pixels
+    image = bpy.data.images.load(path, check_existing=False)
+    try:
+        return assets.image_pixels(image)
+    finally:
+        bpy.data.images.remove(image)
+
+
+class PickFile(bpy.types.Operator):
+    """Choose the file. A picture of another size or kind is made into what the game takes; the file is copied beside
+    the Blender file and goes into the mod with the next export"""
+    bl_idname = "rc2k.pick_file"
+    bl_label = "Use this file"
+    bl_options = {"UNDO", "INTERNAL"}
+
+    key: bpy.props.StringProperty(options={"HIDDEN"})
+    kind: bpy.props.StringProperty(options={"HIDDEN"})
+    place: bpy.props.IntProperty(options={"HIDDEN"})
+    car: bpy.props.StringProperty(options={"HIDDEN"})
+    filepath: bpy.props.StringProperty(subtype="FILE_PATH", options={"SKIP_SAVE"})
+    directory: bpy.props.StringProperty(subtype="DIR_PATH", options={"HIDDEN", "SKIP_SAVE"})
+    files: bpy.props.CollectionProperty(type=bpy.types.OperatorFileListElement, options={"HIDDEN", "SKIP_SAVE"})
+    filter_glob: bpy.props.StringProperty(options={"HIDDEN"})
+
+    def invoke(self, context, event):
+        try:
+            self.filepath = os.path.join(beside_the_file(), "")
+        except ValueError as why:
+            self.report({"ERROR"}, str(why))
+            return {"CANCELLED"}
+        self.car = page_car(context).name
+        self.filter_glob = FILTERS.get(self.kind, ANY_PICTURE)
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        collection = bpy.data.collections[self.car] if self.car else page_car(context)
+        # Several files go into the slideshow, one into every other place.
+        several = [os.path.join(self.directory, f.name) for f in self.files if f.name] if self.key == media.SLIDE_LIST else []
+        paths = sorted(several) or [self.filepath]
+        try:
+            beside = beside_the_file()
+            if self.key == media.SLIDE_LIST:
+                there = len(media.files_of(collection, self.key))
+                if max(there, self.place + len(paths)) > media.MOST_SLIDES:
+                    raise ValueError("a slideshow has at most %d pictures" % media.MOST_SLIDES)
+            for n, path in enumerate(paths):
+                if not os.path.isfile(path):
+                    raise ValueError("choose a file")
+                picked = media.pick(path, self.kind, beside, pixels_of)
+                # The first takes the place clicked, the others come at the end.
+                media.put(collection, self.key, self.place if n == 0 else media.MOST_SLIDES, picked)
+        except (ValueError, OSError, RuntimeError) as why:
+            self.report({"ERROR"}, str(why))
+            return {"CANCELLED"}
+        return {"FINISHED"}
+
+
+class DropFile(bpy.types.Operator):
+    """Take this one away: the car has its base car's in its place (of a slideshow: one picture less)"""
+    bl_idname = "rc2k.drop_file"
+    bl_label = "Take away"
+    bl_options = {"UNDO", "INTERNAL"}
+
+    key: bpy.props.StringProperty()
+    place: bpy.props.IntProperty()
+
+    def execute(self, context):
+        collection = page_car(context)
+        if self.key == media.SLIDE_LIST:
+            files = media.files_of(collection, self.key)
+            media.put_files(collection, self.key, files[:self.place] + files[self.place + 1:])
+        elif self.key == media.PAGE_LIST:
+            files = media.files_of(collection, self.key)
+            files[self.place] = ""
+            media.put_files(collection, self.key, files)
+        else:
+            # An icon and its shape are nothing without each other.
+            for key in ("rc2k_icon", "rc2k_icon_mask") if self.key.startswith("rc2k_icon") else (self.key,):
+                collection.pop(key, None)
+        return {"FINISHED"}
+
+
+class SlideUp(bpy.types.Operator):
+    """Show this picture before the one above it"""
+    bl_idname = "rc2k.slide_up"
+    bl_label = "Earlier"
+    bl_options = {"UNDO", "INTERNAL"}
+
+    place: bpy.props.IntProperty()
+
+    def execute(self, context):
+        files = media.files_of(page_car(context), media.SLIDE_LIST)
+        n = self.place
+        files[n - 1], files[n] = files[n], files[n - 1]
+        media.put_files(page_car(context), media.SLIDE_LIST, files)
+        return {"FINISHED"}
+
+
+def paint_images(collection):
+    """The images the car's faces wear, which the exporter counts: each with its meshes' names."""
+    found = {}
+    for obj in collection.all_objects:
+        if obj.type == "MESH" and not obj.name.lower().startswith(car.WINDSCREEN_NAME) and car.role_of(obj.name) != "hull":
+            for name in car.worn_images(obj):
+                found.setdefault(name, []).append(obj.name)
+    return found
+
+
+class PickPaint(bpy.types.Operator):
+    """Choose another image: every material of the car that shows this one shows that instead"""
+    bl_idname = "rc2k.pick_paint"
+    bl_label = "Paint with this image"
+    bl_options = {"UNDO", "INTERNAL"}
+
+    image: bpy.props.StringProperty(options={"HIDDEN"})
+    car: bpy.props.StringProperty(options={"HIDDEN"})
+    filepath: bpy.props.StringProperty(subtype="FILE_PATH", options={"SKIP_SAVE"})
+    filter_glob: bpy.props.StringProperty(default=ANY_PICTURE.replace("*.pcx;", ""), options={"HIDDEN"})
+
+    def invoke(self, context, event):
+        self.car = page_car(context).name
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        collection, old = bpy.data.collections[self.car] if self.car else page_car(context), bpy.data.images[self.image]
+        try:
+            if not os.path.isfile(self.filepath):
+                raise ValueError("choose a file")
+            new = bpy.data.images.load(self.filepath, check_existing=True)
+        except (ValueError, RuntimeError) as why:
+            self.report({"ERROR"}, str(why))
+            return {"CANCELLED"}
+        if new == old:
+            new.reload()
+            return {"FINISHED"}
+        # The mud painted for the picture stays that of its place.
+        if mud.MUD in old and mud.MUD not in new:
+            new[mud.MUD] = old[mud.MUD]
+        materials = {slot.material for obj in collection.all_objects for slot in obj.material_slots if slot.material}
+        for material in materials:
+            if assets.GAME_PICTURE not in material and assets.material_image(material) == old:
+                for node in material.node_tree.nodes:
+                    if node.type == "TEX_IMAGE" and node.image == old:
+                        node.image = new
+        return {"FINISHED"}
+
+
+class PaintToFile(bpy.types.Operator):
+    """Save the image, which is kept in the Blender file, as a file of the folder `textures` beside it, to change it in
+    a paint program"""
+    bl_idname = "rc2k.paint_to_file"
+    bl_label = "Save as a file"
+    bl_options = {"INTERNAL"}
+
+    image: bpy.props.StringProperty()
+
+    def execute(self, context):
+        image = bpy.data.images[self.image]
+        try:
+            folder, name = os.path.join(beside_the_file(), "textures"), assets.stem(image.name)
+            pixels = assets.image_pixels(image)
+            height, width = pixels.shape[:2]
+            alpha = bool((pixels[:, :, 3] < 255).any())
+            data = assets.png_bytes(width, height, (pixels if alpha else pixels[:, :, :3]).tobytes(), alpha)
+            place = media.keep(beside_the_file(), "textures", name, ".png", data)
+        except (ValueError, OSError) as why:
+            self.report({"ERROR"}, str(why))
+            return {"CANCELLED"}
+        if image.packed_file:
+            image.unpack(method="REMOVE")
+        image.source, image.filepath = "FILE", "//" + place
+        image.reload()
+        self.report({"INFO"}, "%s: change it there, save it, then press the arrows" % os.path.join(folder, os.path.basename(place)))
+        return {"FINISHED"}
+
+
+class PaintAgain(bpy.types.Operator):
+    """Read the image's file again, after it was changed in a paint program"""
+    bl_idname = "rc2k.paint_again"
+    bl_label = "Read again"
+    bl_options = {"INTERNAL"}
+
+    image: bpy.props.StringProperty()
+
+    def execute(self, context):
+        image = bpy.data.images[self.image]
+        if not os.path.isfile(bpy.path.abspath(image.filepath)):
+            self.report({"ERROR"}, "%s is not there" % bpy.path.abspath(image.filepath))
+            return {"CANCELLED"}
+        image.reload()
+        return {"FINISHED"}
+
+
+def draw_paint(layout, collection):
+    """The images of the model: how many of those a car may have, and what changes each."""
+    found = paint_images(collection)
+    box = layout.box().column()
+    head = box.row()
+    head.alert = len(found) > car.MOST_PICTURES
+    head.label(text="On the car: %d of %d images" % (len(found), car.MOST_PICTURES), icon="ERROR" if head.alert else "TEXTURE")
+    if head.alert:
+        box.label(text="Join some, or give a part another's")
+    for name, parts in found.items():
+        image, row = bpy.data.images[name], box.row(align=True)
+        row.label(text="%s (%s%s)" % (name, ", ".join(parts[:2]), "" if len(parts) < 3 else " and %d more" % (len(parts) - 2)))
+        if image.packed_file or image.source != "FILE":
+            row.operator(PaintToFile.bl_idname, text="", icon="EXPORT").image = name
+        else:
+            row.operator(PaintAgain.bl_idname, text="", icon="FILE_REFRESH").image = name
+        row.operator(PickPaint.bl_idname, text="", icon="FILE_FOLDER").image = name
+
+
+def draw_media(layout, collection):
+    """The form: a row for each file, with a button that picks one and one that takes it away."""
+    draw_paint(layout, collection)
+
+    def file_row(box, label, value, key, kind, place=0):
+        row = box.row(align=True).split(factor=0.42, align=True)
+        row.label(text=label)
+        right = row.row(align=True)
+        pick = right.operator(PickFile.bl_idname, text=value.rpartition("/")[2] or "The base car's", icon="FILE_FOLDER")
+        pick.key, pick.kind, pick.place = key, kind, place
+        if key == media.SLIDE_LIST and place:
+            right.operator(SlideUp.bl_idname, text="", icon="TRIA_UP").place = place
+        if value:
+            drop = right.operator(DropFile.bl_idname, text="", icon="X")
+            drop.key, drop.place = key, place
+
+    box = layout.box().column(align=True)
+    box.label(text="Car choice", icon="IMAGE_DATA")
+    pages_there = media.files_of(collection, media.PAGE_LIST)
+    for n, name in enumerate(media.PAGE_NAMES):
+        file_row(box, name, pages_there[n], media.PAGE_LIST, "page", n)
+    if any(pages_there) and not all(pages_there):
+        row = box.row()
+        row.alert = True
+        row.label(text="Give all four, or none", icon="ERROR")
+    box = layout.box().column(align=True)
+    slides = media.files_of(collection, media.SLIDE_LIST)
+    box.label(text="Slideshow: %s" % (len(slides) or "the base car's"), icon="RENDER_ANIMATION")
+    for n, file in enumerate(slides):
+        file_row(box, str(n + 1), file, media.SLIDE_LIST, "slide", n)
+    if len(slides) < media.MOST_SLIDES:
+        more = box.operator(PickFile.bl_idname, text="Add pictures", icon="ADD")
+        more.key, more.kind, more.place = media.SLIDE_LIST, "slide", len(slides)
+    for title, icon, fields in (("Other pictures", "IMAGE_DATA", media.PICTURES), ("Sounds", "SOUND", media.SOUNDS)):
+        box = layout.box().column(align=True)
+        box.label(text=title, icon=icon)
+        for key, name, kind, _ in fields:
+            file_row(box, name, str(collection.get(key) or ""), key, kind)
+    if not bpy.data.filepath:
+        layout.label(text="Save the Blender file to pick files", icon="INFO")
+
+
+class MediaPanel(bpy.types.Panel):
+    bl_idname = "VIEW3D_PT_rc2k_media"
+    bl_label = "Pictures and sounds"
+    bl_space_type, bl_region_type, bl_category = "VIEW_3D", "UI", "Rally"
+    bl_options = {"DEFAULT_CLOSED"}
+
+    def draw(self, context):
+        if is_car(car_of(context)):
+            draw_media(self.layout, car_of(context))
+        else:
+            self.layout.label(text="Import a car, or click one", icon="INFO")
+
+
+class CollectionMediaPanel(bpy.types.Panel):
+    bl_idname = "COLLECTION_PT_rc2k_media"
+    bl_label = "Rally Championship: pictures and sounds"
+    bl_space_type, bl_region_type, bl_context = "PROPERTIES", "WINDOW", "collection"
+
+    @classmethod
+    def poll(cls, context):
+        return context.collection is not None and is_car(context.collection)
+
+    def draw(self, context):
+        draw_media(self.layout, context.collection)
 
 
 # ---- how it drives ----
@@ -540,6 +848,7 @@ class CollectionDrivePanel(bpy.types.Panel):
 
 CLASSES = (LookThrough, LookBack, ViewsPanel, ShowSurface, SurfacePanel, MakeMud, ClearMud, PaintMud, PaintingDone, MudPanel,
            PagesInLanguages, PagesPanel, CollectionPagesPanel,
+           PickFile, DropFile, SlideUp, PickPaint, PaintToFile, PaintAgain, MediaPanel, CollectionMediaPanel,
            DriveAsBase, DrivePanel, CollectionDrivePanel)
 
 

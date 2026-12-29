@@ -2,6 +2,7 @@
 
 pub mod best_line;
 pub mod blend;
+pub mod car_class;
 pub mod car_data;
 pub mod car_def;
 pub mod car_item;
