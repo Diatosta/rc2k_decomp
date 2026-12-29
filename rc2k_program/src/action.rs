@@ -263,7 +263,7 @@ pub struct SeriesRally {
     /// itself, else any other language's; one file with no language is enough.
     pub speech: Option<String>,
     /// The rally's head in the championship tables (the column of its points): a PNG of the
-    /// mod's `programs/` folder, drawn in a box of 40 by 72 pixels of the 800 by 600 screen.
+    /// mod's `programs/` folder, drawn in a box of 48 by 96 pixels of the 800 by 600 screen.
     /// `None`: the column has no head.
     pub logo: Option<String>,
     /// The game's finish scene shown at the end of this rally when the player won it (and at the

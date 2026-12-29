@@ -309,7 +309,7 @@ pub enum Event {
     ///   picture of the mod's. `None` is the object the game gives every program's entry. Only
     ///   for the rally modes menu; [`MenuObject`](crate::menu::MenuObject) says what is refused.
     ///
-    /// The rally modes menu has room for three added entries from all the mods together.
+    /// The rally modes menu has room for 250 added entries from all the mods together.
     ///
     /// To add nothing, return an [`EntriesOut`] with no entry (`EntriesOut::new()`).
     ///
@@ -326,7 +326,7 @@ pub enum Event {
     ///
     /// The program is stopped ([When a handler fails](Event#when-a-handler-fails)) when the
     /// handler fails, and also when its entries cannot be placed: an `order` key the place does
-    /// not have, a key used twice, or a fourth entry in the rally modes menu.
+    /// not have, a key used twice, or more entries than the rally modes menu has room for.
     ///
     /// # Example
     ///
