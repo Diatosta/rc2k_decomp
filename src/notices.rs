@@ -59,13 +59,18 @@ static WAITING: AtomicBool = AtomicBool::new(false);
 /// The notice text for the own text `id` with its "{}" replaced by `with`, in the language in use
 /// (the program's English where no dialog is attached on this thread).
 pub fn text_with(id: u32, with: &str) -> String {
-    let template = match SINK.with(Cell::get) {
+    own_text(id).replace("{}", with)
+}
+
+/// The own text `id` as it is, in the language in use (the program's own English before the
+/// game's texts are read).
+pub fn own_text(id: u32) -> String {
+    match SINK.with(Cell::get) {
         Some(sink) => (sink.own_text)(id),
         None => rc2k_core::files::ansi::ansi_text(
             rc2k_core::strings::own::text(id, None).unwrap_or_default(),
         ),
-    };
-    template.replace("{}", with)
+    }
 }
 
 /// A notice for the player: logged now; shown at once when a window is there, else when the

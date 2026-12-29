@@ -285,6 +285,9 @@ pub mod id {
     /// The advanced page's button to its second part, and the second part's to the first.
     pub const ADVANCED_MORE: u32 = FIRST + 0xBC;
     pub const ADVANCED_FIRST: u32 = FIRST + 0xBD;
+    /// The page selector's caption on a mod's page of several screens: the screen's number and
+    /// the count ("{}" twice).
+    pub const PAGE_OF: u32 = FIRST + 0x2C;
     /// The single rally's players menu: the captions of its three- and four-player split screens.
     pub const SPLIT_THREE: u32 = FIRST + 0xF2;
     pub const SPLIT_FOUR: u32 = FIRST + 0xF3;
@@ -733,6 +736,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("saves.mods_page", id::MODS_SAVES_PAGE),
     ("advanced.more", id::ADVANCED_MORE),
     ("advanced.first", id::ADVANCED_FIRST),
+    ("advanced.page_of", id::PAGE_OF),
     ("split_screen.three", id::SPLIT_THREE),
     ("split_screen.four", id::SPLIT_FOUR),
     ("graphics.render_scale", id::RENDER_SCALE),

@@ -264,6 +264,8 @@ opponents_original = "como no original"
 opponents_any = "qualquer carro"
 more = "mais"
 first = "primeira página"
+# A mod's page of several screens: the screen shown and how many there are.
+page_of = "Página {} de {}"
 gpu = "GPU"
 software = "software"
 gles = "OpenGL ES"
