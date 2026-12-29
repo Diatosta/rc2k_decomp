@@ -228,49 +228,78 @@ rc2k --render-replay savedata/replay/replay00 --out run.mp4 --size 1920x1080 --f
 | `--out` | The video file. Needed. |
 | `--size` | The size of the video's frames, `WIDTHxHEIGHT` (each side 160 .. 16384): the race screen is made this size for the render, whatever the options hold. Without it, the race size of the options. |
 | `--quality` | `low`, `medium`, `high` (the default) or `best`: how well the encoder keeps the picture (software encoder: constant rate factor 28, 23, 20, 18, with the presets `veryfast`, `veryfast`, `faster`, `fast`; a graphics card's H.264 encoder: quantiser 32, 29, 26, 24; its AV1 encoder: 165, 140, 110, 80; VideoToolbox: quality 40, 55, 70, 85). At 1920 x 1080 and 60 frames a second, "best" makes about 24 Mbit/s (11 GB an hour) on a graphics card's H.264 encoder (high about 19, medium 13, low 9), the software encoder about 30 and the AV1 encoder about 21: the picture is the same to the eye as the lossless frames. |
-| `--encoder` | `automatic` (the default) or `software`: see below. |
+| `--encoder` | `automatic` (the default) or `software`: [The encoder](#the-encoder). |
 | `--no-sound` | The video has no sound. |
 | `--from`, `--to` | The part of the replay to render, in seconds from its start (`12.5`, `1706`; two decimals), anywhere in a replay however long (a joined course's runs past half an hour). `--from` is exact to a hundredth of a second; the part ends at the whole second after `--to`. Without them, the whole replay. When a render that **Make video** started fails, its notice gives the render's own reason (a replay these mods cannot play, a refused switch). |
 | `--hud` | `FIRST,SECOND`: the HUD pieces of the first two cars, as bits (the replay viewer passes the ones it shows). Without it, as in the viewer: the pieces the last race took in, else players 1 and 2's own HUD settings (the visual preferences page's). A car's HUD shows only where the replay has it switched on (the viewer's HUD buttons). |
 | `--fps` | The frames a second, 1 .. 480 (60 if not given). The simulation ticks a hundred times a second; a frame between two ticks shows the blend of them (the options' "smooth frames", forced on here), so 60, 120 or 144 are all smooth. |
 
-The frames are piped as raw pixels to an `ffmpeg` found on the path (as NV12, converted on the card, when the GPU renderer runs on Vulkan and an `ffmpeg` is there; 32-bit pixels, converted by the encoder side, otherwise): H.264 (`libx264`, 4:2:0, an
-odd side is cut by one pixel) when it has that encoder, else its own default for the file's
-extension. With `--encoder automatic` a graphics card's encoder is used when one works: the
-`ffmpeg` is asked to encode three frames of the video's size with each hardware encoder it lists
-(H.264 first, as the most compatible: NVENC, AMF, VAAPI, Quick Sync, in that order; then AV1 in the
-same order), and the first that works writes the picture; the log's `video:` lines say which one
-and why the others were passed over. A card's H.264 encoder stops at 4096 pixels on a side, so a
-wider video (5120 x 1440) gets the card's AV1 encoder when it has one (the Radeon RX 9070 XT's
-writes AV1 up to 8192 pixels wide; tried on that card only, the NVENC, AMF and Quick Sync AV1
-encoders are set up the same way but untried) and the software H.264 encoder otherwise. The
-`.mp4` then holds AV1, which players from about 2019 on play. The card's H.265 encoders are not
-used (the RX 9070 XT's one writes damaged pictures at large sizes). At 5120 x 1440 the
-card's AV1 encoder renders about twice as fast as the software one (25 against 12 frames a
-second on a busy machine); the rest of the time goes to the game's own drawing and the read-back
-of the picture from the card. On the GPU renderer's Vulkan device each frame's picture is queued
-to come back while the next frame is simulated and drawn, and taken a frame later straight into
-the encoder's buffer, so the read-back and the copy do not stop the game's thread for the whole
-of the card's work (the pictures and their order are the same; the other renderers bring the
-frame back at once). The
-conversion to 4:2:0 NV12 (BT.601 studio range, as `ffmpeg`'s own default for RGB) is done by two small passes on the card, so only 1.5 bytes a pixel come back instead of 4 and no encoder converts anything: it works for every encoder (NVENC, AMF, Quick Sync, VAAPI, VideoToolbox on macOS, x264). The colours are the same with every encoder. A frame that cannot stay on the card (menus on the other renderers) is converted on the processor with the same numbers. On macOS the card's H.264 encoder is VideoToolbox (constant quality; not run on a Mac yet). At 5120 x 1440 on the Radeon RX 9070 XT this renders about 94 frames a second, and the encoder is the limit. When the hardware encoder made a picture that does not decode cleanly (checked at the
-end, while the sound is joined to it: the viewer's panel says "finishing the video" for that time) the render goes again with the software encoder, from
-the viewer automatically, from the command line by ending with exit code 4 and removing the
-video. `--encoder software` never uses the card's. On a Radeon RX 9070 XT a 1920 x 1080 render
-at 60 frames a second took about a quarter of the time with the card's encoder (and a fifth of
-the processor time); the log's last `video:` line says where the time of a render went (read-back
-from the card, copy, waiting for the encoder, sound, simulation and drawing). With no `ffmpeg` the frames are written as numbered PNG files in a folder named
-after the video (`run_frames/frame_000001.png`, ...) and the log says so (the viewer's render dialog asks first:
-see [Differences from the original](Differences-from-the-original)); they are filtered (Sub) and deflated
-at level 2 on the processors less one threads, each frame keeping its number, which is about 200 frames a second at 1920 x 1080
-on 16 threads and 1.3 MB a frame; `ffmpeg -framerate 60
--i run_frames/frame_%06d.png run.mp4` makes the video from them; the sound is
-`run_frames/audio.wav` (16-bit stereo, 44100 Hz).
-`--renderer` chooses the renderer as always: the software renderer needs no graphics card, and
-the GPU renderers (`gpu`, `gl`) render at any size too.
-The program uses SDL's offscreen video driver unless `SDL_VIDEODRIVER` is set.
+`--renderer` chooses the renderer as always: the software renderer needs no graphics card, and the GPU renderers
+(`gpu`, `gl`) render at any size too. The program uses SDL's offscreen video driver unless `SDL_VIDEODRIVER` is set.
 
-**The sound.** It is what the game's mixer makes, taken in step with the frames, so it matches the
+#### The encoder
+
+The frames are piped as raw pixels to an `ffmpeg` found on the path. It writes H.264 (`libx264`, 4:2:0; an odd side is
+cut by one pixel) when it has that encoder, else its own default for the file's extension.
+
+With `--encoder automatic` a graphics card's encoder is used when one works:
+
+- The `ffmpeg` is asked to encode three frames of the video's size with each hardware encoder it lists, and the first
+  that works writes the picture. H.264 is tried first, as the most compatible (NVENC, AMF, VAAPI, Quick Sync, in that
+  order), then AV1 in the same order. On macOS the card's H.264 encoder is VideoToolbox (constant quality; not run on a
+  Mac yet).
+- The log's `video:` lines say which encoder was taken and why the others were passed over.
+- A card's H.264 encoder stops at 4096 pixels on a side. A wider video (5120 x 1440) gets the card's AV1 encoder when
+  it has one, and the software H.264 encoder otherwise. The `.mp4` then holds AV1, which players from about 2019 on
+  play.
+- The card's H.265 encoders are not used (one tried wrote damaged pictures at large sizes).
+- The picture is checked at the end, while the sound is joined to it (the viewer's panel says "finishing the video"
+  for that time). When the hardware encoder made a picture that does not decode cleanly, the render goes again with
+  the software encoder: from the viewer automatically, from the command line by ending with exit code 4 and removing
+  the video.
+
+`--encoder software` never uses the card's.
+
+Tried so far: the AV1 encoder of a Radeon RX 9070 XT, which writes AV1 up to 8192 pixels wide. The NVENC, AMF and
+Quick Sync AV1 encoders are set up the same way but untried.
+
+#### Without ffmpeg
+
+With no `ffmpeg` the frames are written as numbered PNG files in a folder named after the video
+(`run_frames/frame_000001.png`, ...) and the log says so. The viewer's render dialog asks first
+([Differences from the original](Differences-from-the-original)).
+
+- The sound is `run_frames/audio.wav` (16-bit stereo, 44100 Hz).
+- `ffmpeg -framerate 60 -i run_frames/frame_%06d.png run.mp4` makes the video from the frames.
+- The frames are filtered (Sub) and deflated at level 2, on as many threads as the machine has processors less one,
+  each frame keeping its number: about 200 frames a second at 1920 x 1080 on 16 threads, and 1.3 MB a frame.
+
+#### How fast it is, and how the frames reach the encoder
+
+Measured on a Radeon RX 9070 XT:
+
+| Video | Card's encoder | Software encoder |
+| --- | --- | --- |
+| 1920 x 1080 at 60 frames a second | about a quarter of the software encoder's time, and a fifth of its processor time | the whole |
+| 5120 x 1440 (AV1) | about 94 frames a second; the encoder is the limit | about 12 frames a second, on a busy machine |
+
+The log's last `video:` line says where the time of a render went: read-back from the card, copy, waiting for the
+encoder, sound, simulation and drawing.
+
+- When the GPU renderer runs on Vulkan and an `ffmpeg` is there, the frames go as NV12 (4:2:0, BT.601 studio range,
+  as `ffmpeg`'s own default for RGB), converted by two small passes on the card. So only 1.5 bytes a pixel come back
+  instead of 4 and no encoder converts anything. It works for every encoder (NVENC, AMF, Quick Sync, VAAPI,
+  VideoToolbox, x264), and the colours are the same with every encoder.
+- Otherwise the frames go as 32-bit pixels, converted on the encoder's side. A frame that cannot stay on the card
+  (menus on the other renderers) is converted on the processor with the same numbers.
+- On the Vulkan device each frame's picture is queued to come back while the next frame is simulated and drawn, and
+  is taken a frame later straight into the encoder's buffer. So the read-back and the copy do not stop the game's
+  thread for the whole of the card's work. The pictures and their order are the same. The other renderers bring the
+  frame back at once.
+
+#### The sound
+
+It is what the game's mixer makes, taken in step with the frames, so it matches the
 picture whatever speed the render runs at: after each frame the audio thread takes one turn (every
 sound the race asked for) and the mixer is asked for that frame's stretch of time (44100 samples a
 second, 735 a frame at 60 frames a second). The samples go to a WAV file beside the video
@@ -287,14 +316,35 @@ the sound is only read from the mixer.
 button's name for a second under the render button (and the render button's, when it has the highlight); see
 [Differences from the original](Differences-from-the-original#replays).
 
-**From the replay viewer.** Under the two rows of buttons the stopped viewer has a third row with
-one button, the snapshot button's camera picture. The down arrow from any lower-row button, and from an upper-row button whose way down is greyed (the play button too), reaches it
-(up or left goes back to the button it came from; the viewer's shortcut keys, such as S to save, work there as anywhere, and the button is still chosen when a render ends) and
-Enter opens a dialog first (the error dialog's style): the size, the frames a second, the part of
-the replay (all of it, from the place shown to the end, or between the marks), the quality, the
-encoder (automatic, or software only) and the sound, each changed with Left and Right, then "render" or "cancel" (Escape). The sizes are those of the graphics page's list; the rates go up to the display's refresh (a 240 Hz display offers 240, 120, 80, 60 and 30) whatever the page's smooth frames setting, since a video always blends the frames between ticks; the video's file is `savedata/videos/replay_YYYY-MM-DD_HH-MM-SS.mp4`.
-The choices but the part are kept in `var/rc2k.toml` (`[display.video]`: `size`, `fps`, `quality`,
-`encoder`, `sound`, each only when it is not the default).  The video is drawn at the size chosen: the game starts a second copy of itself for it (with `--render-replay` on a copy of the replay as it is viewed, no window and no sound device; it takes the next folder lock, so its log is `rc2k-2.log`), and the viewer shows a panel with the progress bar, the frames written, the speed (frames a second over the last ten seconds) and the time left, and a cancel button until it ends. Cancelling removes what was written. A render started this way (or from the command line) does not save the options or the best times.
+#### From the replay viewer
+
+Under the two rows of buttons the stopped viewer has a third row with one button, the snapshot button's camera
+picture.
+
+- **Reaching it**: the down arrow from any lower-row button, and from an upper-row button whose way down is greyed
+  (the play button too). Up or left goes back to the button it came from. The viewer's shortcut keys, such as S to
+  save, work there as anywhere, and the button is still chosen when a render ends.
+- **Enter opens a dialog first** (the error dialog's style), each row changed with Left and Right, then "render" or
+  "cancel" (Escape):
+
+  | Row | Choices |
+  | --- | --- |
+  | the size | those of the graphics page's list |
+  | the frames a second | up to the display's refresh (a 240 Hz display offers 240, 120, 80, 60 and 30), whatever the page's smooth frames setting, since a video always blends the frames between ticks |
+  | the part of the replay | all of it, from the place shown to the end, or between the marks |
+  | the quality | as `--quality` |
+  | the encoder | automatic, or software only |
+  | the sound | on or off |
+
+- The video's file is `savedata/videos/replay_YYYY-MM-DD_HH-MM-SS.mp4`.
+- The choices but the part are kept in `var/rc2k.toml` (`[display.video]`: `size`, `fps`, `quality`, `encoder`,
+  `sound`, each only when it is not the default).
+- **The render runs in a second copy of the game**, started with `--render-replay` on a copy of the replay as it is
+  viewed, with no window and no sound device. It takes the next folder lock, so its log is `rc2k-2.log`. The video is
+  drawn at the size chosen.
+- Meanwhile the viewer shows a panel with the progress bar, the frames written, the speed (frames a second over the
+  last ten seconds) and the time left, and a cancel button until it ends. Cancelling removes what was written.
+- A render started this way (or from the command line) does not save the options or the best times.
 
 ### How the program runs here
 

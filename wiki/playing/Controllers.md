@@ -82,54 +82,85 @@ hats.
 
 ## Setting up a controller for driving
 
-In the game's options, each player has a controller page, an axes list with a page for each axis, and a buttons page:
+In the game's options, each player has a controller page, an axes list with a page for each axis, and a buttons
+page. Every change goes to the player's [profile](#profiles) for the controller at once.
 
-- **Controller**: step through "none" and the controllers found; the chosen one is taken into
-  use at once. The page also has the "H shifter" switch (see below), the force feedback
-  strength, "button icons" (see "Button pictures" below) and, for a device with force feedback,
-  "engine vibration" (see "Force feedback" below).
-- **Axes** (opened from the controller page): a list with a row for each axis the controller has
-  (up to six, a gamepad's as the left stick x and y, the right stick x and y and the two
-  triggers), each with a live bar of where the axis is now, as the race takes it (dark track;
-  a centred axis fills from the middle to the side it leans, a pedal or trigger from the left),
-  then "wheel" (yes or no; set from SDL's type at first and changeable with left and right) and,
-  for a wheel, "full rotation" (900 degrees at first, steps of 10). The rows are packed: "wheel"
-  comes straight after the last axis the controller has, with no empty place between, and the
-  highlight skips what is not shown. Return on an axis opens that axis's page.
-- **Axis** (one axis's page, opened from the list): rows "axis" (left and right pick another
-  axis of the controller), "dead zone" and "range" (per cent, with the game's sliders; a wheel's
-  range reads as per cent and degrees of its full rotation, "50% (450 degrees)", without a
-  slider), "response curve" (a figure from -100 to 100 in steps of 10 and what it does: linear at
-  0, gentle above 0, finer near the rest; quick below 0, quicker near the rest; not the player
-  page's steering sensitivity, which is the car's set-up and acts on every controller and the
-  keyboard alike), "invert" (yes or
-  no) and a live bar of where the axis is, shaped by the settings above so a change shows at
-  once. Left and right change the highlighted row (Return flips the invert). Every change goes
-  to the player's profile for the controller at once. Back returns to the list.
-- **Buttons**: the controls on three pages (four with the H shifter switched on), turned by the
-  "more controls" item; the last page is the menu controls (below). The axis rows
-  come first: steering, accelerate and brake (each learns an axis: steering takes the side it is
-  turned to as right, an axis moved the other way is inverted; accelerate and brake take a pedal
-  from where it rests or a side of an axis). Then the rows learnt with a button or a hat
-  direction: steer left, steer right, accelerate, brake, gear up, gear down, handbrake, camera,
-  pause, lights and reset car (the game has no wipers: the original reads no wipers key). An axis row and a button row of the same control both
-  count. A button or hat direction learnt for one of these rows that another of them already has
-  swaps places with it (the other row gets what the learnt row had, or nothing), so one input never
-  drives two actions; the gears of the H shifter and the menu controls are groups of their own
-  and swap the same way inside them, while a driving action and a menu control may share an
-  input. With the H shifter switched on the buttons page has a page of rows for the
-  shifter's gears (see "The H shifter"). The last page, "menus: ...", sets what the menus take from
-  this controller: enter, back, up, down, left, right, third answer and Tab. Each row learns a
-  button or a hat direction as the others do. A control left unbound keeps the controller's own
-  default (a gamepad's South, East and West buttons, cross and shoulders; a wheel's second and
-  third buttons and its hat), and its row shows that default; a bound one is taken from the button or hat direction learnt, and
-  the default for that control stops working. The menus take the profile of whichever player has
-  used the controller (a controller in the menus belongs to no player). The left stick of a
-  gamepad, Start leaving a race and the keyboard are not changed. "Undo changes" puts the page's profile back as it was
-  when the page was entered. "Default controls" puts the player's profile for this controller
-  back to what a newly chosen controller of its kind gets (the bindings, axis settings, wheel
-  switch, shifter switch and button pictures of [Profiles](#profiles)); "Undo changes" then brings
-  back what the page was entered with.
+### The controller page
+
+- Step through "none" and the controllers found. The chosen one is taken into use at once.
+- The page also has the "H shifter" switch ([below](#the-h-shifter)), the force feedback strength, "button icons"
+  ([Button pictures](#button-pictures)) and, for a device with force feedback, "engine vibration"
+  ([Force feedback](#engine-vibration)).
+
+### The axes list
+
+Opened from the controller page.
+
+| Row | What it is |
+| --- | --- |
+| one for each axis the controller has (up to six) | a live bar of where the axis is now, as the race takes it. A centred axis fills from the middle to the side it leans, a pedal or trigger from the left. Return opens the axis's page. |
+| "wheel" | yes or no. Set from SDL's type at first; left and right change it. |
+| "full rotation" (a wheel only) | 900 degrees at first, in steps of 10. |
+
+- A gamepad's axes are the left stick x and y, the right stick x and y and the two triggers.
+- The rows are packed: "wheel" comes straight after the last axis the controller has, and the highlight skips what is
+  not shown.
+
+### An axis's page
+
+Opened from the list. Left and right change the highlighted row; Return flips "invert". Back returns to the list.
+
+| Row | What it sets |
+| --- | --- |
+| "axis" | left and right pick another axis of the controller |
+| "dead zone", "range" | per cent, with the game's sliders. A wheel's range reads as per cent and degrees of its full rotation, "50% (450 degrees)", without a slider. |
+| "response curve" | a figure from -100 to 100 in steps of 10, with what it does. 0 is linear. Above 0 it is gentle: finer near the rest. Below 0 it is quick: quicker near the rest. |
+| "invert" | yes or no |
+| a live bar | where the axis is, shaped by the settings above, so a change shows at once |
+
+The response curve is not the player page's steering sensitivity. That one is the car's set-up and acts on every
+controller and the keyboard alike.
+
+### The buttons page
+
+The controls are on three pages (four with the H shifter switched on), turned by the "more controls" item.
+
+| Rows | Learnt with |
+| --- | --- |
+| steering, accelerate, brake | an axis. Steering takes the side it is turned to as right (an axis moved the other way is inverted). Accelerate and brake take a pedal from where it rests, or a side of an axis. |
+| steer left, steer right, accelerate, brake, gear up, gear down, handbrake, camera, pause, lights, reset car | a button or a hat direction |
+| gear 1 to gear 7 and reverse (a page of their own, with the H shifter on) | a button or a hat direction ([The H shifter](#the-h-shifter)) |
+| the last page, "menus: ...": enter, back, up, down, left, right, third answer, Tab | a button or a hat direction: what the menus take from this controller |
+
+- An axis row and a button row of the same control both count.
+- The game has no wipers: the original reads no wipers key.
+- **One input never drives two actions.** A button or hat direction learnt for a row that another row already has
+  swaps places with it: the other row gets what the learnt row had, or nothing. The driving rows, the H shifter's
+  gears and the menu controls are three groups, and each swaps inside itself. A driving action and a menu control
+  may share an input.
+- **A menu control left unbound keeps the controller's own default**, and its row shows that default: a gamepad's
+  South, East and West buttons, cross and shoulders; a wheel's second and third buttons and its hat. Once a control is
+  bound, its default stops working.
+- The menus take the profile of whichever player has used the controller (a controller in the menus belongs to no
+  player).
+- The left stick of a gamepad, Start leaving a race and the keyboard are not changed.
+- **"Undo changes"** puts the page's profile back as it was when the page was entered.
+- **"Default controls"** puts the player's profile for this controller back to what a newly chosen controller of its
+  kind gets: the bindings, axis settings, wheel switch, shifter switch and button pictures of [Profiles](#profiles).
+  "Undo changes" then brings back what the page was entered with.
+
+### Learning a control
+
+A row asks for its button, hat direction or axis for five seconds.
+
+- What counts is what moves from where the controller rests when the learning starts. So a pedal that rests at the end
+  of its travel, a clutch for one, is not taken for the axis you moved.
+- A button held when the learning starts (the one that opened it) counts only once it has been let go and pressed
+  again.
+- When nothing comes in five seconds, or space is pressed, the control stays as it was.
+- Delete or Backspace, or a gamepad's Back (Select) held for a second, clears the row's binding: a digital row its
+  button or hat direction, an axis row its axis. A cleared menu control is the controller's default again. Back let go
+  sooner is learnt like another button.
 
 The texts of the axes pages and of the rows this program adds are not in the language file: the game reads
 them from a file of its own for each language, `assets/locale/<language>.rc2k.toml`, built into
@@ -165,28 +196,28 @@ old texts; the keyboard always has its own).
   the binding uses it (the stick's direction picture; the steering, a centred axis, shows the
   stick's left-right picture), a trigger the LT / RT (L2 / R2) picture. The axes of a joystick or
   wheel stay text ("(+x)", "(-rz)"), as the page cannot know what they are.
-- The race's leave question shows the pictures of the buttons that answer yes and no inline,
-  after the key letters of its own text ("RETIRAR? (s [cross]/n [circle])": the letters are
-  found as the first two (a third, "(a/b/c", with the third answer's picture when that answer is
-  offered) of the text's last "(a/b" group, so any language works), drawn over the frame in the
-  question's font, enlarged with the screen (the screen's height over 600, as the HUD's pictures
-  and the timer's digits are) on a dark plate, and centred where the question is. The menus' enter and back of
-  the controller are used (what the profile binds, else the controller's default). A text
-  without such a group gets the pictures and the words "yes" and "no" on a dark plate under it.
-  With numbers or the keyboard the question is the original's. The pictures are as tall as the
-  text's capitals and centred on them. The advanced page's "buttons in the quit question" switch
-  (`quit_pictures` in `rc2k.toml`) turns them off: the question is then the original's.
-  The same switch covers the roadside tyre change's prompt ("press a button to stop"): with a
-  controller that has pictures, the picture of the button that stops the gauge follows the
-  prompt, as tall as its capitals, the text and picture centred together (any of the eight
-  button actions of the race ends the gauge, so the first one the profile binds, gear up first,
-  is shown); with the keyboard, numbers or the switch off the prompt is the original's text.
+- The race's leave question shows the pictures of the buttons that answer yes and no in its own text, after the key
+  letters: "RETIRAR? (s [cross]/n [circle])".
+  - The buttons are the controller's menu enter and back: what the profile binds, else the controller's default.
+  - The letters are found in the text's last "(a/b" group, so any language works. A third letter, "(a/b/c", gets the
+    third answer's picture when that answer is offered. A text without such a group gets the pictures and the words
+    "yes" and "no" on a dark plate under it.
+  - The question is drawn over the frame in its own font on a dark plate, centred where the question is, and grows
+    with the screen (the screen's height over 600, as the HUD's pictures and the timer's digits do). The pictures are
+    as tall as the text's capitals and centred on them.
+  - With numbers or the keyboard the question is the original's.
+- The advanced page's "buttons in the quit question" switch (`quit_pictures` in `rc2k.toml`) turns these pictures off:
+  the question is then the original's.
+- The same switch covers the roadside tyre change's prompt ("press a button to stop"). With a controller that has
+  pictures, the picture of the button that stops the gauge follows the prompt, as tall as its capitals, the text and
+  picture centred together. Any of the eight button actions of the race ends the gauge, so the first one the profile
+  binds, gear up first, is shown. With the keyboard, numbers or the switch off the prompt is the original's text.
 
 ### The H shifter
 
 The controller page's "H shifter" switch (on or off, as the original's "ACT LABS RS Shifter"
 switch was) says the controller has a gear lever with its gears on buttons or hat directions
-(a wheel's separate shifter, such as the Fanatec one). With it on, the buttons page lists seven
+(a wheel's separate shifter, such as the Fanatec one). With it on, the buttons page lists eight
 more rows after the others: gear 1 .. gear 7 and reverse, each learnt like the button rows (a
 button or a hat direction; the page asks for it for five seconds). In a race the first of
 those, in that order, whose input is held is the gear asked for; taking the lever out of a gate
@@ -200,15 +231,6 @@ The switch belongs to the controller, not to the player: it is kept in the playe
 that controller (`shifter`, see [Options files](Options-files)), so a pad used on its own does not
 inherit the wheel's switch. With no controller chosen the row is not shown. The original's
 "controller mode" value is kept in the saved file but not read.
-
-Learning a button, a hat direction or an axis (the page asks for the control for five seconds)
-takes what moves from where the controller rests when the learning starts, so a pedal that rests
-at the end of its travel, a clutch for one, is not taken for the axis you moved. A button held
-when the learning starts (the one that opened it) counts only once it has been let go and
-pressed again. When nothing comes in five seconds, or space is pressed, the control stays as it
-was. Delete or Backspace, or a gamepad's Back (Select) held for a second, clears the row's
-binding instead (a digital row its button or hat direction, an axis row its axis; a cleared menu
-control is the controller's default again); Back let go sooner is learnt like another button.
 
 ### Profiles
 
@@ -245,7 +267,7 @@ profile instead:
 A profile has `wheel` (true for a wheel; the axes list switches it) and `full_rotation_degrees`
 (900 unless changed), for showing a wheel's range in degrees. Profiles are in the options file
 ([Options files](Options-files)); the controller pages show the controls' bindings from them
-and "cancel changes" puts the page's profile back as it was when the page was entered.
+and "Undo changes" puts the page's profile back as it was when the page was entered.
 
 The choice is kept per player with the options. A player whose controller is not plugged in at
 start goes back to "none" (the keyboard).
@@ -307,7 +329,70 @@ whichever way it is set.
 
 ## The touch screen (Android, iOS)
 
-On a phone or tablet the touch screen is a gamepad of its own, listed as "Touch screen", and the first player drives with it when they have no other controller chosen. In a race the screen shows the controls over the picture: put a finger down anywhere in the left part and move it left or right to steer (past the full lock the middle follows the finger, so letting go of the lock is easy); GO and BRAKE on the right are the pedals, HAND the handbrake, + and - the gears (on the right, and again on the left under the pause for the other hand), CAM the camera, LIGHTS (under it) the lights, II the pause (it asks to leave the stage, as Escape does). Several fingers work together, and a finger that goes down on a pedal keeps it while it drifts off the button. While that question (or the pause) is up the controls are hidden and two big buttons are shown in their place, YES and NO in the game's language (the plain pause has one, CONTINUE): a tap on YES is the A button (Enter), a tap on NO the B button (Escape), and a tap anywhere else does nothing. In the menus a drag up or down moves along the list the way the finger goes (a drag up moves the highlight up), a drag sideways moves the value or the carousel with the finger (a drag to the left brings the next one), a single tap chooses what is highlighted, wherever the finger is (it acts a fifth of a second after the finger lifts, so that the first tap of a double tap never chooses), and a double tap goes back, as Escape does (so does the Android back button). Nothing else acts: a tap on an item does not choose it unless it is the highlighted one, and a tap beside a list does not go back. A tap acts only on the screen it went down on. On the save code page (a page of codes, not a carousel) and in the replay viewer a sideways drag goes the finger's way: a drag to the right is Right. A real controller can take over from the touch screen and give it back, in the menus and in a race: the first press of a button (or a stick pushed, or a trigger) on a real gamepad makes the first player drive with that gamepad, with the bindings the player set for it on the controller page (the defaults if there are none), and hides the overlay; a finger put down in a race, or the gamepad being unplugged, gives the player the touch screen again and brings the overlay back. The switch in a race sets the car's device up again as the race's start does and lets go of every pedal, so nothing stays held. Only the first player switches; a controller the player chose on purpose for someone else is left alone. The touch screen's pad counts as a force feedback pad: while the first player drives with it, the phone's own motor vibrates for the game's rumble (the same effects a pad's motors get, mixed down to the phone's one motor as pulses, its strength following a square-root curve of the rumble's level (so ordinary effects are felt and a full one is the motor's full strength), a pulse lasting from 60 ms for a light rumble to 160 ms for the strongest, which outlasts the 120 ms between pulses so that a strong rumble runs steadily, nothing for very light rumble). It follows the force feedback switches the pads use: the force feedback strength on the controller page (and `noforcefeedback` in `var/ral.cfg`). Android uses the phone's vibrator through SDL (the VIBRATE permission is in the manifest); iOS plays each pulse as a continuous Core Haptics event of low sharpness (a rumble, not a tap), falling back to UIKit's impact feedback on a phone without Core Haptics. [Android](Android) has the rest.
+On a phone or tablet the touch screen is a gamepad of its own, listed as "Touch screen". The first player drives
+with it when they have no other controller chosen. [Android](Android) has the rest.
+
+### In a race
+
+The screen shows the controls over the picture:
+
+| Control | Where | Does |
+| --- | --- | --- |
+| a finger anywhere in the left part, moved left or right | left | steers. Past the full lock the middle follows the finger, so letting go of the lock is easy. |
+| GO, BRAKE | right | the pedals |
+| HAND | right | the handbrake |
+| +, - | right, and again on the left under the pause for the other hand | the gears |
+| CAM | | the camera |
+| LIGHTS | under CAM | the lights |
+| II | | the pause: it asks to leave the stage, as Escape does |
+
+- Several fingers work together. A finger that goes down on a pedal keeps it while it drifts off the button.
+- While the question to leave (or the pause) is up, the controls are hidden and two big buttons are shown in their
+  place: YES and NO in the game's language. The plain pause has one, CONTINUE. A tap on YES is the A button (Enter), a
+  tap on NO the B button (Escape), and a tap anywhere else does nothing.
+
+### In the menus
+
+| Gesture | Does |
+| --- | --- |
+| a drag up or down | moves along the list the way the finger goes: a drag up moves the highlight up |
+| a drag sideways | moves the value or the carousel with the finger: a drag to the left brings the next one |
+| a single tap, anywhere | chooses what is highlighted. It acts a fifth of a second after the finger lifts, so that the first tap of a double tap never chooses. |
+| a double tap, or the Android back button | goes back, as Escape does |
+
+- Nothing else acts: a tap on an item does not choose it unless it is the highlighted one, and a tap beside a list does
+  not go back. A tap acts only on the screen it went down on.
+- On the save code page (a page of codes, not a carousel) and in the replay viewer a sideways drag goes the finger's
+  way: a drag to the right is Right.
+
+### A real controller beside it
+
+A real controller can take over from the touch screen and give it back, in the menus and in a race.
+
+- The first press of a button (or a stick pushed, or a trigger) on a real gamepad makes the first player drive with
+  that gamepad and hides the overlay. The bindings are those the player set for it on the controller page, or the
+  defaults if there are none.
+- A finger put down in a race, or the gamepad being unplugged, gives the player the touch screen again and brings the
+  overlay back.
+- The switch in a race sets the car's device up again as the race's start does and lets go of every pedal, so nothing
+  stays held.
+- Only the first player switches. A controller the player chose on purpose for someone else is left alone.
+
+### Vibration
+
+The touch screen's pad counts as a force feedback pad: while the first player drives with it, the phone's own motor
+vibrates for the game's rumble.
+
+- The effects are those a pad's motors get, mixed down to the phone's one motor as pulses.
+- A pulse's strength follows a square-root curve of the rumble's level, so ordinary effects are felt and a full one is
+  the motor's full strength. Very light rumble gives nothing.
+- A pulse lasts from 60 ms for a light rumble to 160 ms for the strongest. That outlasts the 120 ms between pulses, so
+  a strong rumble runs steadily.
+- It follows the force feedback switches the pads use: the force feedback strength on the controller page, and
+  `noforcefeedback` in `var/ral.cfg`.
+- Android uses the phone's vibrator through SDL (the VIBRATE permission is in the manifest). iOS plays each pulse as a
+  continuous Core Haptics event of low sharpness (a rumble, not a tap), and falls back to UIKit's impact feedback on a
+  phone without Core Haptics.
 
 ## The handheld
 
