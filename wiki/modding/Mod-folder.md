@@ -94,7 +94,8 @@ a mod on the mods page takes it out of the list.
 - **Length**: a file's path, with the game's folder and `mods/<id>/` in front, must fit the game's path
   buffer of 256 characters. A game installed deep in the disk leaves less room; the refusal says how much.
 - **Depth**: folders at most 16 deep.
-- **Links** and other special files are refused. A mod holds plain files and folders.
+- **Links** and other special files inside a mod are refused. A mod holds plain files and folders.
+  The mod's own folder in `mods` may be a link to a folder kept elsewhere; a link to a zip is refused.
 - **Not looked at**: names that begin with a dot (`.git`, `.DS_Store`), `Thumbs.db` and `desktop.ini`, and
   `README.md` at the mod's root. They cannot refuse a mod or change its fingerprint.
 
@@ -128,7 +129,7 @@ and whether the game's own records stay in use ([Mods in play](Mods-in-play)).
 | Music | `files/music/**` | look | tunes |
 | Films | `.mpg`, `.avi` | look | films |
 | In-race maps | `files/maps/**` | look | maps |
-| Language texts | `files/locale/**`, `lang/*.toml` | look | language files |
+| Language texts | `files/locale/**`, `lang/**` (also a speech in a language, `lang/pt/...`) | look | language files |
 | Models of the menus | `.ro3` outside the folders below | look | menu models |
 | The other copies of models | `.lwo`, `.ro4` | nothing (the game never opens them) | unused files |
 | Presets for the removed stage editor | `presets.toml` at the mod's top | nothing (the game does not read it) | unused files |
@@ -157,8 +158,12 @@ also go:
 - the declaration (kind, range, choices, default) of every setting that changes play
   ([Settings and variants](Mod-settings#settings-that-change-play)).
 
-Not in it: looks, an interface program, and `mod.toml` itself. A new `version`, `name` or `depends`
-leaves the fingerprint as it was.
+Not in it: looks, an interface program, what a car's pages say of it (its `[sheet]`), and `mod.toml`
+itself. A new `version`, `name` or `depends` leaves the fingerprint as it was.
+
+Records go by a second, smaller hash, the **race fingerprint**: only the files that decide a time on the
+road. A picture the mod adds is not in it, so a changed picture keeps the best times
+([Records](Mods-in-play#a-mods-rallies)).
 
 A mod of looks only has the empty fingerprint, `cbf29ce484222325`. The log and the debug window's Console
 tab show each mod's:
@@ -175,6 +180,9 @@ mods: sample_car 1.0.0 on: 2 data files; fingerprint 8cff312b273047a0
 | looks only | play with or without it | in use |
 | behaviour in `rallies/`, `stages/` or a course builder only | need the mod, with the same fingerprint | in use: the mod's rallies keep records of their own |
 | any other behaviour file (a car, a table, a course or model of the game's, an edit list, an asset pack, any unknown file) | need the mod, with the same fingerprint | **out of use** while the mod is on: the set of mods keeps its own |
+
+A file under `programs/` that is not a `.wasm` (a course builder's own data, as the sample `connected`'s
+`programs/joins.toml`) is a data file: a mod with one is in the last row.
 
 An asset pack is in the last row: its models are scenery models and its `assets.toml` a data file, so
 switching one on puts the game's own records aside until it is off again, even while no stage uses its
@@ -197,7 +205,8 @@ mod**, with the file's name and the reason, instead of a missing picture, a sile
   picture fills its top left corner, and a mod's bigger PCX or PNG of a texture is a
   [replacement texture](Replacement-textures).
 - A `.png` of a screen replaces the game's `.png`. The game looks for a missing `.png` as `.pcx`, so a mod
-  that holds only a `.pcx` does not replace a `.png` the game has.
+  that holds only a `.pcx` does not replace a `.png` the game has. A missing `.avi` is looked for as `.mpg`
+  the same way.
 - Films are not looked at when the mod is found; the player reads them when they play.
 - Stages, rallies, cars, sections, edit lists and `assets.toml` are read whole and checked too, each by
   the rules of its page.
@@ -233,6 +242,8 @@ own store, `var/mods/<id>/documents/`, and is still read ([Editor modes](Program
 | `mod.toml` | 64 KB |
 | A stage's edit list, a mode's document | 32 MB |
 | Any other text file of a mod (`.toml`) | 1 MB |
+| A language file of `lang/` | 64 KB and 1000 keys; 32 languages a mod |
+| A large picture (PNG) | 256 MB the file, 268 435 456 pixels (16384 x 16384) |
 | A program's module | 64 MB |
 | An object file | 262144 bytes |
 | Rallies of all mods in force | 248 |

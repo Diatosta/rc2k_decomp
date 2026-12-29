@@ -2,7 +2,8 @@
 
 *Category: [About](About)*
 
-The original game's bugs that this version puts right, one line each: the bug, and what a player
+The original game's bugs that this version puts right, and a few of this version's own additions
+(network replays, the handheld, the installer), one line each: the bug, and what a player
 could see or hear of it. Many were never seen in play and were found by reading the game's code.
 A bug's name leads to its full entry in [Fixed bugs in detail](Fixed-bugs-in-detail): the mistake,
 how it was found and what the game does now.

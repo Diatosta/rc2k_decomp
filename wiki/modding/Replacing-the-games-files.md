@@ -93,13 +93,15 @@ mod that holds only a `.pcx` does not replace a `.png` the game has.
 - **What:** a WAV file in PCM, 1 or 2 channels, 8 or 16 bits ([Sound samples](Sound-samples) has the rates
   the game's own files use).
 - **Checked:** the head of the file, when the mod is found. A file that is not a PCM WAVE refuses the mod:
-  the game would play its bytes as raw samples.
+  the game would play its bytes as raw samples. The `fmt ` chunk must be in the file's first 4 KB: a WAV
+  with a long list of tags before it is refused.
 - **Counts as:** a look.
 
 ## A tune
 
 - **Where:** `files/music/NN.wav`, two digits, `02` to `15` ([Music](Music) says which plays when).
-- **What:** a WAV as for a sound. The game plays it from the disk a piece at a time.
+- **What:** a WAV as for a sound. The game plays it from the disk a piece at a time. Every file under
+  `files/music/` counts as a tune, whatever its ending.
 - **Counts as:** a look.
 
 ## A film
@@ -107,7 +109,8 @@ mod that holds only a `.pcx` does not replace a `.png` the game has.
 - **Where:** `files/fmv/`, under the name of the film replaced ([Films](Films)).
 - **What:** what the game's film player accepts, on that page.
 - **Checked:** not when the mod is found; the player reads the film when it plays.
-- **Counts as:** a look.
+- **Counts as:** a look, when its name ends in `.mpg` or `.avi`. A film under another ending is a data
+  file: behaviour. The game looks for a missing `.avi` as `.mpg`.
 
 ## A model
 
@@ -147,7 +150,8 @@ only, and several mods can change different cars.
 
 - **Where:** `srclvls/levelNN/cdat00c`, the raw course the game reads before its packed one, or the packed
   files under `files/levels/` ([Course files](Course-files)).
-- **Counts as:** **behaviour**.
+- **Counts as:** **behaviour**, as every file under `srclvls/` and `files/levels/` does (a stage's
+  settings file too).
 
 To change a stage of the game's, an **edit list** is better than a whole course: it holds only the
 changes, holds nothing of the original, and the lists of several mods are applied together. Its

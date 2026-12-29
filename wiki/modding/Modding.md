@@ -34,7 +34,7 @@ as it did.
   no files of the system, no network, no clock ([Mod programs](Mod-programs#the-sandbox)).
 - Change the game's own championships' lists of rallies. A mod's rallies are in the single rally, the time trial
   and the arcade; a championship of a mod's rallies is run by a program
-  ([Interface programs](Program-races#a-series-of-rallies)).
+  ([Program races](Program-races#a-series-of-rallies)).
 - Hold a file the game does not know without a cost: a file that is not known to be a look counts as one
   that changes play ([What goes in a mod folder](Mod-folder#looks-and-behaviour)).
 

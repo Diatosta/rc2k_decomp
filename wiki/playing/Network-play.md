@@ -84,8 +84,7 @@ What a player needs:
   joins the lobby as picking it from the list would (your name as the network page has it; the
   password question when the lobby has one, with Escape going back to the list of sessions). In a
   race, a replay, a film or the installer the invitation waits and is followed when you are next
-  in the menus. An invitation accepted while you are in a network game is ignored: leaving a
-  lobby others are in is not something to do on a click in another window. A game started by the
+  in the menus. An invitation accepted while you are in a network game is ignored. A game started by the
   invitation takes the lobby from the launch argument `+connect_lobby <id>`, followed once the
   menus are reached. While in a lobby the status line shown to friends says you are in a network race.
 - **Large transfers** (the host's mods a joiner takes) go over Steam as over TCP/IP: Steam holds at
@@ -109,7 +108,7 @@ In the main menu choose the network game, then host or join.
 | --- | --- |
 | Connection | The kind of connection: TCP/IP, or Steam when the library is there and the Steam client is running. |
 | Player's name | Your name in the lobby and the results. |
-| Most players | The host's limit on how many may join. |
+| Most players | The host's limit on how many may join: 8 at most. |
 | Host's address | For joining: the host's address. Leave it empty to look for games on the local network. |
 | Port | The port, as described above. |
 | Host password | For hosting only: the session needs this password to join (leave it empty for none). Shown as stars; choosing the row clears it for typing a new one (Escape keeps the old one). Kept in `var/rc2k.toml` (`[network] password`, readable text) so that it is there at the next start. |
@@ -167,8 +166,6 @@ Everyone chooses a car. The host chooses the stage, and its name is shown at the
 - **Putting a player out.** The host types `/kick <name>` in the chat line (the first other player of that name, case
   ignored). The line is not sent to the others; the host sees an answer line in its chat. The player is told and
   leaves the lobby as if the host had gone, and may join again.
-
-All machines must run the same version of the program.
 
 ### Bots (computer drivers)
 
@@ -317,6 +314,8 @@ in a file of its own.
   until the confirm that opened them is let go, and a message needs a new press, so this should
   not happen; if it does, send `rc2k.log`: it says when a
   network screen opens and ends and when a pad button is held and repeating.
+- A car that warps or jumps: look in `rc2k.log` for `net: player N (name) sends 72 input messages a second
+  against our 60: the clocks run +20% apart`. The two machines' games run at different speeds.
 - No session listed: check the firewall and the port on the host; over the internet, give the
   host's address rather than leaving it empty (a broadcast does not leave the local network).
   With the address left empty the search also asks every peer of your Tailscale network (when the

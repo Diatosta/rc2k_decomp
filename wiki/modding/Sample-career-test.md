@@ -22,13 +22,13 @@ source is in the repository's `tools/programs/career_test/`; the `README.md` the
 
 Switch the mod on (options, mods), then pick **Career** in the rally modes menu (main menu, start rally: it is the object
 after the time trial). The career's pages open on the game's list screen with the mod's name under the title; Escape
-closes a page, and the **< Back** buttons do the same. A line that is only told (money, the car, the condition) is
-a fact: the moves pass it by, and a button or a list row that cannot be used is grey with its reason beside it.
+closes a page, and the **< Back** buttons do the same. A line that only tells something (money, the car, the condition)
+cannot be chosen: the up and down keys skip it. A button or a list row that cannot be used is grey with its reason beside it.
 
 1. **New career** (the first page, for a player who has none) gives 20000 to spend and no car.
 2. **Garage**: buy one of eight of the game's cars, spread from the weakest to the strongest (a base price and more for the engine's bhp; a new car
    comes new, with no upgrades), and upgrade **power**, **grip** and **brakes** (3 levels each, 1000, 2000 and 3000;
-   each level is 6 per cent of the car's figure, so at most 1180: the game takes any figure from 0 to 65535, [Interface programs](Program-races#what-the-modifiers-do-from-low-to-high)).
+   each level is 6 per cent of the car's figure, so at most 1180: the game takes any figure from 0 to 65535, [Program races](Program-races#what-the-modifiers-do-from-low-to-high)).
 3. **Events**: five whole rallies (the first five of the game's, every stage of each), each with an
    entry fee, 300 and 200 more at each, rivals that are 3 at the first, one more at each, and a skill that rises 15 at
    each (20 to 80). Raising the fee, the skill and the prize makes a calendar. The fee is paid when the rally's first stage
@@ -38,12 +38,12 @@ a fact: the moves pass it by, and a button or a list row that cannot be used is 
    The second event is run in the **rain**, the third at **night** (the look of the game's stage 31) and the fourth in
    **snow** (the look of stage 44, with snow falling), every stage of the rally: the event's row says it before the rally's
    name ("Rain: Pirelli International Rally"), and so does the game's stage page before each stage, in place of the stage's own weather. The
-   race's `environment` ([Program race examples](Program-race-examples)); it changes what the stages look and sound
+   weather is the race's `environment` ([Program race examples](Program-race-examples)). It changes what the stages look and sound
    like, not how the car drives, and keeps the rally's times out of the game's best times.
 4. After the rally: the **prize** by the final place the game ranked the player at (five fees for a win, then three, two, one, none), the damage the car ended
    with kept for the next rally (it is the next rally's start state), and the page's lines (**Money**,
    **Condition**: what the repairs would cost, **Last race**). **Repair the car** opens the repair page (below).
-   **The service between the stages** is the program's repair page (`rally.service`, [Interface programs](Program-races#a-whole-rally)):
+   **The service between the stages** is the program's repair page (`rally.service`, [Program races](Program-races#a-whole-rally)):
    the stages done, the money, the time left (the game's own service time: 40:00 before the rally, 15:00 between stages) and the
    **penalty** (10 seconds for each minute begun over the time, as the game's service area charges it, added to the next stage's
    time; it builds up on the page as work is chosen, and each row shows the penalty it would add before it is chosen). **Repair all
