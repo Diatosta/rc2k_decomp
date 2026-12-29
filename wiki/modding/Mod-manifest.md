@@ -95,9 +95,9 @@ races = "own"                       # only in races on a course this mod's build
 | `depends` | no | A table of mod ids, each with a least version written as for `game`; 32 at most. |
 
 **`game`.** The game's version is the number in its `Cargo.toml`. A mod that asks for more is
-refused: `the mod needs the game >= 9.0.0, this is the game 0.1.0`. A mod that uses a key of a later
-game says so with `game`: it is compared before anything else of the mod is read, so an older game names the version
-instead of the key it does not know.
+refused: `the mod needs the game >= 9.0.0, this is the game 0.1.0`. Give `game` when the mod uses something of a later
+game. The game reads `game` first, so an older game answers with the version it needs, not with the first key it
+does not know.
 
 ### `depends`
 

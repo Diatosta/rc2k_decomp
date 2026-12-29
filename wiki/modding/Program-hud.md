@@ -253,11 +253,15 @@ A list says how long it is good for with `Meta`:
 `UntilChange` names inputs the piece asked for in `hud_frame` and no others: an input it was not told of never changes
 for it. A drawing that waits for one it did not ask for, or for none (`HudInputs::NONE`), is refused ("which its piece
 did not ask for"), and the frame is skipped ([What stops a program](Program-limits#what-stops-a-program)).
-`rate_divisor` (1 to 8) asks to be called every that many frames. The game keeps the average time of a mod's HUD calls
-over 60 frames, in processor time of the game's thread (the time the game waited for the system is not counted). Past 1.5 ms it halves the rate the mod is called at (every 2nd, then 4th, then 8th frame) and tells the player each time: "The mod *name*'s HUD takes long: it is drawn every *n* frames now." The rate is not put back up: it holds for
-every later race until the game is started again.
-A call that ran on into its piece's reserve, and a call that was stopped (the program is made again), are left out of
-the average.
+
+- `rate_divisor` (1 to 8) asks to be called every that many frames.
+- **The soft cap.** The game keeps the average time of a mod's HUD calls over 60 frames, in processor time of the
+  game's thread (the time the game waited for the system is not counted). Past 1.5 ms it halves the rate the mod is
+  called at (every 2nd, then 4th, then 8th frame) and tells the player each time: "The mod *name*'s HUD takes long:
+  it is drawn every *n* frames now."
+- The rate is not put back up: it holds for every later race until the game is started again.
+- A call that ran on into its piece's reserve, and a call that was stopped (the program is made again), are left
+  out of the average.
 
 ### The soft cap and the player's choices
 

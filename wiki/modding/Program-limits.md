@@ -77,7 +77,7 @@ Each HUD piece has its own reserve of instructions, and its own count of failure
 | A call's own allowance | 400 000 instructions | `HUD_FUEL_PER_CALL` |
 | The reserve, full when the program starts | 8 000 000 | `HUD_FUEL_RESERVE` |
 | The reserve after the program is made again, at least | 2 000 000 | `HUD_FUEL_RESERVE_AFTER_RESTART` |
-| Times the reserve may run dry before it has filled again | under 2 | `HUD_RESERVE_RUNS_DRY_TO_STOP` |
+| Runs dry that switch the piece off (before the reserve has filled again) | 2 | `HUD_RESERVE_RUNS_DRY_TO_STOP` |
 | Failed calls that switch the piece off | 3 of its last 120 | `HUD_FAILURES_TO_STOP`, `HUD_FAILURE_WINDOW_CALLS` |
 
 - **The reserve fills again.** A call that runs under the allowance puts back what it left, up to the full reserve. So
@@ -107,7 +107,8 @@ Each HUD piece has its own reserve of instructions, and its own count of failure
   ```
 
   The program's first 8 long calls are in the log too: "*mod*: a hud.frame call of the piece \`*piece*\` ran *n*
-  instructions, past a call's own 400000: the rest came from the piece's reserve, which now holds *left*". A piece that is warned is one to make cheaper: see [How instructions are
+  instructions, past a call's own 400000: the rest came from the piece's reserve, which now holds *left*".
+  A piece that is warned is one to make cheaper: see [How instructions are
   counted](#calls-allowances-and-what-stops-a-program) above.
 
 ### What a call costs

@@ -58,8 +58,9 @@ Widget::State {
     help: String::new(),
     tip: "Makes a run of crash barrier along the road beside the picked face.".into(),
 },
-``` are the page's own setting marker, drawn on every
-choice, switch and number row.
+```
+
+A choice's arrows are the page's own setting marker, drawn on every choice, switch and number row.
 
 A column's `kind` is `Text`, `Flag`, `Car` or `Figures`: in a `Flag` column each cell is a nationality's number in decimal (0 to 39) and in a
 `Car` column a car's number (0 to 255: the game's cars are 0 to 33, then come the cars the mods in force add, in the order the

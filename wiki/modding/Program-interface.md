@@ -33,11 +33,8 @@ changes the race.
 | A section of the debug window | `debug.section` | The Teleport tab, in builds that have the debug window |
 | An editor mode | none: the game has no editor, a mode is registered and never opened | A race reads the mode's documents ([Editor modes](Program-editor-modes)) |
 
-Every event of the list below is called by the game. What the game never called is not in the API (the events
-`profile.loaded`, `profile.closing` and `progress.changed`, the places `main.modes`, `single.rallies`,
-`time_trial.rallies`, `arcade.rallies` and `options.pages`, the `Sprite` draw command and the
-list of pictures, the `Paused` view mode, `editor.doc_write`, and a car's `penalty_ms` and `points` in the results): their
-codes are kept free and never come back.
+Every event of the list below is called by the game. The codes have gaps: a code that was taken out of the
+API is never given to another event or place.
 
 ## The manifest
 

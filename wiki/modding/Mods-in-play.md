@@ -233,18 +233,28 @@ play it keeps their values too. Nothing is kept of a race made with no mod, so t
 always were.
 
 **Which mods a replay keeps.** Only those whose files or settings decided its race, by what the race was
-set up with: the stage it was driven on (a stage of a mod, or the game's stage with the mods' courses, edit
-lists, sections and pictures of it), the rally of a mod it was in, the course builder that built its course
-and the stages that course is made of, the cars in it (a car a mod patches or adds), a look a program gave
-it, and every mod whose files are read by every race (a replaced table, a model, a sound, a picture of the
-game: any file not known to belong to one of those). A setting reaches a race only through the files that
-bind it (a rally's `@id`, the files of a variant), so a mod is not kept for its settings in a race that used
-none of those (the connected rally's `damage`, bound in its own rally, does not reach a race on a game
-stage). Every mod a kept mod needs (`depends`) is kept too.
+set up with:
+
+- the stage it was driven on: a stage of a mod, or the game's stage with the mods' courses, edit lists, sections
+  and pictures of it;
+- the rally of a mod it was in;
+- the course builder that built its course, and the stages that course is made of;
+- the cars in it: a car a mod patches or adds;
+- a look a program gave it;
+- every mod whose files are read by every race: a replaced table, a model, a sound, a picture of the game (any
+  file not known to belong to one of the above);
+- every mod a kept mod needs (`depends`).
+
+A setting reaches a race only through the files that bind it (a rally's `@id`, the files of a variant). So a mod
+is not kept for its settings in a race that used none of those: the connected rally's `damage`, bound in its
+own rally, does not reach a race on a game stage.
+
 A mod that only adds what the race did not use (another stage, a rally the race was not in, a car nobody
 drove) is not kept: changing it, switching it off or taking it away leaves the replay playable. A replay
 of a race that needed no mod is the game's own file. The race's log says which mods it left out (`mods:
-the replay keeps the mods the race needed; not these, ...`). Each file of a mod belongs to one part:
+the replay keeps the mods the race needed; not these, ...`).
+
+Each file of a mod belongs to one part:
 
 | Files | Part | Kept when the race |
 | --- | --- | --- |

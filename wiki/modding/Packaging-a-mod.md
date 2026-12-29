@@ -8,7 +8,7 @@ A folder is the way to make a mod and a `.zip` the way to give one away.
 
 1. Set `name`, `author`, `description` and `version` in `mod.toml`.
 2. Add `game = ">= x.y"` with the version of the game you made it on, so an older game says which version
-   is needed instead of naming a key it does not know.
+   it needs.
 3. List the mods yours needs in `depends`.
 4. Take out what is not the mod's: notes, sources, backups (`.bak` files). **Every file in
    a mod counts**: a file the game does not know is taken as a data file, changes the fingerprint and
@@ -90,7 +90,7 @@ The version is **not** what replays, saved games, records and network games go b
 | the version, the name, the description | play | kept | the same mod |
 | a replaced picture, a sound, a text | play | kept | the same mod |
 | a picture the mod adds (`pictures/`) | are refused, naming the mod | kept (they go by the [race fingerprint](Mod-folder#the-fingerprint)) | a client with the old one is offered the host's |
-| a rally, a stage, a car, a table, a course builder, an option that changes play | are refused when their race used the changed piece, naming the mod | the mod's start again, made up | a client with the old one is offered the host's |
+| a rally, a stage, a car, a table, a course builder, an option that changes play | are refused when their race used the changed piece, naming the mod | the mod's records start again | a client with the old one is offered the host's |
 
 So keep the zip of every released version that changed play: a player who wants to watch an old replay
 needs that one. And gather changes of play into few releases.

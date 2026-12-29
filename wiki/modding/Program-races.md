@@ -8,7 +8,7 @@ How an [interface program](Program-interface) starts a race, a rally or a series
 
 A pick (`menu.pick`, `page.event`) answers with one verb. The closed list:
 
-| Verb | Carried out today |
+| Verb | What the game does |
 | --- | --- |
 | `Nothing` | Yes: nothing happens. |
 | `ShowMessage { text, kind }` | From any event that may answer it: the game's notice, "mod name: text". `Info` and `Warning` look the same. |
@@ -121,7 +121,7 @@ and the rally goes on with the car as it was left. `Nothing` is no service at al
 the message is shown and there is no service. Programs given the event with `Races::All` are told of every service too;
 what they answer is a notice (`Nothing`, `ShowMessage`, or an `OpenPage` kept for later as after any race event),
 never the service's page or a repair. A program with no
-`rally.service` function gets the game's own service area as before. [Sample: career test](Sample-career-test) is the example.
+`rally.service` function gets the game's own service area. [Sample: career test](Sample-career-test) is the example.
 
 **Gauges and parts.** A rally's results tell the 51 damage gauges; the service works on 14 parts.
 `rc2k_program::service::part_gauges(part)` says which gauges are a part's (engine 7, body 23 to 28, exhaust 8, electrics 29,
@@ -520,7 +520,7 @@ The program names, in the order it wants them shown:
 | `player` | The player who chooses, 1 to 4 (`CarPicker::new` sets 1): the screen's own title names that player ("player two chooses car"), as for each player of the game's own races of several. A program asks each player of a series in turn. |
 
 For each car, `note` (up to 18 characters) is written under the cars, over the car's name, in the game's caption font: a
-a status, any words. A car with `choosable: false` is shown with its `reason` (up to 48 characters, or the game's own
+price, a status, any words. A car with `choosable: false` is shown with its `reason` (up to 48 characters, or the game's own
 "This car cannot be chosen." when it is empty) in the grey font in place of the note, and Enter on it tells the reason and
 stays on the screen. Every text may be a `text:<key>` of the mod's texts, in the player's language like any text of a
 page. The keys, the pad and the mouse are the screen's own (left and right turn the carousel, Enter chooses, Escape
@@ -529,7 +529,7 @@ leaves); the gearing button is the screen's too and changes nothing for the prog
 The screen's outcome is the event `car.picked` with `CarPickedIn { token, car }`: the chosen car's id, or `None` when the player
 left with Escape. The program answers with any verb (a purchase is a `Nothing` after it has changed its store; an
 `OpenPage`, a `ShowMessage`, another `PickCar` are as good). The normal car choice of a single rally, a championship or a
-network game is as it was: a screen with no picker open draws no note and Enter takes the car.
+network game is not changed: a screen with no picker open draws no note and Enter takes the car.
 
 ```rust
 // In a page.event handler: the picker button was pressed.
