@@ -2119,7 +2119,10 @@ pub fn play_set() -> PlaySet {
 }
 
 /// The rallies of the mods `ids`, in order. A rally keeps its records under its mod's race fingerprint,
-/// mixed with those of the other mods of `ids` that change the game's play.
+/// mixed with those of the other mods of `ids` that change the game's play. A rally one of whose
+/// stages is a stage of a mod that `ids` do not hold in `folders` is no rally here: the mods in
+/// force never have one (`choose` leaves such a mod out), but the folders are read again before
+/// the mods in force are chosen from them, and what is asked in between is these.
 fn rallies_of(folders: &[Folder], ids: &[String], values: &Values) -> Vec<ModRally> {
     let stages = stages_in(folders, ids, values);
     let set = race_set_of(folders, ids, values);
@@ -2127,45 +2130,45 @@ fn rallies_of(folders: &[Folder], ids: &[String], values: &Values) -> Vec<ModRal
         .filter_map(|id| accepted_of(folders, id))
         .flat_map(|accepted| {
             let (stages, set) = (&stages, &set);
-            accepted.rallies.iter().map(move |rally| {
+            accepted.rallies.iter().filter_map(move |rally| {
                 let resolve = |stage: &rc2k_core::mods::rally::Stage| {
                     let (track, mod_stage) = match &stage.place {
                         Place::Game { track, .. } => (*track, None),
                         Place::Mod(named) => {
-                            let found = stages
-                                .iter()
-                                .find(|m| m.content_id == *named)
-                                .expect("checked when the mods were put together");
+                            let found = stages.iter().find(|m| m.content_id == *named)?;
                             (found.def.base_track, Some(found.clone()))
                         }
                     };
-                    RallyStage {
+                    Some(RallyStage {
                         track,
                         direction: stage.direction,
                         mod_stage,
-                    }
+                    })
                 };
                 // The menus' six stages: a rally with a course program of fewer stages repeats
                 // its last (only its first is shown).
                 let last = rally.stages.len() - 1;
-                ModRally {
+                let own: Vec<RallyStage> =
+                    rally.stages.iter().map(&resolve).collect::<Option<_>>()?;
+                let course_stages = if rally.drives.is_empty() && rally.course.is_none() {
+                    Vec::new()
+                } else {
+                    rally
+                        .stage_lists()
+                        .into_iter()
+                        .map(|(_, list)| list.iter().map(&resolve).collect::<Option<Vec<_>>>())
+                        .collect::<Option<_>>()?
+                };
+                Some(ModRally {
                     id: rally.content_id(&accepted.manifest.id),
                     fingerprint: set.rally_fingerprint(
                         &accepted.manifest.id,
                         race_fingerprint_in(accepted, values),
                     ),
                     rally: rally.clone(),
-                    stages: std::array::from_fn(|n| resolve(&rally.stages[n.min(last)])),
-                    course_stages: if rally.drives.is_empty() && rally.course.is_none() {
-                        Vec::new()
-                    } else {
-                        rally
-                            .stage_lists()
-                            .into_iter()
-                            .map(|(_, list)| list.iter().map(&resolve).collect())
-                            .collect()
-                    },
-                }
+                    stages: std::array::from_fn(|n| own[n.min(last)].clone()),
+                    course_stages,
+                })
             })
         })
         .collect()
@@ -3835,6 +3838,32 @@ pub(crate) mod tests {
         assert_eq!(chosen.left_out.len(), 1);
         assert_eq!(chosen.left_out[0].0, "small");
         assert!(chosen.left_out[0].1.contains("256"));
+    }
+
+    /// A rally that names a stage of a mod the given mods do not hold is left out, not a panic:
+    /// the folders are read again before the mods in force are chosen from them.
+    #[test]
+    fn a_rally_whose_stage_is_not_among_the_mods_is_no_rally() {
+        use rc2k_core::mods::id::{ContentId, ModId};
+        use rc2k_core::mods::rally::Rally;
+        let id = ModId::new("a").unwrap();
+        let text = format!("name = \"R\"\n{}", "[[stage]]\ncourse = 75\n".repeat(6));
+        let whole = Rally::parse(&id, "whole", &text).unwrap();
+        let mut lacking = Rally::parse(&id, "lacking", &text).unwrap();
+        lacking.stages[2].place =
+            Place::Mod(ContentId::new(ModId::new("b").unwrap(), "gone").unwrap());
+        let mut a = accepted("a", &["files/x.pcx"]).unwrap();
+        a.rallies = vec![lacking, whole];
+        let folders = vec![Folder {
+            under: String::new(),
+            id: "a".into(),
+            result: Ok(a),
+            archive: None,
+            edit_lists: Vec::new(),
+        }];
+        let rallies = rallies_of(&folders, &["a".to_owned()], &Values::new());
+        let ids: Vec<String> = rallies.iter().map(|r| r.id.to_string()).collect();
+        assert_eq!(ids, ["a:whole"]);
     }
 
     /// A mod `id` with a switch `night` (and, with `play`, a slider `grip` that changes play: a
