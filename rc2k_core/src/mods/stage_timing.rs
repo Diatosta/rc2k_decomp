@@ -67,14 +67,6 @@ impl PerPlace {
     }
 }
 
-/// The parts of `details` made for each timed place that are set.
-pub fn per_place_set(details: &StageDetails) -> Vec<PerPlace> {
-    PerPlace::ALL
-        .into_iter()
-        .filter(|p| p.places(details).is_some())
-        .collect()
-}
-
 /// What was left out of a stage's clocks, and why.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LeftOut {
@@ -174,7 +166,7 @@ pub fn timed_places(course: &[u8]) -> Result<Vec<f64>, String> {
 }
 
 /// The first leg between the timed places at `ways` that has no length, if one has not.
-pub fn leg_of_no_length(ways: &[f64]) -> Option<usize> {
+fn leg_of_no_length(ways: &[f64]) -> Option<usize> {
     legs_of(ways)
         .iter()
         .position(|&leg| leg.is_nan() || leg <= 0.0)
@@ -275,7 +267,7 @@ mod tests {
         );
         assert!(left.parts.iter().all(|&(_, n)| n == places + 8));
         assert_eq!(kept.times.class, all_parts(places).times.class);
-        assert!(per_place_set(&kept).is_empty());
+        assert!(PerPlace::ALL.iter().all(|p| p.places(&kept).is_none()));
         let text = left.text();
         assert!(
             text.contains("`fastest`") && text.contains("`[measured]`"),

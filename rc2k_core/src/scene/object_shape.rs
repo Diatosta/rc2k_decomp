@@ -11,6 +11,8 @@ use crate::Invalid;
 
 /// Entries in the marks tables: how many points, faces or normals a file may have.
 pub const MARKS: usize = 0x1000;
+/// The most corners of a face the game draws.
+pub const MOST_FACE_CORNERS: usize = 0x40;
 /// The mark of a point or normal that no taken face uses.
 pub const UNUSED_MARK: u32 = u32::MAX;
 /// The group number of a car part the kind has no group for (its mask is 0).

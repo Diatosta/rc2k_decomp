@@ -51,7 +51,7 @@ car's change of speed and of spin.
 ## The ground
 
 The course is a grid of cells holding faces (triangles and quads of road and land; see
-[Course files](Course-files)). `physics::find_ground` (`ground.rs`, `ground_search.rs`) finds
+[Course files](Course-files)). `physics::find_ground` (`find_ground.rs`, with `ground.rs` and `ground_search.rs`) finds
 the face under a point: it tries the face found last time, then the cells around the point. It
 returns the height there and where on the face the point lies.
 
@@ -140,8 +140,9 @@ Between stages the service area repairs chosen parts by setting their gauges bac
 
 ## The set-up values
 
-The service area's six values reach the model through `set_handling.rs` (and
-`make_gear_ratios.rs` for the gears):
+The service area's six values reach the model in three places: steering, brake balance, ride
+height and suspension in `set_handling.rs`, the tyres in `wheel_surfaces.rs`, the gears in
+`make_gear_ratios.rs`:
 
 | Set-up value | Effect in the model |
 | --- | --- |
@@ -159,8 +160,9 @@ height away from what was set.
 ## The tuning switches
 
 The game has a set of physics switches read from `var/ral.cfg` (see
-[Settings files](Settings-files)): a master switch, gravity, grip for tarmac, gravel, mud, snow
-and grass, brake grip, and a few more, each a percentage. `physics::apply_patches`
+[Settings files](Settings-files)): a master switch, the draw distance (4 .. 16), sticky grass (0 or 1)
+and ten percentages: gravity, damage, brake grip, acceleration grip, slide grip and the grips of
+grass, tarmac, snow, mud and gravel. `physics::apply_patches`
 (`apply_patches.rs`, arithmetic in `rc2k_core/src/physics/patches.rs`) holds each to its
 allowed range and works it into the constants once, when the game's data is loaded.
 

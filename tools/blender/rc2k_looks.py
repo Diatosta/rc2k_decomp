@@ -37,7 +37,7 @@ NUMBERED = {
     "number_units": Thing(7, _numbered("number_units", 10), "body"),
     "number_below_10": Thing(9, _numbered("number_below_10", 10), "body"),
     "rally_plate": Thing(8, _numbered("rally_plate", 7), "body"),
-    # What it shows is the base car's (`rc2k_base`): a look every 250 rpm, digits, then letters.
+    # What it shows: a look every `rc2k_rev_display` revs, else the base car's (a look every 250 revs, by a table).
     "rev_display": Thing(5, _numbered("rev_display", 36), "interior"),
 }
 # How many looks a panel gives: the rev displays of the game's cars have 14 or 15.

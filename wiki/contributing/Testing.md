@@ -245,7 +245,7 @@ for the Windows build under Wine, in a throwaway Wine prefix. Neither touches yo
 or installation. Run both after changing anything in `src/install/`.
 
 `tools/uninstest.sh` does the same for the uninstaller: for each build named in `BINS` and each
-removal choice ("remove all", "keep savedata") it installs into a throwaway home, adds marker files
+choice of the removal page ("remove all", "keep savedata", "cancel") it installs into a throwaway home, adds marker files
 (a saved game, a file of the player's own, a neighbouring folder), runs the uninstaller (`rc2k -u`)
 from the installed copy, and lists what is left; with two builds the lists must be identical. It
 prints `UNINSTALL_OK` or `UNINSTALL_FAILED <reason>`.

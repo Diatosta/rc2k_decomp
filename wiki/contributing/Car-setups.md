@@ -55,7 +55,8 @@ choice from a short list, counted from 0. The other four are positions on a slid
 ## How the game reads and writes one
 
 Reading: the game reads `0x48` bytes and accepts the file if it begins with `CRSU` and has the
-version `0x00050000` at `0x08`. Nothing else is checked. The name goes into the list of slots;
+version `0x00050000` at `0x08`. Nothing else is checked. A file that is there and is not accepted is logged in `rc2k.log`
+(`saves: the set-up in slot N is damaged: ...`, N counted from 1) and its slot is shown empty. The name goes into the list of slots;
 the six values are applied when the player loads the slot.
 
 Writing: the whole file is built in memory and written in one go, with the current date and the

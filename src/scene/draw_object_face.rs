@@ -36,7 +36,7 @@ use rc2k_core::scene::polygon_mode::PolygonMode;
 // ---- game data ----
 const REFLECTION_TEXTURE: u32 = 0x87;
 /// What `scene::draw_object_polygon` can keep.
-const MOST: u32 = 0x40;
+const MOST: u32 = rc2k_core::scene::object_shape::MOST_FACE_CORNERS as u32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {

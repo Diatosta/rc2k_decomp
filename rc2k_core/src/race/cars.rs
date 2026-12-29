@@ -215,6 +215,13 @@ pub fn start_state_value(limit: u32, value: impl FnOnce() -> u32) -> u32 {
     if limit > START_LIMIT { 0 } else { value() }
 }
 
+/// The start value of a car a mod adds, whose top revs are `limit`: the rev counter that reads to 7
+/// for one that does not rev past it, whatever wheels it drives (the game's own rule gives that dial
+/// to its four-wheel-drive cars alone, all its others revving higher).
+pub fn added_car_start_value(limit: u32) -> u32 {
+    u32::from(limit <= START_LIMIT)
+}
+
 /// The split choice for one player (0) or two (held to 1 ..= 2 by two signed tests).
 pub fn held_split(two: bool, choice: i32) -> i32 {
     if !two {
@@ -556,6 +563,7 @@ mod tests {
         assert_eq!(start_record(0x40, 400), 0x40);
         assert_eq!(start_state_value(0x1B59, || unreachable!()), 0);
         assert_eq!(start_state_value(0x1B58, || 9), 9);
+        assert_eq!([7000, 7001].map(added_car_start_value), [1, 0]);
         assert_eq!(held_split(false, 5), 0);
         assert_eq!(held_split(true, 0), 1);
         assert_eq!(held_split(true, 7), 2);

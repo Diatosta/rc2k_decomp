@@ -5,11 +5,10 @@
 //! of an archive, which the program keeps to read its files out of it.
 
 use rc2k_core::mods::MOST_FOLDER_DEPTH as MOST_DEPTH;
-use rc2k_core::mods::assess::{Accepted, Found, is_clutter, is_notes, judge};
+use rc2k_core::mods::assess::{Accepted, Found, assess_in, is_clutter, is_notes};
 use rc2k_core::mods::fingerprint::Area;
 use rc2k_core::mods::manifest::needs_newer_game;
 use rc2k_core::mods::overlay::{ARCHIVE_ENDING, key};
-use rc2k_core::mods::repair::Told;
 use rc2k_core::mods::zip;
 use rc2k_core::stage_edit::merge::stage_of_key;
 use std::collections::HashMap;
@@ -335,16 +334,6 @@ fn files_under(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) -> 
 /// The mod `name` in `source` assessed; `base_len` is the length of the text the game's paths
 /// begin with.
 fn one(source: &Source, name: &str, base_len: usize) -> Result<Accepted, String> {
-    judged(source, name, base_len, &mut Told::default())
-}
-
-/// `one`, with every fault of the mod's stages and rallies put in `told`.
-fn judged(
-    source: &Source,
-    name: &str,
-    base_len: usize,
-    told: &mut Told,
-) -> Result<Accepted, String> {
     // First of all: a mod for a later game may be anything this game does not know.
     let manifest = source.manifest();
     if let Ok(text) = &manifest
@@ -364,7 +353,7 @@ fn judged(
     };
     let language = crate::language::own_texts::game_language_name();
     let mut read = |path: &str, head: Option<usize>| source.read(path, head);
-    judge(&found, base_len, &language, &mut read, told)
+    assess_in(&found, base_len, &language, &mut read)
 }
 
 /// This program's version, as the mods' `game` asks for it.

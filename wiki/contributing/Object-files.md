@@ -4,7 +4,7 @@
 
 An object file holds one 3D shape of Rally Championship 2000: a tree, a fence, a spectator, a
 car with all its parts, a piece of the menus' scenery. The files are named `OBJnnnn.RO3`,
-where `nnnn` is the object's **kind**, a four-digit decimal number. The kind decides the
+where `nnnn` is the object's **kind**, a four-digit decimal number. A kind of 10000 or more (a model a mod adds) has a letter first: `a` for 10, `b` for 11 ... The kind decides the
 folder:
 
 | Kind | Folder | What is there |
@@ -99,7 +99,7 @@ the most common.
 | --- | --- | --- |
 | `0x00` | u32 | Number of vertices, *n*. |
 | `0x04` | u16 | The face's picture: the number of a texture picture, `TXnnnn.PCX` ([Textures (PCX)](Textures-PCX)). |
-| `0x06` | u8 | Variant. 0: an ordinary face. Another value: the face belongs to an alternative look of a car's part and is drawn only while the car's state asks for that look (see `0x0B`). `0x1C` is a special variant tied to the wake a car part leaves; it is never drawn in the menus. The variants of a car are listed [below](#a-cars-variants). |
+| `0x06` | u8 | Variant. 0: an ordinary face. Another value: the face belongs to an alternative look of a car's part and is drawn only while the car's state asks for that look (see `0x0B`). `0x1C` (28) is special: byte `0x0B` (1 .. 6) picks one of six counts of the car, and the face is drawn in a race once that count is 10 or more; it is never drawn in the menus. The variants of a car are listed [below](#a-cars-variants). |
 | `0x07` | u8 | The low five bits are the face's **group**, 0 .. 31. |
 | `0x08` | u8 | Flags. Bit 0 changes how the face is ordered among the others when drawn; bits 2 and 3 make the face fade with the object when it is far away. |
 | `0x09` | 2 bytes | Not known. |

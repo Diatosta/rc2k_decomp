@@ -36,8 +36,31 @@ What the game refuses (the verb is not carried out, a line goes to the log and t
 - `SetOwnSetting`: an id that is not one of the mod's own settings, or a value that is not one of its values. The value
   is a switch's 0 or 1, a slider's value or a choice's place in its list; it is kept like a step on the settings page.
 - `StartRace`: a description the game cannot start as described (below).
-- `PickCar`: a car id the game does not have ("asked for a car choice the game cannot show"); a starting car that is not one of the cars ("starts the picker on ..., which is not one of its cars"); a player outside 1 to 4; no cars, more than 64, a car twice, a note over 18 characters, a reason over 48, a title over 40 (a `text:` key may be up to 64 characters long, the words it stands for are cut to fit where they are drawn); a program with no `car.picked` handler is stopped when the screen is left ("opened a car choice but registered no car.picked handler").
-- `ShowScreen`: a text over its length (a title over 32 characters, a question over 64, a `text:` key over 64), a question with no words or of two lines, a stage page with no heading, a results table with no title or no heading, with an empty points head or (without a points column) with its rows out of order, a driver's result page or players' results with no title or no heading, a banner with no words, players' results with an empty points head or their rows out of order, best times or best scores with no title or no heading, none or more than ten of them or out of order, a review with no title, no leaving item or an empty next item, an item of a review over 32 characters, a car's model as the picture, a picture the game cannot read ("asked for a game screen the game cannot show"); a program with no `screen.closed` handler is stopped when the screen is closed ("showed a game screen but registered no screen.closed handler").
+- `PickCar` ("asked for a car choice the game cannot show"):
+  - a car id the game does not have;
+  - a starting car that is not one of the cars ("starts the picker on ..., which is not one of its cars");
+  - a player outside 1 to 4;
+  - no cars, more than 64, a car twice;
+  - a note over 18 characters, a reason over 48, a title over 40 (a `text:` key may be up to 64 characters long;
+    the words it stands for are cut to fit where they are drawn).
+
+  A program with no `car.picked` handler is stopped when the screen is left ("opened a car choice but registered
+  no car.picked handler").
+- `ShowScreen` ("asked for a game screen the game cannot show"):
+
+  | Screen | Refused |
+  | --- | --- |
+  | Any | A text over its length (a title over 32 characters, a question over 64, a `text:` key over 64); a car's model as the picture; a picture the game cannot read. |
+  | Question | No words, or two lines. |
+  | Stage page | No heading. |
+  | Results table | No title or no heading; an empty points head; without a points column, rows out of order. |
+  | A driver's result, players' results | No title or no heading; for players' results also an empty points head or rows out of order. |
+  | Banner | No words. |
+  | Best times, best scores | No title or no heading; none or more than ten rows; rows out of order. |
+  | Review | No title, no leaving item, an empty next item; an item over 32 characters. |
+
+  A program with no `screen.closed` handler is stopped when the screen is closed ("showed a game screen but
+  registered no screen.closed handler").
 - `OpenEditor`: see below.
 
 Rights: an event with `ActionRights::None` may return `Nothing` only; `stage.finished`,
@@ -86,24 +109,57 @@ is the race the program described; anything else is refused with its reason, nev
 
 ### A refused start
 
-A `StartRace` the game cannot start as described (an id that is not there, a mode the rally does not list, a field outside the limits, a stage with no record) is **not misbehaviour**: the reason is written to the log (`asked for a race the game cannot start: ...`), and the program is told in `race.refused` (`RaceRefusedIn { token, reason }`), which it answers with a verb of a pick (a notice, a page). The program goes on running and keeps its menu entries. A program that gave no function for `race.refused` gets the reason as a notice. The one answer not allowed is another `StartRace` (it would be refused without end): the program is stopped for it. The program is stopped, as before, for what only a program that breaks the rules does: a verb outside its rights, a malformed reply, an id of its own page or entry that is not there.
+A `StartRace` the game cannot start as described (an id that is not there, a mode the rally does not list, a
+field outside the limits, a stage with no record) is **not misbehaviour**:
+
+- The reason is written to the log (`asked for a race the game cannot start: ...`).
+- The program is told in `race.refused` (`RaceRefusedIn { token, reason }`), which it answers with a verb of a
+  pick (a notice, a page). A program that gave no function for `race.refused` gets the reason as a notice.
+- The program goes on running and keeps its menu entries.
+- The one answer not allowed is another `StartRace` (it would be refused without end): the program is stopped
+  for it.
+
+The program is still stopped for what only a program that breaks the rules does: a verb outside its rights, a
+malformed reply, an id of its own page or entry that is not there.
 
 ### A whole rally
 
-Any rally in the `Rallies` query runs whole: the game's six (`game:N`) with their own section of the championship, and a mod's rally (`modid:name`, one to six stages) with a section made of its stages (the welcome, a service area after each pair of stages, the end), with its own stages, the stages a mod adds and its own best-times slots, so a mod's play never writes the game's own best times or record holders. There is no welcome picture for it, as the Single rally page shows none. A rally of drives (a course a program builds) is raced one drive at a time.
+Any rally in the `Rallies` query runs whole:
+
+- The game's six (`game:N`) run with their own section of the championship.
+- A mod's rally (`modid:name`, one to six stages) runs with a section made of its stages: the welcome, a service
+  area after each pair of stages, the end. It has its own stages, the stages a mod adds and its own best-times
+  slots, so a mod's play never writes the game's own best times or record holders. There is no welcome picture
+  for it, as the Single rally page shows none.
+- A rally of drives (a course a program builds) is raced one drive at a time.
 
 `CourseRef::Rally(id)` with `Mode::SingleRally`, one player and the opponents runs the rally the way the game's
-championship runs one section: the stages in order, the **service** between them where the championship has one (the
-championship's own service screen: the player repairs the car within its time), and after each stage the
-championship's **results** (the stage times of the player and the rivals, ranked, in the player's class and
-overall), the **overall standings** over the rally so far and the review menu, until the last stage's results and the
-rally's own final standings (class and overall), where it ends: the championship's season pages (the class and the overall
-championship over all six rallies) are not shown for a program's rally. The field is the program's: the `opponents` become the drivers of the rally (their cars, a
-time on each stage from the stage's class times and the skill, as the single stage's field), in the player's class,
-and the championship's own drivers are the game's again afterwards (the results pages show the field and the player, a few rows, not the championship's two hundred; a car of the game's lowest class races in the first class, as the championship's overall results are of the classes from the first). Nothing of the rally is saved as a championship
-(the review has no save item) and its times are not the game's records: a rally of the game's stages enters nothing, a rally of a mod's own stages enters its stage times in the mod's own best times (shown on the best-times page after a stage, kept with the mod's records), never in the game's. Leaving the rally (the review's quit, the
-Escape of the results) or a stage with no result (retired, crashed out, left) ends it. The splits of each stage rank the
-player against the field as the championship's do: against the very times the stage's results then show (the place on the screen while driving is the place the results give).
+championship runs one section:
+
+1. The stages in order.
+2. The **service** between them where the championship has one (the championship's own service screen: the
+   player repairs the car within its time).
+3. After each stage the championship's **results** (the stage times of the player and the rivals, ranked, in the
+   player's class and overall), the **overall standings** over the rally so far and the review menu.
+4. After the last stage its results and the rally's own final standings (class and overall), where it ends. The
+   championship's season pages (the class and the overall championship over all six rallies) are not shown for
+   a program's rally.
+
+What goes with it:
+
+- **The field** is the program's: the `opponents` become the drivers of the rally (their cars, a time on each
+  stage from the stage's class times and the skill, as the single stage's field), in the player's class. The
+  championship's own drivers are the game's again afterwards. The results pages show the field and the player, a
+  few rows, not the championship's two hundred. A car of the game's lowest class races in the first class, as
+  the championship's overall results are of the classes from the first.
+- **Saving:** nothing of the rally is saved as a championship (the review has no save item).
+- **Records:** its times are not the game's records. A rally of the game's stages enters nothing; a rally of a
+  mod's own stages enters its stage times in the mod's own best times (shown on the best-times page after a
+  stage, kept with the mod's records), never in the game's.
+- **Leaving** the rally (the review's quit, the Escape of the results) or a stage with no result (retired,
+  crashed out, left) ends it.
+- **The splits** of each stage rank the player against the field as the championship's do: against the very
+  times the stage's results then show (the place on the screen while driving is the place the results give).
 
 The program hears of it with the race events: `race.started` before each stage (`StartedIn.stage` from 1 and
 `stages`: an entry fee is paid when `stage` is 1), `stage.finished` after each stage with the player's `position`
@@ -113,27 +169,43 @@ among the field on that stage, and `rally.finished` when the rally is over, with
 (`stages_finished` is how many stages were finished, `stages` how many the rally has). `race.finished` is not sent for a whole rally. The `damage` the last event tells is the car's state
 after the last stage run, to be handed on as the next start state.
 
-**The service by the program.** A program that gave a function for `rally.service` has the service between the stages in its own
-hands: where the championship's service screen would be, the game calls the handler with `ServiceIn` (the rally's `token`,
-the stage just run from 1 and the rally's `stages`, `seconds_available`: the seconds of repair the game's service allows, the
-figure its own service area calls the time available, the 14 `parts`, each with its `damage` 0 to 100 and the `seconds`
-the game's service area would take to repair it, 0 for a part that needs nothing, the six `setups` and the four `flat_seconds`:
-what changing the gear ratio, the tyre, the ride height and the stiffness takes, whatever the change). The parts, in order:
-engine, body, exhaust, electrics, turbo, lights, cooling, steering, clutch, suspension, differential, brakes, gearbox, tyres.
-The handler answers `OpenPage(n)`: the program's page `n` is shown on the page screen (over the page the rally was started
-from, which comes back after) and the player works it as any page; `RepairParts(mask)` and `SetSetup` from its `page.event`
-act on the car at once. The game keeps the account of the work (`rc2k_program::service::Account`, shared with the program so
-both add up the same): each part repaired counts its seconds once, a setup that is not as the service found it counts its
-item's time (the gear ratio's is the gearbox's, the tyre's the tyres'; brake balance and steering are free), and
-work past the time allowed **plus 900 seconds** is refused (the program is stopped, as for any verb it may not use). Going
-over the time allowed is permitted as in the game's service area: the stage after starts with **10 seconds added for each
-minute begun over** (`rc2k_program::service::penalty_seconds`; the area's own rule), which shows in that stage's time and so in
-the rally's. Anything the work is charged is the program's. The page's last `ClosePage` (or Escape) ends the service
-and the rally goes on with the car as it was left. `Nothing` is no service at all. When the rally's own program answers with a message (`ShowMessage`) in place of a page,
-the message is shown and there is no service. Programs given the event with `Races::All` are told of every service too;
-what they answer is a notice (`Nothing`, `ShowMessage`, or an `OpenPage` kept for later as after any race event),
-never the service's page or a repair. A program with no
-`rally.service` function gets the game's own service area. [Sample: career test](Sample-career-test) is the example.
+**The service by the program.** A program that gave a function for `rally.service` has the service between the
+stages in its own hands: where the championship's service screen would be, the game calls the handler with
+`ServiceIn`:
+
+| Field | What it is |
+| --- | --- |
+| `token` | The rally's token. |
+| The stage, `stages` | The stage just run, from 1, and how many the rally has. |
+| `seconds_available` | The seconds of repair the game's service allows: the figure its own service area calls the time available. |
+| `parts` | The 14 parts, each with its `damage` 0 to 100 and the `seconds` the game's service area would take to repair it (0 for a part that needs nothing). In order: engine, body, exhaust, electrics, turbo, lights, cooling, steering, clutch, suspension, differential, brakes, gearbox, tyres. |
+| `setups` | The six setups. |
+| `flat_seconds` | Four figures: what changing the gear ratio, the tyre, the ride height and the stiffness takes, whatever the change. |
+
+What the handler answers:
+
+| Answer | What happens |
+| --- | --- |
+| `OpenPage(n)` | The program's page `n` is shown on the page screen (over the page the rally was started from, which comes back after) and the player works it as any page. `RepairParts(mask)` and `SetSetup` from its `page.event` act on the car at once. The page's last `ClosePage` (or Escape) ends the service, and the rally goes on with the car as it was left. |
+| `Nothing` | No service at all. |
+| `ShowMessage` | The message is shown and there is no service. |
+
+The account of the work (`rc2k_program::service::Account`, shared with the program so both add up the same):
+
+- Each part repaired counts its seconds once.
+- A setup that is not as the service found it counts its item's time (the gear ratio's is the gearbox's, the
+  tyre's the tyres'; brake balance and steering are free).
+- Going over the time allowed is permitted as in the game's service area: the stage after starts with
+  **10 seconds added for each minute begun over** (`rc2k_program::service::penalty_seconds`; the area's own rule),
+  which shows in that stage's time and so in the rally's.
+- Work past the time allowed **plus 900 seconds** is refused (the program is stopped, as for any verb it may not
+  use).
+- Anything the work is charged is the program's.
+
+Programs given the event with `Races::All` are told of every service too; what they answer is a notice
+(`Nothing`, `ShowMessage`, or an `OpenPage` kept for later as after any race event), never the service's page or
+a repair. A program with no `rally.service` function gets the game's own service area.
+[Sample: career test](Sample-career-test) is the example.
 
 **Gauges and parts.** A rally's results tell the 51 damage gauges; the service works on 14 parts.
 `rc2k_program::service::part_gauges(part)` says which gauges are a part's (engine 7, body 23 to 28, exhaust 8, electrics 29,

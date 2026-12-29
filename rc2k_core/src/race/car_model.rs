@@ -30,7 +30,8 @@
 //! ```
 //!
 //! Also optional: `exhaust = [x, y, z]` in `[model]`, where the exhaust's smoke and flames come out
-//! (metres as above), and `[model.windscreen]` (`car_windscreen`).
+//! (metres as above), `rev_display = 1000`, the revs from one look of the dashboard's rev display to
+//! the next (left out: what the base car's shows), and `[model.windscreen]` (`car_windscreen`).
 //!
 //! The parts of the car are told by the group of the faces (the low five bits of a face's byte +7),
 //! in one numbering for every model (`Role`). A face names its picture by place 0 to 7 in the car's
@@ -197,7 +198,18 @@ pub(crate) struct RawModel {
     views: Views,
     lights: Option<RawLights>,
     exhaust: Option<[f64; 3]>,
+    rev_display: Option<u32>,
     windscreen: Option<RawWindscreen>,
+}
+
+/// The revs a step of a car's own rev display may have: at least what one picture of the game's has.
+const REV_STEPS: std::ops::RangeInclusive<u32> = 250..=5000;
+/// The last look a rev display can have (the first is 0).
+const LAST_REV_LOOK: u32 = 35;
+
+/// The look of a rev display with a look every `step` revs, at `revs`.
+pub fn rev_look(step: u32, revs: i32) -> u32 {
+    (revs.max(0) as u32 / step.max(1)).min(LAST_REV_LOOK)
 }
 
 #[derive(Default, Deserialize)]
@@ -265,6 +277,8 @@ pub struct ModelSpec {
     pub lights_mm: Option<[[i32; 3]; LIGHTS]>,
     /// Where the exhaust ends; `None`: at the base car's.
     pub exhaust_mm: Option<[i32; 3]>,
+    /// The revs from one look of the rev display to the next; `None`: as the base car's shows them.
+    pub rev_display: Option<u32>,
     /// The windscreen; `None`: the base car's.
     pub windscreen: Option<Windscreen>,
 }
@@ -332,6 +346,13 @@ impl ModelSpec {
         for v in raw.exhaust.iter().flatten() {
             finite_in("model.exhaust", *v, -5.0, 5.0)?;
         }
+        if let Some(step) = raw.rev_display.filter(|step| !REV_STEPS.contains(step)) {
+            return Err(format!(
+                "model.rev_display: {step} is not between {} and {}",
+                REV_STEPS.start(),
+                REV_STEPS.end()
+            ));
+        }
         let windscreen = raw.windscreen.map(Windscreen::from_raw).transpose()?;
         for name in [Some(&raw.body), raw.dented.as_ref(), Some(&raw.hull)]
             .into_iter()
@@ -357,6 +378,7 @@ impl ModelSpec {
             bumper_eye_mm: eye(raw.views.bumper_eye),
             lights_mm: lights.map(|l| l.map(|place| eye(place).unwrap_or_default())),
             exhaust_mm: eye(raw.exhaust),
+            rev_display: raw.rev_display,
             windscreen,
         })
     }
@@ -401,6 +423,8 @@ pub struct OwnModel {
     pub lights: Option<[[u32; 3]; LIGHTS]>,
     /// Where the exhaust ends (millimetres: to the right, above the ground, ahead), where the car gives it.
     pub exhaust_mm: Option<[i32; 3]>,
+    /// The revs from one look of the rev display to the next, where the car gives them.
+    pub rev_display: Option<u32>,
     /// The windscreen, where the car gives it.
     pub windscreen: Option<Windscreen>,
     /// The place of the car's record among the models' records (`car_def::cars_with_new` sets it).
@@ -426,6 +450,7 @@ impl OwnModel {
             bumper_eye: eye(spec.bumper_eye_mm),
             lights,
             exhaust_mm: spec.exhaust_mm,
+            rev_display: spec.rev_display,
             windscreen: spec.windscreen,
             record: 0,
         }
@@ -966,6 +991,22 @@ mod tests {
         let glass = "windscreen = { top = [0.5, 1.2, 0.2], bottom = [0.6, 0.9, 0.8] }";
         let windscreen = own(glass).unwrap().windscreen.unwrap();
         assert_eq!(windscreen.top, [500, 1200, 200]);
+    }
+
+    #[test]
+    fn a_rev_display_has_a_look_every_so_many_revs() {
+        let own = |more: &str| {
+            let text = SPEC.replace("[wheels]", &format!("{more}\n[wheels]"));
+            ModelSpec::from_raw(toml::from_str(&text).unwrap()).map(|spec| spec.rev_display)
+        };
+        assert_eq!(own(""), Ok(None));
+        assert_eq!(own("rev_display = 1000"), Ok(Some(1000)));
+        for wrong in [0, 249, 5001] {
+            let why = own(&format!("rev_display = {wrong}")).unwrap_err();
+            assert!(why.contains("model.rev_display"), "{why}");
+        }
+        let looks = [-5, 999, 1000, 6400, 7000, 90_000].map(|revs| rev_look(1000, revs));
+        assert_eq!(looks, [0, 0, 1, 6, 7, LAST_REV_LOOK]);
     }
 
     #[test]

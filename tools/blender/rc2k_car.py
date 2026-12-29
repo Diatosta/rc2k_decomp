@@ -44,7 +44,8 @@ picture of the game instead, and a face of an imported car with no picture keeps
 Custom properties of the active collection: `rc2k_name` (the car's name, up to 32 characters, without its class), `rc2k_base` (the
 game's car 0 to 33 whose sounds, menu pages and, without its own, lights the car takes; default 3), `rc2k_driver_eye`,
 `rc2k_interior_eye`, `rc2k_bonnet_eye` and `rc2k_bumper_eye` (x, y, z in metres, the views' eyes, for a view without
-its camera; optional), `rc2k_icon` with
+its camera; optional), `rc2k_rev_display` (the revs from one look
+of the rev display to the next; optional: as the base car's shows them), `rc2k_icon` with
 `rc2k_icon_mask` (the names of 256 x 256 pictures of the mod's `assets.toml`, the car's HUD icon in the top left
 82 x 42, and its mask; both or none: without them the car shows its base car's icon), and the car's own sounds
 and menu pictures, files of the mod's folder (each optional; what is left out is the base car's): `rc2k_sound_revs`,
@@ -310,11 +311,11 @@ def figure_tables(text):
 
 
 def car_toml(name, base, body, dented, hull, pictures, wheels, eyes, icon=None, icon_mask=None, media=None,
-             lights=None, description=(), figures="", exhaust=None, windscreen=None):
+             lights=None, description=(), figures="", exhaust=None, windscreen=None, rev_display=None):
     """The car's file; `name` None for a change to a car that is there, which keeps its name; `eyes` the views' keys
     to their places, `media` maps the names `revs`, `throttle`, `announcer`, `service`, `pages` (a list of 4), `slides` (a list),
     `results` and `mud` to the mod's files, `lights` the lights' names to their places, `exhaust` is the exhaust's place and
-    `windscreen` the corners `top` and `bottom`; `description` the lines of the car's
+    `windscreen` the corners `top` and `bottom`, `rev_display` the revs from a look of the rev display to the next; `description` the lines of the car's
     description, `figures` the text of its `[spec]`, `[flags]` and `[sheet]`."""
     media = media or {}
     head = ""
@@ -342,6 +343,8 @@ def car_toml(name, base, body, dented, hull, pictures, wheels, eyes, icon=None, 
     text += 'hull = "%s"\npictures = [%s]\n' % (hull, ", ".join('"%s"' % p for p in pictures))
     if exhaust:
         text += "exhaust = %s\n" % numbers_text(exhaust)
+    if rev_display:
+        text += "rev_display = %d\n" % rev_display
     text += "\n[model.wheels]\n"
     for key in ("track", "front", "rear", "height"):
         text += "%s = %s\n" % (key, wheels[key])
@@ -543,6 +546,8 @@ def car_properties(car, stem=None, text=""):
     head, sounds, shown = car.get("car", {}), car.get("sounds", {}), car.get("pictures", {})
     base = int(stem) if stem and stem.isdigit() else int(head.get("model", 3))
     props = {"rc2k_name": head.get("name") or stem or "", "rc2k_base": base}
+    if "rev_display" in car.get("model", {}):
+        props["rc2k_rev_display"] = car["model"]["rev_display"]
     if head.get("description"):
         props["rc2k_description"] = "\n".join(head["description"])
     if figure_tables(text):
@@ -885,8 +890,8 @@ def _self_test():
     assert glass == {"top": (0.518, 1.273, 0.228), "bottom": (0.656, 0.883, 0.809)}
     corners = [(s * x, y, z) for x, y, z in glass.values() for s in (1, -1)]
     assert windscreen_corners(corners) == glass
-    text = car_toml("X", 3, "b", None, "h", ["p"] * 8, wheels, {}, exhaust=(-0.5, 0.25, -2), windscreen=glass)
-    assert "exhaust = [-0.5, 0.25, -2.0]\n\n[model.wheels]" in text, text
+    text = car_toml("X", 3, "b", None, "h", ["p"] * 8, wheels, {}, exhaust=(-0.5, 0.25, -2), windscreen=glass, rev_display=1000)
+    assert "exhaust = [-0.5, 0.25, -2.0]\nrev_display = 1000\n\n[model.wheels]" in text, text
     assert "[model.windscreen]\ntop = [0.518, 1.273, 0.228]\n" in text
     assert len(GAME_BONNET_EYES) == 34 and game_car_eyes(3, GAME_CARS[3]) == {
         "driver": (-0.34, 1.039, -0.094), "interior": (0.0, 1.012, -0.398), "bonnet": (0.0, 1.41, 0.16),
@@ -1388,7 +1393,8 @@ if bpy:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(car_toml(car_name(collection, car_id) if is_new_car(stem) else None, int(collection.get("rc2k_base", 3)),
                                  "%s_body" % car_id, "%s_dent" % car_id if dent else None, "%s_hull" % car_id, used,
-                                 wheels, eyes, icon, icon_mask, media, lights, description, figures, exhaust, windscreen))
+                                 wheels, eyes, icon, icon_mask, media, lights, description, figures, exhaust, windscreen,
+                                 int(collection.get("rc2k_rev_display", 0))))
             pages.exported(collection, is_new_car(stem))
             path = os.path.join(folder, "assets.toml")
             old = open(path).read() if os.path.exists(path) else ""

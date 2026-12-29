@@ -4,7 +4,7 @@
 //! runs as the menus do; after the race it goes on as if the player had chosen in the menus.
 //!
 //! Switches (each also `--name=value`; a launch file holds the same names as `name = value`
-//! lines, `#` starting a comment):
+//! lines, `#` at a line's start or after a space starting a comment):
 //! - `--mode <single | time-trial | arcade | championship | a8>`: the kind of event, as the
 //!   mode menu starts it (`single`, the single rally, when not given). Each runs its own flow
 //!   with the launch's answers; a switch that does not fit the mode is refused with the reason.
@@ -518,11 +518,24 @@ fn switches<S: AsRef<str>>(args: &[S]) -> Result<Vec<(String, String)>, LaunchEr
     Ok(out)
 }
 
+/// A launch file's line without its comment: from a `#` that begins the line or follows a space
+/// (a `#` inside a value, as in a player's name, is the value's).
+fn without_comment(line: &str) -> &str {
+    let mut before_is_space = true;
+    for (at, c) in line.char_indices() {
+        if c == '#' && before_is_space {
+            return &line[..at];
+        }
+        before_is_space = c.is_whitespace();
+    }
+    line
+}
+
 /// A launch file's `name = value` lines.
 fn file_lines(text: &str, file: &str) -> Result<Vec<(String, String)>, LaunchError> {
     let mut out = Vec::new();
     for (n, line) in text.lines().enumerate() {
-        let line = line.split('#').next().unwrap_or("").trim();
+        let line = without_comment(line).trim();
         if line.is_empty() {
             continue;
         }
@@ -1530,6 +1543,16 @@ mod tests {
         assert!(read(&["--car", "1"]).is_err(), "no stage");
         assert!(read(&["--stage"]).is_err(), "no value");
         assert!(read(&["--stage", "x", "--then", "later"]).is_err());
+    }
+
+    #[test]
+    fn a_files_comment_begins_a_line_or_follows_a_space() {
+        let lines = file_lines("name = No#1 # mine\n#all\nstage=a#b\t#c\n", "a.txt").unwrap();
+        let wanted = [("name", "No#1"), ("stage", "a#b")];
+        assert_eq!(lines.len(), wanted.len());
+        for ((key, value), wanted) in lines.iter().zip(wanted) {
+            assert_eq!((key.as_str(), value.as_str()), wanted);
+        }
     }
 
     #[test]

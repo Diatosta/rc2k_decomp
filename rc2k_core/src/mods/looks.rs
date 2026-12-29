@@ -6,7 +6,7 @@
 //! whole file is given by `wanted`, and `check` says what is wrong with it.
 
 use crate::gfx::{pcx, png};
-use crate::scene::object_shape::{ShapeRequest, parse_shape};
+use crate::scene::object_shape::{MOST_FACE_CORNERS, Parsed, ShapeRequest, parse_shape};
 
 /// How much of a file `check` needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,7 +207,7 @@ fn model(file: &[u8]) -> Result<(), String> {
     }
     // Walked on the file alone, so a file shorter than its counts say is found (in the game's
     // room the rest would be whatever the last file left there).
-    parse_shape(
+    let parsed = parse_shape(
         file,
         ShapeRequest {
             group_mask: u32::MAX,
@@ -216,8 +216,22 @@ fn model(file: &[u8]) -> Result<(), String> {
             ground_drop: 0,
         },
     )
-    .map(drop)
-    .map_err(|e| e.0.to_owned())
+    .map_err(|e| e.0.to_owned())?;
+    // A face of more corners is read, and ends the game when it is first drawn.
+    if let Parsed::Shape(shape) = &parsed
+        && let Some((n, face)) = shape
+            .faces
+            .iter()
+            .enumerate()
+            .find(|(_, face)| face.corners.len() > MOST_FACE_CORNERS)
+    {
+        return Err(format!(
+            "face {} of the object has {} corners, and the game draws at most {MOST_FACE_CORNERS} a face",
+            n + 1,
+            face.corners.len()
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -407,6 +421,24 @@ mod tests {
         assert!(check("files/a/obj0001.ro3", &cut).is_err());
         assert!(check("files/a/obj0001.ro3", &[1; 100]).is_err());
         assert!(check("files/a/obj0001.ro3", &vec![0; MODEL_ROOM + 1]).is_err());
+    }
+
+    /// One face over `corners` corners, all on the first of three points.
+    fn fan(corners: u32) -> Vec<u8> {
+        let mut file = triangle();
+        file.truncate(0x2C + 3 * 12);
+        let mut face = [0u8; 0x10];
+        face[..4].copy_from_slice(&corners.to_le_bytes());
+        file.extend_from_slice(&face);
+        file.resize(file.len() + corners as usize * 0x10, 0);
+        file
+    }
+
+    #[test]
+    fn a_face_of_more_corners_than_the_game_draws_is_refused() {
+        assert!(check("files/a/obj0001.ro3", &fan(MOST_FACE_CORNERS as u32)).is_ok());
+        let why = check("files/a/obj0001.ro3", &fan(MOST_FACE_CORNERS as u32 + 1)).unwrap_err();
+        assert!(why.contains("65 corners"), "{why}");
     }
 
     #[test]

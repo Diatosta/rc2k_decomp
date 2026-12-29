@@ -39,7 +39,9 @@ after the other.
 The announcer's speech in the menus (`files/speech/cars/`, `files/speech/rally/`) is not
 loaded whole but played from disk as a stream, the way the [Music](Music) is. For those
 files the size limit below does not apply, and the music's rule about the first `0xC00`
-bytes does.
+bytes does. A stream is played from the start of its samples to the end of the file: the
+`data` chunk's length is not used, so chunks after the samples are heard as noise. End such a
+file with its samples.
 
 ## What the game accepts
 
@@ -66,7 +68,12 @@ How the chunks are read:
    that are not read, and bits a sample (u16 at offset `0x0E` of the chunk's data).
 4. `data`: the samples start here. The search stops at the first `data` chunk. Its length is
    used, or what is left of the file if that is less.
-5. Other chunks before `data` are skipped. Chunks after `data` are never looked at.
+5. Other chunks before `data` are skipped. Chunks after `data` are never looked at
+   (in a sound loaded whole; a stream plays them, see above).
+
+A file that is there and is refused stays silent: the player gets one notice and `rc2k.log`
+the line `audio: the sound <name> cannot be used: <why>`. A file that is not there is silent
+too, with the log line `audio: the sound <name> is not there` and no notice.
 
 A file that does not start with `RIFF` .. `WAVE` is not refused: all of it is taken as raw
 samples, mono, 16 bits, 22,050 Hz.
