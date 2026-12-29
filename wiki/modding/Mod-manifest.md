@@ -91,8 +91,8 @@ races = "own"                       # only in races on a course this mod's build
 | `author` | yes | 1 to 200 characters, no control character. |
 | `default_language` | no | The language of `lang/` shown to a player whose own the mod lacks (default `en`); it needs a file ([Mod texts](Mod-texts)). |
 | `description` | no | Up to 200 characters, no control character. The mod's page wraps it into at most three lines. `name` and `description` may name a key of the mod's texts (`text:name`, see [Mod texts](Mod-texts)). |
-| `game` | no | `">= 0.1"` or `">= 0.1.2"`: the least version of the game. A part left out is 0. |
-| `depends` | no | A table of mod ids, each with `">= major.minor"` or `">= major.minor.patch"`; 32 at most. |
+| `game` | no | `">= 0.1"` or `">= 0.1.2"`: the least version of the game. One to three numbers; a part left out is 0 (`">= 1"` is 1.0.0). |
+| `depends` | no | A table of mod ids, each with a least version written as for `game`; 32 at most. |
 
 **`game`.** The game's version is the number in its `Cargo.toml`. A mod that asks for more is
 refused: `the mod needs the game >= 9.0.0, this is the game 0.1.0`. A mod that uses a key of a later
@@ -106,9 +106,17 @@ instead of the key it does not know.
 - The need is always "at least". There is no upper bound and no exact version.
 - A mod is loaded **after the mods it needs**, whatever the order of the mods page. Its files come after
   theirs, and its rallies can name their stages.
-- When a needed mod is not installed, is off, is refused, is too old or was itself left out, the mod is
-  **left out**: it shows as refused, with the reason (`needs the mod sample_track (>= 1.0.0), which is
-  off`), and comes back by itself when the need is met.
+- When a need is not met, the mod is **left out**: it shows as refused, with the reason, and comes back by
+  itself when the need is met.
+
+  | The needed mod | The reason ends |
+  | --- | --- |
+  | is not in `mods` | `needs the mod sample_track (>= 1.0.0), which is not installed` |
+  | is switched off | `..., which is off` |
+  | is refused | `..., which is refused (<its reason>)` |
+  | was itself left out | `..., which is left out (<its reason>)` |
+  | is too old | `needs the mod sample_track (>= 1.2.0), but its version is 1.1.0` |
+
 - Mods that need each other in a ring are all left out, with the ring named (`a -> b -> a`).
 - A mod cannot need itself: `mod.toml: depends: a mod cannot depend on itself`.
 - A mod's section of the debug window reaches the courses of the mods that need it. So does a HUD piece that replaces
@@ -199,12 +207,15 @@ most:
 | Reason | Cause |
 | --- | --- |
 | `mod.toml cannot be read: ...` | There is no `mod.toml` at the mod's top, or it is not text. |
+| `mod.toml is longer than 65536 bytes` | The manifest is over 64 KB. |
 | `mod.toml: unknown field ...` | A key the game does not know: a typing mistake, or a key of a later game. |
 | `mod.toml: missing field ...` | One of `id`, `name`, `version`, `author` is not there. |
 | ``mod.toml: id `Night`: ids and names hold only lower-case letters, digits, `_` and `-` `` | A capital, a space or a dot in the id. |
 | `mod.toml: the version ... is not major.minor.patch (three numbers)` | `"1.0"`, `"v1.0.0"`. |
 | `the folder is named X but the manifest's id is Y: the folder is named by the id` | Rename one of the two. |
 | `mod.toml: programs: ...: api 2 is newer than this game runs (it runs 1): the mod needs a newer game` | The module is for a later game. |
+| `mod.toml: <list>: at most <n>` | A list is too long. The most: `depends` 32, `programs` 16, `hud_pieces` 12, `settings` 5, `files_if` 80. |
+| `the program programs/x.wasm is not there (not built yet?)` | A `[[programs]]` table names a module the mod does not hold: build it, or correct `file`. |
 | `mod.toml: programs: a mod has one interface program` | Two `kind = "interface"` tables. |
 | `mod.toml: programs: a mod has one course builder` | Two `[[programs]]` tables with `kind = "course_builder"`, or with no `kind`. |
 | `mod.toml: hud_pieces: the pieces are drawn by an interface program, which the mod has none of` | Pieces without the program. |

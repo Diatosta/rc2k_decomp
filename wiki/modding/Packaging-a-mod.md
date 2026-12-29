@@ -66,6 +66,8 @@ mods page. A folder and a zip of one id in `mods` are both refused.
 - **By hand:** copy the zip, or the unzipped folder, into the game's `mods` folder, then start the game or
   choose "look in the mods folder again".
 - Then switch it on.
+- A mod that needs other mods (`depends`) is added after them. "add a mod" refuses it otherwise: `it needs the
+  mod <id> (>= 1.0.0), which is not installed: add that mod first`, or `..., but the version installed is 1.1.0`.
 
 The page's "add" takes a mod of any size a mod in `mods` may have ([The mod folder](Mod-folder#sizes)); a host of a
 network game sends one only up to **32 MB and 2048 files**.
@@ -87,7 +89,7 @@ The version is **not** what replays, saved games, records and network games go b
 | --- | --- | --- | --- |
 | the version, the name, the description | play | kept | the same mod |
 | a replaced picture, a sound, a text | play | kept | the same mod |
-| a picture the mod adds (`pictures/`) | are refused, naming the mod | kept | a client with the old one is offered the host's |
+| a picture the mod adds (`pictures/`) | are refused, naming the mod | kept (they go by the [race fingerprint](Mod-folder#the-fingerprint)) | a client with the old one is offered the host's |
 | a rally, a stage, a car, a table, a course builder, an option that changes play | are refused when their race used the changed piece, naming the mod | the mod's start again, made up | a client with the old one is offered the host's |
 
 So keep the zip of every released version that changed play: a player who wants to watch an old replay

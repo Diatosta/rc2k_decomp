@@ -57,7 +57,8 @@ or, when the PNG has none, from that second picture.
 ### The formats
 
 - **PNG**: 8 bits a channel (grey, grey and alpha, colour, colour and alpha, or a palette), not
-  interlaced. It keeps its own transparency: the alpha channel, or the palette's `tRNS` chunk.
+  interlaced. It keeps its own transparency: the alpha channel, or the palette's `tRNS` chunk (a `tRNS` chunk
+  of a grey or colour PNG is not read: such a picture counts as one without alpha).
   A PNG **without** alpha is keyed as the game's PCX are (magenta is transparent), and, for a
   texture whose transparency is a second picture (the HUD's countdown digits, the backfire, the
   map's page), it takes that picture's alpha, stretched to its size (the original's second file
@@ -68,7 +69,7 @@ or, when the PNG has none, from that second picture.
   else opaque. For a texture whose transparency is a second picture (the file one number up), a bigger PCX takes
   that picture's alpha, as a PNG without alpha does; a PNG with alpha carries its own.
 
-Any size is read, up to 16384 x 16384. A file that cannot be read (damaged, interlaced, 16 bits)
+Any size is read, up to 268 435 456 pixels (16384 x 16384, or wider and less high) and 256 MB a file. A file that cannot be read (damaged, interlaced, 16 bits)
 is shown as missing, with a notice.
 
 ## What is the big picture, and what draws it
@@ -117,7 +118,7 @@ The GPU keeps a big picture with its smaller levels: a 1024 x 1024 one takes 5.5
 2048 one 22 MB. The program lets them take up to 2048 MB of the GPU's memory (`hires_memory` in
 [Options files](Options-files), in megabytes). When a new one would not fit, the big pictures not
 drawn for the longest time are let go and their textures are drawn from the game's copy again; one
-that does not fit at all is drawn from the game's copy too, and a line in `rc2k.log` says so.
+that does not fit at all is drawn from the game's copy too, and a line in `rc2k.log` says so (`... the memory the game may use for big pictures is full`).
 
 ## Turning the big pictures off, or on
 
