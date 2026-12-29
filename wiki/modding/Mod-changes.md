@@ -7,6 +7,7 @@ entry links to. What changed for players is on [Differences from the original](D
 
 ## Changes
 
+- **A program's HUD rate that was cut comes back at each race's start**: a mod drawing too slowly in one race stayed at the cut rate until the game was closed ([A program's HUD](Program-hud)).
 - **A stage whose course uses a model or picture the same mod adds is a stage of the mod**: such a stage was left out without a word (the mod was taken with no such stage, and a rally naming it was refused).
 - **A model with a face of more than 64 corners is refused when the mod is read**, with the face and its count: it was taken and ended the game when the face was first drawn ([Adding models and pictures](Adding-models-and-pictures)).
 - **The game's own records stay the game's while a mod that changes play is on**: the options file (`var/rc2k.toml`) was saved with the rally times and stage record holders of the mods in force, which then stood as the game's own after the mods were turned off. They are kept apart now, as the best times file's always were; a save code taken in with such a mod on is merged with the game's own records too.

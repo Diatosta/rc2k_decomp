@@ -382,6 +382,13 @@ fn plan_of(pieces: &[PieceFacts<'_>], views: usize, flags: [u32; VIEWS]) -> Plan
     Plan { drawn, replaced }
 }
 
+/// A race begins: every mod's HUD is called at its full rate again.
+pub(crate) fn new_race() {
+    if let Some(engine) = engine().as_mut() {
+        engine.governors.values_mut().for_each(Governor::new_race);
+    }
+}
+
 /// Works out what the mods' pieces draw and replace in the frame about to be drawn: before the
 /// game's own HUD, which leaves out what is replaced (`replaced_now`).
 pub(crate) fn begin_frame(race: &Race) {

@@ -288,7 +288,7 @@ did not ask for"), and the frame is skipped ([What stops a program](Program-limi
   game's thread (the time the game waited for the system is not counted). Past 1.5 ms it halves the rate the mod is
   called at (every 2nd, then 4th, then 8th frame) and tells the player each time: "The mod *name*'s HUD takes long:
   it is drawn every *n* frames now."
-- The rate is not put back up: it holds for every later race until the game is started again.
+- The rate holds for the rest of the race. The next race starts at the full rate again and is judged anew.
 - A call that ran on into its piece's reserve, and a call that was stopped (the program is made again), are left
   out of the average.
 

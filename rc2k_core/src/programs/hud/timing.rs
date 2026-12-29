@@ -37,6 +37,12 @@ impl Governor {
         }
     }
 
+    /// A race begins: the mod is called every frame again and judged anew (a slow stretch of one
+    /// race, a pause of the machine's, does not hold the rate down in the races after it).
+    pub fn new_race(&mut self) {
+        *self = Self::new();
+    }
+
     /// The mod is called every this many frames (at the most).
     pub fn divisor(&self) -> u8 {
         self.divisor
@@ -273,6 +279,20 @@ mod tests {
         // 1500 us over the cap by a fifth: halved, then halved again on a full window of its own.
         assert_eq!(halved, [2, 4, 8]);
         assert_eq!(governor.divisor(), MAX_RATE_DIVISOR);
+    }
+
+    #[test]
+    fn a_new_race_puts_the_rate_back() {
+        let mut governor = Governor::new();
+        let halved = (0..WINDOW_FRAMES).find_map(|_| governor.frame(SOFT_CAP_MICROS + 1));
+        assert_eq!((halved, governor.divisor()), (Some(2), 2));
+        governor.new_race();
+        assert_eq!(governor.divisor(), 1);
+        // Judged by the new race's frames alone: a whole slow window halves it again.
+        for _ in 0..WINDOW_FRAMES - 1 {
+            assert_eq!(governor.frame(SOFT_CAP_MICROS + 1), None);
+        }
+        assert_eq!(governor.frame(SOFT_CAP_MICROS + 1), Some(2));
     }
 
     #[test]

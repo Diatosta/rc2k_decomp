@@ -50,6 +50,7 @@ pub fn race_init(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
     let (sound, scene, effects) = (o.sound, o.scene, o.race.effects.get());
     let race_owner = race;
     crate::drive::pilot::new_race();
+    crate::programs::hud::new_race();
     crate::logfile::load_times::mark("setbestline");
     log(c"RACEINIT : setbestline");
     indent_by(race_steps::LOG_INDENT);
