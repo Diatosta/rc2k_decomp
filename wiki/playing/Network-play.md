@@ -135,9 +135,9 @@ The program lists the sessions it finds. Choose a session to join it.
 
 ### The lobby
 
-![The lobby with one player: the stage's name at the top left, the mods in force at the top right, the player's row with a car and two times, and two rows of buttons at the bottom](images/network-lobby.png)
+![The lobby with one player: the mods in force at the top (none here), the stage's name at the top left, the player's row with a car and two times, and two rows of buttons at the bottom](images/network-lobby.png)
 
-*The picture is out of date: its leftmost button, "partida: grelha" (start: grid), is now the ghost mode button ("fantasma: não", ghost: off), and the bots always start spread on the course. The buttons, left to right: the ghost mode button, "bots: não" (bots: off), "definições" (settings); under them "conversação" (chat), "escolha etapa" (choose stage), "escolha carro" (choose car), "começar" (start). The picture is of the game in Portuguese; the pages look the same in every language.*
+*The buttons, left to right: "fantasma: não" (ghost: off), "bots: não" (bots: off), "definições" (settings); under them "conversação" (chat), "escolha etapa" (choose stage), "escolha carro" (choose car), "começar" (start). The picture is of the game in Portuguese; the pages look the same in every language.*
 
 Everyone chooses a car. The host chooses the stage, and its name is shown at the top left of everybody's lobby.
 

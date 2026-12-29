@@ -19,6 +19,7 @@ is the quickest way to learn a part.
 | `rc2k_base/` | The foundation the game stands on: the typed cells and stores (`memory`), the exact arithmetic and random streams (`math`), text building (`strings`), the refusal types (`errors`) and the program's log. Used in the game as `crate::memory`, `crate::math` and so on. |
 | `rc2k_platform/` | The platform layer: SDL and the other C libraries (`ffi/`), sound output, controllers, threads and locks, operating-system facts (`os/`). Used in the game as `crate::platform`. |
 | `rc2k_derive/` | Small derive macros used by the state types. |
+| `rc2k_program/`, `rc2k_roadkit/`, `rc2k_joined/` | The mods' side: the API of mods' programs, the road kit, the connected rally's builder ([Code layers](Code-layers#crates)). |
 
 A function in `src/` often gathers values from the game's state, calls a function in
 `rc2k_core/` to decide something, and stores the result. When a comment says the logic is in
@@ -68,6 +69,7 @@ and calls `start`. `start` is a plain list of steps, each a function further dow
 | `probe_display` | Lists the display's screen modes. | `src/gfx/` |
 | `start_workers` | Network set-up; starts the game's threads (below). | `net::set_up`, `threading::thread_slot::start_workers` |
 | `choose_screen_modes` | Picks the menu and race screen modes, prepares pixel conversion. | `src/shell/screen.rs`, `src/gfx/` |
+| `stand_in_window_state` | Sets what the window and the key thread tell the main loop. | `src/standalone.rs` |
 | `run_main_loop` | Runs the game until the player quits. | `system::main_loop` |
 | `shut_down` | Closes the network, restores settings, shows a fatal report if there is one. | `src/standalone.rs` |
 
@@ -247,6 +249,7 @@ hidden fallbacks, are on [State and memory](State-and-memory#errors) and
 | The window, the renderers, a new platform | `rc2k_platform/src/`, `src/render/` |
 | The debug window | `src/debug/` |
 | Network play | `src/net/` |
+| Mods and their programs | `src/mods/`, `src/programs/`, `rc2k_core/src/mods/`, `rc2k_core/src/programs/` ([the module's page](Module-mods)) |
 
 Next: [The front end](The-front-end), [A race, step by step](A-race-step-by-step),
 [Drawing a frame](Drawing-a-frame), [Threads and shared state](Threads-and-shared-state).

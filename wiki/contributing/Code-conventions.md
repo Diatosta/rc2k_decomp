@@ -15,6 +15,9 @@ reworked code is held to.
 | `rc2k_base/` | The foundation `src/` stands on: the typed cells (`memory`), the exact arithmetic (`math`), texts (`strings`), the error types and the program's log. |
 | `rc2k_platform/` | The platform layer: SDL3 and the system's services (sound output, controllers, events, threads, the C libraries' wrappers). No game type in it. |
 | `rc2k_derive/` | Derive macros for the typed records the state is made of. |
+| `rc2k_roadkit/` | The road kit: reads the look of a stage's road and lays road, walls and land over a course. It reads and writes no file and calls nothing of the game. |
+| `rc2k_joined/` | The connected rally's builder: a rally's stages made into one course, on the road kit. No files, nothing of the game. |
+| `rc2k_program/` | The API that mods' programs are written with ([Mod programs](Mod-programs)); published as a crate of its own. |
 
 Inside `src/` there is one folder per area of the game ([Modules](Modules)); which may use which is in [Code layers](Code-layers).
 
