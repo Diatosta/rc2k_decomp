@@ -132,8 +132,9 @@ button while anything is wrong, and the status bar at the bottom says "mod refus
 | Two timed places at one point | "Go there"; "Take the split off" makes the split there an ordinary checkpoint ("Put the split back" until it is saved), save |
 | A picture of the stage's own that is not there | type a PCX or PNG file, "Put the picture back" (written at once) |
 | Sections with a wrong value or a look that is not there | "Open Sections": correct the red line, save |
-| `sections.toml` or `pacenotes.toml` that cannot be read | correct the line in a text editor, or "Start again without ...": it asks first, and the next save deletes that file |
+| `sections.toml` or `pacenotes.toml` that cannot be read | correct the line in a text editor, or "Start again without ...": it asks first ("Delete them at the next save"), and the next save deletes that file, so copy it before if you want to keep it |
 | A rally of the mod that names a stage that is not there | "Open Rallies": take the stage out or put another in its place, save the rally |
+| A fault in another stage of the mod | the window names the stage: close this one and open that one from the mods page or the stage list |
 | Anything else | the window says why; put it right in the mod's folder |
 
 When nothing is wrong the window says so, and the game takes the mod when the editor closes, with no restart. A test
@@ -143,6 +144,7 @@ These do not open, and the reason says what to do:
 
 - a `stage.toml` that is not valid TOML or lacks `base`, and a course (`cdat00c`) that is damaged;
 - a stage of a `.zip`: unpack it into a folder first;
+- a stage whose course uses a model or a picture the mod itself adds, while the mod is refused;
 - a mod refused for its `mod.toml`, or for another mod it needs or clashes with.
 
 ## Sections: look and weather along a stage

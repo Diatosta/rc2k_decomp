@@ -92,7 +92,7 @@ The list holds every stage at once, twenty to a page, in two columns, in this or
 | "New stage", the list's **first** row | Opens the editor on a blank flat stage, in the look of the last course of the game opened from the list, with the panel's new stage form already open ([New stages](Stage-editor-stages#new-stages)). |
 | The game's stages | Each with its course number; the first digit is the rally (`41 Clocaenog centro`). |
 | The stages of the mods in force | The stage and its mod (`Flat (sample)`). |
-| The stages of refused mods that can be put right | "repair" and the stage: it opens in the editor, which says what is wrong. |
+| The stages of refused mods that can be put right | "repair" and the stage: it opens in the editor, which says what is wrong ([Repairing a stage of a refused mod](Stage-editor-stages#repairing-a-stage-of-a-refused-mod)). |
 | The targets of the mods' editor modes | The mode and the drive (`Joins: Wales, forwards`), one for each drive of a rally in force whose course the mode's mod builds, also one with nothing saved yet. A target opens the editor on that mode as the mods page does. A mod in an archive has none here: its own menus open them. |
 
 The list has 100 rows at most. When there are more, the stages to repair are left out first (the log says how many).

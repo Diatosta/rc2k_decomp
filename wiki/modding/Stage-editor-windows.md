@@ -190,35 +190,6 @@ and T, N and F1 bring them back.
 The steps of a first stage, from opening the editor to racing the stage, are in
 [How to](Stage-editor#how-to).
 
-### The Repair window
-
-A mod the game refuses has no race. When what is wrong is in a stage of the mod, the stage can be opened in the editor
-to put it right: from the mod's row on the mods page (its page lists up to five such stages under its switch), or from
-the editor's list of stages (the "repair" rows). Opening it changes no file.
-
-The **Repair** window then stays open. It lists each thing that is wrong, in the refusal's own words, with what to do
-about it and a button that does it or goes there:
-
-| What is wrong | The window offers |
-| --- | --- |
-| the stage's name | **Open Stage details**: type a name, then "Save the details" |
-| the stage's details (texts, numbers, times) | **Open Stage details**: correct it, then "Save the details" |
-| faces with a texture that is not there | **Pick the faces and go there**: give them another texture and save |
-| a timed place (split) of the route | **Go there** and **Take the split off** (it becomes an ordinary checkpoint; **Put the split back** undoes it), then save; or lay the main road again |
-| a picture of the stage's own that is missing | a field for a PNG or PCX file (or a path in the mod's folder) and **Put the picture back** |
-| the sections | **Open Sections**: correct them and save. When the file cannot be read at all: correct the line in a text editor, or **Start again without the sections...** |
-| the pace notes, when the file cannot be read | correct the line in a text editor, or **Start again without the pace notes...** |
-| a rally of the mod | **Open Rallies**: take the stage out of the rally or put another in its place, and save the rally |
-| something in another stage | the stage's name: close this one and open that one |
-| anything else | nothing: it is put right in the mod's folder, and the file is left as it is |
-
-- "Start again without ..." asks first (**Delete them at the next save**): the next save deletes the file, so copy it
-  before if you want to keep it.
-- After every save the mod is read again ("Reading the mod again..."), and the list is of the files as they are on the
-  disk.
-- When nothing is left the window says "Nothing is wrong any more.": the game takes the mod when the editor closes. If
-  the mod is switched off, switch it on in the mods page.
-
 ### Size of the interface and compact mode
 
 The shelf's **Interface** group (folded at first) sets how large the editor's text and windows are. The windows are laid out in
@@ -309,7 +280,8 @@ back where you left it, in this session and after a restart.
   `window`, `x`, `y`, `width`, `height` in pixels, and `display_width` and `display_height` (both or neither), the
   display the place was left on.
 - The `window` names: `shelf`, `item`, `browser`, `objects`, `help`, `sections`, `details`, `outliner`, `rallies`,
-  `map`, `messages`, `pacenotes`, `repair`.
+  `map`, `messages`, `pacenotes`, `repair` (the
+  [Repair window](Stage-editor-stages#repairing-a-stage-of-a-refused-mod)).
 - Refused with its reason: an unknown window name, a repeated one, a side under 40 pixels, a figure over 20000.
 - When the display is smaller than it was, a remembered window is brought back inside it (and cut to it if larger), so
   it never opens off the screen.
