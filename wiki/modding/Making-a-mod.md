@@ -195,6 +195,9 @@ engine_top = 9000
 grip_scale = 1.1
 ```
 
+A mod may hold several cars, a file each. "Sunrise" borrows the model of a game car; a car with a model of its
+own is made in Blender: [Making a car](Making-a-car).
+
 "Sunrise" is in every car choice, after the game's cars (in a network game when the session's mods have it), with its own spec page. Both files change how
 the game plays, so the game's own records are left alone while this mod is on: times go to the set of mods in
 `var/mods/records.toml`.
@@ -287,6 +290,9 @@ each section, and the log names each section a car finishes.
   (`tools/programs/connected_builder`, `tools/programs/connected_editor`): [Course builders](Program-course-builders),
   [Editor modes](Program-editor-modes).
 - **`rc2k_test_pack`**: an asset pack of three models and three pictures ([Asset packs](Adding-models-and-pictures)).
+- **`rc2k_test_car`**: the Box Racer, a car with a model, pictures and sounds of its own ([Making a car](Making-a-car)).
+- **`widgets_gallery`**, **`race_probe`**, **`career_test`**, **`championship_sample`**: programs that show pages, start
+  races and run a championship ([Sample mods](Sample-mods) says which to read for what).
 - **`hires_sample`**: one picture of 2048 x 2048, a test card ("2048", a fine grid and rings), in place of the texture
   of the start banner. A replacement may be any size ([Replacement textures](Replacement-textures)); the
   picture is made by `tools/hires_sample/make_picture.py` and kept in the mod.

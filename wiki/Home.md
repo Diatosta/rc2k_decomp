@@ -38,16 +38,26 @@ everything new, with the highlights at its top.
 ten minutes, and every file a mod can hold with an example of each.
 
 - [Your first mod](Your-first-mod), [Making a mod](Making-a-mod): a changed picture; a track, a car, a rally.
-- [mod.toml](Mod-manifest), [What goes in a mod folder](Mod-folder),
-  [Replacing the game's files](Replacing-the-games-files), [Settings and variants](Mod-settings).
-- [Stages of a mod](Mod-stages), [Course sections](Course-sections), [Rallies and cars](Mod-rallies-and-cars),
-  [Car files](Car-files), [Asset packs](Adding-models-and-pictures), [Replacement textures](Replacement-textures).
-- [Stage editor](Stage-editor): open a stage with a free camera, change it, make new stages, save into a mod; its other pages are [windows and keys](Stage-editor-windows), [objects, painting and textures](Stage-editor-objects-and-pictures), [lines, walls and streams](Stage-editor-lines), [roads](Stage-editor-roads), [junctions](Stage-editor-junctions) and [saving, maps, new stages, sections and pace notes](Stage-editor-stages); [Editor changes](Editor-changes) lists what the editor and the connected rally's builder add.
+  [Sample mods](Sample-mods): mods to read and to copy from.
+- The files: [mod.toml](Mod-manifest), [What goes in a mod folder](Mod-folder),
+  [Replacing the game's files](Replacing-the-games-files), [Replacement textures](Replacement-textures),
+  [Settings and variants](Mod-settings), [Mod texts in several languages](Mod-texts).
+- Stages, rallies and cars: [Stages of a mod](Mod-stages), [Course sections](Course-sections),
+  [Rallies and cars](Mod-rallies-and-cars), [Car files](Car-files), [Making a car](Making-a-car) (a car with a model
+  of its own, made in Blender), [Asset packs](Adding-models-and-pictures).
+- [Stage editor](Stage-editor): open a stage with a free camera, change it, make new stages, save into a mod. Its
+  other pages: [windows and keys](Stage-editor-windows), [objects, painting and textures](Stage-editor-objects-and-pictures),
+  [lines, walls and streams](Stage-editor-lines), [roads](Stage-editor-roads), [junctions](Stage-editor-junctions),
+  [saving, maps, new stages, sections and pace notes](Stage-editor-stages), [lines in edit lists](Line-files).
+  [Editor changes](Editor-changes) lists what the editor and the connected rally's builder add.
 - [Mod programs](Mod-programs): sandboxed WebAssembly programs that build courses, draw HUD and add editor
-  modes; [the API](Program-API), [course builders](Program-course-builders),
-  [interface programs](Program-interface) ([starting races](Program-races), [pages and the game's screens](Program-pages), [drawing and HUD pieces](Program-hud), [limits](Program-limits)), [editor modes](Program-editor-modes).
+  modes. [The API](Program-API), [course builders](Program-course-builders),
+  [interface programs](Program-interface) ([starting races](Program-races), [examples of races](Program-race-examples),
+  [pages and the game's screens](Program-pages), [drawing and HUD pieces](Program-hud), [limits](Program-limits)),
+  [editor modes](Program-editor-modes), [the connected rally's join editor](Connected-join-editor),
+  [a sample career](Sample-career-test).
 - [Packaging and sharing](Packaging-a-mod), [Testing a mod](Testing-a-mod),
-  [Why a mod is refused](Mod-refusals), [Mods in play](Mods-in-play).
+  [Why a mod is refused](Mod-refusals), [Mods in play](Mods-in-play), [Changes for mod makers](Mod-changes).
 
 ## Contributing
 
