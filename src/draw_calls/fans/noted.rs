@@ -180,6 +180,12 @@ pub(crate) fn noted_len(part: &PartScratch) -> usize {
     part.noted.lock().noted.len()
 }
 
+/// What part `part` has noted from command `from` on drawn see-through
+/// (`CommandList::see_through`).
+pub(crate) fn see_through(part: &PartScratch, from: usize, strength: u8, solid: bool) {
+    part.noted.lock().noted.see_through(from, strength, solid);
+}
+
 /// The commands part `part` has noted, taken out with its textures, the screen, the states and the
 /// level as the last fan had them forgotten (`workers`: each part notes as from nothing).
 pub fn take_noted(part: &PartScratch) -> CommandList {

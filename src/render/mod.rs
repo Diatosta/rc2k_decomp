@@ -242,6 +242,81 @@ impl CommandList {
         });
     }
 
+    /// The fans noted from number `from` on drawn with `strength` (0 to 255) over what is behind.
+    /// With `solid` they are one thing seen from outside: each fan writes the depth alone where it
+    /// stands (its number stays, which `draw_calls::states::run_states` counts by) and its colour
+    /// comes after them all, where nothing of the thing is nearer.
+    pub fn see_through(&mut self, from: usize, strength: u8, solid: bool) {
+        use rc2k_core::draw_calls::see_through::{
+            depth_only, faded_colour, faded_states, hides, whole_depth_only,
+        };
+        use std::sync::Arc;
+        type Made = (
+            Arc<RenderState>,
+            Arc<RenderState>,
+            Arc<RenderState>,
+            Arc<RenderState>,
+        );
+        // The states met, with those of the depth's pass and of the colour's.
+        let mut made: Vec<Made> = Vec::new();
+        for n in from..self.commands.len() {
+            let Command::Fan {
+                vertices,
+                state,
+                texture,
+                bounds,
+            } = &mut self.commands[n]
+            else {
+                continue;
+            };
+            let known = made.iter().position(|(was, ..)| Arc::ptr_eq(was, state));
+            let known = known.unwrap_or_else(|| {
+                let words = state.words();
+                made.push((
+                    Arc::clone(state),
+                    Arc::new(RenderState::new(depth_only(words))),
+                    Arc::new(RenderState::new(faded_states(words, strength))),
+                    Arc::new(RenderState::new(whole_depth_only(words))),
+                ));
+                made.len() - 1
+            });
+            let (was, depth, faded, whole) = &made[known];
+            let mut span = *vertices;
+            if solid {
+                let colour = Command::Fan {
+                    vertices: VertexSpan {
+                        first: self.vertices.len() as u32,
+                        count: span.count,
+                    },
+                    state: Arc::clone(faded),
+                    texture: *texture,
+                    bounds: *bounds,
+                };
+                if !hides(
+                    was.words(),
+                    self.vertices[span.range()].iter().map(|v| v[4]),
+                ) {
+                    vertices.count = 0;
+                }
+                // A picture with no alpha leaves out no pixel.
+                if texture.as_ref().is_none_or(|t| t.masks[3] == 0) {
+                    *state = Arc::clone(whole);
+                    *texture = None;
+                } else {
+                    *state = Arc::clone(depth);
+                }
+                self.vertices.extend_from_within(span.range());
+                span.first = self.vertices.len() as u32 - span.count;
+                self.commands.push(colour);
+            } else {
+                *state = Arc::clone(faded);
+            }
+            for v in &mut self.vertices[span.range()] {
+                v[4] = faded_colour(was.words(), v[4], strength);
+            }
+        }
+    }
+
     /// A depth clear noted after the rest.
     pub fn push_clear(&mut self, rect: [usize; 4]) {
         self.commands.push(Command::Clear(rect));
@@ -605,6 +680,73 @@ mod tests {
     use super::{Command, CommandList, RenderState, TestCommand, TextureId, TextureMap, list};
     use rc2k_core::draw_calls::render_state::{STATES, StateWords};
     use rc2k_core::scene::render_states::{ALPHA_BLEND_ENABLE, Z_WRITE_ENABLE};
+
+    /// The fans of a list: each one's states' words, its corners' colours and whether it has a
+    /// texture.
+    fn fans(of: &CommandList) -> Vec<(StateWords, Vec<u32>, bool)> {
+        of.commands
+            .iter()
+            .filter_map(|command| match command {
+                Command::Fan {
+                    vertices,
+                    state,
+                    texture,
+                    ..
+                } => Some((
+                    *state.words(),
+                    of.vertices[vertices.range()].iter().map(|v| v[4]).collect(),
+                    texture.is_some(),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_see_through_thing_writes_its_depth_in_place_and_its_colours_after() {
+        use rc2k_core::draw_calls::see_through::{faded_states, whole_depth_only};
+        use rc2k_core::scene::render_states::{DEST_BLEND, SRC_BLEND};
+        let mut words: StateWords = [0; STATES];
+        words[ALPHA_BLEND_ENABLE as usize] = 1;
+        words[SRC_BLEND as usize] = 5;
+        words[DEST_BLEND as usize] = 6;
+        words[Z_WRITE_ENABLE as usize] = 1;
+        let state = std::sync::Arc::new(RenderState::new(words));
+        let fan = |colour: u32| TestCommand::Fan {
+            vertices: vec![[0, 0, 0, 0, colour, 0, 0, 0]; 3],
+            state: std::sync::Arc::clone(&state),
+            texture: None,
+            bounds: (0.0, 0.0, 0.0, 0.0),
+        };
+        // What was there before, a face of the thing and its glass.
+        let noted = || list([fan(0xFF00_0001), fan(0xFF00_0002), fan(0x6000_0003)]);
+        let faded = faded_states(&words, 0x80);
+
+        let mut solid = noted();
+        solid.see_through(1, 0x80, true);
+        assert_eq!(
+            fans(&solid),
+            [
+                (words, vec![0xFF00_0001; 3], false),
+                (whole_depth_only(&words), vec![0xFF00_0002; 3], false),
+                // The glass hides nothing: its place is kept by a fan of no corners.
+                (whole_depth_only(&words), vec![], false),
+                (faded, vec![0x8000_0002; 3], false),
+                (faded, vec![0x3000_0003; 3], false),
+            ]
+        );
+
+        let mut flat = noted();
+        flat.see_through(1, 0x80, false);
+        assert_eq!(
+            fans(&flat),
+            [
+                (words, vec![0xFF00_0001; 3], false),
+                (faded, vec![0x8000_0002; 3], false),
+                (faded, vec![0x3000_0003; 3], false),
+            ]
+        );
+    }
 
     /// A scene of `count` commands as the game notes them: fans of 3 to 12 corners (most past
     /// six), runs of shared states, textures and clears between, from a fixed seed.
