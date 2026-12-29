@@ -52,14 +52,30 @@ fn set_last_read_mods(mods: Vec<rc2k_core::mods::record::ModRecord>) {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = mods;
 }
 
-/// The slot's own-format game, if its file is there and well made.
-fn read_own(path: &[u8]) -> Result<Option<rc2k_core::saves::own_savegame::OwnSave>, BadInput> {
+/// The slot's own-format file.
+enum Own {
+    /// No file, or an empty one.
+    Absent,
+    Game(Box<rc2k_core::saves::own_savegame::OwnSave>),
+    /// A file that is not a saved game this program reads.
+    Damaged,
+}
+
+/// The slot's own-format game, as its file has it.
+fn read_own(path: &[u8]) -> Result<Own, BadInput> {
     // The file is the state and a little: a bigger one is not this program's.
     let mut bytes = vec![0u8; 2 * FILE_LEN];
     let len = crate::files::read_whole_file::read_whole_file_len(&own_path(path), &mut bytes)?;
-    Ok(rc2k_core::saves::own_savegame::OwnSave::parse(
-        &bytes[..len],
-    ))
+    Ok(own_of(&bytes[..len]))
+}
+
+/// What an own-format file's bytes are.
+fn own_of(bytes: &[u8]) -> Own {
+    match rc2k_core::saves::own_savegame::OwnSave::parse(bytes) {
+        Some(game) => Own::Game(Box::new(game)),
+        None if bytes.is_empty() => Own::Absent,
+        None => Own::Damaged,
+    }
 }
 
 /// What the slot's file came to: its name is in the list when it was taken.
@@ -74,7 +90,19 @@ pub fn read_savegame_slot_in(saves: &Saves, slot: u32) -> Result<KeptRead, Refus
         .read_at(0, 0x30, "the savegame's head")?;
     let original = kept::slot_name(&head, kept::SAVEGAME, kept::SAVEGAME_VERSION)
         .filter(|_| read.ok && read.bytes_read.is_some_and(|n| n as usize >= FILE_LEN));
-    if let Some(own) = read_own(&path)?
+    let own = read_own(&path)?;
+    // A game saved with mods has only its own-format file: one that does not read is told, as
+    // a damaged file of the other format is, and is not taken for an empty slot.
+    if matches!(own, Own::Damaged) && original.is_none() {
+        set_last_read_mods(Vec::new());
+        damaged_file::tell(
+            DAMAGED_SAVEGAME,
+            &auto_slots::label(auto_slots::Kind::Savegame, slot),
+            "its own-format file is not a saved game this program reads",
+        );
+        return Ok(KeptRead::Damaged);
+    }
+    if let Own::Game(own) = own
         && original.is_none_or(|_| {
             let time = u32::from_le_bytes(bytes[0xC..0x10].try_into().expect("4 bytes"));
             !rc2k_core::saves::own_savegame::newer_is_original(own.time, time)
@@ -147,6 +175,13 @@ fn take_slot(saves: &Saves, slot: u32, read: ReadResult) -> Result<KeptRead, Ref
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_own_format_file_that_does_not_read_is_damaged_not_absent() {
+        assert!(matches!(own_of(&[]), Own::Absent));
+        assert!(matches!(own_of(b"not a saved game"), Own::Damaged));
+        assert!(matches!(own_of(&[0; 2 * FILE_LEN]), Own::Damaged));
+    }
 
     /// A saved game's head with the name `n` repeated.
     fn head(n: u8) -> [u8; 0x30] {
