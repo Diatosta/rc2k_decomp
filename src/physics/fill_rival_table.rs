@@ -5,6 +5,7 @@
 use crate::errors::Refused;
 use crate::physics::split_tables_store::SplitTables;
 use crate::race::vars_store::RaceVars;
+use rc2k_core::drive::replay_frames::plays_inputs;
 use rc2k_core::physics::splits::{RIVALS, default_rival};
 use rc2k_core::race::replay_v2::Rival;
 use rc2k_core::saves::name_id::NameId;
@@ -41,6 +42,22 @@ pub fn race_rivals(
         }
     }
     Ok(rivals)
+}
+
+/// The rivals the race or the replay that runs ranks its splits against. A replay ranks against
+/// those its race had; one written before they were kept, against the race's own (the defaults
+/// unless a standings summary is there).
+pub(crate) fn rivals_in_force(
+    o: crate::owners::Owners<'static>,
+    vars: &RaceVars,
+) -> Result<Vec<Rival>, Refused> {
+    let replayed = plays_inputs(o.race.course.replay_mode())
+        .then(|| o.race.replay.v2().lock().ext.as_ref()?.rivals.clone())
+        .flatten();
+    match replayed {
+        Some(rivals) => Ok(rivals),
+        None => race_rivals(vars, &o.saves.best_tables),
+    }
 }
 
 /// The split tables' rivals from `rivals`; a shorter table keeps the defaults past its end.

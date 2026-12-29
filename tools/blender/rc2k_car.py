@@ -1114,6 +1114,7 @@ if bpy:
         uv = mesh.uv_layers.active
         world = obj.matrix_world
         turn = world.to_3x3().inverted_safe().transposed()
+        inside_out = world.determinant() < 0
 
         def turned(direction):
             return file_normal(assets.blender_to_car_file((turn @ direction).normalized()))
@@ -1140,12 +1141,12 @@ if bpy:
             for loop in poly.loop_indices:
                 u, v = (uv.data[loop].uv if uv else (0.0, 0.0))
                 corners.append((mesh.loops[loop].vertex_index, u * assets.PICTURE_SIDE, (1.0 - v) * assets.PICTURE_SIDE))
-            corners = assets.mirrored_corners(corners)
+            corners = assets.file_corners(corners, inside_out)
             stored = assets.face_attribute(mesh, normals, poly.index)
             normal = assets.kept_normal(stored, turned(poly.normal))
             faces.append({"corners": corners, "place": place, "group": group, "normal": normal,
-                          "corner_normals": assets.mirrored_corners(
-                              corner_normals(mesh, poly, normal, normal is stored, crumpled, turned)),
+                          "corner_normals": assets.file_corners(
+                              corner_normals(mesh, poly, normal, normal is stored, crumpled, turned), inside_out),
                           "shine": material_level(material, assets.SHINE, shine),
                           "shade": material_level(material, assets.SHADE, shade)})
             over = assets.face_attribute(mesh, assets.OVER_ATTRIBUTE, poly.index)
@@ -1422,7 +1423,8 @@ if bpy:
             dent = car_ro3(*merged(dent_parts)) if has_dent else None
             if hull_obj is not None:
                 hp = [assets.blender_to_car_file(hull_obj.matrix_world @ v.co) for v in hull_obj.data.vertices]
-                hf = [{"corners": assets.mirrored_corners([(i, 0, 0) for i in poly.vertices]), "place": None,
+                inside_out = hull_obj.matrix_world.determinant() < 0
+                hf = [{"corners": assets.file_corners([(i, 0, 0) for i in poly.vertices], inside_out), "place": None,
                        "group": 0,
                        "normal": assets.kept_normal(
                            assets.face_attribute(hull_obj.data, assets.NORMAL_ATTRIBUTE, poly.index),

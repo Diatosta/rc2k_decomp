@@ -40,7 +40,7 @@ pub fn made_runs(o: Owners<'static>) -> Result<Vec<Run>, Refused> {
             .map(|time| StageRecord {
                 time: time.head.key,
                 checkpoints: time.checkpoints,
-                nation: time.head.nation,
+                car: time.head.car,
             })
             .collect();
         stages.push(StageRecords {
@@ -55,7 +55,7 @@ pub fn made_runs(o: Owners<'static>) -> Result<Vec<Run>, Refused> {
     Ok(runs)
 }
 
-/// The drives the chosen rally's records keep, from the table of times `table` (the nationality
+/// The drives the chosen rally's records keep, from the table of times `table` (the car
 /// is the entry's).
 fn saved_runs(
     o: Owners<'static>,
@@ -83,10 +83,10 @@ fn saved_runs(
         .into_iter()
         .filter(|d| d.set == set && d.stage == stage)
         .map(|d| Run {
-            nation: list
+            car: list
                 .iter()
                 .find(|e| e.head.key == d.time)
-                .map_or(u32::MAX, |e| e.head.nation),
+                .map_or(u32::MAX, |e| e.head.car),
             times: d.times,
         })
         .collect()

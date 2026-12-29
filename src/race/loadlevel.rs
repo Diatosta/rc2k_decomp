@@ -427,6 +427,7 @@ fn finish_level(
         s.log(Word::InitOverlay);
         s.indent(3);
         crate::race::init_overlay::init_overlay(race, scene)?;
+        crate::hud::small_cars::load(o)?;
     } else {
         crate::race::sections::clear();
     }

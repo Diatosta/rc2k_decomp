@@ -50,7 +50,7 @@ pub fn compare_split_times(
     // Splits 16 .. 27 read past the sixteen rows (a slip kept as is); the places of a program's
     // course are compared with the drives made for it, by place.
     let first = car.splits_recorded.wrapping_mul(10) as usize;
-    let mut nations = league.names;
+    let mut cars = league.names;
     let mut kept = [Some(0u32); 10];
     if course {
         let made =
@@ -59,7 +59,7 @@ pub fn compare_split_times(
             rc2k_core::race::route_reference::kept_at(made.iter(), car.splits_recorded as usize);
         for (k, one) in ten.iter().enumerate() {
             kept[k] = one.map(|kept| kept.time);
-            nations[k] = one.map_or(u32::MAX, |kept| kept.nation);
+            cars[k] = one.map_or(u32::MAX, |kept| kept.car);
         }
     } else {
         for (k, part) in kept.iter_mut().enumerate() {
@@ -78,7 +78,7 @@ pub fn compare_split_times(
             kept.iter().flatten().collect::<Vec<_>>()
         ));
     }
-    let c = compare_known(time, &kept, |c| nations[c]);
+    let c = compare_known(time, &kept, |c| cars[c]);
     let f = c.figures;
     if course {
         crate::program_log::log(&format!(

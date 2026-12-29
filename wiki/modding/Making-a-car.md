@@ -222,8 +222,23 @@ usual), and a model file of at most 262144 bytes.
   only, the side its corners go counter-clockwise from, and a car has inner and outer faces at the same place (the
   inside of the wheels, the interior under the roof). Without culling the inside faces show through in Blender. The
   sample's materials and an imported car's have it on.
+  [Parts missing in the game](#parts-missing-in-the-game) says how to turn a face round.
 - A material may show one of the game's pictures instead: set its custom property `rc2k_game_picture` to the
   picture's number (an imported game car's glass has it). The image in Blender is then only for you to see.
+
+### Parts missing in the game
+
+A car that is whole in Blender and has holes in the game (no doors, no roof, only some of a seat) has faces that point
+the wrong way: the game draws a face from its front only, and Blender draws both sides unless told not to.
+
+1. In the 3D view open **Viewport Overlays** (the two circles at the top right) and tick **Face Orientation**. What the
+   game draws is blue from where you look, what it does not is red.
+2. Select the red meshes, press Tab for Edit Mode, A for everything, then **Shift+N** (Mesh > Normals > Recalculate
+   Outside). For the few faces it gets wrong, select them and use Mesh > Normals > **Flip**.
+3. A thin sheet that is to be seen from both sides (a flag, a mud flap) needs two faces, one each way.
+
+If all of it is blue, look at the picture: what is transparent or magenta in it is not drawn either
+([See-through parts](#see-through-parts)).
 
 ### See-through parts
 
@@ -594,6 +609,8 @@ editor's **Collection** tab too.) Save the `.blend` first: the car's files are k
   takes: a page, a slide or the service area is cut to the right shape round its middle and scaled.
 - For the **race icon** and the **results** picture, use a picture of the car with a see-through background, a PNG for
   instance. The icon's shape is made with it.
+  The icon also shows, much smaller, beside the clocks of the cars ahead and behind on the progress bar: a side view
+  with clear colours reads best there.
 - **The slideshow** takes several files at once with **Add pictures**. The arrow shows a picture earlier.
 - **A sound must be right already**: WAV, mono, 16 bits. The add-on says what is wrong with one that is not.
 - What you pick is copied into `media` or `pictures` beside the `.blend`, and into your mod with the next [export](#export).

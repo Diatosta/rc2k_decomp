@@ -217,6 +217,12 @@ def mirrored_corners(corners):
     return corners[::-1]
 
 
+def file_corners(corners, turned_inside_out):
+    """A mesh face's corners in the order its file has them. An object with a negative scale (a mirrored one) turns
+    its faces inside out; Blender makes up for it when it draws them, and so must the file (`turned_inside_out`)."""
+    return list(corners) if turned_inside_out else mirrored_corners(corners)
+
+
 def pcx_bytes(width, height, rgb):
     """A 24-bit PCX (run-length coded, three planes a row). `rgb`: width * height * 3 bytes, top row first."""
     out = bytearray(128)
@@ -1044,6 +1050,7 @@ def _self_test():
     assert kept_normal((0.0, 0.0, 1.0), (0.0, 1e-5, 1.0)) == (0.0, 0.0, 1.0)
     assert kept_normal((0.0, 0.0, 1.0), (0.0, 1.0, 1.0)) == (0.0, 1.0, 1.0)
     assert kept_normal(None, (1, 0, 0)) == (1, 0, 0)
+    assert file_corners([1, 2, 3], False) == [3, 2, 1] and file_corners([1, 2, 3], True) == [1, 2, 3]
     rgb = bytes([255, 0, 0, 0, 255, 0, 0, 0, 255, 200, 200, 200] * 3)
     pcx = pcx_bytes(4, 3, rgb)
     assert pcx[0] == 10 and pcx[3] == 8 and pcx[65] == 3

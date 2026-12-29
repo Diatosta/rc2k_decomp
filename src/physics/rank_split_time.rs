@@ -11,12 +11,11 @@
 //! Refuses a split or a split count past 0x40 (a program's course's list is longer), a divisor of 0 or a quotient past a dword; what was
 //! written is put back.
 use crate::errors::{BadInput, Refused};
-use crate::physics::fill_rival_table::{fill_rival_table, race_rivals};
+use crate::physics::fill_rival_table::{fill_rival_table, rivals_in_force};
 use crate::physics::split_tables_store::SplitTables;
 use crate::race::overlay_store::OverlayBlock;
 use crate::race::owner_shared::RaceShared;
 use crate::strings::append_string_by_id::append_string_by_id;
-use rc2k_core::drive::replay_frames::plays_inputs;
 use rc2k_core::physics::splits::{RIVALS, gap, rank, scaled_time, split_scale};
 use rc2k_core::saves::name_id::NameId;
 
@@ -60,15 +59,7 @@ pub fn rank_split_time(
     if split > most || count > most {
         return Err(BadInput("a split or a split count past the splits' tables").into());
     }
-    // A replay ranks against the rivals its race had; one written before they were kept, against
-    // the race's own (the defaults unless a standings summary is there).
-    let replayed = plays_inputs(o.race.course.replay_mode())
-        .then(|| o.race.replay.v2().lock().ext.as_ref()?.rivals.clone())
-        .flatten();
-    let rivals = match replayed {
-        Some(rivals) => rivals,
-        None => race_rivals(&shared.vars(), &o.saves.best_tables)?,
-    };
+    let rivals = rivals_in_force(o, &shared.vars())?;
     fill_rival_table(split_tables, &rivals);
     for k in 0..5 {
         shared.car_mut().split_gaps[k] = u32::MAX;

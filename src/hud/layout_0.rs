@@ -14,8 +14,8 @@ use crate::hud::layout_common::{
 use crate::hud::owner::Hud;
 use crate::hud::pen::Pen;
 use crate::hud::replaced::{Replaceable as Piece, shows};
+use crate::hud::small_cars;
 use crate::race::owner_frame::Frame;
-use rc2k_core::hud::panels;
 use rc2k_core::hud::pieces::{
     CAR_INFO, DRIVER_INFO, MAP_AREA, PACE_NOTES, PROGRESS_BAR, REV_COUNTER, has,
 };
@@ -147,10 +147,10 @@ pub(super) fn bar_clocks(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), R
             ),
         ];
         for (field, x, time, xs) in panels {
-            let Some(rect) = panels::stage_rect(field) else {
+            let Some(car) = field else {
                 continue;
             };
-            sprite(frame, hud, pen, rect, x, 1)?;
+            small_cars::draw(frame, hud, pen, car, [x, 1])?;
             let t = time;
             clock_panel(frame, hud, pen, t, xs, 0x13)?;
         }
