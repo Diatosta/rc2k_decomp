@@ -507,8 +507,8 @@ pub const FIRST_REPLACED_RECORD: u32 = FIRST_OWN_RECORD + MOST_OWN_MODELS as u32
 pub const OWN_RECORDS: usize = MOST_OWN_MODELS + CARS;
 /// The most cars there can be in force: the game's and the new ones.
 pub const MAX_CARS: usize = CARS + MOST_NEW_CARS;
-/// The longest name of a new car (the title is "NN " and the name in 24 bytes).
-pub const NAME_LENGTH: usize = 21;
+/// The longest name of a new car, without its class's mark: what the menus' rows have room for.
+pub const NAME_LENGTH: usize = 32;
 /// The longest id of a new car.
 const ID_LENGTH: usize = 32;
 
@@ -760,9 +760,15 @@ impl NewCar {
         if let Some(own) = own {
             lay_model(&mut def, own);
         }
-        let title = format!("{slot:02} {}", self.name);
+        // The record's title, which no page shows, has the start of a long name.
         def.name = [b' '; 24];
-        def.name[..title.len()].copy_from_slice(title.as_bytes());
+        for (kept, byte) in def
+            .name
+            .iter_mut()
+            .zip(format!("{slot:02} {}", self.name).bytes())
+        {
+            *kept = byte;
+        }
         write_figures(&mut def, &self.media, &self.edits);
         def
     }
@@ -1343,6 +1349,11 @@ mod tests {
         assert_eq!(cars.len(), CARS + 1);
         let new = cars[CARS];
         assert_eq!(&new.name, b"34 My Rally Car         ");
+        let long = "n".repeat(NAME_LENGTH);
+        let named = NewCar::parse("x", &NEW.replace("My Rally Car", &long)).unwrap();
+        assert_eq!(named.name, long);
+        let cars = cars_with_new(&[], &[mod_car("m", named)]).unwrap();
+        assert_eq!(&cars[CARS].name, b"34 nnnnnnnnnnnnnnnnnnnnn");
         assert_eq!(new.model, 7);
         assert_eq!(new.kinds, old[7].kinds);
         assert_eq!(new.spec[23], 9000);

@@ -25,6 +25,7 @@ FILES = [
     ("rc2k_mud.py", "rc2k_mud.py"),
     ("rc2k_drive.py", "rc2k_drive.py"),
     ("rc2k_cars.toml", "rc2k_cars.toml"),
+    ("rc2k_car_pages.toml", "rc2k_car_pages.toml"),
     ("rc2k_pages.py", "rc2k_pages.py"),
     ("rc2k_media.py", "rc2k_media.py"),
     ("rc2k_surface.py", "rc2k_surface.py"),

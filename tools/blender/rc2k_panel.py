@@ -1,6 +1,6 @@
 """The car add-on's panel in the 3D view's sidebar (N, the tab "Rally"): the car seen through the game's four camera
 views, with only what the game draws in each, the shine and shade of its materials (`rc2k_surface`), and its mud
-(`rc2k_mud`): made, painted and shown. And the form "Car pages", there and in the Properties editor's Collection tab:
+(`rc2k_mud`): made, painted and shown. The panel "The car" has its name and base car. And the form "Car pages", there and in the Properties editor's Collection tab:
 what the car choice's pages say of the car (`rc2k_pages`); and beside it "Pictures and sounds" (`rc2k_media`) and "How it drives" (`rc2k_drive`)."""
 
 import json
@@ -39,8 +39,9 @@ SPARE_CAMERA = "rc2k spare camera"
 
 def car_of(context):
     """The collection of the car the panel is about: the one the active object or the active collection is in, else
-    the scene's only car, else the active collection."""
-    cars = [c for c in context.scene.collection.children_recursive if "rc2k_name" in c or "rc2k_base" in c]
+    the scene's only car, else the active collection. A car nobody named yet is known by its wheels."""
+    inside = context.scene.collection.children_recursive
+    cars = [c for c in inside if drive.NAME in c or drive.BASE in c] or [c for c in inside if is_car(c)]
     active, layer = context.view_layer.objects.active, context.view_layer.active_layer_collection.collection
     for found in cars:
         if active and active.name in found.all_objects:
@@ -393,6 +394,51 @@ class MudPanel(bpy.types.Panel):
         row.operator(ClearMud.bl_idname)
 
 
+# ---- the car itself ----
+
+def draw_car(layout, collection):
+    """The car's name and base car, there also for a car that has neither yet."""
+    name = str(collection.get(drive.NAME, ""))
+    why, column = drive.name_problem(name), layout.column()
+    column.use_property_split, column.use_property_decorate = True, False
+    row = column.row()
+    row.alert = bool(why)
+    row.prop(collection, "rc2k_car_name")
+    column.prop(collection, "rc2k_car_base")
+    if why:
+        column.label(text=why, icon="ERROR")
+    else:
+        column.label(text="In the menus: %s (%s)" % (name or "the file's name", drive.class_of(drive.base_of(collection))),
+                     icon="INFO")
+
+
+class CarPanel(bpy.types.Panel):
+    bl_idname = "VIEW3D_PT_rc2k_car"
+    bl_label = "The car"
+    bl_space_type, bl_region_type, bl_category = "VIEW_3D", "UI", "Rally"
+    bl_order = 0
+
+    def draw(self, context):
+        if is_car(car_of(context)):
+            draw_car(self.layout, car_of(context))
+        else:
+            self.layout.label(text="Import a car, or click one", icon="INFO")
+            self.layout.label(text="(a car has a mesh named wheel_fl)")
+
+
+class CollectionCarPanel(bpy.types.Panel):
+    bl_idname = "COLLECTION_PT_rc2k_car"
+    bl_label = "Rally Championship: the car"
+    bl_space_type, bl_region_type, bl_context = "PROPERTIES", "WINDOW", "collection"
+
+    @classmethod
+    def poll(cls, context):
+        return context.collection is not None and is_car(context.collection)
+
+    def draw(self, context):
+        draw_car(self.layout, context.collection)
+
+
 # ---- the car's pages ----
 
 class PagesInLanguages(bpy.types.Operator):
@@ -418,8 +464,6 @@ def page_car(context):
 
 def draw_pages(layout, context, collection):
     """The form: a field for each line, word and figure the car's pages show."""
-    if "rc2k_name" in collection:
-        layout.prop(collection, '["rc2k_name"]', text="Name")
     language, translated = getattr(context.window_manager, pages.LANGUAGE), pages.in_languages(collection) is not None
     if translated:
         layout.prop(context.window_manager, pages.LANGUAGE)
@@ -434,9 +478,12 @@ def draw_pages(layout, context, collection):
         why = pages.problem(collection, name, language)
         row = into.row(align=True)
         row.alert = bool(why)
-        # What the player reads when this language has no words, else that the base car's are shown.
-        english = pages.shown(collection, name, pages.DEFAULT_LANGUAGE) if translated else ""
-        row.prop(collection, pages.property_of(name), text=text, placeholder=english)
+        # In grey, what the player reads while the field is empty: the English words, else the base car's.
+        instead = pages.shown(collection, name, pages.DEFAULT_LANGUAGE) if translated else ""
+        if not instead and name in pages.MOST:
+            is_word = pages.MOST[name] is None
+            instead = "the base car's" if is_word else drive.base_page(collection, name.partition(".")[2]) or "not known"
+        row.prop(collection, pages.property_of(name), text=text, placeholder=instead)
         if why:
             into.label(text=why, icon="ERROR")
 
@@ -846,7 +893,7 @@ class CollectionDrivePanel(bpy.types.Panel):
         draw_drive(self.layout, context.collection)
 
 
-CLASSES = (LookThrough, LookBack, ViewsPanel, ShowSurface, SurfacePanel, MakeMud, ClearMud, PaintMud, PaintingDone, MudPanel,
+CLASSES = (CarPanel, CollectionCarPanel, LookThrough, LookBack, ViewsPanel, ShowSurface, SurfacePanel, MakeMud, ClearMud, PaintMud, PaintingDone, MudPanel,
            PagesInLanguages, PagesPanel, CollectionPagesPanel,
            PickFile, DropFile, SlideUp, PickPaint, PaintToFile, PaintAgain, MediaPanel, CollectionMediaPanel,
            DriveAsBase, DrivePanel, CollectionDrivePanel)

@@ -202,6 +202,14 @@ impl Sheet {
         }
     }
 
+    /// The figures of `description` in a sheet's file's units, whole: each key and its figure.
+    pub fn figures_of(mut description: CarDescription) -> [(&'static str, u32); FIGURES.len()] {
+        FIGURES.each_ref().map(|kind| {
+            let held = f64::from(*(kind.place)(&mut description));
+            (kind.key, (held / kind.scale).round() as u32)
+        })
+    }
+
     /// Word `n` of the sheet, when it has it.
     pub fn text(&self, n: usize) -> Option<&str> {
         self.texts.get(n)?.as_deref()
@@ -277,6 +285,21 @@ mod tests {
         // 250 Nm: 184 lb.ft, 25.5 kg.m.
         assert_eq!(units::torque(d.torque, Units::Imperial).text, b"184");
         assert_eq!(units::torque(d.torque, Units::Metric).text, b"25.5");
+    }
+
+    #[test]
+    fn a_descriptions_figures_are_those_its_sheet_gave() {
+        let mut d = CarDescription::default();
+        sheet("power = 210\ntorque = 250\nlength = 4200\nweight = 981")
+            .unwrap()
+            .lay_over(&mut d, 0);
+        let given = Sheet::figures_of(d).into_iter().filter(|&(_, f)| f != 0);
+        assert!(given.eq([
+            ("power", 210),
+            ("torque", 250),
+            ("length", 4200),
+            ("weight", 981)
+        ]));
     }
 
     #[test]
