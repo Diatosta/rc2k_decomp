@@ -330,8 +330,7 @@ What each screen takes and answers:
 
 **The program gives:**
 
-- The title (required: 1 to 32 characters), the line over the table (required: 1 to 48 characters), a second line under it (up to 48 characters, empty for none), a points column's head (`Some`, 1 to 16 characters; `None` for none) and 1 to 256 `ResultRow { name, nation, car, time, marked, points }`: the driver's name (1 to 31 characters), the flag's number (0 to 39), the car's id (a car in force: its small picture is drawn), `ResultTime::Time(ms)` (up to just under ten hours), `ResultTime::Retired` or `ResultTime::NotFinished`, whether the row is drawn in the marked colours, and the points (up to 99999, shown only with a points column). Without a points column the rows with a time come first, fastest first, the rows without one after them.
-- With one, the rows are in the program's order.
+- The title (required: 1 to 32 characters), the line over the table (required: 1 to 48 characters), a second line under it (up to 48 characters, empty for none), a points column's head (`Some`, 1 to 16 characters; `None` for none) and 1 to 256 `ResultRow { name, nation, car, time, marked, points }`: the driver's name (1 to 31 characters), the flag's number (0 to 39), the car's id (a car in force: its small picture is drawn), `ResultTime::Time(ms)` (up to just under ten hours), `ResultTime::Retired` or `ResultTime::NotFinished`, whether the row is drawn in the marked colours, and the points (up to 99999, shown only with a points column). Without a points column the rows with a time come first, fastest first, the rows without one after them; with one, the rows are in the program's order.
 
 **Answers:** `Continue` for Enter on "continue"; `Back` for Escape, without the "leave?" question
 

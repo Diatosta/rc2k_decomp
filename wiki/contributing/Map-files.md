@@ -32,7 +32,7 @@ are counted from the top left, row by row; tile (*tx*, *ty*) is entry *ty* × 12
 | `0x00` | 4 | text | `SQSM` |
 | `0x04` | 4 | u32 | Not read. `0` in the game's files. |
 | `0x08` | 4 | u32 | Version, `0x00050000`. Any other value and the game shows no map. |
-| `0x0C` | 4 | u32 | The number of stored tiles, 1 .. `0xFFFF`. 0 or more refuses the stage ("a packed map of no tiles or more than 0xFFFF"). |
+| `0x0C` | 4 | u32 | The number of stored tiles, 1 .. `0xFFFF`. 0, or a larger number, refuses the stage ("a packed map of no tiles or more than 0xFFFF"). |
 
 ### Tile table
 
