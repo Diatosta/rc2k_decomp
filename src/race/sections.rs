@@ -287,8 +287,7 @@ pub fn fog_for(
 
 /// A look's own fog settings in a view whose fog `settings` are the ones in force: its figures at
 /// the draw distance's `level`, and (`follows_reach`) the length its own grid reach gives the
-/// table, as `frame_draw::view_reach` sets the reach in force. Refused: a length past the table's
-/// room.
+/// table. Refused: a length past the table's room.
 fn look_fog(
     prefs: &[u8],
     level: u32,
@@ -298,7 +297,7 @@ fn look_fog(
     use rc2k_core::race::look::{fog_settings, reach_of};
     let mut own = fog_settings(prefs, level, settings);
     if follows_reach {
-        let reach = crate::race::frame_draw::view_reach(reach_of(prefs, level));
+        let reach = reach_of(prefs, level);
         own.length = rc2k_core::race::view::fog_length_of_reach(reach);
         if own.length == 0 || own.length as usize > crate::scene::fog::TABLE_LEN {
             return Err(BadInput(

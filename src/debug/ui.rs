@@ -73,7 +73,7 @@ const COLUMN_WIDTH: f32 = 460.0;
 static PROBES: AtomicBool = AtomicBool::new(false);
 
 /// The view matrix, the scale, the centre.
-type NotedView = ([f32; 16], f32, [f32; 2], f32);
+type NotedView = ([f32; 16], f32, [f32; 2]);
 
 /// The first view as its scene was drawn: the view matrix, the scale, the centre. Later
 /// drawing (the mirror) changes them, so they are noted here (`note_view`).
@@ -105,13 +105,6 @@ pub(super) fn note_view(frame: &Frame, scene: &crate::scene::owner::Scene) {
                 .borrow()
                 .view_centre[1],
         ],
-        scene
-            .scratch
-            .main_view(0)
-            .polygon
-            .window
-            .borrow()
-            .ortho_divisor,
     );
     *VIEW
         .lock()
@@ -127,7 +120,7 @@ pub(super) fn note_view(frame: &Frame, scene: &crate::scene::owner::Scene) {
 fn draw_probes(race: &Race, system: &crate::system::owner::System, ui: &Ui) {
     let physics = &race.physics;
     let wk = physics.probes().borrow();
-    let Some((m, scale, centre, _)) = *VIEW
+    let Some((m, scale, centre)) = *VIEW
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
     else {

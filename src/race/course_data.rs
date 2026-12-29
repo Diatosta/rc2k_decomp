@@ -46,9 +46,8 @@ pub fn forget_ground(race: &Race) {
     race.shared.car_mut().probe_point_face = [0; 64];
 }
 
-/// Notes whether the course just loaded has ground for the cars (a drawn face): the editor can
-/// take every drawn face away, and a car over a course of markers only would touch an edge of a
-/// face that has none.
+/// Refuses a course with no ground for the cars (no drawn face): a car over a course of markers
+/// only would touch an edge of a face that has none.
 pub fn note_ground(race: &Race) -> Result<(), Refused> {
     let course = &race.course;
     let count: u32 = course.course.borrow().course_face_count;
@@ -61,18 +60,11 @@ pub fn note_ground(race: &Race) -> Result<(), Refused> {
             break;
         }
     }
-    race.shared
-        .ground_present
-        .store(present, std::sync::atomic::Ordering::Relaxed);
-    if !present && !crate::race::frame_draw::FREE_VIEW.load(std::sync::atomic::Ordering::Relaxed) {
-        // Only the stage editor may hold a stage with no ground (to build it again).
+    if !present {
         return Err(crate::errors::BadInput(
-            "the stage has no drawn face: there is no ground to race on (open it in the stage editor)",
+            "the stage has no drawn face: there is no ground to race on",
         )
         .into());
-    }
-    if !present {
-        crate::program_log::log("race: the course has no drawn face: the cars are not stepped");
     }
     Ok(())
 }
@@ -587,108 +579,5 @@ mod tests {
         // x 6 to x 12 now stays on the first face: no wall. The wall is met going from x 12 to x 15.
         assert!(!meets_wall(&moved, (6.0, 2.0), (12.0, 2.0)));
         assert!(meets_wall(&moved, (12.0, 2.0), (15.0, 2.0)));
-    }
-
-    /// The stage the editor makes flat has ground under its whole route and its verges, at the one
-    /// height, and none past them: what the game's own ground search says, over the file as the
-    /// stage load takes it apart.
-    #[test]
-    fn a_flat_stage_has_ground_under_its_route_and_none_beyond_its_verges() {
-        use rc2k_core::stage_edit::look::Look;
-        use rc2k_core::stage_edit::new_stage::{
-            FlatSpec, HEIGHT, RUN_OUT, RUN_UP, TILE, VERGE_TILES, flat,
-        };
-        let look = Look {
-            kind: 4,
-            texture: 3,
-            ..Look::default()
-        };
-        let span = 40;
-        let file = flat(FlatSpec {
-            road: look,
-            ground: look,
-            span,
-        })
-        .unwrap()
-        .pack();
-        let last = f64::from((RUN_UP + span + RUN_OUT) as i32 * TILE);
-        let verge = f64::from(VERGE_TILES * TILE);
-        let on_road: Vec<(f64, f64)> = (0..=(last as i32 / TILE))
-            .map(|k| (f64::from(k * TILE) + 0.5, 0.5))
-            .collect();
-        let found = ground_under(&file, &on_road);
-        assert!(
-            found
-                .iter()
-                .all(|f| f.map(|f| f.height) == Some(f64::from(HEIGHT)))
-        );
-        // The edge of the ground: the road's half width and the verge each side of it, and none
-        // past that; along the road from a verge before the first checkpoint to one after the last.
-        let side = verge + f64::from(TILE) / 2.0;
-        assert!(height_at(&file, 40.0, side - 1.0).is_some());
-        assert!(height_at(&file, 40.0, -(side - 1.0)).is_some());
-        assert_eq!(height_at(&file, 40.0, side + 1.0), None);
-        assert_eq!(height_at(&file, 40.0, -(side + 1.0)), None);
-        assert_eq!(height_at(&file, -verge - 1.0, 0.5), None);
-        assert_eq!(height_at(&file, last + verge + 1.0, 0.5), None);
-    }
-
-    #[test]
-    fn a_wall_the_editor_added_stops_a_probe_where_the_course_had_none() {
-        use rc2k_core::race::extended_course::Extras;
-        use rc2k_core::stage_edit::edits::Base;
-        use rc2k_core::stage_edit::lines::{Ground, Line, LinePoint, Spec, Wall, build_wall};
-        use rc2k_core::stage_edit::session::Session;
-        // The two quads with no wall bits: a probe crosses their shared edge (x 8) freely.
-        let packed = CourseImage::parse(&two_quads().pack()).unwrap();
-        let vanilla = packed.pack();
-        assert!(!meets_wall(&vanilla, (6.0, 2.0), (12.0, 2.0)));
-        assert!(!meets_wall(&vanilla, (12.0, 2.0), (6.0, 2.0)));
-        // A wall line along the shared edge (x 8), 3 units high and solid, applied as the Lines tool
-        // does it: one step of new points and faces.
-        let mut image = packed.clone();
-        let mut session = Session::new(EditList::new(1), Base::of(&image));
-        let mut line = Line::new(
-            1,
-            Spec::Wall(Wall {
-                texture: 3,
-                height: 3000,
-                ..Wall::default()
-            }),
-        );
-        line.points = vec![LinePoint::new(8000, -7500), LinePoint::new(8000, -500)];
-        session.set_lines(&mut image, vec![line.clone()]);
-        let ground = Ground::new(&image, |_| true);
-        let Spec::Wall(settings) = line.spec else {
-            unreachable!()
-        };
-        let made = build_wall(
-            &line,
-            &settings,
-            &ground,
-            &image,
-            &|_| true,
-            &std::collections::HashSet::new(),
-        )
-        .unwrap();
-        session
-            .apply_line(&mut image, 1, &made, &Extras::default())
-            .unwrap();
-        // The list as a mod would save it and the game would read it back.
-        let list = EditList::parse(&session.list().to_text()).unwrap();
-        assert!(!list.added_faces.is_empty());
-        // The line cut the two ground faces along the wall: they are taken away and their pieces,
-        // which carry the wall bits, are added with the wall's own faces.
-        assert_eq!(list.removed.len(), 2);
-        let walled = list.apply_to_file(&vanilla).unwrap();
-        // Across the edge either way the probe meets the wall; along either side it does not.
-        assert!(meets_wall(&walled, (6.0, 2.0), (12.0, 2.0)));
-        assert!(meets_wall(&walled, (12.0, 2.0), (6.0, 2.0)));
-        assert!(!meets_wall(&walled, (2.0, 2.0), (6.0, 2.0)));
-        assert!(!meets_wall(&walled, (10.0, 2.0), (14.0, 2.0)));
-        // The ground under the probe is the same as before: the upright face does not take its place.
-        for x in [2.0, 6.0, 10.0, 14.0] {
-            assert_eq!(height_at(&walled, x, 2.0), height_at(&vanilla, x, 2.0));
-        }
     }
 }
