@@ -192,13 +192,6 @@ impl Look {
         self
     }
 
-    /// The look with `texture` as the picture over the face's own, laid the way the face's own is.
-    pub fn with_second(mut self, texture: u16) -> Self {
-        self.second_texture = texture;
-        self.second_kind = self.kind & 7;
-        self
-    }
-
     /// The look without a picture over the face's own.
     pub fn without_second(mut self) -> Self {
         self.second_texture = 0;
