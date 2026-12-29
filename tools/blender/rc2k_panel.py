@@ -397,18 +397,23 @@ class MudPanel(bpy.types.Panel):
 # ---- the car itself ----
 
 def draw_car(layout, collection):
-    """The car's name and base car, there also for a car that has neither yet."""
+    """The car's name, base car and category, there also for a car that has neither yet."""
     name = str(collection.get(drive.NAME, ""))
+    category = drive.category_of(collection)
     why, column = drive.name_problem(name), layout.column()
+    category_why = drive.category_problem(category)
     column.use_property_split, column.use_property_decorate = True, False
     row = column.row()
     row.alert = bool(why)
     row.prop(collection, "rc2k_car_name")
     column.prop(collection, "rc2k_car_base")
-    if why:
-        column.label(text=why, icon="ERROR")
+    row = column.row()
+    row.alert = bool(category_why)
+    row.prop(collection, "rc2k_car_category")
+    if why or category_why:
+        column.label(text=why or category_why, icon="ERROR")
     else:
-        column.label(text="In the menus: %s (%s)" % (name or "the file's name", drive.class_of(drive.base_of(collection))),
+        column.label(text="In the menus: %s (%s)" % (name or "the file's name", drive.shown_class(collection)),
                      icon="INFO")
 
 

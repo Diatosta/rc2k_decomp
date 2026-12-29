@@ -42,7 +42,8 @@ UV maps and the Image Texture of each face's material give the pictures (at most
 a material whose custom property `rc2k_game_picture` is set (an imported game car's glass) gives its faces that
 picture of the game instead, and a face of an imported car with no picture keeps its file's (`rc2k_texture`).
 Custom properties of the active collection: `rc2k_name` (the car's name, up to 32 characters, without its class), `rc2k_base` (the
-game's car 0 to 33 whose sounds, menu pages and, without its own, lights the car takes; default 3), `rc2k_driver_eye`,
+game's car 0 to 33 whose sounds, menu pages and, without its own, lights the car takes; default 3), `rc2k_category` (what it races in, a class or a category of its own;
+without it the base car's class), `rc2k_driver_eye`,
 `rc2k_interior_eye`, `rc2k_bonnet_eye` and `rc2k_bumper_eye` (x, y, z in metres, the views' eyes, for a view without
 its camera; optional), `rc2k_icon` with
 `rc2k_icon_mask` (the names of 256 x 256 pictures of the mod's `assets.toml`, the car's HUD icon in the top left
@@ -277,8 +278,8 @@ def car_target(path, stands_for="NEW", game_car=0, mod_car=""):
 
 
 def car_name(props, car_id):
-    """The name the car's file gets: its own without a class at the end, else the file's id."""
-    return drive.plain_name(str(props.get(drive.NAME, ""))) or car_id
+    """The name the car's file gets: its own without its class or category at the end, else the file's id."""
+    return drive.plain_name(str(props.get(drive.NAME, "")), drive.category_of(props)) or car_id
 
 
 def is_new_car(stem):
@@ -310,16 +311,18 @@ def figure_tables(text):
 
 
 def car_toml(name, base, body, dented, hull, pictures, wheels, eyes, icon=None, icon_mask=None, media=None,
-             lights=None, description=(), figures="", exhaust=None, windscreen=None):
+             lights=None, description=(), figures="", exhaust=None, windscreen=None, category=""):
     """The car's file; `name` None for a change to a car that is there, which keeps its name; `eyes` the views' keys
     to their places, `media` maps the names `revs`, `throttle`, `announcer`, `service`, `pages` (a list of 4), `slides` (a list),
     `results` and `mud` to the mod's files, `lights` the lights' names to their places, `exhaust` is the exhaust's place and
     `windscreen` the corners `top` and `bottom`; `description` the lines of the car's
-    description, `figures` the text of its `[spec]`, `[flags]` and `[sheet]`."""
+    description, `category` what it races in ("" its base car's class), `figures` the text of its `[spec]`, `[flags]` and `[sheet]`."""
     media = media or {}
     head = ""
     if name is not None:
         head += 'name = "%s"\nmodel = %d\n' % (name.replace('"', "'"), base)
+        if category:
+            head += "category = %s\n" % pages.toml_value(category)
         if description:
             head += "description = [%s]\n" % ", ".join(pages.toml_value(line) for line in description)
     if icon and icon_mask:
@@ -543,6 +546,8 @@ def car_properties(car, stem=None, text=""):
     head, sounds, shown = car.get("car", {}), car.get("sounds", {}), car.get("pictures", {})
     base = int(stem) if stem and stem.isdigit() else int(head.get("model", 3))
     props = {"rc2k_name": head.get("name") or stem or "", "rc2k_base": base}
+    if head.get("category"):
+        props[drive.CATEGORY] = head["category"]
     if head.get("description"):
         props["rc2k_description"] = "\n".join(head["description"])
     if figure_tables(text):
@@ -935,7 +940,10 @@ def _self_test_targets(wheels):
     text = car_toml(None, 7, "b", None, "h", ["p"] * 8, wheels, {"bonnet_eye": (0, 1.2, 0.4)}, figures=figures)
     assert text.startswith('[model]\nbody = "b"') and "bonnet_eye = [0.0, 1.2, 0.4]" in text and text.endswith(figures)
     text = car_toml("X", 7, "b", None, "h", ["p"] * 8, wheels, {}, description=['say "x"'])
-    assert 'description = ["say \\"x\\""]' in text, text
+    assert 'description = ["say \\"x\\""]' in text and "category" not in text, text
+    text = car_toml("X", 7, "b", None, "h", ["p"] * 8, wheels, {}, category="N2000")
+    assert text.startswith('[car]\nname = "X"\nmodel = 7\ncategory = "N2000"\n'), text
+    assert car_properties({"car": {"name": "X", "model": 7, "category": "N2000"}}, "x")[drive.CATEGORY] == "N2000"
 
 
 def _self_test_sample(folder):
@@ -1296,6 +1304,9 @@ if bpy:
                 why = drive.name_problem(car_name(car_collection(context, objects), car_id))
                 if why:
                     raise ValueError("the car's name: " + why)
+                why = drive.category_problem(drive.category_of(car_collection(context, objects)))
+                if why:
+                    raise ValueError("the car's category: " + why)
             depsgraph = context.evaluated_depsgraph_get()
             collection = car_collection(context, objects)
             pieces, hull_obj = car_pieces(objects)
@@ -1388,7 +1399,8 @@ if bpy:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(car_toml(car_name(collection, car_id) if is_new_car(stem) else None, int(collection.get("rc2k_base", 3)),
                                  "%s_body" % car_id, "%s_dent" % car_id if dent else None, "%s_hull" % car_id, used,
-                                 wheels, eyes, icon, icon_mask, media, lights, description, figures, exhaust, windscreen))
+                                 wheels, eyes, icon, icon_mask, media, lights, description, figures, exhaust, windscreen,
+                                 drive.category_of(collection)))
             pages.exported(collection, is_new_car(stem))
             path = os.path.join(folder, "assets.toml")
             old = open(path).read() if os.path.exists(path) else ""
