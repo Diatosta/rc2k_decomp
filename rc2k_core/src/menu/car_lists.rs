@@ -190,8 +190,8 @@ pub enum Cheat {
     Stays,
     /// The bit is cleared.
     Cleared,
-    /// The bit is cleared and its car added to the first list; `true`: then, when it was
-    /// added there, to the second too.
+    /// The bit is cleared and its car added to the first list; `true` (an A8 car): to the
+    /// second too.
     Car(bool),
     /// The bit stays set and `RaceState.settings.a8_game` becomes 1.
     Stores,
@@ -201,16 +201,16 @@ pub enum Cheat {
 pub const CHEATS: [Cheat; 19] = [
     Cheat::Stays,      // 1 Unlock Arcade
     Cheat::Stays,      // 2 Unlock Cars
-    Cheat::Car(false), // 3 Spud
+    Cheat::Car(true),  // 3 Spud
     Cheat::Car(false), // 4 Sheep
-    Cheat::Car(false), // 5 Cow
-    Cheat::Car(false), // 6 MF Sports
+    Cheat::Car(true),  // 5 Cow
+    Cheat::Car(true),  // 6 MF Sports
     Cheat::Car(true),  // 7 Max Power
     Cheat::Car(false), // 8 Local Shop
     Cheat::Car(false), // 9 Bolt's Pug
     Cheat::Car(false), // 10 Skip
     Cheat::Cleared,    // 11
-    Cheat::Car(false), // 12 MF Hatchback
+    Cheat::Car(true),  // 12 MF Hatchback
     Cheat::Car(false), // 13 Sheep Wagon
     Cheat::Stays,      // 14 No Damage
     Cheat::Stays,      // 15 Damage Timer
@@ -263,9 +263,9 @@ pub fn apply_cheats(
                 let car = car(bit);
                 if add_car(&mut first.cars, first.room, car)? == Added::Put {
                     first.changed = true;
-                    if both && add_car(&mut second.cars, second.room, car)? == Added::Put {
-                        second.changed = true;
-                    }
+                }
+                if both && add_car(&mut second.cars, second.room, car)? == Added::Put {
+                    second.changed = true;
                 }
             }
             Cheat::Stores => a.stores = true,
@@ -350,7 +350,7 @@ mod tests {
         );
         assert_eq!((first.cars, first.changed), (vec![100, 206], true));
         assert_eq!((second.cars, second.changed), (vec![206], true));
-        // Max Power already in the first list: the second is not looked at.
+        // Max Power already in the first list goes to the second all the same.
         let mut first = List {
             cars: vec![206],
             room: 10,
@@ -358,10 +358,11 @@ mod tests {
         };
         let mut second = List {
             cars: vec![],
-            room: 1,
+            room: 10,
             changed: false,
         };
         apply_cheats(1 << 6, &mut first, &mut second, |bit| 200 + bit as u32).unwrap();
-        assert!(!first.changed && !second.changed);
+        assert!(!first.changed && second.changed);
+        assert_eq!(second.cars, vec![206]);
     }
 }

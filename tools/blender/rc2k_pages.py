@@ -4,7 +4,8 @@ its `[sheet]`, each a field of a form (`rc2k_panel`), in each of the mod's langu
 They are kept in custom properties of the car's collection: `rc2k_description` (the description's lines),
 `rc2k_figures` (the text of the file's `[spec]`, `[flags]` and `[sheet]`), and `rc2k_texts` (the texts of the keys
 `text:<key>` among them, by language). A field is named `line.<n>` or `sheet.<key>`. What the form changed is noted in
-`rc2k_changed` (with those of `rc2k_drive`, as `spec.<name>`) until the next export, which puts just that into a file that is there already: what was changed by hand in
+`rc2k_changed` (with those of
+`rc2k_drive`, as `spec.<name>`, and of `rc2k_media`, as `file:<place>`) until the next export, which puts just that into a file that is there already: what was changed by hand in
 the file and not in the form stays."""
 
 import json
@@ -313,8 +314,9 @@ def merged(props, description, figures):
 
 
 def exported(props, new_car):
-    """Forgets the changes the export wrote: of a car that changes one that is there, only how it drives."""
-    left = [] if new_car else [line for line in props.get(CHANGED, "").splitlines() if not line.startswith("spec.")]
+    """Forgets the changes the export wrote: of a car that changes one that is there, only how it
+    drives and its files."""
+    left = [] if new_car else [line for line in props.get(CHANGED, "").splitlines() if not line.startswith(("spec.", "file:"))]
     props.pop(CHANGED, None)
     if left:
         props[CHANGED] = "\n".join(left)

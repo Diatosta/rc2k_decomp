@@ -765,22 +765,23 @@ impl MenuLists {
                 .unwrap_or(u32::MAX));
         }
         let added = Self::added_cars(list);
-        if added == 0 {
+        if added.is_empty() {
             return self.stored_car_entry(parts, list, n);
         }
         let own = self.stored_list_len(parts, list)?;
-        match car_lists::entry_among(own, added, n) {
+        match car_lists::entry_among(own, added.len() as u32, n) {
             car_lists::Entry::Kept(n) => self.stored_car_entry(parts, list, n),
             car_lists::Entry::Added(k) => Ok(crate::game_data::cars_store::car_handle(
-                rc2k_core::race::car_def::CARS + k as usize,
+                rc2k_core::race::car_def::CARS + added[k as usize],
             )),
             car_lists::Entry::End => Ok(u32::MAX),
         }
     }
 
-    /// How many cars the mods in the menus add to `list`: none to the lists that are not a choice
-    /// of the player's car (the A8 championship's, the cars shown, the cars won).
-    fn added_cars(list: CarList) -> u32 {
+    /// The cars the mods in the menus add to `list`, as places among them: the A8 ones to the A8
+    /// championship's, none to the lists that are not a choice of the player's car (the cars shown,
+    /// the cars won), all to the others.
+    fn added_cars(list: CarList) -> Vec<usize> {
         match list {
             CarList::First
             | CarList::Second
@@ -788,8 +789,9 @@ impl MenuLists {
             | CarList::Championship
             | CarList::Cheat
             | CarList::NetFirst
-            | CarList::NetWithClio => crate::mods::menu_new_car_count() as u32,
-            CarList::A8 | CarList::Shown | CarList::Picked => 0,
+            | CarList::NetWithClio => (0..crate::mods::menu_new_car_count()).collect(),
+            CarList::A8 => crate::mods::menu_new_cars_of_class(rc2k_core::race::car_class::A8),
+            CarList::Shown | CarList::Picked => Vec::new(),
         }
     }
 

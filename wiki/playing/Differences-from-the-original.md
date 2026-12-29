@@ -365,6 +365,9 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   that sets its rivals' times ([Mod stages](Mod-stages#the-computer-drivers-times-times)) has made-up best drives in
   every class, each at its own class's pace and in a car of that class. A replay made before plays its splits as its
   race did.
+- The **A8 championship takes every A8 car**: those the mods add, and the A8 cars the cheats give once their cheat is
+  typed. In the original only the Max Power Car joined its six cars.
+- A **mod's car shows its class after its name**, as the game's cars do: "Box Racer (A7)".
 - The **windscreen Pong** can be played: the bat follows player 1's steering.
 - The **computer drivers are shuffled** at a championship's start as the game meant, and a
   race's other **hidden slips** were put right ([Fixed bugs](Fixed-bugs)).

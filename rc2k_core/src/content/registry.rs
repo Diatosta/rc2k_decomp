@@ -13,6 +13,7 @@
 use crate::mods::id::{ContentId, ModId};
 use crate::mods::rally::{Direction, Place, Rally, STAGES, track_of_course};
 use crate::mods::stage::StageDef;
+use crate::race::car_class;
 use crate::race::car_def::{CARS, ModCar};
 use rc2k_program::action::{Mode, StageRef};
 use rc2k_program::limits::{
@@ -97,6 +98,9 @@ pub struct StageRow {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CarRow {
     pub id: String,
+    /// The name a race finds the car by: a game's car's as the menus show it, a mod's as its file
+    /// gives it (the record's has the class's mark after it).
+    pub name: String,
     pub record: CarRecord,
 }
 
@@ -290,6 +294,7 @@ impl Registry {
         for (n, car) in game.cars.iter().enumerate() {
             self.cars.push(CarRow {
                 id: game_id(n),
+                name: car.name.clone(),
                 record: car_record(game_id(n), car.name.clone(), car, is_secret_car(n)),
             });
         }
@@ -392,7 +397,13 @@ impl Registry {
                 ))
             })?;
             self.cars.push(CarRow {
-                record: car_record(id.clone(), added.car.name.clone(), base, false),
+                name: added.car.name.clone(),
+                record: car_record(
+                    id.clone(),
+                    car_class::with_mark(&added.car.name, base.class),
+                    base,
+                    false,
+                ),
                 id,
             });
         }
@@ -674,7 +685,11 @@ mod tests {
         assert_eq!(flat.record.id, "pack:flat");
         assert_eq!(registry.stage("game:2").unwrap().record.id, "game:2");
         let racer = registry.car("pack:racer").unwrap();
-        assert_eq!(racer.record.name, "Racer");
+        assert_eq!(racer.name, "Racer");
+        assert_eq!(
+            racer.record.name,
+            car_class::with_mark("Racer", game().cars[7].class)
+        );
         assert_eq!(
             racer.record.power_hp,
             registry.car("game:7").unwrap().record.power_hp

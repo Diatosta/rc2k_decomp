@@ -674,9 +674,8 @@ struct GameAnswers<'l> {
 }
 
 impl GameAnswers<'_> {
-    /// The current player's car (by the launch, else the player's own) as its place in the
-    /// handed list, and its gearbox.
-    /// The cars of `list` (number, name), up to its end mark.
+    /// The cars of `list` (number, name), up to its end mark; a mod's car by the name its file
+    /// gives, without its class.
     fn cars_of(
         &self,
         list: CarList,
@@ -692,7 +691,14 @@ impl GameAnswers<'_> {
                 break;
             }
             let d = crate::game_data::cars_store::description(&data.cars.table, e)?;
-            cars.push((d.car, name(self.o, d.name)?));
+            let added = (d.car as usize)
+                .checked_sub(rc2k_core::race::car_def::CARS)
+                .and_then(crate::mods::menu_new_car);
+            let name = match added {
+                Some(added) => added.car.name.into_bytes(),
+                None => name(self.o, d.name)?,
+            };
+            cars.push((d.car, name));
         }
         if cars.is_empty() {
             return Err(BadInput("no cars in a list of cars").into());
