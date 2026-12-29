@@ -84,8 +84,7 @@ What a player needs:
   joins the lobby as picking it from the list would (your name as the network page has it; the
   password question when the lobby has one, with Escape going back to the list of sessions). In a
   race, a replay, a film or the installer the invitation waits and is followed when you are next
-  in the menus. An invitation accepted while you are in a network game is ignored: leaving a
-  lobby others are in is not something to do on a click in another window. A game started by the
+  in the menus. An invitation accepted while you are in a network game is ignored. A game started by the
   invitation takes the lobby from the launch argument `+connect_lobby <id>`, followed once the
   menus are reached. While in a lobby the status line shown to friends says you are in a network race.
 - **Large transfers** (the host's mods a joiner takes) go over Steam as over TCP/IP: Steam holds at
@@ -167,8 +166,6 @@ Everyone chooses a car. The host chooses the stage, and its name is shown at the
 - **Putting a player out.** The host types `/kick <name>` in the chat line (the first other player of that name, case
   ignored). The line is not sent to the others; the host sees an answer line in its chat. The player is told and
   leaves the lobby as if the host had gone, and may join again.
-
-All machines must run the same version of the program.
 
 ### Bots (computer drivers)
 

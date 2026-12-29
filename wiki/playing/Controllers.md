@@ -43,15 +43,25 @@ On a yes / no question the South and East buttons answer yes and no directly, in
 language.
 
 Typing a name (a player's, a saved game's, the network settings and the chat) with a pad shows
-an on-screen keyboard when the field is entered with the pad's confirm: the cross or stick moves
-over the keys, A types one, X deletes, B cancels the field, Start is done. The keyboard sits
-below or above the field, never over it (the network settings and the join password question
-tell it where their field is), shows what has been typed on it in a line at the top of its panel
-(stars for a password), and has pages of symbols and accented letters. On a system
-with its own screen keyboard (a phone, a Steam Deck under Steam) that one is shown instead. A
-keyboard typed on closes ours. A hint line at the foot of its panel shows the buttons of the
-controller in use for typing, deleting, cancelling and done, as pictures when the controller's
-button pictures are on (see "Button pictures"). See [Input](Input).
+an on-screen keyboard when the field is entered with the pad's confirm:
+
+| Control | Does |
+| --- | --- |
+| The cross or the stick | moves over the keys |
+| A | types the key |
+| X | deletes |
+| B | cancels the field |
+| Start | done |
+
+- The keyboard sits below or above the field, never over it.
+- What has been typed is in a line at the top of its panel (stars for a password).
+- It has pages of symbols and accented letters.
+- A hint line at the foot of its panel shows the buttons of the controller in use, as pictures when the
+  controller's button pictures are on (see "Button pictures").
+- On a system with its own screen keyboard (a phone, a Steam Deck under Steam) that one is shown instead.
+- Typing on a real keyboard closes it.
+
+See [Input](Input).
 
 A pad's South, East or Start (a wheel's second and third buttons) also end what ends on any key: the
 credits race of the attract mode, the drive after the finish line, a replay played from the film
@@ -271,13 +281,14 @@ A profile has `wheel` (true for a wheel; the axes list switches it) and `full_ro
 ([Options files](Options-files)); the controller pages show the controls' bindings from them
 and "Undo changes" puts the page's profile back as it was when the page was entered.
 
-The choice is kept per player with the options. A player whose controller is not plugged in at
-start goes back to "none" (the keyboard).
+The choice is kept per player with the options.
 
 A controller plugged in while the program runs is added to the list as soon as SDL reports it,
 so it can be chosen on the controller pages and driven with at once, without a restart. One
 unplugged keeps its place and reads as at rest; plugged back in, it takes that place again, so a
-player who had chosen it has it back. The force feedback effects the game had set on it (and the strength) are made again on the returned device, so a spring or a rumble running when it left runs again.
+player who had chosen it has it back.
+
+The force feedback effects the game had set on it (and the strength) are made again on the returned device, so a spring or a rumble running when it left runs again.
 
 If the controller a player is driving with goes in the middle of a race, the race pauses, as it
 does when the window loses the focus: plug it in again and press one of its buttons, or press a

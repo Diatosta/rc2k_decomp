@@ -133,14 +133,18 @@ The player is told which mods' edits a build includes, never left to guess:
   that says the route is being built carries the same line.
 - The race's log has it too (`race::program_course: <rally>: Built with the edits of: ...`).
 
-Turning such a mod on or off, or changing its edit list, builds the course again: the kept build holds the course
-file as read (edits in), so the key changes ([The kept build](#the-kept-build)), and the stage page's map is made
-again. The records of a mod's rally follow as well: an edit list is a file that decides play, so it is in the
-race fingerprint the rally's records are kept under ([Mods in play](Mods-in-play#a-mods-rallies)). In a network game
-the host's mods that change play are the players' set, edit lists included, so everyone builds the same course
-([Mods in play](Mods-in-play#network-games)); the arguments and rules are the host's, and the hashes of the courses
-built are compared before the race starts. A builder has nothing else to read (no clock, no random numbers), so every machine builds
-the same course. Only a course builder reads stages: an interface program (HUD pieces, menus) reads none.
+Turning such a mod on or off, or changing its edit list:
+
+- **The course is built again.** The kept build holds the course file as read (edits in), so the key changes
+  ([The kept build](#the-kept-build)). The stage page's map is made again.
+- **The records follow.** An edit list is a file that decides play, so it is in the race fingerprint the rally's
+  records are kept under ([Mods in play](Mods-in-play#a-mods-rallies)).
+- **In a network game** the host's mods that change play are the players' set, edit lists included, so everyone
+  builds the same course ([Mods in play](Mods-in-play#network-games)). The arguments and rules are the host's,
+  and the hashes of the courses built are compared before the race starts.
+
+A builder has nothing else to read (no clock, no random numbers), so every machine builds the same course.
+Only a course builder reads stages: an interface program (HUD pieces, menus) reads none.
 
 ### What the crate reads and writes for you
 
