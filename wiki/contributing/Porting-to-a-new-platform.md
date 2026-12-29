@@ -124,8 +124,8 @@ What the port needed:
   figures, a few low-level calls) `ffi/unix.rs` has a version for each.
 - **The bundle.** The program inside `Rally Championship.app` finds the game's files and writes
   its saves in the right places ([Installing the game](Installing-the-game)).
-- **The installer.** The Unix folder rules with a Mac default folder, and menu entries as
-  small application bundles.
+- **The installer.** The Unix folder rules with a Mac default folder; the application is copied to
+  Applications (`src/install/mac_bundle.rs`) and is the menu's entry.
 - **Build tooling.** Both processors' programs, `lipo` to join the two programs, ad hoc
   signing (`build.sh mac`, `tools/mac/`).
 

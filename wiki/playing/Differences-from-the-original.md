@@ -650,7 +650,8 @@ Making a mod is on [Modding](Modding); what each version of the program added fo
   [Installing the game](Installing-the-game) for each one's steps. The program carries the project's icon on every system.
 - On Android, iPhone and iPad the race has touch controls (a steering area, pedals, handbrake, gears, camera, lights, pause) and the menus take taps and drags: [Android](Android), [iOS](iOS).
 - The pages' touch layout (taller buttons, hints for a finger's slides) is the phones' and tablets' own; `--pointer touch` or `pointer = "touch"` in `var/rc2k.toml` shows it on any build, for trying it out ([Options files](Options-files)).
-- On macOS the installer makes a self-contained "Rally Championship.app" in Applications.
+- On macOS the installer puts "Rally Championship.app" in Applications and the game's files, saved games and mods in
+  Application Support, so a new version is dragged over the old one ([Updating on macOS](Installing-the-game#updating-on-macos)).
 - Builds: `./build.sh <target>`, and `build.cmd` on Windows itself ([Building from
   source](Building-from-source)).
 - The web build is experimental: it draws the 3D on WebGL 2 where the browser has it, takes

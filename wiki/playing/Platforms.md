@@ -70,8 +70,8 @@ capitals, backslashes in paths); the program finds them without regard to case, 
 needs renaming.
 
 **macOS.** The bundle is signed ad hoc and not notarised, so the first start may need to be
-allowed in the system's security settings. An installed bundle reads the game from itself and writes in
-`~/Library/Application Support/Rally Championship`; a bundle put beside a game folder works in that folder. The Metal renderer has been tested less than the Vulkan one.
+allowed in the system's security settings. The game's files, the saved games and the mods are in
+`~/Library/Application Support/Rally Championship`; an application put beside the game's `files` runs in that folder. The Metal renderer has been tested less than the Vulkan one.
 
 **Phones and the web build.** Rendering a replay to a video is a desktop feature:
 it starts a second copy of the program and `ffmpeg`, which these cannot do, so the replay

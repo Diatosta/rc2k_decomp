@@ -60,7 +60,7 @@ pub fn run_after_exit(
     if !set_installed_from_source(install)? || !set_cd(&install.paths.installed.text()) {
         return Ok(());
     }
-    // The installed application on macOS (signed again, registered, opened).
+    // The installed application on macOS (registered, opened).
     #[cfg(unix)]
     if crate::install::mac_bundle::installing() {
         let opened = crate::install::mac_bundle::finish();
