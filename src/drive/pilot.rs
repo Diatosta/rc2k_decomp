@@ -103,6 +103,9 @@ pub fn new_race() {
     *OWN_STATE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    *PROGRESS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = (0, 0, 0);
 }
 
 /// Whether car `car`'s race counts for the records: the computer never drove it.
@@ -151,7 +154,7 @@ pub fn driver_keys(race: &Race, checkpoint: u32) -> u32 {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (best, since, held) = &mut *p;
-    if checkpoint > *best || checkpoint + 50 < *best {
+    if checkpoint > *best || checkpoint.saturating_add(50) < *best {
         // On, or a new stage (the checkpoint far behind).
         (*best, *since) = (checkpoint, 0);
     } else {
