@@ -21,12 +21,14 @@ const RALLIES: &str = "rallies/";
 /// Whether a mod holding the files `keys` (mod-relative, as the overlay keys them) changes how the
 /// game's own stages and cars play: it has a file that decides play and is neither a rally file
 /// nor a file of a stage the mod adds (that stage is the mod's own, and the game's stages play as
-/// they did). A program builds a rally's course and nothing of the game's own, so it does not make a
-/// mod one.
+/// they did). A program builds a rally's course and nothing of the game's own, so neither it nor
+/// the data it keeps beside it (the files of `programs/`) make a mod one; those files still count
+/// in the mod's fingerprints, as what the built course is made from.
 pub fn alters_game_play<'a>(keys: impl IntoIterator<Item = &'a str>) -> bool {
     keys.into_iter().any(|key| {
         super::fingerprint::Area::of(key).changes_play()
             && super::fingerprint::Area::of(key) != super::fingerprint::Area::Programs
+            && !key.starts_with(crate::programs::reads::OWN_FOLDER)
             && !key.starts_with(RALLIES)
             && !key.starts_with(super::stage::FOLDER)
     })
@@ -119,6 +121,16 @@ mod tests {
             "stages/flat/cdat00c",
             "srclvls/level41/cdat00c.edit.toml"
         ]));
+        // A course builder and its own data build a rally's course, nothing of the game's own; the
+        // data still counts in the mod's fingerprints.
+        assert!(!alters_game_play([
+            "programs/builder.wasm",
+            "programs/joins.toml",
+            "rallies/a.toml"
+        ]));
+        use crate::mods::fingerprint::Area;
+        assert!(Area::of("programs/joins.toml").changes_play());
+        assert!(Area::of("programs/joins.toml").decides_times());
         assert!(alters_game_play(["rallies/a.toml", "cars/03.toml"]));
         assert!(alters_game_play(["cars/new_one.toml"]));
         assert!(alters_game_play(["files/a/textinfo"]));

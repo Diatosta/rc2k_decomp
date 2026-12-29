@@ -7,6 +7,7 @@ entry links to. What changed for players is on [Differences from the original](D
 
 ## Changes
 
+- **Data files under a mod's `programs/` belong to its program**: a mod of a program and its data alone (a course builder with its `programs/joins.toml`) leaves the game's own records in use, as a mod of a program alone always did. The files are still in the mod's fingerprints, so replays, network races and records by fingerprint tell two builds apart ([The mod folder](Mod-folder)).
 - **A program's HUD rate that was cut comes back at each race's start**: a mod drawing too slowly in one race stayed at the cut rate until the game was closed ([A program's HUD](Program-hud)).
 - **A stage whose course uses a model or picture the same mod adds is a stage of the mod**: such a stage was left out without a word (the mod was taken with no such stage, and a rally naming it was refused).
 - **A model with a face of more than 64 corners is refused when the mod is read**, with the face and its count: it was taken and ended the game when the face was first drawn ([Adding models and pictures](Adding-models-and-pictures)).

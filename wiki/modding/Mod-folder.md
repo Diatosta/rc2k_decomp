@@ -182,7 +182,8 @@ mods: sample_car 1.0.0 on: 2 data files; fingerprint 8cff312b273047a0
 | any other behaviour file (a car, a table, a course or model of the game's, an edit list, an asset pack, any unknown file) | need the mod, with the same fingerprint | **out of use** while the mod is on: the set of mods keeps its own |
 
 A file under `programs/` that is not a `.wasm` (a course builder's own data, as the sample `connected`'s
-`programs/joins.toml`) is a data file: a mod with one is in the last row.
+`programs/joins.toml`) belongs to the builder: it is in the mod's fingerprints, as what the built course is made
+from, and leaves the game's own records in use.
 
 An asset pack is in the last row: its models are scenery models and its `assets.toml` a data file, so
 switching one on puts the game's own records aside until it is off again, even while no stage uses its
