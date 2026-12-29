@@ -46,7 +46,7 @@ fn wait(
         if Instant::now() >= until {
             return Ok(Waited::TimedOut);
         }
-        let shown = rc2k_core::files::ansi::ansi_bytes(&text());
+        let shown = rc2k_core::strings::letters::bytes_of(&text());
         crate::net::lobby::run_frame(o, || {
             crate::menu::net_screens::message_frame::text_frame(o, &shown)
         })?;

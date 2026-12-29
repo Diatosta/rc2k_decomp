@@ -32,7 +32,7 @@ pub struct HudWords {
 impl HudWords {
     /// The words `text` stands for, or `None` when it is no key (it is used as it is). Refused:
     /// a key no language of the mod has, or words the fonts cannot draw (`game_font`: the game's
-    /// own fonts, which have the Latin-1 letters alone; a font file of the mod takes any).
+    /// own fonts, which have the Latin-1 letters and those of the installed language; a font file of the mod takes any).
     pub fn words(
         &mut self,
         text: &str,

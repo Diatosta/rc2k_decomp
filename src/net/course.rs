@@ -253,7 +253,7 @@ pub fn host_verdict(net: &Net) -> Result<Verdict, Refused> {
         let name = block.name.text();
         let name = name.split(|&b| b == 0).next().unwrap_or_default();
         players.push((
-            rc2k_core::files::ansi::ansi_text(name),
+            rc2k_core::strings::letters::text_of(name),
             heard.get(&id).copied(),
         ));
     }

@@ -9,6 +9,7 @@ use crate::owners::Owners;
 use crate::platform::pointer::ByStyle;
 use crate::text::draw_text::{GameCanvas, draw_text_at};
 use rc2k_core::saves::code::qr::{self, Modules};
+use rc2k_core::strings::letters;
 
 /// Colours (0xRRGGBB): the plain screen, a panel, a button, the one chosen, one that cannot be
 /// used, and the code's two.
@@ -41,14 +42,14 @@ pub fn screen_size(o: Owners<'static>) -> (i32, i32) {
 pub fn width(o: Owners<'static>, text: &str) -> i32 {
     width_of(
         fonts::LIST,
-        &rc2k_core::files::ansi::ansi_bytes(text),
+        &letters::bytes_of(text),
         &mut GameCanvas::new(o.gfx),
     )
 }
 
 /// `text` with its middle line at `y`.
 pub fn text(o: Owners<'static>, text: &str, x: i32, y: i32) {
-    let mut bytes = rc2k_core::files::ansi::ansi_bytes(text);
+    let mut bytes = letters::bytes_of(text);
     bytes.push(0);
     // The fonts not being there yet is the only failure, and nothing is shown then.
     let _ = draw_text_at(

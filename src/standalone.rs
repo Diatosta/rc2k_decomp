@@ -363,6 +363,7 @@ fn start(o: Owners<'static>) {
     seed_clock_and_random(o.system, &o.race.shared.random);
     check_machine(o.system);
     read_settings_and_start_log(o);
+    crate::language::own_texts::take_letters();
     // Before any file of the game is read.
     crate::mods::start();
     // The builds kept of mods' courses, by the mods installed now: what a removed mod left goes.

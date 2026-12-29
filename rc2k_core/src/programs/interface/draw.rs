@@ -312,7 +312,7 @@ fn check_command(
                     }
                     if let Some(c) = first_unsupported(text) {
                         return Err(Refusal::new(format!(
-                            "draws the character U+{:04X}, which the game's fonts have not (ASCII and Latin-1 letters, digits, punctuation and spaces, each accented letter as one character)",
+                            "draws the character U+{:04X}, which the game's fonts have not (ASCII and Latin-1 letters, digits, punctuation and spaces, in a Polish game the Polish letters too, each accented letter as one character)",
                             u32::from(c)
                         )));
                     }

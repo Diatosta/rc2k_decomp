@@ -12,6 +12,7 @@ use rc2k_core::race::viewer::CAMERA_ITEMS;
 use rc2k_core::race::viewer_tip::{
     BUTTONS, HUD_BUTTONS, Highlight, SPEED_BUTTON, button_text, hud_text, speed_text, strength,
 };
+use rc2k_core::strings::letters;
 use rc2k_core::strings::own::id;
 
 /// Where the highlight is now.
@@ -67,9 +68,9 @@ fn text_of(o: Owners<'static>, highlight: Highlight) -> String {
             }
         }
     };
-    let template = rc2k_core::files::ansi::ansi_text(
-        &crate::strings::append_string_by_id::own_text(o.strings, text),
-    );
+    let template = letters::text_of(&crate::strings::append_string_by_id::own_text(
+        o.strings, text,
+    ));
     template.replace("{}", &with.map(|n| n.to_string()).unwrap_or_default())
 }
 
@@ -81,7 +82,7 @@ pub fn draw(o: Owners<'static>) -> Result<(), Refused> {
         return Ok(());
     };
     let text = text_of(o, highlight);
-    draw_label(o, &rc2k_core::files::ansi::ansi_bytes(&text), strength);
+    draw_label(o, &letters::bytes_of(&text), strength);
     Ok(())
 }
 

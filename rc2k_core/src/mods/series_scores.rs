@@ -33,7 +33,7 @@ const MOST_TITLE_BYTES: usize = 128;
 const MOST_NAME_BYTES: usize = 32;
 const MOST_CAR_BYTES: usize = 128;
 
-/// One row: the driver's name (the game's Latin-1 letters, one character each), the score, the
+/// One row: the driver's name (the game's letters, one character each), the score, the
 /// nationality (a flag's number), the car's id, the game's car model it is drawn as when no car
 /// of that id is in force (a mod's car whose mod is off), and whether the last series entered
 /// it.
@@ -142,13 +142,6 @@ struct RawRow {
     new: bool,
 }
 
-/// The Latin-1 letters `text` is written in; none for a character past them.
-fn latin1(text: &str) -> Option<Vec<u8>> {
-    text.chars()
-        .map(|c| u8::try_from(u32::from(c)).ok())
-        .collect()
-}
-
 /// `title` cut to the bytes a title keeps, at a character's end, without control characters.
 fn clipped_title(title: &str) -> String {
     let mut kept = String::new();
@@ -159,10 +152,6 @@ fn clipped_title(title: &str) -> String {
         kept.push(c);
     }
     kept
-}
-
-fn unicode(bytes: &[u8]) -> String {
-    bytes.iter().map(|&b| char::from(b)).collect()
 }
 
 impl ScoresFile {
@@ -211,7 +200,8 @@ impl ScoresFile {
                 if rows.last().is_some_and(|last| last.score < r.score) {
                     return Err(bad(format!("group {} is not best first", r.group)));
                 }
-                let name = latin1(&r.name)
+                // A letter of another language's fonts (the game's language was changed) is a `?`.
+                let name = Some(crate::strings::letters::bytes_of(&r.name))
                     .filter(|n| n.len() <= MOST_NAME_BYTES && !n.contains(&0))
                     .ok_or_else(|| {
                         bad(format!(
@@ -259,7 +249,7 @@ impl ScoresFile {
                         .flat_map(|(group, rows)| {
                             rows.iter().map(move |r| RawRow {
                                 group,
-                                name: unicode(&r.name),
+                                name: crate::strings::letters::text_of(&r.name),
                                 score: r.score,
                                 nation: r.nation,
                                 car: r.car.clone(),
@@ -304,7 +294,7 @@ mod tests {
 
     fn row(name: &str, score: u32) -> ScoreRow {
         ScoreRow {
-            name: latin1(name).unwrap(),
+            name: crate::strings::letters::bytes_of(name),
             score,
             nation: 3,
             car: "game:11".into(),
@@ -367,12 +357,17 @@ mod tests {
             "format = 1\n[[table]]\nkey = \"a\"\ntitle = \"t\"\n[[table]]\nkey = \"a\"\ntitle = \"t\"\n",
             "format = 1\n[[table]]\nkey = \"a\"\ntitle = \"t\"\nrows = [{ group = 5, name = \"x\", score = 1, nation = 0, car = \"game:0\", model = 0 }]\n",
             "format = 1\n[[table]]\nkey = \"a\"\ntitle = \"t\"\nrows = [{ group = 0, name = \"x\", score = 1, nation = 0, car = \"game:0\", model = 0 }, { group = 0, name = \"y\", score = 2, nation = 0, car = \"game:0\", model = 0 }]\n",
-            "format = 1\n[[table]]\nkey = \"a\"\ntitle = \"t\"\nrows = [{ group = 0, name = \"\u{263A}\", score = 1, nation = 0, car = \"game:0\", model = 0 }]\n",
             "format = 1\nother = 1\n",
             "format = 1\n[[table]]\nkey = \"a\"\ntitle = \"t\"\nrows = [{ group = 0, name = \"x\", score = 1, nation = 0, car = \"game:0\", model = 99 }]\n",
         ] {
             assert!(ScoresFile::parse(bad).is_err(), "{bad}");
         }
+        // A name in letters the installed fonts have not keeps its row.
+        let other = "format = 1\n[[table]]\nkey = \"a\"\ntitle = \"t\"\nrows = [{ group = 0, name = \"\u{263A}\", score = 1, nation = 0, car = \"game:0\", model = 0 }]\n";
+        assert_eq!(
+            ScoresFile::parse(other).unwrap().tables[0].groups[0][0].name,
+            b"?"
+        );
         let mut full = ScoresFile::default();
         for n in 0..MOST_TABLES {
             full.table(&format!("t{n}"), "t").unwrap();

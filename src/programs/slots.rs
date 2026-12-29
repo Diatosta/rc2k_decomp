@@ -7,8 +7,8 @@
 use crate::owners::Owners;
 use crate::programs::menus::Unable;
 use crate::saves::owner::SLOT_NAME_LEN;
-use rc2k_core::files::ansi::ansi_text;
 use rc2k_core::saves::auto_slots::{self, FIRST_LISTED};
+use rc2k_core::strings::letters;
 use rc2k_core::system::time::stamp_text;
 use rc2k_program::query::SlotRecord;
 use std::collections::HashMap;
@@ -18,7 +18,7 @@ use std::time::SystemTime;
 /// A slot's name from the bytes of the list (up to the first NUL, in the game's letters).
 fn name_text(bytes: &[u8]) -> String {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    ansi_text(&bytes[..end])
+    letters::text_of(&bytes[..end])
 }
 
 /// Whether the file at `path` is there and, if it is, the stamp of its head (what the game stamps
@@ -162,9 +162,10 @@ pub(crate) fn save_replay(o: Owners<'static>, slot: u32, name: &str) -> Result<(
     {
         return Err(Unable::Now("there is no race's replay to save yet".into()));
     }
+    let letters = letters::installed();
     let bytes = name
         .chars()
-        .map(rc2k_core::files::ansi::typed_byte)
+        .map(|c| letters.typed(c))
         .collect::<Option<Vec<u8>>>()
         .ok_or_else(|| {
             Unable::Asked(

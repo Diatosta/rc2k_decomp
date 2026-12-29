@@ -66,11 +66,9 @@ fn notice(car: &Car, strings: Option<Strings>) -> Option<(Replaceable, String)> 
     }
     let mut text = Vec::new();
     crate::strings::append_string_by_id::push_string(strings, &mut text, car.notice_last).ok()?;
-    // The game's strings are Latin-1 bytes.
-    let words: String = text
-        .iter()
-        .take_while(|&&b| b != 0)
-        .map(|&b| char::from(b))
+    let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+    let words: String = rc2k_core::strings::letters::text_of(&text[..end])
+        .chars()
         .filter(|c| !c.is_control())
         .collect();
     let words = words.trim();

@@ -29,10 +29,10 @@ title = "Provas"
 
 The code:
 
-- the language's two letters: `en`, `pt`, `fr`, `de`, `it`, `es`, `nl`, `sv`, `da`, `no`, `fi`, `ja` (the game's
+- the language's two letters: `en`, `pt`, `fr`, `de`, `it`, `es`, `nl`, `sv`, `da`, `no`, `fi`, `ja`, `pl` (the game's
   `portuges.loc` is `pt`);
-- for a language of the game that is not in that list, its language file's name in lower case (a language file
-  `klingon.loc` would be `klingon`);
+- or its language file's name in lower case (a language file `klingon.loc` would be `klingon`), for a language that is
+  not in that list; a listed one is found by it too (`polish`) when the mod has no file with the two letters;
 - lower-case letters, digits and `-`, at most 12 characters.
 
 ## Using a key
@@ -61,7 +61,7 @@ Keys are lower-case letters, digits, `_`, `-` and `.`, at most 64 characters. An
   values and paragraphs of its widgets, a menu entry's label and the reason of a locked entry, the text of a message.
 - from an interface program's HUD piece: the text of a draw list, and the texts it asks the width of (`TextWidth`), so a
   plate behind a label follows the words of the player's language. The words must be ones the game's fonts have (ASCII and
-  Latin-1); the sample `damage_hud` has its labels in `lang/` for English, Portuguese, French, German, Italian and Spanish.
+  Latin-1; in `pl` the Polish letters too, as only the Polish game's fonts show that file); the sample `damage_hud` has its labels in `lang/` for English, Portuguese, French, German, Italian and Spanish.
 
 A stage's `name` and `description` (`stages/<id>/stage.toml`) are not in the list: they are shown as written.
 

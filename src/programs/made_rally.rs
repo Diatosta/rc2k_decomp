@@ -47,7 +47,11 @@ pub(crate) fn stage_name(n: usize) -> Option<String> {
 /// `text` in the game's letters; a letter its fonts have not is a question mark.
 fn game_letters(text: &str) -> Vec<u8> {
     text.chars()
-        .map(|c| rc2k_core::files::ansi::typed_byte(c).unwrap_or(b'?'))
+        .map(|c| {
+            rc2k_core::strings::letters::installed()
+                .typed(c)
+                .unwrap_or(b'?')
+        })
         .collect()
 }
 
