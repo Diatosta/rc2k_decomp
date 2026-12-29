@@ -45,7 +45,7 @@ Words such as "stage", "block" and "step" are defined in the [Glossary](Glossary
 | [Object files](Object-files) | `files/a/OBJnnnn.RO3`, `.LWO`, and those in `files/b`, `files/s/extr`, `files/g/frnt` | 3D shapes: scenery, cars, front-end models. |
 | [Object and texture tables](Object-and-texture-tables) | `OBJSINFO`, `CARSINFO`, `EXTRINFO`, `FRNTINFO`, `TEXTINFO` | Records per object kind and per texture. |
 | [Textures and pictures (PCX)](Textures-PCX) | `*.PCX` | Textures, sprites, masks, some screens. |
-| [Replacement textures](Replacement-textures) | ``TX0900.png`, bigger `*.PCX` | A texture replaced by a picture of any size, a PNG of the same name beside the original, or a bigger PCX in a mod. |
+| [Replacement textures](Replacement-textures) | `TX0900.png`, bigger `*.PCX` | A texture replaced by a picture of any size, a PNG of the same name beside the original, or a bigger PCX in a mod. |
 | [Screens (PNG)](Screens-PNG) | `files/g/graphics/screens/*.png`, `files/g/slides/*.png` | Menu backgrounds, stage maps, car specification pages, the cars' slideshows. |
 | [Fonts](Fonts) | `files/d/fnt/FNTnn_nn.PCX`, `PAL_00.PCX`, `files/d/gfx/JADE.BUN` | Glyph sheets, their palette, and the error screen's font. |
 | [Mud files](Mud-files) | `files/b/MUDFILE.nnn`, `files/m/MUDFILE` | Where mud gathers on each car. |
@@ -76,7 +76,7 @@ steps:
    prefix, so `files\%speech\m` is `files/speech/m`.
 3. The result is looked up under the game's folder, matching each part without regard to case.
 
-Paths that start `var\` or `save` are used as they are. For the rest, a [mod](Mods) in force that
+Paths that start `var\` or `save`, or that have a drive letter (`c:...`), are used as they are. For the rest, a [mod](Mods) in force that
 holds a file of the same name (the path after the `%` is replaced, without regard to case) has it read
 from its own folder, `mods\<id>\` in front of the path, in place of the game's.
 

@@ -16,9 +16,11 @@ The times that the game does use come from elsewhere:
 
 - The computer drivers' times for a stage are worked out from figures in the stage tables
   built into the program (a time for each of four car classes per stage), not from a file.
+- A stage of a mod has its base stage's four class times fitted to its length, or the times
+  its manifest's `[times]` table sets (see [Mod stages](Mod-stages#the-computer-drivers-times-times)).
 - The best times a player sets are kept in `var/hst.dat`: see [Best times](Best-times).
 
-So changing these files changes nothing in the game. File names are matched without regard to case.
+So changing these files changes nothing in the game. A [mod](Mods) should not hold them: the game does not know them as looks, so such a mod counts as one that changes play. File names are matched without regard to case.
 
 ## TIMES.TXT
 

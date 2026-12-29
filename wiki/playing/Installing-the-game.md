@@ -60,7 +60,8 @@ window); `--game-data <folder or zip>` names it on the command line. The game's 
 to three folders inside what is picked. What it finds decides
 what happens next: the CD's files start the installer, an installed game is played where it
 is ([Running and options](Running-and-options)). A zip is unpacked first (a page shows how
-far it is); its layout is the one [Android's zip](Android#the-zip) has.
+far it is); its layout and its limits (no zip of 4 GB or more, no password) are those of
+[Android's zip](Android#the-zip).
 
 ### Where the game goes
 
@@ -83,14 +84,18 @@ macOS has none: the installed application is the entry (see below).
 
 ### The installer on macOS
 
-The installer copies its own bundle, `Rally Championship.app`, to `/Applications` (to
-`~/Applications` when that cannot be written), puts the game's `files` inside the copy
-(`Contents/Resources/files`) and keeps what the game writes (`var`, `savedata`, the logs) in
-`~/Library/Application Support/Rally Championship`. The bundle is not written to while the game
-runs. At the end the copy is signed again ad hoc (`codesign --force --deep --sign -`, which
-ships with macOS), freed of the quarantine mark, registered with Launch Services (so Launchpad
-shows it, with the icon and the name "Rally Championship") and opened; the installer then
-ends. A program that does not run from a bundle installs as on Linux.
+The installer, run from its bundle `Rally Championship.app`:
+
+1. Copies the bundle to `/Applications` (to `~/Applications` when that cannot be written).
+2. Puts the game's `files` inside the copy (`Contents/Resources/files`).
+3. Frees the copy of the quarantine mark and signs it again ad hoc (`codesign --force --deep --sign -`, which
+   ships with macOS).
+4. Registers it with Launch Services, so Launchpad shows it with the icon and the name "Rally Championship".
+5. Opens it, and ends.
+
+What the game writes (`var`, `savedata`, the logs) is kept in `~/Library/Application Support/Rally
+Championship`: the bundle is not written to while the game runs. A program that does not run from a bundle
+installs as on Linux.
 
 Moved, a bundle that holds `Contents/Resources/files` still runs from its new place: it always
 reads its files from itself and writes in Application Support. A bundle placed next to a game

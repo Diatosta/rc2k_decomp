@@ -30,7 +30,7 @@ header; record *n* is at *n* × `0x80`.
 | `0x04` | u16, u16 | Corner 1. |
 | `0x08` | u16, u16 | Corner 2. |
 | `0x0C` | u16, u16 | Corner 3. |
-| `0x10` | `0x70` bytes | Not used by the effects. A few records of the game's file have values up to `0x17`; the rest is zero. |
+| `0x10` | `0x70` bytes | Not used by the effects. In the game's file only record 2 has anything there (eight bytes at `0x10` .. `0x17`). |
 
 Coordinates are in 1/256ths of a pixel: `0x6000` is pixel 96, `0x7FFF` just short of pixel
 128. In the game's file the corners are those of an upright rectangle, in most records in

@@ -80,6 +80,7 @@ it. So far:
 - play with a pad, wheels and the touch screen, and the ports to Android, iOS and the web;
 - network play beyond one local network (finding hosts over Tailscale, Steam), auto-saving of replays and progress, the save code,
   and replays rendered to a video;
+- mods: replaced files, new stages, rallies and cars, and programs of a mod's own ([Modding](Modding));
 - plain stereo as the one way sound is placed, and an installer and uninstaller that work from one
   listed plan.
 

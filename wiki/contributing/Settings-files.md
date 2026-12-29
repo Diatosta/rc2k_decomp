@@ -64,19 +64,19 @@ times are marked as driven with changed physics.
 
 | Key | Default | Effect |
 | --- | --- | --- |
-| `fizpatch` | 0 | 1 puts the values below in force. |
-| `patchmaxdrawdistance` | 12 | How far the course is drawn. |
-| `patchstickygrass` | 0 | 1 makes grass hold the car back more. |
-| `patchgravity` | 100 | Gravity, in percent. |
-| `patchdamages` | 100 | How easily the car is damaged, in percent. |
-| `patchbrakegrip` | 100 | Grip under braking, in percent. |
-| `patchaccelgrip` | 100 | Grip under acceleration, in percent. |
-| `patchslidegrip` | 100 | Grip when sliding sideways, in percent. |
-| `patchgripgrass` | 100 | Grip on grass, in percent. |
-| `patchgriptarmac` | 100 | Grip on tarmac, in percent. |
-| `patchgripsnow` | 100 | Grip on snow, in percent. |
-| `patchgripmud` | 100 | Grip on mud, in percent. |
-| `patchgripgravel` | 100 | Grip on gravel, in percent. |
+| `fizpatch` | 0 | 1 puts the values below in force. A value outside its range goes to the nearest end. |
+| `patchmaxdrawdistance` | 12 | How far the course is drawn. Range 4 to 16. |
+| `patchstickygrass` | 0 | 1 makes grass hold the car back more. Range 0 or 1. |
+| `patchgravity` | 100 | Gravity, in percent. Range 10 to 200. |
+| `patchdamages` | 100 | How easily the car is damaged, in percent. Range 0 to 100000. |
+| `patchbrakegrip` | 100 | Grip under braking, in percent. Range 10 to 200. |
+| `patchaccelgrip` | 100 | Grip under acceleration, in percent. Range 10 to 200. |
+| `patchslidegrip` | 100 | Grip when sliding sideways, in percent. Range 10 to 200. |
+| `patchgripgrass` | 100 | Grip on grass, in percent. Range 10 to 200. |
+| `patchgriptarmac` | 100 | Grip on tarmac, in percent. Range 10 to 200. |
+| `patchgripsnow` | 100 | Grip on snow, in percent. Range 10 to 200. |
+| `patchgripmud` | 100 | Grip on mud, in percent. Range 10 to 200. |
+| `patchgripgravel` | 100 | Grip on gravel, in percent. Range 10 to 200. |
 
 The other keys, grouped by what their names and the variables they set say they are for. All of
 them are read and stored. Those in the second half of the table dealt with hardware or with
@@ -129,8 +129,8 @@ with a 5-second countdown and cannot be chosen until it ends), and then closes t
 
 - everything under `savedata/`: saved games (`savegame/`), car set-ups (`carsetup/`),
   replays (`replay/`), screenshots (`snapshot/`), rendered videos (`videos/`) and any other file
-  or folder in it; the four folders the game expects stay, empty;
-- every file in `var/` but the three that stay (below): `ral.cfg`, `name.cfg`, `ral.dat`,
+  or folder in it; the folders directly in `savedata/` stay, empty; folders inside them are removed;
+- every file and folder in `var/` but the three files that stay (below), so also `mods/` (what the mods keep): `ral.cfg`, `name.cfg`, `ral.dat`,
   `rc2k.toml` (the options, the last host, the lobby password, the render dialog's choices),
   `hst.dat` (best times), `imgui.ini`, `tmprpl` and `tmprpl.2` (the replay in progress), and
   whatever else the game wrote there.

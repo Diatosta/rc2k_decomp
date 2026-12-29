@@ -129,7 +129,7 @@ A `.BUN` file is a glyph table and nothing else: no header before it, no palette
 ## From text to glyphs
 
 Text is a string of bytes ended by a zero byte. A font says which byte is glyph 0 (`0x20` in
-all the game's fonts) and which is the last (`0xFF`). Bytes below the first are control
+all the game's fonts) and which is the last (`0xFF`; `0x80` in the fatal error's font). Bytes below the first are control
 codes:
 
 | Byte | Meaning |
@@ -142,11 +142,12 @@ codes:
 | other values | Move left by that many pixels. |
 
 After each glyph the cursor moves by the glyph's width (byte 2 of its record, or byte 0 for
-a glyph with no ink) plus the font's spacing, 1 pixel in the game's fonts.
+a glyph with no ink) plus the font's spacing: 1 pixel in the menus' fonts and the fatal error's font, 0 in the
+race's fonts, 6 after an extended glyph.
 
 ### Kerning
 
-The game's fonts have kerning on. It needs no table in the file: as a line is drawn, the game
+The menus' and the race's fonts have kerning on; the fatal error's font has not. Kerning needs no table in the file: as a line is drawn, the game
 keeps the outline of the line's right-hand edge, row by row, for the first 64 rows. Each new
 glyph is moved left as far as its own left-hand outline allows without touching that edge.
 So a glyph's shape decides its spacing, and a pair like "AV" closes up by itself.

@@ -21,16 +21,64 @@ A program makes its pages when the game asks (`page.build`, given the page's num
 | `Button` | `token`, `label` |
 | `Entry` | `token`, `label`, `text`, `max` (1 to 24 characters; `text` no longer than `max`): a text the player types |
 | `Ask` | `token`, `label`, `question`: a row that asks a yes or no question when picked |
-| `Picture` | `source`, `rows` (2 to 8): a picture laid over that many rows of the page; `source` is `Own(file)`, a PNG of the mod's own `programs/` folder (`programs/car.png`), or `Slide { car, number }`, picture `number` (1 to 99) of car `car` (0 to 23) of the game's car slideshow, or `Stage { place, country }`, the picture the stage page lays for a stage (`place`: a game stage's course number, 41 to 26 as the stage records give them, or a mod's stage from 1000 on): a stage of the game its route map, a mod's stage its own menu picture or else its base stage's route map, with `country` the game's map of the country under it as the stage page shows it |
-| `Carousel` | `token`, `items` (1 to 12: `caption`, `source` as a `Picture`'s, or `Car(number)`, a car of the game's from 0 to 255 whose 3D model turns on the ring as the car choice's cars do, drawn by the game's own car drawing; the cars the mods in force add count, and a number of no car in force refuses the page; a `Car` is no `Picture`'s source), `selected`, `rows` (2 to 8): a choice among pictures. The chosen item's picture is laid over `rows` rows of the page as a `Picture` is, and while the row is the one chosen its caption is on the caption button at the foot of the screen with the arrows (where the page arrows' rows caption goes otherwise); left, right and Enter step to the next or the item before, round the ends, and tell the program (`Index`, the item's place) with the page built again. A carousel mixes pictures and cars in one ring, and counts as a picture (a page holds two pictures and carousels together) and is refused on a layout other than the list's. The ring stands where the car choice's does, and the items stand on it: the chosen one in front, the one before and the next beside it and a little behind, and a key turns the ring to the next or the previous at the menus' own speed (with their click), the one that arrives coming forward as the one that leaves goes back; every item's picture is read when the page is built |
+| `Picture` | `source`, `rows` (2 to 8): a picture laid over that many rows of the page ([below](#picture-and-carousel)) |
+| `Carousel` | `token`, `items` (1 to 12: `caption`, `source`), `selected`, `rows` (2 to 8): a choice among pictures and cars on a ring ([below](#picture-and-carousel)) |
 | `Divider` | no fields: ends the page's header (at most one to a page) |
-| `Backdrop` | `style` (`Panel` or `Frame`; at most one to a page, no row): puts one of the game's see-through blue backdrops behind the page, tinted into the page's background so the page's pictures lie over it. `Panel`: the whole page but the middle of the bottom bar, as the service area's and results pages have it; `Frame`: the two-column pages' top bar, side bars and bottom bar, and, on a page with the `Columns` layout, the rule between the columns. Either leaves the black title band at the top and the black bar along the bottom of the menus' picture as they are |
-| `Layout` | `layout` (`List`, `Results` or `Columns`; at most one to a page, no row): how the rows are laid on the screen. `List` is the default, the mods' own list screen (its first row where the game's settings lists start). `Results` sets the rows as the game's results and standings pages do (the first row, a table's head, where the game's results pages have their heads, a row each 23 pixels, a table running from the left margin to the right, the `Panel` backdrop behind unless the page names one). `Columns` sets the screen's ten rows in two columns as the game's two-column pages do (the first five down the left column, the rest down the right, the first row where the game's saved-games page starts its names, a rule under each row, the `Frame` backdrop behind unless the page names one). A page with a `Picture` has the `List` layout (a picture lies over the list's rows: another layout with one is refused) |
+| `Backdrop` | `style` (`Panel` or `Frame`; at most one to a page, no row): one of the game's see-through blue backdrops behind the page ([below](#backdrop-and-layout)) |
+| `Layout` | `layout` (`List`, `Results` or `Columns`; at most one to a page, no row): how the rows are laid on the screen ([below](#backdrop-and-layout)) |
 | `Fact` | `label`, `value`: a line that cannot be changed |
 | `Heading` | a line of text in the game's heading style, over the rows that follow |
 | `Gauge` | `label`, `value`, `max`: a bar, filled to `value` of `max`, that cannot be changed |
 | `State` | `token`, `enabled`, `highlight`, `tick`, `help`, `tip`: how the widget, list item or table row with that token is shown (not a row itself) |
 | `Table` | `columns` (1 to 6: `head`, `weight` 1 to 8, `right`, `kind`, `color`), `rows` (`cells` as many as the columns, `highlight`, `token`) |
+
+### Picture and carousel
+
+A picture's `source`:
+
+| `source` | The picture |
+| --- | --- |
+| `Own(file)` | A PNG of the mod's own `programs/` folder (`programs/car.png`). |
+| `Slide { car, number }` | Picture `number` (1 to 99) of car `car` (0 to 23) of the game's car slideshow. |
+| `Stage { place, country }` | The picture the stage page lays for a stage. `place` is one of the game's 36 course numbers (21 to 26, 31 to 36 ... 71 to 76, as the stage records give them) or a mod's stage from 1000 on. A stage of the game shows its route map; a mod's stage its own menu picture, or else its base stage's route map. With `country`, the game's map of the country is under it, as the stage page shows it. |
+
+A `Carousel` is a choice among pictures:
+
+- An item's `source` is a `Picture`'s, or `Car(number)`: a car of the game's from 0 to 255 whose 3D model turns
+  on the ring as the car choice's cars do, drawn by the game's own car drawing. The cars the mods in force add
+  count; a number of no car in force refuses the page. A `Car` is no `Picture`'s source.
+- The chosen item's picture is laid over `rows` rows of the page as a `Picture` is. While the row is the one
+  chosen, its caption is on the caption button at the foot of the screen with the arrows (where the page arrows'
+  rows caption goes otherwise).
+- Left, right and Enter step to the next or the item before, round the ends, and tell the program (`Index`, the
+  item's place) with the page built again.
+- A carousel mixes pictures and cars in one ring. It counts as a picture (a page holds two pictures and
+  carousels together) and is refused on a layout other than the list's.
+- The ring stands where the car choice's does: the chosen item in front, the one before and the next beside it
+  and a little behind. A key turns the ring at the menus' own speed (with their click), the item that arrives
+  coming forward as the one that leaves goes back.
+- Every item's picture is read when the page is built.
+
+### Backdrop and layout
+
+A `Backdrop` puts one of the game's see-through blue backdrops behind the page, tinted into the page's
+background so the page's pictures lie over it. Either style leaves the black title band at the top and the
+black bar along the bottom of the menus' picture as they are.
+
+| `style` | Covers |
+| --- | --- |
+| `Panel` | The whole page but the middle of the bottom bar, as the service area's and results pages have it. |
+| `Frame` | The two-column pages' top bar, side bars and bottom bar, and, on a page with the `Columns` layout, the rule between the columns. |
+
+A `Layout` says how the rows are laid on the screen:
+
+| `layout` | The rows |
+| --- | --- |
+| `List` | The default: the mods' own list screen, its first row where the game's settings lists start. A page with a `Picture` has this layout (a picture lies over the list's rows: another layout with one is refused). |
+| `Results` | As the game's results and standings pages: the first row, a table's head, where the game's results pages have their heads; a row each 23 pixels; a table running from the left margin to the right; the `Panel` backdrop behind unless the page names one. |
+| `Columns` | The screen's ten rows in two columns as the game's two-column pages: the first five down the left column, the rest down the right; the first row where the game's saved-games page starts its names; a rule under each row; the `Frame` backdrop behind unless the page names one. |
+
+### How the rows are drawn
 
 A `Picture` takes its `rows` rows (blank, never picked) and the game draws the picture over them at the left, as large
 as the rows' height and 320 pixels of width allow and in the picture's own proportions (a PNG of 8 bits a channel, with or without an alpha channel: a pixel's alpha lets the page show through, and no colour is clear in its place; the game's own slideshow pictures keep the game's pictures' magenta as clear). A picture never straddles the end of a screen of a long page: when the screen's last rows would cut it, the page puts blank rows before it, so that it starts the next screen (a picture in the header stays in the header). A page holds at most two pictures, a file may be at most 8 MiB and 2048 pixels on a
@@ -196,22 +244,167 @@ passes for the game's.
 The verb is `ShowScreen(ScreenSpec { token, screen })`. `token` is any number of the program's; it comes back when the
 screen closes. `screen` is a `GameScreen`:
 
-| Screen | What the program gives | The game's screen it is | Answers |
-| --- | --- | --- | --- |
-| `GameScreen::Question(Question { title, text })` | the title (up to 32 characters, empty for none) and the question (1 to 64 characters, one line) | the "are you sure?" screen the game asks on before the player leaves a championship: the game's background, the question in the middle, the yes / no selector under it, starting on no | `Yes`, `No`; `Back` for Escape |
-| `GameScreen::Picture(PictureScreen { picture, title, speech })` | the picture (a `PictureSource`, as a page's), the title and the speech | the welcome screen of a championship's rally: the picture stretched over the whole screen (800 by 600 menu pixels; the game's title bar is drawn over its top 85 rows), with the speech played as it opens (a WAVE of the mod's `programs/` folder, as `SeriesRally::speech`; none: silent) | `Continue` for Enter; `Back` for Escape |
-| `GameScreen::Players(PlayersScreen { title, fewest, most, split_screen })` | the title, the fewest and most players (1 to 4, the fewest first), and whether the split screens are offered (refused when `most` is 1) | the single rally's ring of helmets, with the numbers of players taking turns from `fewest` to `most` only, and with `split_screen` the split screens of two to four within them (for a series on one split screen) | `Count(n)` for Enter on players taking turns, `SplitScreen(n)` on a split screen; `Back` for Escape or the way back |
-| `GameScreen::Ring(RingScreen { title, items, start })` | the title, 1 to 64 `RingItem { label, object, locked }` (the label, the item's object as an entry's, `Some(reason)` for one that cannot be taken) and the item in front at first (from 0) | the rally modes menu's ring with the program's items in place of the game's objects, the label of the item in front at the bottom, and the way back | `Index(i)` for Enter on item `i` (a locked one plays the "closed" sound); `Back` for Escape or the way back |
-| `GameScreen::ChooseStage(StageChoice { title, rallies, backwards })` | the title, 1 to 64 rallies by their ids (`game:0`, `modid:name`), each once, and whether the stages may be driven backwards | the single rally's stage choice: the map, the length, the surface and the best times of the stage shown, its rally row turning through the program's rallies only; with `backwards` false the set row does not change | `Stage(StageRef { place, backwards })` for Enter, the stage as `CourseRef::Stage` takes it; `Back` for Escape, without the "leave?" question |
-| `GameScreen::StageDetails(StagePage { title, stages, heading, start, weather, note, records })` | the title, 1 to 64 stages (`StageRef`), the line over the stage (required: 1 to 48 characters), its start (minutes after midnight, 0 to 1439), the weather's words (up to 64 characters, one line), the description (up to 320 characters, line breaks allowed) and whether the best time and top speed are shown; an empty weather or description, or `None` for the start, leaves the stage's own | the championship's page before a stage: the stage on the map with its start and finish, its time and length, its surface and weather, its description, its best time and top speed. With one stage it is the page with the "continue" button; with more it is the page the service area opens, whose heading button's arrows (Left, Right) turn through the stages | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
-| `GameScreen::Results(ResultsTable { title, heading, subheading, points_heading, rows })` | the title (required: 1 to 32 characters), the line over the table (required: 1 to 48 characters), a second line under it (up to 48 characters, empty for none), a points column's head (`Some`, 1 to 16 characters; `None` for none) and 1 to 256 `ResultRow { name, nation, car, time, marked, points }`: the driver's name (1 to 31 characters), the flag's number (0 to 39), the car's id (a car in force: its small picture is drawn), `ResultTime::Time(ms)` (up to just under ten hours), `ResultTime::Retired` or `ResultTime::NotFinished`, whether the row is drawn in the marked colours, and the points (up to 99999, shown only with a points column). Without a points column the rows with a time come first, fastest first, the rows without one after them; with one, the rows are in the program's order | the championship's results of a rally: ten rows to a page, each with its place (1, 2, 3 down the list), flag, name, car, time and gap to the first row ("retired" or "did not finish", in the player's language, for a row without a time), or with a points column the row's points in the gap's place; the page selector under the table turns the pages | `Continue` for Enter on "continue"; `Back` for Escape, without the "leave?" question |
-| `GameScreen::PlayerResult(PlayerResult { title, heading, subheading, name, nation, car, time_ms, top_speed_tenths_mph })` | the title (required: 1 to 32 characters), the line over the page (required: 1 to 48 characters), a second line under it (up to 48 characters, empty for none), the driver's name (1 to 31 characters), the flag's number (0 to 39), the car's id (a car in force), the time in milliseconds (`Some`, up to just under ten hours; `None` for no time) and the top speed in tenths of a mile an hour (`Some`, up to 500 miles an hour; `None` for none) | the single rally's result after its stage: under the game's labels "driver", "time" and "top speed", the flag, the name and the car's small picture, the time and the top speed in the player's units ("retired", in the player's language, and no top speed for no time) | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
-| `GameScreen::Banner(Banner { title, text, second_line })` | the title (up to 32 characters, empty for none), the words (required: 1 to 64 characters) and a second line (up to 64 characters, empty for none) | the arcade's "level lost" screen: the words in the game's large letters in the middle of the results background, the second line under them as on the game's own banner, each cut to the screen's width | `Continue` for Enter; `Back` for Escape |
-| `GameScreen::PlayersResults(PlayersTable { title, heading, subheading, points_heading, rows })` | the title and the line over the rows (required, as a results table's), a second line (empty for none), the points column's head (`Some`, 1 to 16 characters; `None` for no points column) and 1 to 4 `PlayersRow { name, nation, car, time_ms, top_speed_tenths_mph, points }`: as a result page's driver, and the points (up to 99999, shown only with a points column). The rows with a time come first, fastest first | the results of the players of one stage: a row for each driver with its place ("1st", ...), flag, name, car, time, gap to the first row and top speed; without points the time trial's page, with them the single rally's page of three or four players | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
-| `GameScreen::BestTimes(BestTimesTable { title, heading, subheading, rows })` | the title and the line over the list (required, as a results table's), a second line (empty for none) and 1 to 10 `BestTimeRow { name, nation, car, time_ms, marked }`: the driver's name, flag and car as a result page's, the time in milliseconds (required, up to just under ten hours) and whether the row is drawn in the marked colours. The best time comes first | the time trial's best times: a row for each time with its place (1, 2, 3 down the list), name, time, car and flag | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
-| `GameScreen::BestScores(BestScoresTable { title, heading, subheading, rows })` | the title and the line over the list (required, as a results table's), a second line (empty for none) and 1 to 10 `BestScoreRow { name, nation, car, score, marked }`: the driver's name, flag and car as a result page's, the score (the program's own figure, up to 9999999) and whether the row is drawn in the marked colours. The highest score comes first | the championship's best scores at its end: a row for each score with its place (1, 2, 3 down the list), name, score, car and flag | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
-| `GameScreen::Review(Review { title, next, leave })` | the title (required: 1 to 32 characters), the label of the next item (`Some`, 1 to 32 characters; `None` for no next item) and the label of the leaving item (required: 1 to 32 characters) | the single rally's review menu after its stage, by the turning object of the item in front: the program's next item, the game's "view replay", "save replay" and "options", then the program's leaving item. With no next item the menu starts on "view replay". The replay items act on the last race driven when the program started it ([below](#the-review-menu)) | `Continue` for Enter on the next item, `Leave` on the leaving item, without the "leave?" question; `Back` for Escape, without it too |
-| `GameScreen::Itinerary(Itinerary { title, heading, rows, marked })` | the title, the line over the list (up to 48 characters), 1 to 13 rows, `ItineraryRow::Stage { name, metres, start }` or `ItineraryRow::Service { name, start }` (names up to 32 characters; a service's empty name is the game's own, "service area A", "B", ... in turn; lengths 0 to 1 000 000 metres, 0 for none; times in minutes after midnight), and the row in the marked colours (a stage's, from 0; `None` for none) | the championship's itinerary before a rally: the rows over the map of Britain, each stage numbered 1, 2, 3 down the list with its name, its length in the player's units and its start, each service with its name and time | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
+| Screen | Its fields |
+| --- | --- |
+| [`Question`](#question) | `Question { title, text }` |
+| [`Picture`](#picture) | `PictureScreen { picture, title, speech }` |
+| [`Players`](#players) | `PlayersScreen { title, fewest, most, split_screen }` |
+| [`Ring`](#ring) | `RingScreen { title, items, start }` |
+| [`ChooseStage`](#choosestage) | `StageChoice { title, rallies, backwards }` |
+| [`StageDetails`](#stagedetails) | `StagePage { title, stages, heading, start, weather, note, records }` |
+| [`Results`](#results) | `ResultsTable { title, heading, subheading, points_heading, rows }` |
+| [`PlayerResult`](#playerresult) | `PlayerResult { title, heading, subheading, name, nation, car, time_ms, top_speed_tenths_mph }` |
+| [`Banner`](#banner) | `Banner { title, text, second_line }` |
+| [`PlayersResults`](#playersresults) | `PlayersTable { title, heading, subheading, points_heading, rows }` |
+| [`BestTimes`](#besttimes) | `BestTimesTable { title, heading, subheading, rows }` |
+| [`BestScores`](#bestscores) | `BestScoresTable { title, heading, subheading, rows }` |
+| [`Review`](#review) | `Review { title, next, leave }` |
+| [`Itinerary`](#itinerary) | `Itinerary { title, heading, rows, marked }` |
+
+What each screen takes and answers:
+
+#### Question
+
+**The game's screen it is:** The "are you sure?" screen the game asks on before the player leaves a championship: the game's background, the question in the middle, the yes / no selector under it, starting on no.
+
+**The program gives:**
+
+- The title (up to 32 characters, empty for none) and the question (1 to 64 characters, one line).
+
+**Answers:** `Yes`, `No`; `Back` for Escape
+
+#### Picture
+
+**The game's screen it is:** The welcome screen of a championship's rally: the picture stretched over the whole screen (800 by 600 menu pixels; the game's title bar is drawn over its top 85 rows), with the speech played as it opens (a WAVE of the mod's `programs/` folder, as `SeriesRally::speech`; none: silent).
+
+**The program gives:**
+
+- The picture (a `PictureSource`, as a page's), the title and the speech.
+
+**Answers:** `Continue` for Enter; `Back` for Escape
+
+#### Players
+
+**The game's screen it is:** The single rally's ring of helmets, with the numbers of players taking turns from `fewest` to `most` only, and with `split_screen` the split screens of two to four within them (for a series on one split screen).
+
+**The program gives:**
+
+- The title, the fewest and most players (1 to 4, the fewest first), and whether the split screens are offered (refused when `most` is 1).
+
+**Answers:** `Count(n)` for Enter on players taking turns, `SplitScreen(n)` on a split screen; `Back` for Escape or the way back
+
+#### Ring
+
+**The game's screen it is:** The rally modes menu's ring with the program's items in place of the game's objects, the label of the item in front at the bottom, and the way back.
+
+**The program gives:**
+
+- The title, 1 to 64 `RingItem { label, object, locked }` (the label, the item's object as an entry's, `Some(reason)` for one that cannot be taken) and the item in front at first (from 0).
+
+**Answers:** `Index(i)` for Enter on item `i` (a locked one plays the "closed" sound); `Back` for Escape or the way back
+
+#### ChooseStage
+
+**The game's screen it is:** The single rally's stage choice: the map, the length, the surface and the best times of the stage shown, its rally row turning through the program's rallies only; with `backwards` false the set row does not change.
+
+**The program gives:**
+
+- The title, 1 to 64 rallies by their ids (`game:0`, `modid:name`), each once, and whether the stages may be driven backwards.
+
+**Answers:** `Stage(StageRef { place, backwards })` for Enter, the stage as `CourseRef::Stage` takes it; `Back` for Escape, without the "leave?" question
+
+#### StageDetails
+
+**The game's screen it is:** The championship's page before a stage: the stage on the map with its start and finish, its time and length, its surface and weather, its description, its best time and top speed. With one stage it is the page with the "continue" button; with more it is the page the service area opens, whose heading button's arrows (Left, Right) turn through the stages.
+
+**The program gives:**
+
+- The title, 1 to 64 stages (`StageRef`), the line over the stage (required: 1 to 48 characters), its start (minutes after midnight, 0 to 1439), the weather's words (up to 64 characters, one line), the description (up to 320 characters, line breaks allowed) and whether the best time and top speed are shown.
+- An empty weather or description, or `None` for the start, leaves the stage's own.
+
+**Answers:** `Continue` for Enter; `Back` for Escape, without the "leave?" question
+
+#### Results
+
+**The game's screen it is:** The championship's results of a rally: ten rows to a page, each with its place (1, 2, 3 down the list), flag, name, car, time and gap to the first row ("retired" or "did not finish", in the player's language, for a row without a time), or with a points column the row's points in the gap's place; the page selector under the table turns the pages.
+
+**The program gives:**
+
+- The title (required: 1 to 32 characters), the line over the table (required: 1 to 48 characters), a second line under it (up to 48 characters, empty for none), a points column's head (`Some`, 1 to 16 characters; `None` for none) and 1 to 256 `ResultRow { name, nation, car, time, marked, points }`: the driver's name (1 to 31 characters), the flag's number (0 to 39), the car's id (a car in force: its small picture is drawn), `ResultTime::Time(ms)` (up to just under ten hours), `ResultTime::Retired` or `ResultTime::NotFinished`, whether the row is drawn in the marked colours, and the points (up to 99999, shown only with a points column). Without a points column the rows with a time come first, fastest first, the rows without one after them.
+- With one, the rows are in the program's order.
+
+**Answers:** `Continue` for Enter on "continue"; `Back` for Escape, without the "leave?" question
+
+#### PlayerResult
+
+**The game's screen it is:** The single rally's result after its stage: under the game's labels "driver", "time" and "top speed", the flag, the name and the car's small picture, the time and the top speed in the player's units ("retired", in the player's language, and no top speed for no time).
+
+**The program gives:**
+
+- The title (required: 1 to 32 characters), the line over the page (required: 1 to 48 characters), a second line under it (up to 48 characters, empty for none), the driver's name (1 to 31 characters), the flag's number (0 to 39), the car's id (a car in force), the time in milliseconds (`Some`, up to just under ten hours; `None` for no time) and the top speed in tenths of a mile an hour (`Some`, up to 500 miles an hour; `None` for none).
+
+**Answers:** `Continue` for Enter; `Back` for Escape, without the "leave?" question
+
+#### Banner
+
+**The game's screen it is:** The arcade's "level lost" screen: the words in the game's large letters in the middle of the results background, the second line under them as on the game's own banner, each cut to the screen's width.
+
+**The program gives:**
+
+- The title (up to 32 characters, empty for none), the words (required: 1 to 64 characters) and a second line (up to 64 characters, empty for none).
+
+**Answers:** `Continue` for Enter; `Back` for Escape
+
+#### PlayersResults
+
+**The game's screen it is:** The results of the players of one stage: a row for each driver with its place ("1st", ...), flag, name, car, time, gap to the first row and top speed; without points the time trial's page, with them the single rally's page of three or four players.
+
+**The program gives:**
+
+- The title and the line over the rows (required, as a results table's), a second line (empty for none), the points column's head (`Some`, 1 to 16 characters; `None` for no points column) and 1 to 4 `PlayersRow { name, nation, car, time_ms, top_speed_tenths_mph, points }`: as a result page's driver, and the points (up to 99999, shown only with a points column). The rows with a time come first, fastest first.
+
+**Answers:** `Continue` for Enter; `Back` for Escape, without the "leave?" question
+
+#### BestTimes
+
+**The game's screen it is:** The time trial's best times: a row for each time with its place (1, 2, 3 down the list), name, time, car and flag.
+
+**The program gives:**
+
+- The title and the line over the list (required, as a results table's), a second line (empty for none) and 1 to 10 `BestTimeRow { name, nation, car, time_ms, marked }`: the driver's name, flag and car as a result page's, the time in milliseconds (required, up to just under ten hours) and whether the row is drawn in the marked colours. The best time comes first.
+
+**Answers:** `Continue` for Enter; `Back` for Escape, without the "leave?" question
+
+#### BestScores
+
+**The game's screen it is:** The championship's best scores at its end: a row for each score with its place (1, 2, 3 down the list), name, score, car and flag.
+
+**The program gives:**
+
+- The title and the line over the list (required, as a results table's), a second line (empty for none) and 1 to 10 `BestScoreRow { name, nation, car, score, marked }`: the driver's name, flag and car as a result page's, the score (the program's own figure, up to 9999999) and whether the row is drawn in the marked colours. The highest score comes first.
+
+**Answers:** `Continue` for Enter; `Back` for Escape, without the "leave?" question
+
+#### Review
+
+**The game's screen it is:** The single rally's review menu after its stage, by the turning object of the item in front: the program's next item, the game's "view replay", "save replay" and "options", then the program's leaving item. With no next item the menu starts on "view replay". The replay items act on the last race driven when the program started it ([below](#the-review-menu)).
+
+**The program gives:**
+
+- The title (required: 1 to 32 characters), the label of the next item (`Some`, 1 to 32 characters; `None` for no next item) and the label of the leaving item (required: 1 to 32 characters).
+
+**Answers:** `Continue` for Enter on the next item, `Leave` on the leaving item, without the "leave?" question; `Back` for Escape, without it too
+
+#### Itinerary
+
+**The game's screen it is:** The championship's itinerary before a rally: the rows over the map of Britain, each stage numbered 1, 2, 3 down the list with its name, its length in the player's units and its start, each service with its name and time.
+
+**The program gives:**
+
+- The title, the line over the list (up to 48 characters), 1 to 13 rows, `ItineraryRow::Stage { name, metres, start }` or `ItineraryRow::Service { name, start }` (names up to 32 characters; a service's empty name is the game's own, "service area A", "B", ... in turn; lengths 0 to 1 000 000 metres, 0 for none; times in minutes after midnight), and the row in the marked colours (a stage's, from 0; `None` for none).
+
+**Answers:** `Continue` for Enter; `Back` for Escape, without the "leave?" question
+
 
 Every text may be a `text:<key>` of the mod's texts, in the player's language, and is cut to fit its place. The title
 is drawn in capitals, as the game's own titles are. A `Picture`'s source is any `PictureSource` a page takes but

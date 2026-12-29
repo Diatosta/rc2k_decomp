@@ -11,9 +11,21 @@ Numbers are little-endian. "Word" means an unsigned 16-bit number.
 
 ## Where the files are
 
+A texture's picture is read from a folder chosen by the picture's number:
+
+| Picture number | Folder |
+| --- | --- |
+| 0 .. 899, 902 .. 999 | `files/a/` |
+| 900, 901 | `files/m/` |
+| 1000 .. 1999 | `files/b/` |
+| 2000 .. 2999 | `files/g/frnt/` |
+| 3000 and up | `files/s/extr/` |
+
+All the pictures the game reads as PCX:
+
 | Files | What they are |
 | --- | --- |
-| `files/a/TXnnnnn.PCX`, `files/b/...`, `files/s/extr/...`, `files/g/frnt/...` | Textures of scenery, cars, extras and front-end models. Which object uses which is on [Object and texture tables](Object-and-texture-tables). |
+| `files/a/TXnnnn.PCX`, `files/b/...`, `files/s/extr/...`, `files/g/frnt/...` | Textures of scenery, cars, extras and front-end models. Which object uses which is on [Object and texture tables](Object-and-texture-tables). |
 | `files/m/*.PCX`, `files/s/data/*.PCX` | Pictures of the effects (see [Effects data](Effects-data)) and loading and title pictures. |
 | `files/d/fnt/*.PCX` | Font sheets and the fonts' palette: see [Fonts](Fonts). |
 | `files/d/gfx/BACKDROP.PCX`, `CHATZONE.PCX` | The installer's and the network lobby's backgrounds. |
@@ -79,7 +91,7 @@ The bytes are run-length coded:
 | --- | --- |
 | `0x00` .. `0xBF` | This byte itself, once. |
 | `0xC1` .. `0xFF` | A count: the next byte, (count − `0xC0`) times. Runs are 1 to 63 long. |
-| `0xC0` | A run of none. Never write it: the game takes it as a run that never ends. |
+| `0xC0` | A run of none. Never write it: in a one-plane file the game takes it as a run to the end of the picture (in a three-plane file, as a run of one). |
 
 A byte value of `0xC0` or more must therefore be written as a run, even a run of one
 (`C1 F3`).

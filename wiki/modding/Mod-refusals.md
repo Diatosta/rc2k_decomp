@@ -52,7 +52,14 @@ a part that varies, the part is written between `<` and `>`.
 | `` mod.toml: programs: `<file>`: api <n> is newer than this game runs (it runs 1): the mod needs a newer game `` | The `api` is more than 1: the mod was made for a later game. Update the game. See [Program API](Program-API). |
 | `` mod.toml: programs: `<file>`: api <n> is not the one this game runs (it runs 1) `` | The `api` is 0. |
 | `` mod.toml: programs: `<file>`: `kind` is `<kind>`, which is none of course_builder or interface `` | The `kind` is not one of the two. Left out, it is `course_builder`. |
-| `` mod.toml: hud_pieces: `<id>`: <reason> `` | A `[[hud_pieces]]` entry is wrong: the id is not 1 to 32 lower-case letters, digits and `_ . : / -`, the name is empty or too long, `replaces` is not one of the game's fifteen pieces (the message lists them), `replaces` is `overview_map` with `per_player = true` (the map is drawn once, in the quarter no player has), `races` is neither `all` nor `own`, `options` names something other than players, scale, x or y (`options: <name> is none of players, scale, x or y`), twice (`options: <name> is listed twice`) or nothing (`options: the list is empty (the piece needs a row)`). See [Program interface](Program-interface). |
+| `` mod.toml: hud_pieces: `<id>`: <reason> `` | A `[[hud_pieces]]` entry is wrong; the next rows give the reasons. See [Program interface](Program-interface). |
+| ... the id | It is not 1 to 32 lower-case letters, digits and `_ . : / -`. |
+| ... the name | It is empty or too long. |
+| ... `replaces` | It is not one of the game's fifteen pieces (the message lists them), or it is `overview_map` with `per_player = true` (the map is drawn once, in the quarter no player has). |
+| ... `races` | It is neither `all` nor `own`. |
+| ... `options: <name> is none of players, scale, x or y` | `options` names something else. |
+| ... `options: <name> is listed twice` | A name twice. |
+| ... `options: the list is empty (the piece needs a row)` | `options = []`. |
 | `` mod.toml: hud_pieces: `<id>`: `races` is `<text>`, which is neither all nor own `` | `races` of a `[[hud_pieces]]` entry is written some other way. Left out it is `all`. |
 | `` mod.toml: hud_pieces: `<id>`: `replaces` is `<text>`, which is none of the game's pieces (progress_bar, rev_counter, gear, speed, stage_clock, splits, minimap, driver_panel, messages, pace_notes, start_lights, pause, quit_question, tyre_change, overview_map) `` | `replaces` is not one of the fifteen ids ([mod.toml](Mod-manifest#the-games-pieces-a-piece-may-replace)). |
 | `` mod.toml: hud_pieces: `<id>` is listed twice `` | Two pieces have one id. |
@@ -216,9 +223,22 @@ A stage is `stages/<id>/` in the mod ([Mod stages](Mod-stages), [Course files](C
 | `` stages/<id>/stage.toml: `temperature` is <n>: between -40 and 60 degrees Celsius `` | Out of range. |
 | `` stages/<id>/stage.toml: `start`: "<text>" is not a time of day (hours:minutes, like 16:20) `` | `start` is written `"16:20"`. |
 | `` stages/<id>/stage.toml: `description` is longer than 400 characters `` | Also `` `description` is empty `` and `` `description` holds a control character ``. |
-| `<course key>: <course problem>` | The course file cannot be run as a stage: `not a course file: <reason>`, `the course is <n> bytes, more than the 67108864 the game has room for`, `the course has <n> faces, the game takes 1 to <max>`, `the route forwards|backwards has <n> checkpoint(s); it needs a first one (marked 1) and a chain of at least two`, `... has <n> checkpoints, more than the game's 24576`, `... has no timed place (start or finish)`, `the course has only markers, no drawn face (a triangle or quad): there is no ground to race on`, or a face that uses a texture the stage's table does not have (`face <n> uses texture <t>, which the stage's texture table has no entry for`). |
+| `<course key>: <course problem>` | The course file cannot be run as a stage; the next rows give the problems. |
+| ... `not a course file: <reason>` | The file does not read as a course. |
+| ... `the course is <n> bytes, more than the 67108864 the game has room for` | The file is over 64 MB. |
+| ... `the course has <n> faces, the game takes 1 to <max>` | No faces, or too many. |
+| ... `the route forwards\|backwards has <n> checkpoint(s); it needs a first one (marked 1) and a chain of at least two` | A route with no first checkpoint, or fewer than two. |
+| ... `... has <n> checkpoints, more than the game's 24576` | A route too long. |
+| ... `... has no timed place (start or finish)` | A route with no start or finish line. |
+| ... `the course has only markers, no drawn face (a triangle or quad): there is no ground to race on` | Faces, but none of them drawn. |
+| ... `face <n> uses texture <t>, which the stage's texture table has no entry for` | A face uses a texture the stage's table does not have. |
 | `<course key>: the course names the stage's own picture <n>, but the stage's folder has no tx<n>.pcx` | The course uses a stage picture (even, 902 to 988) that is not in the folder. Add the file. |
-| `stages/<id>/sections.toml: <reason>` | A sections file that is wrong: not TOML, a section's `name` empty or over 28 characters, `look` naming none of a look file (lower-case letters, digits, `_`, `-`, ending `.look`), a level (`level43`), a stage of the mod (`stages/hills`) or a stage of the game, `sky` outside 1 to 63, or the places do not follow each other (`the first section starts at checkpoint 0`, `section <n> starts at checkpoint <c>, not after section <m> (<s>)`, `<n> sections: a course has at most 64`, and the blend rules). |
+| `stages/<id>/sections.toml: <reason>` | A sections file that is wrong; the next rows give the reasons. |
+| ... not TOML | The file does not parse. |
+| ... `name` | A section's `name` is empty or over 28 characters. |
+| ... `look` | It names none of: a look file (lower-case letters, digits, `_`, `-`, ending `.look`), a level (`level43`), a stage of the mod (`stages/hills`), a stage of the game. |
+| ... `sky` | Outside 1 to 63. |
+| ... the places | They do not follow each other: `the first section starts at checkpoint 0`, `section <n> starts at checkpoint <c>, not after section <m> (<s>)`, `<n> sections: a course has at most 64`, and the blend rules. |
 | `` ... section <n>: `<key>` is not a word of a look (...); the nearest is `<word>` ``, `` `<word>` is "<text>": ... are its choices; the nearest is "<choice>" `` | A word of `look = { ... }` or its choice is misspelt: [the words](Course-sections#your-first-sections). |
 | `` ... section <n>: `<key>` is a setting: it goes under [section.settings], not into `look` `` | A finer setting written among the words. |
 | `` ... section <n>: `<key>` is not a setting ...; the nearest is `<key>` ``, or a value with the range that is wanted | A setting is misspelt or out of its range: [every setting](Course-sections#every-setting). |
@@ -413,7 +433,8 @@ reasons:
 
 | Reason | Cause and fix |
 | --- | --- |
-| `it is not a module this game runs: <why>` | The bytes are not a valid WebAssembly module, or use a feature the interpreter does not run, or the module is over the limits (`<n> bytes, more than the 67108864 the game loads`, `declares memory of more than 1024 MB`). Build for the plain core WebAssembly the SDK targets. When `<why>` names a feature that is not enabled, the message ends `(built with a newer Rust than the game takes? Use the version in the project's rust-toolchain.toml)`: a newer Rust switches on WebAssembly features the game does not run, so build with the version the project of a new mod names. |
+| `it is not a module this game runs: <why>` | The bytes are not a valid WebAssembly module, or use a feature the interpreter does not run, or the module is over the limits (`<n> bytes, more than the 67108864 the game loads`, `declares memory of more than 1024 MB`). Build for the plain core WebAssembly the SDK targets. |
+| ... `(built with a newer Rust than the game takes? Use the version in the project's rust-toolchain.toml)` | `<why>` names a feature that is not enabled: a newer Rust switches on WebAssembly features the game does not run. Build with the version the project of a new mod names. |
 | `it imports <module>::<name>, which this game does not give (it runs api 1; a program built for a later one needs a newer game)` | The module imports a function the game's API does not have, or has it with another signature (`... (not with the signature the API gives it)`). Only the `rc2k` module's functions of the api the manifest names may be imported. |
 | `it does not export <name> as the API says` | A required export is missing or has the wrong type: `memory`, `rc2k_api`, `rc2k_alloc`, `rc2k_free`, `rc2k_init`, `rc2k_call`. |
 | `it was built for api <n> but the mod's manifest says api <m> (write `api = <n>` for it in mod.toml)` | The module's `rc2k_api` and the manifest's `api` differ. Make them agree. When `<n>` is more than the game runs, the message ends `(this game runs api 1: the program needs a newer game)` instead. |

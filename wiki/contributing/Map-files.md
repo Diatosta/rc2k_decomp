@@ -32,7 +32,7 @@ are counted from the top left, row by row; tile (*tx*, *ty*) is entry *ty* × 12
 | `0x00` | 4 | text | `SQSM` |
 | `0x04` | 4 | u32 | Not read. `0` in the game's files. |
 | `0x08` | 4 | u32 | Version, `0x00050000`. Any other value and the game shows no map. |
-| `0x0C` | 4 | u32 | The number of stored tiles, 1 .. `0xFFFF`. |
+| `0x0C` | 4 | u32 | The number of stored tiles, 1 .. `0xFFFF`. 0 or more refuses the stage ("a packed map of no tiles or more than 0xFFFF"). |
 
 ### Tile table
 
@@ -60,6 +60,9 @@ The file is read when a stage loads. The pixels are converted to the screen's ow
 format and kept in memory; the in-race display then copies the tiles around the car's place
 on the map. A course's checkpoints carry their place on this map (see
 [Course files](Course-files)), which is how the game knows where on the scan the car is.
+
+A stage of a mod may bring its own map as `map.sq` in its folder; it is read in place of its
+base stage's `files/maps/MAPnn.SQ` (see [Mod stages](Mod-stages)).
 
 If the file is missing, has another marker or another version, the stage loads with an empty
 (black) map.

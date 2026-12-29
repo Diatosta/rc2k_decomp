@@ -16,7 +16,7 @@ All numbers are little-endian. "u32" is an unsigned 32-bit number, "i32" a signe
 | `savedata/savegame/autoN` | An auto-saved game (the advanced page's "auto-saving progress"), `N` = `0` .. `9`: the same format and version as a slot's, written after each stage of a championship where the review screen offers saving. The next goes to the file after the newest (an empty one first), so the oldest is replaced. The load list shows them as its last page, "Auto", newest first, by the time stamp in each head (to the minute; files of one minute are told apart by the order they are written in). |
 | `savedata/savegame/svgameNN.rc2s` | The same game in this project's own format (below); the one read back. |
 
-The files have no extension. Each is exactly `0x8000` (32768) bytes. At start-up the game reads
+The original's files have no extension and are exactly `0x8000` (32768) bytes; the `.rc2s` file is as long as its sections. At start-up the game reads
 all hundred slots and the ten auto files to list their names.
 
 After the Auto page the load list may have a page "Mods" (more than ten entries: "Mods 1/2", ...): the states the
@@ -39,7 +39,7 @@ and have no file here; each mod keeps its own in `var/mods/<id>/` ([Interface pr
 | --- | --- | --- | --- |
 | `0x00` | 4 | text | `R5SG` |
 | `0x04` | 4 | u32 | 0 |
-| `0x08` | 4 | u32 | Version, `0x00051122`. The game ignores a file with any other value. |
+| `0x08` | 4 | u32 | Version, `0x00051122`. A file with any other value is damaged (see reading, below). |
 | `0x0C` | 4 | u32 | Date and time the file was written, in the form described under [Car setups](Car-setups). |
 | `0x10` | `0x20` | text | The saved game's name, padded with zero bytes. |
 
@@ -149,8 +149,9 @@ Writing: the head is made with the current time and the name typed in, the event
 numbers, the four players and the 180 drivers are copied after it, and the whole `0x8000` bytes
 are written.
 
-Reading: up to `0x8000` bytes are read. The file is accepted if it begins with `R5SG` and has
-the version at `0x08`; the name goes into the slot list. The rest is only looked at when the
+Reading: up to `0x8000` bytes are read. The file is accepted if it has all `0x8000` bytes, begins
+with `R5SG` and has the version at `0x08`; the name goes into the slot list. A file that is there and is not
+accepted is damaged: a notice names the slot, `rc2k.log` says why, and the slot is shown empty. The rest is only looked at when the
 slot is previewed or loaded.
 
 To make a file by hand, fill everything from `0x728C` on with zeros and write 0 at `0x018` of
