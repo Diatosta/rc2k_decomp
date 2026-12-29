@@ -253,8 +253,8 @@ What each is given and what it answers:
 | `page.event` | `PageEventIn`: page, widget token, new `PageValue` | one verb, required |
 | `hud.frame` | `HudFrameIn` | a draw list |
 | `debug.section` | `CourseIn` (the timed places, no cars) | a `DebugSection` |
-| `stage.finished`, `race.finished` | `ResultsIn`: the race's `RaceResults` (below) | an optional verb (notices) |
-| `rally.finished` | `RallyFinishedIn`: `Rally(RallyResults)` or `Championship(ChampionshipResults { token, outcome, players })` (below) | an optional verb (notices) |
+| `stage.finished`, `race.finished` | `ResultsIn`: the race's `RaceResults` (below), with whether each car's race [counts](Program-races#races-that-do-not-count) | an optional verb (notices) |
+| `rally.finished` | `RallyFinishedIn`: `Rally(RallyResults)`, with whether the rally counts, or `Championship(ChampionshipResults { token, outcome, players })` (below) | an optional verb (notices) |
 | `race.started` | `StartedIn { token, stage, stages }` | nothing |
 | `rally.service` | `ServiceIn { token, stage, stages, seconds_available, parts, setups, flat_seconds }`: the 14 parts' `ServicePart { damage, seconds }`, the car's six setups and the four flat times | `OpenPage(n)` for the service page, or `Nothing` for no service (a program given the event with `Races::All` answers a notice at most) |
 | `car.picked` | `CarPickedIn { token, car }`: the picker's token and the id of the car chosen, `None` when the player left with Escape | one verb, required (`Nothing` is a verb) |

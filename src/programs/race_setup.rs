@@ -52,6 +52,8 @@ struct Rally {
     finished: u32,
     /// How the last stage ended for the player, and the gauges it left.
     last: Option<LastStage>,
+    /// Whether every stage the player drove so far counts (`drive::pilot::counts`).
+    counts: bool,
     /// The championship's drivers as they were before the field replaced them (the table's bytes)
     /// and the player's class as the car gave it.
     kept: Option<(Vec<u8>, u32)>,
@@ -72,6 +74,8 @@ pub(crate) struct RallyProgress {
     pub finished: u32,
     pub stages: u32,
     pub last: Option<LastStage>,
+    /// Whether every stage the player drove so far counts.
+    pub counts: bool,
 }
 
 /// What the race that runs now is made of.
@@ -349,6 +353,7 @@ pub(crate) fn begin_rally(setup: RaceSetup, look: Option<GivenLook>, owner: &str
         race_player: None,
         finished: 0,
         last: None,
+        counts: true,
         kept: None,
     });
 }
@@ -365,6 +370,7 @@ pub(crate) fn series_rally(made: rc2k_core::programs::race_setup::MadeRally) {
         rally.race_player = None;
         rally.finished = 0;
         rally.last = None;
+        rally.counts = true;
     }
 }
 
@@ -409,15 +415,22 @@ pub(crate) fn keep_drivers(bytes: Vec<u8>, class: u32) {
     }
 }
 
-/// A stage of the rally ended: how, and the gauges the car has; whether the player finished it.
+/// A stage of the rally ended: how, the gauges the car has, and whether the player's race of it
+/// `counts`.
 /// With several players taking turns, the first player's race alone is the rally's.
-pub(crate) fn stage_ended(outcome: Outcome, retirement: u8, gauges: [u32; DAMAGE_GAUGES]) {
+pub(crate) fn stage_ended(
+    outcome: Outcome,
+    retirement: u8,
+    gauges: [u32; DAMAGE_GAUGES],
+    counts: bool,
+) {
     if let Some(rally) = state()
         .rally
         .as_mut()
         .filter(|rally| rally.race_player.is_none_or(|player| player == 0))
     {
         rally.finished += u32::from(outcome == Outcome::Finished);
+        rally.counts &= counts;
         rally.last = Some(LastStage {
             outcome,
             retirement,
@@ -434,6 +447,7 @@ pub(crate) fn rally_progress() -> Option<RallyProgress> {
         finished: rally.finished,
         stages: rally.setup.rally?.stages,
         last: rally.last,
+        counts: rally.counts,
     })
 }
 
@@ -1050,6 +1064,7 @@ mod tests {
                 race_player: None,
                 finished: 0,
                 last: None,
+                counts: true,
                 kept: None,
             }),
             ..State::default()
@@ -1124,6 +1139,7 @@ mod tests {
                 race_player: None,
                 finished: 0,
                 last: None,
+                counts: true,
                 kept: None,
             }),
             ..State::default()
@@ -1167,6 +1183,7 @@ mod tests {
                 race_player: None,
                 finished: 0,
                 last: None,
+                counts: true,
                 kept: None,
             }),
             ..State::default()

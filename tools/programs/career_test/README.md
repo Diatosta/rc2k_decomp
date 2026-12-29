@@ -181,9 +181,11 @@ parts, the repair times and the time the service has. It keeps them (`service::o
 `Action::OpenPage(SERVICE_PAGE)`, so the career's repair page shows in place of the game's service area.
 
 **10. `rally_finished`** is called when the rally is over, driven to its end or left. For a rally of the program
-it is given the player's place, total time, the car's 51 damage gauges and an `Outcome`. It keeps the damage and
-counts the race. If the player finished it pays the prize by the place (`rules::prize`, `rules::paid`) and counts
-a win for the first place; if the player retired, quit or crashed out, it pays nothing. It writes the result as
+it is given the player's place, total time, the car's 51 damage gauges, whether the rally counts and an
+`Outcome`. It keeps the damage and counts the race. If the player finished it pays the prize by the place (`rules::prize`, `rules::paid`) and counts
+a win for the first place; if the player retired, quit or crashed out, or the rally does not count
+(`RallyResults::counts`: the computer drove or a debug tool moved, froze or held the car), it pays nothing.
+It writes the result as
 texts with figures for the results page and for the home page's "Last race", saves, keeps a `LastRally`, and
 answers `Action::OpenPage(RESULTS_PAGE)`. The game shows the page when the player is back in the menus. Any
 other kind of result (the game's championship) is ignored.
@@ -206,7 +208,7 @@ greyed with the reason as its value (`row.enabled = false`).
   fee and what a win pays; greyed without a car or without the fee) and "Back".
 - `ask_start_again`: the question, "Yes" (`AGAIN`) and "No" (`BACK`).
 - `results`: the last rally from `LAST_RALLY`: facts for the event, the result, the prize, the repairs and the
-  money; or a text that there is none; and a button back to the home page.
+  money, and a line that says why a rally that does not count pays nothing; or a text that there is none; and a button back to the home page.
 - `service`: the repair page of the service that is open: facts for the money, the time left and (in a rally) the
   penalty and the stage; a `Divider`; "Repair all that fit" and a row for each worn part with its damage, repair
   time and price (greyed with the reason when money or time does not allow it); in a rally the six setups, as a

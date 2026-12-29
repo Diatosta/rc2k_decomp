@@ -1,6 +1,6 @@
 id = "career_test"
 name = "text:name"
-version = "1.0.0"
+version = "1.1.0"
 author = "Sample"
 description = "text:description"
 default_language = "en"

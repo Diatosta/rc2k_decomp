@@ -1562,7 +1562,7 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: a stage stopped before each bend to look ahead could take the best time.
 - **Seen or read**: read in `debug::overlay`, `debug::kstar`, `debug::network` and `menu::arcade_steps`.
 - **Fix**: each of them marks this machine's cars (`drive::pilot::note_tool`; which cars in `rc2k_core::drive::computer_at_wheel::own_cars`, tested), as the teleport does, and an arcade stage of a marked race scores nothing (`rc2k_core::menu::standings::ArcadeScore`, tested). The player is told once, when the menus are back.
-- **Not changed**: a mod's program is told the race's time as before, as of a race the computer drove.
+- **Programs of mods**: they are told the time the car drove, and with it that the race does not count (`counts` in `rc2k_program::results`), as of a race the computer drove.
 
 ## A mod's new version started all its records again
 

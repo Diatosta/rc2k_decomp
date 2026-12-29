@@ -99,6 +99,12 @@ pub struct CarResult {
     pub damage: Vec<u32>,
     /// How worn each tyre is, 0 (new) to 100: front left, front right, rear left, rear right.
     pub tyre_wear: [u8; WHEELS],
+    /// Whether the car's race counts. `false` when the computer drove the car for the player, or a
+    /// debug tool of the game moved it, froze it or held the race back: the game then keeps no
+    /// time, record or arcade score of the race. The place, the time and the splits here are still
+    /// what the car did; a program that pays or ranks by them should leave them out.
+    /// Always `true` from a game older than this field (`rc2k_program` 0.1.1).
+    pub counts: bool,
 }
 
 impl Default for CarResult {
@@ -108,9 +114,9 @@ impl Default for CarResult {
 }
 
 impl CarResult {
-    /// A car's result with every field empty: no position, no time, no splits, no damage. For a
-    /// program's own tests, which call its handlers with inputs of their making: the game makes the
-    /// ones a handler is given.
+    /// A car's result that counts, with every other field empty: no position, no time, no splits,
+    /// no damage. For a program's own tests, which call its handlers with inputs of their making:
+    /// the game makes the ones a handler is given.
     pub fn new() -> CarResult {
         CarResult {
             position: 0,
@@ -119,6 +125,7 @@ impl CarResult {
             retirement: 0,
             damage: Vec::new(),
             tyre_wear: [0; WHEELS],
+            counts: true,
         }
     }
 }
@@ -161,6 +168,7 @@ impl RaceResults {
 }
 
 impl RaceResults {
+    /// Writes everything but [`CarResult::counts`], which has a record of its own.
     #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u8(self.outcome as u8)
@@ -180,7 +188,7 @@ impl RaceResults {
         }
     }
 
-    /// Reads results; a list longer than its limit is refused.
+    /// Reads what `write` wrote, every car counting; a list longer than its limit is refused.
     #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<RaceResults> {
         let outcome = Outcome::from_code(f.u8()?)?;
@@ -212,6 +220,7 @@ impl RaceResults {
                 retirement,
                 damage,
                 tyre_wear,
+                counts: true,
             });
         }
         Some(RaceResults {
@@ -250,6 +259,34 @@ fn read_wear(f: &mut Fields<'_>) -> Option<(Vec<u32>, [u8; WHEELS])> {
         *wear = f.u8()?;
     }
     Some((damage, tyre_wear))
+}
+
+/// Adds the record that says which results count, one for each of `counts`. Left out when all
+/// do: that is what a reader takes a block without it to say, as one from an older game is.
+fn write_counts(block: &mut BlockWriter, counts: &[bool]) -> Result<(), BlockError> {
+    if counts.iter().all(|&counts| counts) {
+        return Ok(());
+    }
+    let mut out = Out::new(1);
+    out.count(counts.len());
+    for &counts in counts {
+        out.bool(counts);
+    }
+    block.record(tag::IN_RESULTS_COUNT, &out.finish()?)?;
+    Ok(())
+}
+
+/// Whether each of `n` results counts, as `write_counts` wrote it: all of them without the record.
+/// `None`: the record is there and is not one for `n` results.
+fn read_counts(block: &Block<'_>, n: usize) -> Option<Vec<bool>> {
+    let Some(data) = block.optional(tag::IN_RESULTS_COUNT).ok()? else {
+        return Some(alloc::vec![true; n]);
+    };
+    let mut rec = Rec::open(data)?;
+    if usize::from(rec.fields.u16()?) != n {
+        return None;
+    }
+    (0..n).map(|_| rec.fields.bool()).collect()
 }
 
 /// What the handler of [`Event::RaceStarted`](crate::event::Event::RaceStarted) is given: which
@@ -510,6 +547,8 @@ impl ResultsIn {
         self.results.write(&mut out);
         let mut block = BlockWriter::new();
         block.record(tag::IN_RESULTS, &out.finish()?)?;
+        let counts: Vec<bool> = self.results.cars.iter().map(|car| car.counts).collect();
+        write_counts(&mut block, &counts)?;
         Ok(block.finish())
     }
 
@@ -521,9 +560,12 @@ impl ResultsIn {
     pub fn parse(bytes: &[u8]) -> Option<ResultsIn> {
         let block = Block::parse(bytes).ok()?;
         let mut rec = Rec::open(block.required(tag::IN_RESULTS).ok()?)?;
-        Some(ResultsIn {
-            results: RaceResults::read(&mut rec.fields)?,
-        })
+        let mut results = RaceResults::read(&mut rec.fields)?;
+        let counts = read_counts(&block, results.cars.len())?;
+        for (car, counts) in results.cars.iter_mut().zip(counts) {
+            car.counts = counts;
+        }
+        Some(ResultsIn { results })
     }
 }
 
@@ -568,10 +610,17 @@ pub struct RallyResults {
     /// How worn each tyre is after the last stage driven, 0 (new) to 100: front left, front
     /// right, rear left, rear right.
     pub tyre_wear: [u8; WHEELS],
+    /// Whether the rally counts: `true` when every stage the player drove in it did
+    /// ([`CarResult::counts`]). When it does not, `outcome` is told as ever, but the game keeps no
+    /// time for a stage that does not count, so `total_ms` has ten hours in the place of each and
+    /// `position` is the place by that total: neither means anything. Always `true` from a game
+    /// older than this field (`rc2k_program` 0.1.1).
+    pub counts: bool,
 }
 
 impl RallyResults {
-    /// The results of the rally `token` that ended with `outcome`, with every other field empty.
+    /// The results of the rally `token` that ended with `outcome`, counting, with every other
+    /// field empty.
     /// For a program's own tests, which call its handlers with inputs of their making: the game
     /// makes the ones a handler is given.
     pub fn new(token: u64, outcome: Outcome) -> RallyResults {
@@ -585,11 +634,13 @@ impl RallyResults {
             retirement: 0,
             damage: Vec::new(),
             tyre_wear: [0; WHEELS],
+            counts: true,
         }
     }
 }
 
 impl RallyResults {
+    /// Writes everything but [`RallyResults::counts`], which has a record of its own.
     #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
         out.u64(self.token)
@@ -602,6 +653,7 @@ impl RallyResults {
         write_wear(out, &self.damage, self.tyre_wear);
     }
 
+    /// Reads what `write` wrote, the rally counting.
     #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<RallyResults> {
         let token = f.u64()?;
@@ -620,6 +672,7 @@ impl RallyResults {
             retirement,
             damage,
             tyre_wear,
+            counts: true,
         })
     }
 }
@@ -627,6 +680,11 @@ impl RallyResults {
 /// How the game's own championship, or a series a program started
 /// ([`CourseRef::Series`](crate::action::CourseRef::Series)), ended
 /// ([`RallyFinishedIn::Championship`]).
+///
+/// It does not say whether it counts: a stage that does not count ([`CarResult::counts`]) has no
+/// time in a championship, so its rally ranks the player behind every driver with a time and the
+/// standings hold the points of that place alone. A program that wants to know hears it at each
+/// rally of its series ([`RallyResults::counts`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ChampionshipResults {
@@ -990,6 +1048,7 @@ impl RallyFinishedIn {
             RallyFinishedIn::Rally(rally) => {
                 rally.write(&mut out);
                 block.record(tag::IN_RALLY_RESULTS, &out.finish()?)?;
+                write_counts(&mut block, &[rally.counts])?;
             }
             RallyFinishedIn::Championship(championship) => {
                 if championship.players.len() > MAX_PLAYERS {
@@ -1017,9 +1076,11 @@ impl RallyFinishedIn {
         let rally = block.optional(tag::IN_RALLY_RESULTS).ok()?;
         let championship = block.optional(tag::IN_CHAMPIONSHIP_RESULTS).ok()?;
         match (rally, championship) {
-            (Some(data), None) => Some(RallyFinishedIn::Rally(RallyResults::read(
-                &mut Rec::open(data)?.fields,
-            )?)),
+            (Some(data), None) => {
+                let mut rally = RallyResults::read(&mut Rec::open(data)?.fields)?;
+                rally.counts = read_counts(&block, 1)?.first().copied()?;
+                Some(RallyFinishedIn::Rally(rally))
+            }
             (None, Some(data)) => {
                 let mut rec = Rec::open(data)?;
                 let token = rec.fields.u64()?;
@@ -1071,6 +1132,7 @@ mod tests {
                     retirement: 0,
                     damage: alloc::vec![7; DAMAGE_GAUGES],
                     tyre_wear: [10, 20, 30, 40],
+                    counts: true,
                 },
                 CarResult {
                     position: 2,
@@ -1079,6 +1141,7 @@ mod tests {
                     retirement: 4,
                     damage: alloc::vec![],
                     tyre_wear: [0; WHEELS],
+                    counts: true,
                 },
             ],
         }
@@ -1165,6 +1228,103 @@ mod tests {
             retirement: RETIRED_BROKEN,
             damage: alloc::vec![7; DAMAGE_GAUGES],
             tyre_wear: [10, 20, 30, 40],
+            counts: true,
+        }
+    }
+
+    /// A record of a block as its bytes: tag, length, contents, all little-endian.
+    fn record(tag: u16, contents: &[u8]) -> Vec<u8> {
+        let mut bytes = tag.to_le_bytes().to_vec();
+        bytes.extend((contents.len() as u32).to_le_bytes());
+        bytes.extend(contents);
+        bytes
+    }
+
+    fn block_of(records: &[Vec<u8>]) -> Vec<u8> {
+        let mut bytes = b"RC2P\x01\0\0\0".to_vec();
+        records.iter().for_each(|record| bytes.extend(record));
+        bytes
+    }
+
+    /// The bytes 0.1.0 of this crate has for one car's race: version 1, `Finished`, token 5,
+    /// stage 1 of 2, one car: place 3, 1000 ms, no splits, no retirement, no gauges, the tyres.
+    const RACE_0_1_0: &[u8] = &[
+        1, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 0, 3, 0xE8, 3, 0, 0, 0, 0, 0, 0, 0, 9, 8, 7, 6,
+    ];
+    /// And for a rally: version 1, token 5, `Finished`, 2 stages of 2, place 3, 1000 ms, no
+    /// retirement, no gauges, the tyres.
+    const RALLY_0_1_0: &[u8] = &[
+        1, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 3, 0xE8, 3, 0, 0, 0, 0, 0, 9, 8, 7, 6,
+    ];
+    const RACE_TAG: u16 = 0x020A;
+    const RALLY_TAG: u16 = 0x021C;
+    const COUNTS_TAG: u16 = 0x0222;
+
+    fn race_of(counts: bool) -> ResultsIn {
+        let mut results = RaceResults::new(5, Outcome::Finished);
+        results.stages = 2;
+        results.cars.push(CarResult {
+            position: 3,
+            total_ms: 1000,
+            tyre_wear: [9, 8, 7, 6],
+            counts,
+            ..CarResult::new()
+        });
+        ResultsIn { results }
+    }
+
+    fn rally_of(counts: bool) -> RallyFinishedIn {
+        RallyFinishedIn::Rally(RallyResults {
+            stages_finished: 2,
+            stages: 2,
+            position: 3,
+            total_ms: 1000,
+            tyre_wear: [9, 8, 7, 6],
+            counts,
+            ..RallyResults::new(5, Outcome::Finished)
+        })
+    }
+
+    #[test]
+    fn results_of_a_game_that_does_not_say_whether_they_count_count() {
+        let race = block_of(&[record(RACE_TAG, RACE_0_1_0)]);
+        assert_eq!(ResultsIn::parse(&race), Some(race_of(true)));
+        let rally = block_of(&[record(RALLY_TAG, RALLY_0_1_0)]);
+        assert_eq!(RallyFinishedIn::parse(&rally), Some(rally_of(true)));
+        // What counts is written as those bytes and nothing more.
+        assert_eq!(race_of(true).block().unwrap(), race);
+        assert_eq!(rally_of(true).block().unwrap(), rally);
+    }
+
+    /// A reader of 0.1.0 takes the results' record and skips the tag it does not know, so that
+    /// record must be the very bytes it knows.
+    #[test]
+    fn what_does_not_count_is_said_beside_the_record_an_older_program_reads() {
+        // Version 1, one result, which does not count.
+        let not = record(COUNTS_TAG, &[1, 0, 1, 0, 0]);
+        let race = block_of(&[record(RACE_TAG, RACE_0_1_0), not.clone()]);
+        assert_eq!(race_of(false).block().unwrap(), race);
+        assert_eq!(ResultsIn::parse(&race), Some(race_of(false)));
+        let rally = block_of(&[record(RALLY_TAG, RALLY_0_1_0), not]);
+        assert_eq!(rally_of(false).block().unwrap(), rally);
+        assert_eq!(RallyFinishedIn::parse(&rally), Some(rally_of(false)));
+        for (bytes, tag, known) in [
+            (&race, RACE_TAG, RACE_0_1_0),
+            (&rally, RALLY_TAG, RALLY_0_1_0),
+        ] {
+            assert_eq!(Block::parse(bytes).unwrap().required(tag), Ok(known));
+        }
+        // Of two cars each has its own.
+        let mut two = ResultsIn { results: sample() };
+        two.results.cars[1].counts = false;
+        assert_eq!(ResultsIn::parse(&two.block().unwrap()), Some(two));
+        // A record that is not for the results beside it is refused.
+        for odd in [&[1, 0, 2, 0, 0, 0][..], &[1, 0, 1, 0, 2], &[1, 0, 1, 0]] {
+            let odd = record(COUNTS_TAG, odd);
+            let race = block_of(&[record(RACE_TAG, RACE_0_1_0), odd.clone()]);
+            assert_eq!(ResultsIn::parse(&race), None);
+            let rally = block_of(&[record(RALLY_TAG, RALLY_0_1_0), odd]);
+            assert_eq!(RallyFinishedIn::parse(&rally), None);
         }
     }
 

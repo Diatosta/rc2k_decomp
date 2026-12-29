@@ -2,6 +2,7 @@
 //! `rally.finished`): the results record (`rc2k_program::results`) made from what the race left
 //! for each car. Pure rules; the game reads the race and gives the figures here (`CarEnd`).
 
+use crate::menu::event::is_no_time;
 use crate::programs::race_setup::place_in_field;
 use crate::race::outcome::RaceOutcome;
 use crate::race::snapshot::TYRE_GAUGES;
@@ -26,6 +27,9 @@ pub struct CarEnd {
     pub splits: Vec<u32>,
     /// The 51 gauges as whole numbers (`rc2k_core::race::snapshot::GAUGES`).
     pub gauges: [u32; DAMAGE_GAUGES],
+    /// Whether the car's race counts: the computer never drove it for its player, and no debug
+    /// tool moved, froze or held it.
+    pub counts: bool,
 }
 
 /// How a car's race ended, and the cause of a retirement (`RETIRED_*`, 0 for none).
@@ -89,6 +93,7 @@ pub fn results_of(
                 retirement: ended[n].1,
                 damage: car.gauges.to_vec(),
                 tyre_wear: tyre_wear(&car.gauges),
+                counts: car.counts,
             }
         })
         .collect();
@@ -113,11 +118,17 @@ pub struct RallyEnd {
     pub total: u32,
     /// The gauges the car ended with.
     pub gauges: [u32; DAMAGE_GAUGES],
+    /// Whether every stage the player was seen to drive counts.
+    pub counts: bool,
 }
 
 /// The results `rally.finished` tells: finished when every stage was, the player's place by its
 /// total among the field's `rival_totals`; else how the stage that ended it ended (a rally left
 /// before its end, a car that retired), with no total and no place.
+///
+/// A rally counts when every stage of it did. One gone on with from a kept state has stages driven
+/// on another day, of which only the total is left: a stage that did not count gave it no time, and
+/// a player still in the rally (the last stage finished) has no other way to be without a total.
 pub fn rally_results_of(token: u64, end: RallyEnd, rival_totals: &[u32]) -> RallyResults {
     let whole = end.finished == end.stages && end.stages > 0;
     let (outcome, retirement) = if whole {
@@ -148,6 +159,7 @@ pub fn rally_results_of(token: u64, end: RallyEnd, rival_totals: &[u32]) -> Rall
         retirement,
         damage: end.gauges.to_vec(),
         tyre_wear: tyre_wear(&end.gauges),
+        counts: end.counts && !(end.last.0 == Outcome::Finished && is_no_time(end.total)),
     }
 }
 
@@ -167,6 +179,7 @@ mod tests {
             time,
             splits: vec![1000, 2500],
             gauges: std::array::from_fn(|k| k as u32),
+            counts: true,
         }
     }
 
@@ -239,6 +252,7 @@ mod tests {
             last,
             total: 30_000,
             gauges: [3; DAMAGE_GAUGES],
+            counts: true,
         };
         let whole = rally_results_of(9, end(6, (Outcome::Finished, 0)), &[29_000, 31_000, 30_000]);
         assert_eq!(whole.outcome, Outcome::Finished);
@@ -258,6 +272,58 @@ mod tests {
         // The player left at a screen between two stages.
         let left = rally_results_of(9, end(3, (Outcome::Finished, 0)), &[]);
         assert_eq!(left.outcome, Outcome::Quit);
+    }
+
+    #[test]
+    fn each_car_is_told_whether_its_race_counts_with_the_time_it_drove() {
+        let mut cars = [
+            car(RaceOutcome::CROSSED_THE_LINE, 6150),
+            car(RaceOutcome::CROSSED_THE_LINE, 6000),
+        ];
+        cars[1].counts = false;
+        let results = results_of(1, &cars, &[], InRally::default()).unwrap();
+        let told: Vec<_> = results
+            .cars
+            .iter()
+            .map(|c| (c.counts, c.position, c.total_ms))
+            .collect();
+        assert_eq!(told, [(true, 2, 61_500), (false, 1, 60_000)]);
+    }
+
+    #[test]
+    fn a_rally_counts_when_every_stage_did_those_of_another_day_too() {
+        use crate::menu::event::NO_TIME;
+        let counts = |finished, last, total, counts| {
+            let end = RallyEnd {
+                finished,
+                stages: 6,
+                last,
+                total,
+                gauges: [0; DAMAGE_GAUGES],
+                counts,
+            };
+            rally_results_of(9, end, &[]).counts
+        };
+        let finished = (Outcome::Finished, 0);
+        assert!(counts(6, finished, 30_000, true));
+        assert!(!counts(6, finished, NO_TIME + 30_000, false));
+        // Left, or retired from, after a stage that did not count.
+        assert!(!counts(2, finished, 30_000, false));
+        assert!(!counts(
+            2,
+            (Outcome::Retired, RETIRED_STOPPED),
+            NO_TIME,
+            false
+        ));
+        // Gone on with from a kept state: the total alone tells.
+        assert!(!counts(3, finished, NO_TIME + 9000, true));
+        // A retirement empties the total; the stages driven counted.
+        assert!(counts(
+            2,
+            (Outcome::Retired, RETIRED_STOPPED),
+            NO_TIME,
+            true
+        ));
     }
 
     #[test]

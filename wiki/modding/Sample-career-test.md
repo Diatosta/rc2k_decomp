@@ -40,7 +40,7 @@ cannot be chosen: the up and down keys skip it. A button or a list row that cann
    name ("Rain: Pirelli International Rally"), and so does the game's stage page before each stage, in place of the stage's own weather. The
    weather is the race's `environment` ([Program race examples](Program-race-examples)). It changes what the stages look and sound
    like, not how the car drives, and keeps the rally's times out of the game's best times.
-4. After the rally: the **prize** by the final place the game ranked the player at (five fees for a win, then three, two, one, none), the damage the car ended
+4. After the rally: the **prize** by the final place the game ranked the player at (five fees for a win, then three, two, one, none; nothing for a rally that [does not count](Program-races#races-that-do-not-count), and the results page says so), the damage the car ended
    with kept for the next rally (it is the next rally's start state), and the page's lines (**Money**,
    **Condition**: what the repairs would cost, **Last race**). **Repair the car** opens the repair page (below).
    **The service between the stages** is the program's repair page (`rally.service`, [Program races](Program-races#a-whole-rally)):

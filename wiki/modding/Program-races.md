@@ -746,8 +746,34 @@ single stage, a time trial, an arcade level), `rally.finished` when a whole rall
 | `total_ms`, `splits` | the time and the times at the splits passed, in milliseconds; 0 for a car that did not finish |
 | `retirement` | 0, 1 (stood still) or 2 (broken) |
 | `damage`, `tyre_wear` | the 51 gauges (whole numbers) and the four tyres, as the race left them |
+| `counts` | `false` for a race that [does not count](#races-that-do-not-count) |
 
-`rally.finished` takes a `RallyFinishedIn`, one of two things. `Rally(RallyResults)`, for a whole rally a program started: `token`, `outcome`, `stages_finished`, `stages`, `position` and `total_ms` (both 0 unless every stage was finished), and the `retirement`, `damage` and `tyre_wear` the last stage driven left. `Championship(ChampionshipResults)`: the end of the game's own championship (token 0, told only to a program that asked for all races) or of a series the program started: `token`, `outcome` and `players`, the row of each player in the final standings (`StandingRow`: the place in its class and the points), as topic `Standings` answers them.
+`rally.finished` takes a `RallyFinishedIn`, one of two things. `Rally(RallyResults)`, for a whole rally a program started: `token`, `outcome`, `stages_finished`, `stages`, `position` and `total_ms` (both 0 unless every stage was finished), and the `retirement`, `damage` and `tyre_wear` the last stage driven left, and whether the rally [counts](#races-that-do-not-count) (`counts`). `Championship(ChampionshipResults)`: the end of the game's own championship (token 0, told only to a program that asked for all races) or of a series the program started: `token`, `outcome` and `players`, the row of each player in the final standings (`StandingRow`: the place in its class and the points), as topic `Standings` answers them.
+
+### Races that do not count
+
+A race does not count for a player's car when the computer drove it, or a debug tool moved it, froze it or held the race
+back. The game keeps no time, record or arcade score of such a race. A program is told by `counts` (`rc2k_program` 0.1.1):
+
+| Where | `counts` is `false` when | The other fields |
+| --- | --- | --- |
+| `CarResult`, one for each player's car | that car's race does not count | what the car did: its place, time and splits |
+| `RallyResults`, a whole rally or one rally of a series | a stage the first player drove in it does not count, also one driven before the series was kept and gone on with | `outcome` as ever; `total_ms` has ten hours in the place of each such stage and `position` is the place by that total, so use neither |
+| `ChampionshipResults`, the end of a series or of the game's championship | there is no such field: a stage that does not count has no time, so its rally ranks the player behind every driver with a time and the standings have the points of that place alone | `RallyResults` tells it at the end of each rally of a series |
+
+A program that pays, ranks or keeps a best time checks it first:
+
+```rust
+let car = &input.results.cars[0];
+if !car.counts {
+    return Ok(Action::Nothing);
+}
+```
+
+- A program built with 0.1.0 still reads every result; it is not told.
+- A program built with 0.1.1 in an older game reads `true`.
+
+### Who is told, and the answer
 
 The cars told are the local players' (the first car is the one `outcome` is for, never the computer's rivals), at most 16 times at splits for each, and cars with equal times share a place. `race.finished` goes by the race's kind: every race that is not a championship's stage is the whole event. A replay and a network race send no event.
 

@@ -326,6 +326,7 @@ fn tell_programs(o: crate::owners::Owners<'static>, kind: u32, players: usize) {
                     time: result.time,
                     splits: block.split_times[..(block.splits_passed as usize).min(16)].to_vec(),
                     gauges: std::array::from_fn(|n| gauge_value(gauges[n])),
+                    counts: crate::drive::pilot::counts(k as u32),
                 }
             })
             .collect()

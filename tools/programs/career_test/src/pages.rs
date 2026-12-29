@@ -248,8 +248,9 @@ pub fn ask_start_again() -> Page {
 /// The page after a rally: what it came to, as `rally_finished` kept it.
 ///
 /// Its keys, in mods/career_test/lang/en.toml: the title `results`, the labels `event`,
-/// `result`, `prize`, `repairs` and `money`, `no_race` when there is nothing to show, and the
-/// button `back_career = "Back to the career"`.
+/// `result`, `prize`, `repairs` and `money`, `why_uncounted` for a rally that does not count,
+/// `no_race` when there is nothing to show, and the button
+/// `back_career = "Back to the career"`.
 pub fn results(career: &Career) -> Page {
     let back = Widget::Button {
         token: GO_HOME,
@@ -260,30 +261,38 @@ pub fn results(career: &Career) -> Page {
             event,
             result,
             prize,
+            counts,
             repairs,
-        }) => vec![
-            Widget::Fact {
-                label: "text:event".into(),
-                value: rules::fit(event, MAX_LABEL_CHARS),
-            },
-            Widget::Fact {
-                label: "text:result".into(),
-                value: result.clone(),
-            },
-            Widget::Fact {
-                label: "text:prize".into(),
-                value: prize.to_string(),
-            },
-            Widget::Fact {
-                label: "text:repairs".into(),
-                value: repairs.to_string(),
-            },
-            Widget::Fact {
-                label: "text:money".into(),
-                value: career.money.to_string(),
-            },
-            back.clone(),
-        ],
+        }) => {
+            let mut widgets = vec![
+                Widget::Fact {
+                    label: "text:event".into(),
+                    value: rules::fit(event, MAX_LABEL_CHARS),
+                },
+                Widget::Fact {
+                    label: "text:result".into(),
+                    value: result.clone(),
+                },
+                Widget::Fact {
+                    label: "text:prize".into(),
+                    value: prize.to_string(),
+                },
+                Widget::Fact {
+                    label: "text:repairs".into(),
+                    value: repairs.to_string(),
+                },
+                Widget::Fact {
+                    label: "text:money".into(),
+                    value: career.money.to_string(),
+                },
+            ];
+            // A line of its own: a fact's value is cut to the page's column.
+            if !counts {
+                widgets.push(Widget::Text("text:why_uncounted".into()));
+            }
+            widgets.push(back.clone());
+            widgets
+        }
         None => vec![Widget::Text("text:no_race".into()), back.clone()],
     });
     Page::new("text:results", widgets)

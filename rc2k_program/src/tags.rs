@@ -174,6 +174,11 @@ pub mod interface {
     pub const IN_RALLY_RESULTS: u16 = 0x021C;
     /// Input of `rally.finished`, once, for the game's championship: the players' standings.
     pub const IN_CHAMPIONSHIP_RESULTS: u16 = 0x021D;
+    /// Input of `stage.finished`, `race.finished` and `rally.finished`, optional, once, beside
+    /// `IN_RESULTS` or `IN_RALLY_RESULTS`: whether each car's race counts, a `bool` for each car
+    /// of the results in their order (one for a rally). Without it every one counts
+    /// (`results::CarResult::counts`, `results::RallyResults::counts`).
+    pub const IN_RESULTS_COUNT: u16 = 0x0222;
     /// Input of `race.started`, once: the token the program gave the race.
     pub const IN_TOKEN: u16 = 0x020B;
     /// Input of `rally.service`, once: the service's time and the car's parts (`results::ServiceIn`).
@@ -418,6 +423,7 @@ const NAMES: &[(u16, &str)] = &[
     named!(interface::IN_RESULTS),
     named!(interface::IN_RALLY_RESULTS),
     named!(interface::IN_CHAMPIONSHIP_RESULTS),
+    named!(interface::IN_RESULTS_COUNT),
     named!(interface::IN_TOKEN),
     named!(interface::IN_SERVICE),
     named!(interface::IN_CAR_PICKED),
@@ -590,6 +596,7 @@ mod tests {
             IN_RESULTS,
             IN_RALLY_RESULTS,
             IN_CHAMPIONSHIP_RESULTS,
+            IN_RESULTS_COUNT,
             IN_TOKEN,
             IN_SERVICE,
             IN_CAR_PICKED,
