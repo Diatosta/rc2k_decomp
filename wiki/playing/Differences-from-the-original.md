@@ -622,6 +622,7 @@ Making a mod is on [Modding](Modding); what each version of the program added fo
 - On Linux and macOS, file names are matched without regard to case, as Windows does.
 - The web build can export its saved games, best times and settings as a zip and import them back.
 - **A save that is cut never costs the file that was there**: saved games, car set-ups, the best times and the options are written under a name beside the file and then put in its place, so a crash, a power cut or a full disk while saving leaves the old file whole (before, the file was emptied first and then written).
+- **A damaged options file is kept**: a `var/rc2k.toml` that cannot be read (a hand edit gone wrong) is copied to `var/rc2k.toml.damaged` before the game writes the file anew, so the record holders, rally times and players in it are not lost.
 
 ## Running
 

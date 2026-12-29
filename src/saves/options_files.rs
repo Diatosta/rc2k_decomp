@@ -61,6 +61,30 @@ fn paths() -> Paths {
     }
 }
 
+/// The name a damaged options file is copied to before the next save writes the file anew.
+fn damaged_copy(path: &Path) -> std::path::PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".damaged");
+    name.into()
+}
+
+/// A damaged options file copied aside: it holds the records' holders, the rally times and the
+/// players, which one wrong letter of a hand edit would otherwise lose at the next save. The log
+/// says where it went, or why it could not be kept.
+fn keep_damaged(path: &Path) {
+    let copy = damaged_copy(path);
+    match std::fs::copy(path, &copy) {
+        Ok(_) => crate::program_log::log(&format!(
+            "options: the damaged file is kept as {}",
+            copy.display()
+        )),
+        Err(e) => crate::program_log::log(&format!(
+            "options: the damaged file could not be kept as {}: {e}",
+            copy.display()
+        )),
+    }
+}
+
 /// What the command line asked for.
 fn asked() -> Asked {
     Asked::from_args(crate::platform::os::program_args())
@@ -120,6 +144,7 @@ pub fn load(o: Owners<'static>) -> Result<Option<files::Source>, Refused> {
     let got = match got {
         Err(OptionsError::Text(why)) => {
             damaged_file::tell(DAMAGED_FILE, "rc2k.toml", &why);
+            keep_damaged(&paths.new);
             return Ok(None);
         }
         other => other.map_err(|e| refusal(&e))?,
@@ -179,6 +204,22 @@ pub fn save(o: Owners<'static>) -> Result<(), Refused> {
 
 #[cfg(test)]
 mod tests {
+    /// A damaged options file is copied aside under its own name, in its own folder.
+    #[test]
+    fn a_damaged_options_file_is_kept_beside_it() {
+        let dir = std::env::temp_dir().join(format!("rc2k_damaged_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("rc2k.toml");
+        std::fs::write(&file, b"[records\nholder = 1").unwrap();
+        assert_eq!(damaged_copy(&file), dir.join("rc2k.toml.damaged"));
+        keep_damaged(&file);
+        assert_eq!(
+            std::fs::read(dir.join("rc2k.toml.damaged")).unwrap(),
+            b"[records\nholder = 1"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     use super::*;
 
     /// The options file is written whole through a name beside it, which does not stay, and is

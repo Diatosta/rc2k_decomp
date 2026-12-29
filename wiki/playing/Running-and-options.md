@@ -448,7 +448,7 @@ the cars) is not changed there.
 
 | File | What it is |
 | --- | --- |
-| `var/rc2k.toml` | This program's options file: text, one table per area (`display`, `sound`, `network`, a table for each player and others), the values readable (names as texts, the saved connection as a GUID). Read at start, written when the options are saved. |
+| `var/rc2k.toml` | This program's options file: text, one table per area (`display`, `sound`, `network`, a table for each player and others), the values readable (names as texts, the saved connection as a GUID). Read at start, written when the options are saved. A file that is not valid text of this kind (a hand edit gone wrong) is told as damaged, copied to `var/rc2k.toml.damaged`, and written anew from the defaults at the next save. |
 | `var/ral.dat` | The original program's options file. Read only when `var/rc2k.toml` does not exist yet (its values are brought over and the new file is written at once), or with `--load-old-options`. Written only with `--save-old-options`. |
 | `var/ral.cfg` | Switches as `name=value` lines, read at start and never written by the game: the log level, skipping the films, physics tuning. |
 
