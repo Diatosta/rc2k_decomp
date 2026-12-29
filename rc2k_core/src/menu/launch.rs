@@ -23,7 +23,8 @@
 //!   fourth players'; the first's unless given):
 //!   a car of the list the car screen shows, by its name as the game shows it or its place in
 //!   that list (1-based); a car by name not in it is taken from every car's list, as the
-//!   "Unlock Cars" cheat shows it. The player's own car unless given.
+//!   "Unlock Cars" cheat shows it (but in the A8 championship, which takes A8 cars only). The
+//!   player's own car unless given.
 //! - `--gearbox <name or number>`: one of the game's three gearbox choices (1-based).
 //! - `--players 1 .. 4`: one player, or two on a split screen, or (the single rally and the
 //!   championships) three or four racing together (the arcade has one player; the time trial up

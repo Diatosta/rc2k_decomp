@@ -720,7 +720,8 @@ impl GameAnswers<'_> {
 
     /// The current player's car (by the launch, else the player's own) as its place in a list,
     /// and its gearbox; the list it is in: the handed one, or for a car by name not in it, the
-    /// "Unlock Cars" cheat's list (every car), as the car screen shows with the cheat on.
+    /// "Unlock Cars" cheat's list (every car), as the car screen shows with the cheat on. The A8
+    /// championship takes the cars of its own list alone.
     fn choose_car(
         &self,
         handed: CarList,
@@ -757,7 +758,7 @@ impl GameAnswers<'_> {
                 let names = labelled(&cars);
                 let shown: Vec<Option<&[u8]>> = names.iter().map(|(_, n)| n.as_deref()).collect();
                 match (choice.pick(&shown), choice) {
-                    (Pick::None, Choice::Name(_)) => {
+                    (Pick::None, Choice::Name(_)) if handed != CarList::A8 => {
                         let all = labelled(&self.cars_of(CarList::Cheat, wanted, data)?);
                         let at = picked(choice, &what, &all) as u32;
                         crate::program_log::log(&format!(
