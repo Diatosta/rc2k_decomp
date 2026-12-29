@@ -60,7 +60,7 @@ pub fn hold_quit(system: &crate::system::owner::System, on: bool) {
 }
 
 /// The program is to leave: the menus, races and films look at the quit switch (the window was
-/// closed, or the editor it was closed in has closed).
+/// closed).
 pub fn quit(system: &crate::system::owner::System) {
     system.session.flags.quitting.set(true);
     end_if_not_left();
@@ -113,10 +113,6 @@ pub fn pump(o: crate::owners::Owners<'static>) {
             Event::Quit if HOLD_QUIT.load(std::sync::atomic::Ordering::Relaxed) => {
                 log("platform: the window was closed during the copy: quitting at its end");
                 QUIT_ASKED.store(true, std::sync::atomic::Ordering::Relaxed);
-            }
-            // The stage editor asks about unsaved edits first, and the program leaves once it has closed.
-            Event::Quit if crate::editor::window_closed() => {
-                log("platform: the window was closed in the stage editor: it is asked to close");
             }
             Event::Quit => {
                 log("platform: the window was closed: the quit switch is set");

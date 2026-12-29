@@ -208,11 +208,6 @@ fn body(ui: &Ui, f: impl FnOnce()) {
 }
 
 pub fn build(o: &Owners<'static>, ui: &Ui) {
-    // The stage editor open: its panel only (the debug window comes back with it closed).
-    if crate::editor::active() {
-        crate::editor::build_panel(o, ui);
-        return;
-    }
     let race = o.race;
     crate::debug::frame_figures::take();
     if PROBES.load(Relaxed) {

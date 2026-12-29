@@ -513,7 +513,7 @@ pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
         return crate::menu::program_page::step(o, row, up);
     }
     let first = match part(page()) {
-        Part::Settings(n) => rows_on_page(n, caps::STAGE_EDITOR, caps::SHARE_SHEET).start,
+        Part::Settings(n) => rows_on_page(n, caps::SHARE_SHEET).start,
         Part::Mods(_) if open_mod().is_some() => return step_open_mod(o, row, up),
         Part::Mods(n) => {
             return match mods_view(n, crate::mods::rows().len()) {
@@ -527,12 +527,6 @@ pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
         return Ok(());
     }
     match ROWS[usize::from(row)].kind {
-        Kind::StageEditor => {
-            // Either key, as Enter, opens the list of stages.
-            #[cfg(debug_ui)]
-            crate::editor::ask();
-            return Ok(());
-        }
         Kind::Extra => {
             // An action: either key, or a tap, opens the share sheet.
             crate::platform::share_log();
@@ -639,11 +633,7 @@ fn step_open_mod(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
         .get(place)
         .is_some_and(|row| matches!(row.status, crate::mods::Status::Refused(_)))
     {
-        // A refused mod has no settings, HUD pieces or entries in force: its rows are its stages.
-        // They are opened, not stepped.
-        if up {
-            open_repair(place, usize::from(row) - 1);
-        }
+        // A refused mod has no settings, HUD pieces or entries in force: nothing to step.
         return Ok(());
     }
     let settings = crate::mods::settings_of(place).len();
@@ -670,51 +660,6 @@ fn step_open_mod(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
     crate::mods::step_setting(place, usize::from(row) - 1, up);
     crate::mods::apply_values(o)?;
     reload_background(o)
-}
-
-/// A stage of a refused mod that its page offers to open in the stage editor.
-pub struct Repair {
-    /// The stage's folder name.
-    #[cfg(debug_ui)]
-    pub stage: String,
-    /// The name it is shown by.
-    pub shown: String,
-}
-
-/// The most stages a refused mod's page offers: the rows leave room for the whole reason under
-/// them. The stage editor's own list has them all.
-#[cfg(debug_ui)]
-const REPAIRS_MOST: usize = 5;
-
-/// The stages of the mod of `row` its page offers to put right (none for a mod that is not refused,
-/// or in a build without the stage editor).
-pub fn repairs(row: &crate::mods::Row) -> Vec<Repair> {
-    #[cfg(debug_ui)]
-    if matches!(row.status, crate::mods::Status::Refused(_)) {
-        return crate::mods::repair::offered(&row.id)
-            .into_iter()
-            .take(REPAIRS_MOST)
-            .map(|to| Repair {
-                stage: to.stage,
-                shown: to.shown,
-            })
-            .collect();
-    }
-    let _ = row;
-    Vec::new()
-}
-
-/// The row of a refused mod's page under its switch, chosen: the stage `n` it offers is opened in
-/// the stage editor.
-fn open_repair(place: usize, n: usize) {
-    #[cfg(debug_ui)]
-    if let Some(row) = crate::mods::rows().get(place)
-        && let Some(repair) = repairs(row).get(n)
-    {
-        crate::editor::ask_repair(&row.id, &repair.stage);
-    }
-    #[cfg(not(debug_ui))]
-    let _ = (place, n);
 }
 
 /// Whether the mod at `place` has anything to set back to its defaults: a setting or a HUD piece.
@@ -825,16 +770,9 @@ pub(super) fn choose(o: Owners<'static>, row: u8) -> Result<(), Refused> {
     }
     match part(page()) {
         Part::Settings(n) => {
-            let at =
-                rows_on_page(n, caps::STAGE_EDITOR, caps::SHARE_SHEET).start + usize::from(row);
+            let at = rows_on_page(n, caps::SHARE_SHEET).start + usize::from(row);
             match ROWS.get(at).map(|r| r.kind) {
                 Some(Kind::DeleteData) => crate::saves::delete_all::choose(o),
-                #[cfg(debug_ui)]
-                #[cfg(debug_ui)]
-                Some(Kind::StageEditor) => {
-                    crate::editor::ask();
-                    Ok(())
-                }
                 _ => Ok(()),
             }
         }
