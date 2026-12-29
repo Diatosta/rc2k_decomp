@@ -13,7 +13,7 @@ Numbers are little-endian. "Word" means an unsigned 16-bit number.
 
 | Files | What they are |
 | --- | --- |
-| `files/a/TXnnnnn.PCX`, `files/b/...`, `files/s/extr/...`, `files/g/frnt/...` | Textures of scenery, cars, extras and front-end models. Which object uses which is on [Object and texture tables](Object-and-texture-tables). |
+| `files/a/TXnnnn.PCX`, `files/b/...`, `files/s/extr/...`, `files/g/frnt/...` | Textures of scenery, cars, extras and front-end models. Which object uses which is on [Object and texture tables](Object-and-texture-tables). |
 | `files/m/*.PCX`, `files/s/data/*.PCX` | Pictures of the effects (see [Effects data](Effects-data)) and loading and title pictures. |
 | `files/d/fnt/*.PCX` | Font sheets and the fonts' palette: see [Fonts](Fonts). |
 | `files/d/gfx/BACKDROP.PCX`, `CHATZONE.PCX` | The installer's and the network lobby's backgrounds. |
@@ -79,7 +79,7 @@ The bytes are run-length coded:
 | --- | --- |
 | `0x00` .. `0xBF` | This byte itself, once. |
 | `0xC1` .. `0xFF` | A count: the next byte, (count − `0xC0`) times. Runs are 1 to 63 long. |
-| `0xC0` | A run of none. Never write it: the game takes it as a run that never ends. |
+| `0xC0` | A run of none. Never write it: in a one-plane file the game takes it as a run to the end of the picture (in a three-plane file, as a run of one). |
 
 A byte value of `0xC0` or more must therefore be written as a run, even a run of one
 (`C1 F3`).

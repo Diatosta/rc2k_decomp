@@ -112,7 +112,7 @@ blended over the first.
 | --- | --- | --- |
 | `0x00` | u8 | How the first texture is drawn: bits 0 .. 2 are a drawing order figure and bit 3 a back-face switch (the exact effect of each value is not known). |
 | `0x01` | u8 | The first texture: one of the stage's 256 textures, which `LOCALDAT` lists (below). In the [extended format](#the-extended-course-format) the number runs past 255: this byte is its low eight bits. |
-| `0x02` | u16 | Switches. Bits 1, 3, 4 and 5 hide the face in some views; bit 2 says the face takes light from nearby lamps (the lamp numbers are then at `0x28` and `0x2C`); bit 9 is set by the game at load for a face with two points alike; bit 12 marks one special surface for the wheels. |
+| `0x02` | u16 | Switches. Bits 1, 3, 4 and 5 hide the face in some views; bit 2 says the face takes light from nearby lamps (the lamp numbers are then at `0x28` and `0x2C`); bit 9 is set by the game at load for a face with two point numbers alike in their low twelve bits; bit 12 marks one special surface for the wheels. |
 | `0x04` | 4 × u32 | The face's four points. |
 | `0x14` | 4 × u8 | Each corner's light, an index into the stage's light table. |
 | `0x18`, `0x1C` | 2 × u32 | Filled in by the game at load (the x of the two triangles' normals). |
@@ -140,7 +140,7 @@ A tool that writes a course can leave the fields the game fills in as zero.
 | --- | --- |
 | `0x02` .. `0x37` | An object standing on the course (a tree, a sign, a spectator ...). The number is one of the stage's object slots; `LOCALDAT` says which object kind, and so which [object file](Object-files), fills each slot. |
 | `0x38` | A replay camera of the second set. |
-| `0x3B` | A lamp that lights the faces around it. Byte `0x11` is its strength. |
+| `0x3B` | A lamp. It lights the faces around it once a car has touched it; its strength is the mark the game writes in byte `0x11` then (what the file has there is cleared at load). |
 | `0x3C` | A replay camera of the first set. |
 | `0x3D` | A checkpoint of the route driven backwards. |
 | `0x3E` | A checkpoint of the route driven forwards. |
@@ -161,7 +161,7 @@ computer drivers and "wrong way" all work from the chain.
 | `0x04` | u32 | The checkpoint's point. |
 | `0x0A`, `0x0B` | u8 | Two figures for the computer drivers about the bend here. |
 | `0x0C` | u32 | The face number of the next checkpoint in the chain. |
-| `0x26` | u8 | 0: an ordinary checkpoint. 1: the first of the chain. 2: a timed place (the start line, a split, the finish); the game counts them in order along the chain. |
+| `0x26` | u8 | 0: an ordinary checkpoint. 1: the first of the chain. 2 (any value but 0 and 1): a timed place (the start line, a split, the finish); the game counts them in order along the chain. |
 | `0x19` .. `0x1B`, `0x20`, `0x28` .. `0x2B` | 8 × u8 | Eight pace-note slots (in the order `0x28`, `0x29`, `0x2A`, `0x2B`, `0x19`, `0x1A`, `0x1B`, `0x20`). |
 | `0x2C`, `0x2E` | u16 | The checkpoint's place on the stage's map, x then y; both 0 if it has none. In the game's files the values are four to a map pixel. Only some checkpoints have one; the game works out the places in between. |
 
@@ -206,7 +206,7 @@ Every field is a u32 or a table of u32 unless noted.
 | `0x0F98` | `0x900` | One byte for each texture (the first 256 are used): 0 for a texture that does not animate, else its speed. |
 | `0x1898`, `0x18A4`, `0x18B0` | 3 × 4 each | Three small light tables (the last for the cars). |
 | `0x18BC`, `0x18C0` | 4, 8 | The sun glare's colour. |
-| `0x18C8` | 3 × `0x100` | Three lists of picture numbers that the stage loads besides its textures. |
+| `0x18C8` | 3 × `0x100` | Three lists of picture numbers that the stage loads besides its textures. Of each list of 64 places the first 52, 48 and 8 are read. The third list is the cars'. |
 | `0x1BC8` | 4 | How many cells away the course is drawn. |
 | `0x1BCC` | `0x400` | A tint for each of the 256 textures. |
 | `0x1FCC` .. `0x204B` | 4 each | The draw distance: the current values, the level, then six tables of five entries (one per level) for the reach and the fog distances. The game has no draw distance option; it takes the entry of the level the file holds. |
@@ -244,11 +244,11 @@ and each may be there once:
 | Section | Holds |
 | --- | --- |
 | `TKND` | A u32 count *n* and *n* dwords: the kinds (texture numbers, as in `LOCALDAT`) of textures 256 and on, in order. A texture past 255 must have a kind there (not 0), and a face may name only textures the table lists. |
-| `PICS` | A u32 count (at most 60) and that many picture numbers (1 to `0xF9F`, each once): the pictures the stage loads besides those its `LOCALDAT` lists. The game puts each that is not listed in the first free place of the stage's first two picture lists (a free place is 0 or -1) before the stage's textures are set up; a stage with no free place left is refused. |
+| `PICS` | A u32 count (at most 60) and that many picture numbers (1 to `0xF9F`, each once): the pictures the stage loads besides those its `LOCALDAT` lists. The game puts each that is not listed in a free place (0 or -1): a picture of 128 x 128 or less in the second list; a larger one in the first list or, when that is full, the second (drawn at half its size there). It does so before the stage's textures are set up; a stage with no free place left is refused. |
 | `TINF` | A u32 count, then for each a u32 (which of the textures in `TKND`, counting from 0, in rising order) and `0x80` bytes: the texture's own record as [`TEXTINFO`](Object-and-texture-tables) has it (corners, surface kinds of its four cells ...). A texture without one takes the record of its kind from the game's `TEXTINFO`; a picture of a stage's own has none there. Bytes `0x30` .. `0x37` of a record may hold the picture's own place (u16 least u, least v, most u, most v), the window its coordinates wrap in; 0 in the game's records (the whole page repeats). The u32 at `0x38` of a record may have bit 0 set (the picture repeats *mirrored across*: each copy flipped sideways against its neighbour along u) and bit 1 (mirrored *up and down*, along v), each independent, so the edges meet on the mirrored axes; a record with a bit but no place has no effect; 0 in the game's records (a plain repeat). |
 | `OBJS` | A u32 count (at most 256) and for each a u32 slot (2 to 55) and a u32 object kind (1 to 9999): the slots of the stage's table of objects (`LOCALDAT` `0x0500`) made to hold that kind when the stage loads, over what `LOCALDAT` has. Each slot once. |
 | `SKIN` | A u32 count (at most 256) and for each a u32 texture kind (0 to 51, 64 to 111 or 128 to 135: the kinds the three picture lists of `LOCALDAT` give a place) and a u32 picture number (1 to `0xF9F`): the picture is put in that kind's place when the place is empty (0 or -1), before the pictures are set up; a place with a picture keeps it. Each kind once. |
-| `FPIC` | A u32 count and for each a face's own picture corners: a u32 face number (a drawn face of `COUR`, the numbers rising, each once) and eight u32 (u then v of the face's corner 0, then 1, 2, 3). A face with an entry is laid with those corners instead of the ones its texture's record gives (a triangle ignores the fourth); a coordinate is in 2^-24 of a page of the texture's picture (`0x1000000` is the whole page: a texel is `0x10000`, so a window is told to a 65536th of a texel), from 0 to 255.99 pages, so one face can repeat a picture. The texture's place and mirrored repeat still wrap the coordinates. At most 1048575 entries (the most faces a course has). The faces' own corners need no slots in the table of textures: a tile cut in two shows each half of its picture with one texture. A face number with bit 31 set (`OVER_PICTURE`, sorted after the others) gives the corners of the face's picture over its own (its second picture); without one that picture is laid by the face's own corners when it has them, else by its texture (a piece the knife cut whose picture over its own is laid otherwise than its own, or from the world, carries both). |
+| `FPIC` | A u32 count and for each a face's own picture corners: a u32 face number (a drawn face of `COUR`, the numbers rising, each once) and eight u32 (u then v of the face's corner 0, then 1, 2, 3). A face with an entry is laid with those corners instead of the ones its texture's record gives (a triangle ignores the fourth); a coordinate is in 2^-24 of a page of the texture's picture (`0x1000000` is the whole page: a texel is `0x10000`, so a window is told to a 65536th of a texel), from 0 to 255.99 pages, so one face can repeat a picture. The texture's place and mirrored repeat still wrap the coordinates. At most 1048576 entries (the most faces a course has). The faces' own corners need no slots in the table of textures: a tile cut in two shows each half of its picture with one texture. A face number with bit 31 set (`OVER_PICTURE`, sorted after the others) gives the corners of the face's picture over its own (its second picture); without one that picture is laid by the face's own corners when it has them, else by its texture (a piece the knife cut whose picture over its own is laid otherwise than its own, or from the world, carries both). |
 | `TANI` | A u32 count (that of `TKND`), then for each texture a tint (u32), a speed (u16, 0 for none, at most 255, as the stage's table of speeds) and eight frames (u16 each): the textures shown in turn, any of the stage's, past 255 or not. Written only when a texture has a tint or an animation. |
 
 A section the program does not know, one met twice, one cut short, bytes after the last section, an animation naming a
