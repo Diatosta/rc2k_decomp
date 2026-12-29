@@ -143,7 +143,7 @@ pub const SWITCHES: &[Switch] = &[
     ),
     switch(
         "--level",
-        Some("<1 .. 12>"),
+        Some("<1 .. 102>"),
         "the arcade's level as the level screen counts them (1 unless given; 7 on are the mods' levels, in the order the level screen turns through them; one not yet opened is refused)",
         Group::Event,
     ),
@@ -411,12 +411,6 @@ pub const SWITCHES: &[Switch] = &[
         "-u",
         None,
         "uninstall the game in this folder",
-        Group::Original,
-    ),
-    switch(
-        "-p, -i",
-        None,
-        "an installation without the installer's pages (the installer's own call)",
         Group::Original,
     ),
     switch(
