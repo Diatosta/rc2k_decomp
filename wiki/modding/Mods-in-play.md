@@ -15,7 +15,8 @@ Everything here follows from one division: a mod's files are **looks** or **beha
 | A mod with | Replays | Saved games | The game's own records | Network game |
 | --- | --- | --- | --- | --- |
 | looks only | play with or without it | play with or without it | in use | stays each player's own, never sent |
-| rallies, stages, cars or a course builder, and nothing else that changes play | need it, with the same fingerprint, when the race used one of them | need it, with the same fingerprint | in use; its rallies keep their own | the host's is every player's |
+| rallies, stages or a course builder, and nothing else that changes play | need it, with the same fingerprint, when the race used one of them | need it, with the same fingerprint | in use; its rallies keep their own | the host's is every player's |
+| a car patch or a new car | need it, with the same fingerprint, when the race had the car | need it, with the same fingerprint | put aside while it is on | the host's is every player's |
 | any other behaviour file, or a setting that changes play | need it, with the same fingerprint | need it, with the same fingerprint | put aside while it is on | the host's is every player's |
 
 Another `version` with the same behaviour files is the same mod to all of them. A new texture never spoils a
@@ -74,7 +75,7 @@ another number of stages starts with fresh records.
 
 ### A rally whose course a program builds
 
-The six stages are what the program builds the course from, so the menus show the rally as **one drive**
+The rally's stages are what the program builds the course from, so the menus show the rally as **one drive**
 ([Course builders](Program-course-builders)).
 
 - In the stage choice it has one stage ("stage 1/1", the rally's name in place of a stage's).
@@ -104,7 +105,7 @@ The stage page says what the whole drive is:
 | Length | The built course's, once it was built in this run of the game; the stages' own lengths added up before that. |
 | Time | The stages' times, with the roads' share at the stages' pace when the length is the course's. |
 | Road surface | The stages' shares, weighted by their lengths. |
-| Description | The rally file's `description`, or a line naming the six stages; under it, when mods in force edit the stages, `Built with the edits of: <mod> (stages 41, 43)` ([Course builders](Program-course-builders#the-stages-as-they-will-be-raced)). |
+| Description | The rally file's `description`, or a line naming its stages; under it, when mods in force edit the stages, `Built with the edits of: <mod> (stages 41, 43)` ([Course builders](Program-course-builders#the-stages-as-they-will-be-raced)). |
 | Best time, top speed | The drive's own records; "none" until a drive has been recorded. |
 | Weather | The first stage's. |
 
@@ -116,7 +117,7 @@ A rally of six `[[drive]]`s is listed as a rally of the game's is: six stages, e
 - The file lists the drives in the simulation's order. The arcade and the second stage set list them the
   other way round (the last drive is stage 1), as the game's own lists go through its rallies. A drive
   keeps its records, map and pictures wherever it is listed.
-- The menus list a stage by the first of its six stages (its record, pictures and weather), with the
+- The menus list a stage by the first of its stages (its record, pictures and weather), with the
   drive's name as its heading and its own length, time and road surfaces.
 - The stage page shows the course's map: the tiles the program made for the whole course, fitted into the
   room the game's maps are drawn in, with the start and finish markers.
@@ -177,7 +178,7 @@ weather of the program's) counts in no best times.
 **A drive** keeps one set of the four tables, the two holders and the ten scores for the whole drive. With
 each best time of the time trial it keeps the time the drive had at every place the course times (the
 starts, splits and finishes of its stages), so the time trial compares the car at each place with the ten
-best drives. The times made up for a drive are the six stages' made-up times added up. A rally of drives
+best drives. The times made up for a drive are its stages' made-up times added up. A rally of drives
 keeps this for each of its stages; of its arcade levels the file keeps the scores of the first only.
 
 The game's own `hst.dat` and options are never touched by a mod's rally. The file is written with the

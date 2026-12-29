@@ -218,14 +218,15 @@ A stage of a mod is built as its own files (`stages/<name>/cdat00c`, its `locald
 and is driven as its base stage (its times, rally and difficulty are the base stage's, so a course should not also hold
 the game stage the mod stage is based on). The mod with the stage must be in `depends`. The connected builder joins
 courses in the game's own format only: a stage whose `cdat00c` is in the extended format is refused with
-``the stage `flat` is a course in the extended format, which this builder does not join``.
+``the stage `flat` is a course in the extended format, which this builder does not join (only courses in the game's own format)``.
 
 **The drive's document.** A course builder that lets the player shape a drive by hand (the connected rally's join
 editor, [The connected rally, internals](Connected-join-editor#the-connected-rallys-join-editor)) keeps one
 document for each drive and way. The game names it from the drive: `document` when the file gives one, else
 `<mod>__<rally>` (a rally with a `[course]`) or `<mod>__<rally>__<n>` (the `n`th `[[drive]]`, from 1), cut to fit with
-eight hexadecimal digits of a hash when it is longer than 43 bytes; then `_fwd` (the simulation's way, and a
-`[course]` rally whose stages go forward) or `_back`. The name never comes from the stages in the drive, so a mod
+eight hexadecimal digits of a hash when it is longer than 43 bytes; then the way. A `[[drive]]` has two documents, `_fwd` (the
+simulation's way) and `_back` (the arcade's); a `[course]` rally has one, `_back` when every stage of it is reversed,
+else `_fwd`. The name never comes from the stages in the drive, so a mod
 may reorder or change them and keep its documents. Give `document` only to keep a document a drive already has. Two drives may not share a document (the made names join the mod, rally and drive with `__`, so a rally id with `__` in it can clash with another's): when the mods are read the later drive is left out of the editor's list of targets, with a notice naming the two rallies.
 
 Refusals of `program` and `args`, quoted:
@@ -307,7 +308,7 @@ A file with other than six drives is refused:
 | `course.args` | at most 16; names 1 to 64 characters of `a-z 0-9 _`; numbers, switches and `"@setting"`s |
 | rallies of all mods in force | 256 |
 
-The 256 is the room for the rallies' names: a mod whose rallies do not fit after the mods before it is left out with
+A mod whose rallies do not fit after the mods before it is left out with
 `its N rallies do not fit: the mods before it add M and the game has room for 256 in all`.
 
 ### Where a rally shows

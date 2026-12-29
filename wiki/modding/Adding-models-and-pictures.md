@@ -16,7 +16,7 @@ the mods are in force: all ids of the mods in force are sorted and given the fre
 kind 800, pictures from picture 3000: kinds and pictures the game's own files never use), so the same mods give the same
 numbers on every machine. A mod cannot pick a number, and no number is written to a file.
 
-At most 400 models (object kinds 800 to 1199, the kinds the game has records for) and 1000 pictures can be in force together; a mod that would go past that is left out, with the
+One mod lists at most 256 models and 256 pictures. At most 400 models (object kinds 800 to 1199, the kinds the game has records for) and 1000 pictures can be in force together; a mod that would go past that is left out, with the
 mods that add some named.
 
 ## An asset pack
