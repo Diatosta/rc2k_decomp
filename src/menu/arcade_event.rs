@@ -19,6 +19,8 @@ struct Game<'a> {
     menus: &'a Menus,
     owners: crate::owners::Owners<'static>,
     cars: Option<CarList>,
+    /// The list a launch's answer found its car in, until the car is taken.
+    answered_in: Option<CarList>,
     player0: crate::menu::standings::PlayerCell<'a>,
     /// A launch's answer to the car choice, until it has given it.
     answer: Option<crate::menu::launch::CarAnswer<'a>>,
@@ -155,11 +157,13 @@ impl arcade::Arcade for Game<'_> {
             Step::HideAllInGameOptions => {
                 m::hide_all_in_game_options::hide_all_in_game_options(menus)?;
             }
+            // The step runs before the car choice and again after it: a car chosen by an answer
+            // (a launch's car by its name) is in the list the answer found it in.
             Step::SecretCarList => {
-                self.cars = Some(
+                self.cars = Some(self.answered_in.take().unwrap_or_else(|| {
                     m::cheat_car_list::cheat_car_list(self.owners.data, CarList::Second)
-                        .unwrap_or(CarList::Second),
-                );
+                        .unwrap_or(CarList::Second)
+                }));
             }
             Step::SelectCarLoop => {
                 let handed = self.cars;
@@ -171,6 +175,7 @@ impl arcade::Arcade for Game<'_> {
                     Some(list) => {
                         self.answer = None;
                         self.cars = Some(list);
+                        self.answered_in = Some(list);
                         arcade::Arcade::set_flag(self, Switch::LeftByKey, false);
                     }
                     None => self.screen(ScreenId::SelectCar)?,
@@ -269,6 +274,7 @@ pub(super) fn arcade_event_with<'a>(
         menus,
         owners: o,
         cars: None,
+        answered_in: None,
         player0,
         answer,
     };

@@ -174,7 +174,8 @@ pub struct ModRallyTable {
 }
 
 /// The most rows of a rally run whole: the section ends before it that number a series' rally's
-/// section (at most five), its welcome, its legs and its end.
+/// section (at most five), its welcome, its legs and its end. A rally with another after it has one
+/// section end fewer before it, and that one's welcome after its end.
 const RUN_ROWS: usize =
     (rc2k_program::limits::MAX_SERIES_RALLIES - 1) + 1 + rc2k_program::limits::MAX_SERIES_LEGS + 1;
 
@@ -789,8 +790,10 @@ impl StageTables {
     /// The made rally's run whole becomes section `section` of a series (`programs::series`): as
     /// many section ends before it as there are sections before (the flow finds a section by them),
     /// its welcome named `name_id`, its `slots` (services with their time allowed, stages), then the
-    /// section's end, or the championship's end for the series' last rally. Refused with no made
-    /// rally, or with a slot naming a stage it has not.
+    /// section's end and the welcome of the section after it, or the championship's end for the
+    /// series' last rally. The welcome after the end is what the flow finds past a rally the player
+    /// retired from, which stands at the section's end: the event goes on with the next section.
+    /// Refused with no made rally, or with a slot naming a stage it has not.
     pub fn set_series_run(
         &self,
         section: usize,
@@ -803,7 +806,8 @@ impl StageTables {
             .mod_rallies
             .made()
             .ok_or(BadInput("a series' rally with no made rally"))?;
-        if section + slots.len() + 2 > RUN_ROWS {
+        let ends = if last { 1 } else { 2 };
+        if section + slots.len() + ends > RUN_ROWS {
             return Err(BadInput("a series' rally longer than a run holds"));
         }
         let mut table = made.clone();
@@ -856,9 +860,14 @@ impl StageTables {
             run[len] = row;
             len += 1;
         }
-        run[len] = if last { the_end } else { section_end };
+        if last {
+            run[len] = the_end;
+        } else {
+            run[len] = section_end;
+            run[len + 1] = self.championship[0];
+        }
         table.run = run;
-        table.run_len = len + 1;
+        table.run_len = len + ends;
         table.run_stages = run_stages;
         self.mod_rallies.set_made(Some(table));
         Ok(())
@@ -1168,6 +1177,36 @@ mod tests {
                 rally,
             },
         )
+    }
+
+    /// A rally of a series the player retired from stands at its section's end: what comes next is
+    /// the next rally's welcome, as in the game's own championship, so a game saved there goes on.
+    /// The longest series there can be still fits.
+    #[test]
+    fn a_series_rally_left_early_is_followed_by_the_next_ones_welcome() {
+        use rc2k_core::menu::championship::{SECTION_END, THE_END, WELCOME};
+        use rc2k_core::menu::record_kinds::next_record_kind;
+        use rc2k_core::programs::race_setup::SeriesSlot;
+        use rc2k_program::limits::{MAX_SERIES_LEGS, MAX_SERIES_RALLIES};
+        let stages = StageTables::new();
+        stages
+            .mod_rallies
+            .set_made(Some(table([Direction::Forward; STAGES])));
+        let mut slots = vec![SeriesSlot::Service { seconds: 60 }; MAX_SERIES_LEGS + 1];
+        slots[0] = SeriesSlot::Welcome;
+        slots[MAX_SERIES_LEGS] = SeriesSlot::Stage(0);
+        let last_stage = MAX_SERIES_LEGS as u32;
+        for section in 0..MAX_SERIES_RALLIES {
+            let last = section + 1 == MAX_SERIES_RALLIES;
+            stages.set_series_run(section, &slots, last).unwrap();
+            let run = RecordTable::ModRun(0).bytes(&stages);
+            let next = |index| next_record_kind(&run[..], section as u32, index);
+            let end = if last { THE_END } else { SECTION_END };
+            assert_eq!(next(last_stage), Ok(end), "section {section}");
+            if !last {
+                assert_eq!(next(last_stage + 1), Ok(WELCOME), "section {section}");
+            }
+        }
     }
 
     /// A change to one rally's table makes that table anew; the others are the same tables (a
