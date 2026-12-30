@@ -1,5 +1,6 @@
 //! The current car's input words: 0, then, for a car with a device, its readings
-//! (`drive::device_axes`). In a network game the car's block gives them, or, for the car
+//! (`drive::device_axes`), without the keys still held from a question or a pause
+//! (`rc2k_core::drive::controls::HeldOver`). In a network game the car's block gives them, or, for the car
 //! recorded, takes them.
 //!
 //! Refuses (before anything) a current car past 7, and what `device_axes` refuses.
@@ -42,7 +43,11 @@ pub fn car_input_words(
     check_car(car)?;
     let device = device_of(race, net, car);
     let readings = match device {
-        Some(device) => Some(crate::drive::device_axes::device_axes(device, input)?),
+        Some(device) => {
+            let mut words = crate::drive::device_axes::device_axes(device, input)?;
+            words[1] = input.heard_keys(device, words[1]);
+            Some(words)
+        }
         None => None,
     };
     let words = device_words(readings);

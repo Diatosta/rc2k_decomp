@@ -74,5 +74,6 @@ pub fn pause_until_key(race: &Race, o: crate::owners::Owners<'static>) -> Result
     wake_car_sounds(race, o.sound, o.audio, &o.system.session.picture_clock)?;
     take_key(input);
     race.car_blocks_mut().cars[0].input_keys = 0;
+    input.race_goes_on();
     Ok(())
 }

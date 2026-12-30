@@ -115,6 +115,9 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
     for c in 0..8 {
         race.car_blocks_mut().cars[c as usize].input_keys = 0;
     }
+    if answer == 0 {
+        input.race_goes_on();
+    }
     Ok(answer)
 }
 
