@@ -5,8 +5,8 @@ use crate::input::layouts::Layouts;
 use crate::input::store::{Devices, ForceFeedback, Keyboard};
 use crate::memory::session::GameThread;
 use rc2k_core::drive::controls::HeldOver;
-use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// The devices a race can number (`drive::device_axes`).
@@ -34,6 +34,11 @@ pub struct Input {
     pad_presses: AtomicU32,
     /// How many times Start went down (the network wait's way out).
     pad_starts: AtomicU32,
+    /// Whether the key or button for the names over the cars was pressed over the replay viewer's
+    /// still picture (`take_names_press`).
+    names_press: AtomicBool,
+    /// Whether the controller's control for the names is held, as the replay viewer last saw it.
+    names_held: AtomicBool,
     /// While a controller's binding is learnt and the pad's Back is held: when it went down
     /// (ms, plus one; 0 when it is up).
     pub learn_back_since: std::sync::atomic::AtomicU64,
@@ -87,6 +92,22 @@ impl Input {
     /// keyboard's), once.
     pub fn take_shoulder(&self) -> u8 {
         self.shoulder.swap(0, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The key or button for the names over the cars was pressed over the viewer's still picture.
+    pub fn note_names_press(&self) {
+        self.names_press.store(true, Relaxed);
+    }
+
+    /// Whether it was pressed since the last call, once.
+    pub fn take_names_press(&self) -> bool {
+        self.names_press.swap(false, Relaxed)
+    }
+
+    /// The controller's control for the names is held or not (`held`): whether it went down just
+    /// now.
+    pub fn names_control_newly_held(&self, held: bool) -> bool {
+        !self.names_held.swap(held, Relaxed) && held
     }
 
     /// The right stick's vertical axis moved to `value`.
@@ -211,6 +232,8 @@ impl Input {
             scroll_axis: std::sync::atomic::AtomicI32::new(0),
             pad_presses: AtomicU32::new(0),
             pad_starts: AtomicU32::new(0),
+            names_press: AtomicBool::new(false),
+            names_held: AtomicBool::new(false),
             learn_back_since: std::sync::atomic::AtomicU64::new(0),
             chosen_devices: Mutex::new([const { None }; 4]),
             profiles: Mutex::new([const { Vec::new() }; 4]),

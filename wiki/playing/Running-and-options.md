@@ -234,7 +234,7 @@ rc2k --replay 3 --replay 7 --replay ~/kept/anns_run.rc2r
 - All the cars get the start signal together. They pass through each other, and a car close to the camera is
   see-through. A false start or a penalty stays as it was driven.
 - The first replay's car is the first car, the second's the second, and so on. Each has its
-  driver's name over it, as in a network race.
+  driver's name over it, as in a network race; [the same key](Network-play#names-over-the-cars) shows and hides them.
 - The light, the weather and the splits' rivals are the first replay's.
 - A car whose replay is over stays where it stood; the replay ends with the longest one.
 - Of a network race the car of the player who recorded it is taken; of a split screen the first player's,

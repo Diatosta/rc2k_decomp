@@ -9,7 +9,7 @@ SDL, so anything SDL knows as a joystick or gamepad can be used.
 
 The menus use the arrow keys, Enter and Escape. In a race, each player has twelve keys
 (steering left and right, throttle, brake, the buttons such as gear changes, handbrake and
-view, and the one that shows and hides the [names over the cars](Network-play#names-over-the-cars) online). The keys are set per player in the game's options, on the "redefine keys" pages:
+view, and the one that shows and hides the [names over the cars](Network-play#names-over-the-cars) online and in replays). The keys are set per player in the game's options, on the "redefine keys" pages:
 choose an action, then press the key for it. A key already used by another action swaps with
 it; a few reserved keys are not accepted.
 

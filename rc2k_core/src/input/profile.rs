@@ -175,6 +175,24 @@ impl Digital {
                 .is_some_and(|&angle| direction.pressed_by(angle)),
         }
     }
+
+    /// Whether this control is held now that button `button` went down or up; none when it is
+    /// another control.
+    pub fn held_by_button(self, button: u8, down: bool) -> Option<bool> {
+        (self == Digital::Button { button }).then_some(down)
+    }
+
+    /// Whether this control is held now that hat `hat` has the direction bits `bits`; none when it
+    /// is not on that hat.
+    pub fn held_by_hat(self, hat: u8, bits: u8) -> Option<bool> {
+        match self {
+            Digital::Hat {
+                hat: own,
+                direction,
+            } if own == hat => Some(bits & direction.bit() != 0),
+            _ => None,
+        }
+    }
 }
 
 /// How one axis is shaped (see the module header).
@@ -2195,5 +2213,22 @@ mod tests {
             p.reset(kind);
             assert_eq!(p, Profile::new(id(), kind));
         }
+    }
+
+    #[test]
+    fn an_event_tells_whether_its_control_is_held() {
+        let button = Digital::Button { button: 3 };
+        assert_eq!(button.held_by_button(3, true), Some(true));
+        assert_eq!(button.held_by_button(3, false), Some(false));
+        assert_eq!(button.held_by_button(4, true), None);
+        assert_eq!(button.held_by_hat(3, hat::UP), None);
+        let up = Digital::Hat {
+            hat: 0,
+            direction: HatDirection::Up,
+        };
+        assert_eq!(up.held_by_hat(0, hat::UP | hat::LEFT), Some(true));
+        assert_eq!(up.held_by_hat(0, hat::LEFT), Some(false));
+        assert_eq!(up.held_by_hat(1, hat::UP), None);
+        assert_eq!(up.held_by_button(0, true), None);
     }
 }
