@@ -65,15 +65,16 @@ impl Icons {
         let race = o.race;
         super::set_drawing(SAMPLES);
         super::load(o, super::car_number(&self.car))?;
+        fit_lamps(race, true);
         {
             let mut prefs = race.course.stage_prefs.borrow_mut();
-            // The game's icons are without the night lamps.
-            prefs.refresh_flags_a &= !NIGHT_LAMPS;
             prefs.shine_scale = prefs.shine_scale * car_icons::SHINE_PERCENT / 100;
         }
         super::settle_car(race, o, car_icons::CAR_HEADING)?;
-        let [icon, mask] = car_icons::race_icon(&cut_out(o, &car_icons::RACE_VIEW)?.0);
+        // The game's cars have their night lamps on in the results pictures and not in the race icons.
         let (from_the_side, unit) = cut_out(o, &car_icons::RESULTS_VIEW)?;
+        fit_lamps(race, false);
+        let [icon, mask] = car_icons::race_icon(&cut_out(o, &car_icons::RACE_VIEW)?.0);
         let results = car_icons::results_picture(&from_the_side, unit);
         let sheet = [ICON_SHEET; 2];
         let stem = stem(&self.car);
@@ -91,6 +92,16 @@ impl Icons {
             files.push((self.out.join(format!("{stem}_{name}.pcx")), pcx));
         }
         super::write(&files)
+    }
+}
+
+/// The night lamps put on the cars, or taken off them.
+fn fit_lamps(race: &Race, fitted: bool) {
+    let mut prefs = race.course.stage_prefs.borrow_mut();
+    if fitted {
+        prefs.refresh_flags_a |= NIGHT_LAMPS;
+    } else {
+        prefs.refresh_flags_a &= !NIGHT_LAMPS;
     }
 }
 

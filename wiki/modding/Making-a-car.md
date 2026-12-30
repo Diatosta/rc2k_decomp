@@ -654,8 +654,8 @@ editor's **Collection** tab too.) Save the `.blend` first: the car's files are k
   can be [made by the game](#the-picture-of-the-service-area).
 - The **race icon** and the **results** picture can be [made by the game](#the-icons) too. To give your own, use a picture
   of the car with a see-through background, a PNG for instance. The icon's shape is made with it.
-  The icon also shows, much smaller, beside the clocks of the cars ahead and behind on the progress bar: a side view
-  with clear colours reads best there.
+  The results picture also shows, smaller, beside the clocks of the cars ahead and behind on the progress bar; without
+  one the icon does.
 - **The slideshow** takes several files at once with **Add pictures**. The arrow shows a picture earlier.
 - **A sound must be right already**: WAV, mono, 16 bits. The add-on says what is wrong with one that is not.
 - What you pick is copied into `media` or `pictures` beside the `.blend`, and into your mod with the next [export](#export).
@@ -677,8 +677,8 @@ sounds**, in **Made by the game**:
 - **The windows** show the sky where the car has glass ([`windows`](#the-parts)) and nothing of the car is behind it. An
   opening without glass is black in the race icon.
 - A car of any size is drawn whole. The results picture keeps the scale of the game's cars: a small car is small in it.
-- **On the progress bar** the race icon shows very small, seen from the front as the game's own later cars are there. A
-  side view you picked yourself reads better at that size.
+- **The night lamps** are on the car in the results picture and not in the race icon, as with the game's cars.
+- **On the progress bar** the results picture is shown, shrunk, as the game's own cars are there.
 - Without Blender: [`--car-icons`](Running-and-options#a-cars-icons).
 
 ### The picture of the service area

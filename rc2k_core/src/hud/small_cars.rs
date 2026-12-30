@@ -1,6 +1,7 @@
 //! The small side pictures of the cars on the progress bar's end caps, beside the clocks of the
-//! cars ahead and behind. The game's sheet has one for each of its first 23 cars; every other car
-//! (the game's further ones and the mods') gets one made from its HUD icon, on a sheet of its own.
+//! cars ahead and behind. The game's sheet has one for each of its first 23 cars: the car's picture
+//! of the results rows, shrunk. Every other car (the game's further ones and the mods') gets one made
+//! the same way, on a sheet of its own; a mod's car without a results picture has it from its icon.
 //!
 //! The game's small pictures are 36 by 13 pixels: the car fills the width or the height and stands
 //! on the bottom row. The made ones are laid the same way (`shrink`).
@@ -8,6 +9,7 @@
 use crate::gfx::big_picture::BigPicture;
 use crate::hud::panels::{OF_GAME, stage_rect};
 use crate::race::car_def::{ICON_SHEET, ICON_SIZE};
+use crate::screens::best_scores::{FIRST_CAR_GLYPH, car_glyph};
 
 /// A small picture's width and height in pixels.
 pub const SIZE: [usize; 2] = [36, 13];
@@ -16,7 +18,7 @@ pub const SIZE: [usize; 2] = [36, 13];
 const GAP: usize = 1;
 /// The smallest side of the made sheet; a sheet with more pictures than fit doubles it.
 const LEAST_SIDE: usize = 256;
-/// The alpha from which a pixel of an icon counts as the car: fainter ones are its soft edge or
+/// The alpha from which a pixel of a picture counts as the car: fainter ones are its soft edge or
 /// the noise of its mask, and do not make the car smaller.
 const CAR_ALPHA: u32 = 0x20;
 
@@ -25,49 +27,88 @@ const CAR_ALPHA: u32 = 0x20;
 pub enum SmallCar {
     /// The game's own: its rectangle's number in the HUD's table.
     OfGame(u32),
-    /// One made from an icon: the car whose icon it is.
-    Made(IconOf),
+    /// One made from another picture of the car.
+    Made(Source),
 }
 
-/// Whose HUD icon a small picture is made from.
+/// The picture a small one is made from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum IconOf {
-    /// The pictures a mod gave the car: the numbers of the picture and its mask.
-    Mod { picture: u32, mask: u32 },
-    /// The game's icon sheets', for the car of the game with this number.
-    Game(u32),
+pub enum Source {
+    /// The results picture a mod gave the car with this number.
+    Results(u32),
+    /// The icon a mod gave the car: the numbers of the picture and its mask.
+    Icon { picture: u32, mask: u32 },
+    /// The results picture of the car of the game with this number, on the menus' sprite sheet.
+    GameResults(u32),
 }
 
-/// The small picture of car `number`: `icon` is the icon a mod gave it, if one did, and `model` the
-/// car of the game whose model it has (none for a number that is no car's, which shows what the
-/// game's table gives it).
-pub fn small_car(number: u32, icon: Option<IconOf>, model: Option<u32>) -> SmallCar {
-    let game = |car: u32| SmallCar::OfGame(stage_rect(car));
-    match (icon, model) {
-        (Some(icon), _) => SmallCar::Made(icon),
-        (None, Some(model)) if model >= OF_GAME => SmallCar::Made(IconOf::Game(model)),
-        (None, Some(model)) => game(model),
-        (None, None) => game(number),
+/// The small picture of car `number`: `own` is the picture of the car a mod gave it to make one from,
+/// if one did, and `model` the car of the game whose model it has (none for a number that is no
+/// car's, which shows what the game's table gives it).
+pub fn small_car(number: u32, own: Option<Source>, model: Option<u32>) -> SmallCar {
+    match (own, model) {
+        (Some(own), _) => SmallCar::Made(own),
+        (None, Some(model)) if model >= OF_GAME => SmallCar::Made(Source::GameResults(model)),
+        (None, model) => SmallCar::OfGame(stage_rect(model.unwrap_or(number))),
+    }
+}
+
+/// A part of a picture: `rect` (left, top, width and height) in the pixels of the game's picture,
+/// which is `of` large; the picture in use may be a larger one of the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Part {
+    of: [u32; 2],
+    rect: [u32; 4],
+}
+
+/// The icon in the picture a mod gave a car: the left top of a sheet as large as the game's.
+pub const MOD_ICON: Part = Part {
+    of: [ICON_SHEET; 2],
+    rect: [0, 0, ICON_SIZE[0], ICON_SIZE[1]],
+};
+
+/// Where the results picture of `car`, one of the game's cars past the first three, is on the menus'
+/// first sprite sheet: rows of thirteen, a line between them.
+pub fn game_results_part(car: u32) -> Part {
+    const SHEET: [u32; 2] = [800, 600];
+    /// The first of these cars: the first three's are elsewhere on the sheet.
+    const FIRST_CAR: u32 = 3;
+    const LEFT_TOP: [u32; 2] = [1, 112];
+    const SIZE: [u32; 2] = [56, 21];
+    const ACROSS: u32 = 13;
+    const LINE: u32 = 1;
+    let place = car_glyph(car).saturating_sub(FIRST_CAR_GLYPH + FIRST_CAR);
+    let [left, top] = LEFT_TOP;
+    Part {
+        of: SHEET,
+        rect: [
+            left + place % ACROSS * (SIZE[0] + LINE),
+            top + place / ACROSS * (SIZE[1] + LINE),
+            SIZE[0],
+            SIZE[1],
+        ],
     }
 }
 
 /// A rectangle of a picture in pixels: left, top, right, bottom.
 type Bounds = [usize; 4];
 
-/// Where the icon at `corner` (left, top) of an icon sheet lies in `sheet`, which may be a larger
-/// picture of the same sheet.
-fn icon_bounds(sheet: &BigPicture, corner: [u32; 2]) -> Bounds {
-    let across = |x: u32| (x * sheet.width / ICON_SHEET).min(sheet.width) as usize;
-    let down = |y: u32| (y * sheet.height / ICON_SHEET).min(sheet.height) as usize;
-    [
-        across(corner[0]),
-        down(corner[1]),
-        across(corner[0] + ICON_SIZE[0]),
-        down(corner[1] + ICON_SIZE[1]),
-    ]
+impl Part {
+    /// Where the part lies in `picture`.
+    fn bounds(&self, picture: &BigPicture) -> Bounds {
+        let [left, top, width, height] = self.rect;
+        let across = |x: u32| (x * picture.width / self.of[0]).min(picture.width) as usize;
+        let down = |y: u32| (y * picture.height / self.of[1]).min(picture.height) as usize;
+        [
+            across(left),
+            down(top),
+            across(left + width),
+            down(top + height),
+        ]
+    }
 }
 
-/// The part of `within` that holds the car; none for an icon with nothing in it.
+/// The part of `within` that holds the car; none when nothing is in it.
 fn car_bounds(sheet: &BigPicture, within: Bounds) -> Option<Bounds> {
     let [left, top, right, bottom] = within;
     let mut found: Option<Bounds> = None;
@@ -94,13 +135,16 @@ fn covered(from: f64, to: f64, low: usize, high: usize) -> impl Iterator<Item = 
     })
 }
 
-/// The small picture (`SIZE` pixels, 0xAARRGGBB) of the icon at `corner` of the icon sheet `sheet`:
+/// The small picture (`SIZE` pixels, 0xAARRGGBB) of the car in `part` of `picture`, or in all of it:
 /// the whole car in its own proportions, as large as fits, in the middle and standing on the bottom
-/// row. Each pixel is the mean of what it covers, the colours weighted by their alpha. None for an
-/// icon with nothing in it.
-pub fn shrink(sheet: &BigPicture, corner: [u32; 2]) -> Option<Vec<u32>> {
-    let icon = icon_bounds(sheet, corner);
-    let [left, top, right, bottom] = car_bounds(sheet, icon)?;
+/// row. Each pixel is the mean of what it covers, the colours weighted by their alpha. None where
+/// there is no car.
+pub fn shrink(picture: &BigPicture, part: Option<Part>) -> Option<Vec<u32>> {
+    let within = match part {
+        Some(part) => part.bounds(picture),
+        None => [0, 0, picture.width as usize, picture.height as usize],
+    };
+    let [left, top, right, bottom] = car_bounds(picture, within)?;
     let [width, height] = SIZE;
     // Source pixels to a pixel of the small picture.
     let step = ((right - left) as f64 / width as f64).max((bottom - top) as f64 / height as f64);
@@ -115,7 +159,8 @@ pub fn shrink(sheet: &BigPicture, corner: [u32; 2]) -> Option<Vec<u32>> {
             let mut sums = [0.0f64; 4];
             for (sy, high) in covered(from_y, from_y + step, top, bottom) {
                 for (sx, wide) in covered(from_x, from_x + step, left, right) {
-                    let [a, r, g, b] = sheet.pixels[sy * sheet.width as usize + sx].to_be_bytes();
+                    let [a, r, g, b] =
+                        picture.pixels[sy * picture.width as usize + sx].to_be_bytes();
                     let alpha = f64::from(a) * high * wide;
                     sums[0] += alpha;
                     for (sum, colour) in sums[1..].iter_mut().zip([r, g, b]) {
@@ -265,6 +310,14 @@ mod tests {
         }
     }
 
+    /// The icon at `corner` of an icon sheet.
+    fn icon(corner: [u32; 2]) -> Option<Part> {
+        Some(Part {
+            rect: [corner[0], corner[1], ICON_SIZE[0], ICON_SIZE[1]],
+            ..MOD_ICON
+        })
+    }
+
     /// The bounds of the pixels that are not clear.
     fn filled(picture: &[u32]) -> Bounds {
         let page = BigPicture {
@@ -277,7 +330,7 @@ mod tests {
 
     #[test]
     fn a_car_has_its_own_picture() {
-        let icon = IconOf::Mod {
+        let icon = Source::Icon {
             picture: 3000,
             mask: 3001,
         };
@@ -288,19 +341,21 @@ mod tests {
                 SmallCar::OfGame(0x29 + car)
             );
         }
-        // The game's further cars: from their icons.
+        // The game's further cars: from their results pictures.
         for car in OF_GAME..34 {
             assert_eq!(
                 small_car(car, None, Some(car)),
-                SmallCar::Made(IconOf::Game(car))
+                SmallCar::Made(Source::GameResults(car))
             );
         }
-        // A mod's car: its icon, or without one its model's picture.
-        assert_eq!(small_car(40, Some(icon), Some(3)), SmallCar::Made(icon));
+        // A mod's car: its own picture, or without one its model's.
+        for own in [icon, Source::Results(40)] {
+            assert_eq!(small_car(40, Some(own), Some(3)), SmallCar::Made(own));
+        }
         assert_eq!(small_car(40, None, Some(3)), SmallCar::OfGame(0x2C));
         assert_eq!(
             small_car(40, None, Some(30)),
-            SmallCar::Made(IconOf::Game(30))
+            SmallCar::Made(Source::GameResults(30))
         );
         // A car of the game a mod gave an icon.
         assert_eq!(small_car(7, Some(icon), Some(7)), SmallCar::Made(icon));
@@ -309,9 +364,35 @@ mod tests {
     }
 
     #[test]
+    fn the_games_results_pictures_are_where_its_sheet_has_them() {
+        assert_eq!(game_results_part(3).rect, [1, 112, 56, 21]);
+        assert_eq!(game_results_part(16).rect, [1, 134, 56, 21]);
+        assert_eq!(game_results_part(23).rect, [400, 134, 56, 21]);
+        // These two are in each other's place.
+        assert_eq!(game_results_part(24).rect, [514, 134, 56, 21]);
+        assert_eq!(game_results_part(25).rect, [457, 134, 56, 21]);
+        assert_eq!(game_results_part(33).rect, [229, 156, 56, 21]);
+    }
+
+    #[test]
+    fn a_picture_of_a_car_alone_is_taken_whole() {
+        let picture = BigPicture {
+            width: 56,
+            height: 21,
+            pixels: (0..56 * 21)
+                .map(|n| if n % 56 < 52 { RED } else { 0 })
+                .collect(),
+        };
+        let small = shrink(&picture, None).unwrap();
+        let [left, top, right, bottom] = filled(&small);
+        assert_eq!((top, bottom), (0, 13));
+        assert!((32..=34).contains(&(right - left)));
+    }
+
+    #[test]
     fn a_wide_car_fills_the_width_and_stands_on_the_bottom() {
         // 72 by 20 at half size: 36 by 10.
-        let small = shrink(&sheet(1, [0, 0], [4, 6, 76, 26], RED), [0, 0]).unwrap();
+        let small = shrink(&sheet(1, [0, 0], [4, 6, 76, 26], RED), icon([0, 0])).unwrap();
         assert_eq!(small.len(), SIZE[0] * SIZE[1]);
         assert_eq!(filled(&small), [0, 3, 36, 13]);
         assert!(small[3 * SIZE[0]..].iter().all(|&p| p == RED));
@@ -320,7 +401,7 @@ mod tests {
     #[test]
     fn a_high_car_keeps_its_proportions_in_the_middle() {
         // 40 by 39 at a third: 13.3 by 13.
-        let small = shrink(&sheet(1, [82, 42], [10, 1, 50, 40], RED), [82, 42]).unwrap();
+        let small = shrink(&sheet(1, [82, 42], [10, 1, 50, 40], RED), icon([82, 42])).unwrap();
         let [left, top, right, bottom] = filled(&small);
         assert_eq!((top, bottom), (0, 13));
         assert_eq!(left, SIZE[0] - right);
@@ -330,8 +411,11 @@ mod tests {
     #[test]
     fn a_larger_picture_of_the_sheet_gives_the_same() {
         let block = [3, 2, 70, 40];
-        let one = shrink(&sheet(1, [164, 84], block, RED), [164, 84]);
-        assert_eq!(shrink(&sheet(4, [164, 84], block, RED), [164, 84]), one);
+        let one = shrink(&sheet(1, [164, 84], block, RED), icon([164, 84]));
+        assert_eq!(
+            shrink(&sheet(4, [164, 84], block, RED), icon([164, 84])),
+            one
+        );
     }
 
     #[test]
@@ -343,22 +427,25 @@ mod tests {
                 *p = 0xFF00_00FF;
             }
         }
-        let small = shrink(&page, [0, 0]).unwrap();
+        let small = shrink(&page, icon([0, 0])).unwrap();
         assert!(small.iter().all(|&p| p == 0xFF80_0080));
         // Half of the pixels clear: half the alpha, the colour not darkened.
         for p in page.pixels.iter_mut().filter(|p| **p == 0xFF00_00FF) {
             *p = 0;
         }
-        let small = shrink(&page, [0, 0]).unwrap();
+        let small = shrink(&page, icon([0, 0])).unwrap();
         assert!(small[SIZE[0]..].iter().all(|&p| p & 0xFF_FFFF == 0xFF_0000));
         assert!((0x70..0x90).contains(&(small[6 * SIZE[0] + 18] >> 24)));
     }
 
     #[test]
     fn an_empty_icon_has_no_picture() {
-        assert_eq!(shrink(&sheet(1, [0, 0], [0, 0, 0, 0], RED), [0, 0]), None);
         assert_eq!(
-            shrink(&sheet(1, [0, 0], [0, 0, 9, 9], 0x0800_0000), [0, 0]),
+            shrink(&sheet(1, [0, 0], [0, 0, 0, 0], RED), icon([0, 0])),
+            None
+        );
+        assert_eq!(
+            shrink(&sheet(1, [0, 0], [0, 0, 9, 9], 0x0800_0000), icon([0, 0])),
             None
         );
     }

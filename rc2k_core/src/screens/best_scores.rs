@@ -61,6 +61,9 @@ pub(crate) fn flag_glyph(nation: u32) -> u32 {
 /// less this is the glyph.
 pub const OWN_GLYPH_BASE: u32 = 0x1000;
 
+/// The sprite of the first car of the game; the others' follow.
+pub(crate) const FIRST_CAR_GLYPH: u32 = 0x44;
+
 /// A car's sprite (cars 0x18 and 0x19 swapped).
 pub(crate) fn car_glyph(car: u32) -> u32 {
     if car >= OWN_GLYPH_BASE {
@@ -71,7 +74,7 @@ pub(crate) fn car_glyph(car: u32) -> u32 {
     } else {
         car
     };
-    car.wrapping_add(0x44)
+    car.wrapping_add(FIRST_CAR_GLYPH)
 }
 
 fn fonts(marked: bool) -> (Font, Font, Font) {

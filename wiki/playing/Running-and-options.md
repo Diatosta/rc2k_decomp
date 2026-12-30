@@ -414,7 +414,7 @@ rc2k --car-icons my_mod:my_car --out icons
 
 - **The race icon** always fills its height; a car too long for that is drawn smaller, whole.
 - **The results picture** keeps the scale of the game's cars, so a small car is small in it, until a car is longer than the
-  picture.
+  picture. It has the car's night lamps on, as the game's have; the race icon has not.
 - **The windows** are the faces the car's glass is drawn on ([`windows`](Making-a-car#the-parts)): they show the sky where
   nothing of the car is behind them. An opening without glass shows black in the race icon.
 - The exit codes and the log are those of the service area's picture.
