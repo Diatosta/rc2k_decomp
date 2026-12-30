@@ -92,13 +92,47 @@ impl Gpu {
         })
     }
 
-    /// The array of `size` twice as big, its layers kept.
+    /// The array of `size` twice as big, its textures kept.
     pub(super) fn grow(&mut self, size: (usize, usize)) {
         let Some(old) = self.arrays.remove(&size) else {
             return;
         };
+        let started = std::time::Instant::now();
         let mut bigger = self.make_array(size, old.capacity * 2);
+        if KEEPS_PICTURES {
+            self.send_again(&bigger, size);
+        } else {
+            self.copy_layers(&old, &bigger, size);
+        }
+        self.gl.delete_texture(old.name);
+        (bigger.next, bigger.free) = (old.next, old.free);
+        log(&format!(
+            "render: the array of {} x {} grew from {} to {} layers in {:.1} ms",
+            size.0,
+            size.1,
+            old.capacity,
+            bigger.capacity,
+            started.elapsed().as_secs_f64() * 1000.0
+        ));
+        self.arrays.insert(size, bigger);
+    }
+
+    /// The kept pictures of the textures of `size` into their layers of `array`. (The mirror's have
+    /// none: they are drawn anew before they are next seen.)
+    fn send_again(&self, array: &TextureArray, size: (usize, usize)) {
+        for texture in self.textures.values() {
+            if (texture.width, texture.height) == size
+                && let Some(picture) = &texture.picture
+            {
+                self.fill_layer(array, texture.layer, size, picture);
+            }
+        }
+    }
+
+    /// `old`'s layers copied by the GPU into `bigger`, both of `size`.
+    fn copy_layers(&self, old: &TextureArray, bigger: &TextureArray, size: (usize, usize)) {
         let gl = &self.gl;
+        gl.bind_texture(TEXTURE_2D_ARRAY, bigger.name);
         gl.bind_framebuffer(READ_FRAMEBUFFER, self.copy_framebuffer);
         for layer in 0..old.next {
             gl.framebuffer_texture_layer(READ_FRAMEBUFFER, old.name, layer);
@@ -107,12 +141,8 @@ impl Gpu {
         gl.bind_framebuffer(READ_FRAMEBUFFER, 0);
         if bigger.levelled {
             // Only level 0 was copied.
-            gl.bind_texture(TEXTURE_2D_ARRAY, bigger.name);
             gl.generate_mipmap_array();
         }
-        gl.delete_texture(old.name);
-        (bigger.next, bigger.free) = (old.next, old.free);
-        self.arrays.insert(size, bigger);
     }
 
     /// The two arrays a pass whose textures are of `class` reads, onto units `unit` and
@@ -158,20 +188,37 @@ impl Gpu {
             }
             None => self.new_layer(size),
         };
-        let gl = &self.gl;
-        gl.bind_texture(
-            TEXTURE_2D_ARRAY,
-            self.arrays.get(&size).map_or(0, |a| a.name),
+        if let Some(array) = self.arrays.get(&size) {
+            self.fill_layer(array, layer, size, bytes);
+        }
+        self.textures.insert(
+            note.pixels,
+            CachedTexture {
+                layer,
+                width: note.width,
+                height: note.height,
+                picture: KEEPS_PICTURES.then(|| bytes.to_vec()),
+            },
         );
-        // `bytes` holds the whole picture (`texture_as_bgra`).
-        gl.tex_sub_image_layer(layer, note.width as i32, note.height as i32, bytes);
-        if self.arrays.get(&size).is_some_and(|a| a.levelled) {
-            let whole = note.width * note.height * 4;
-            let lower = texture_levels::lower_levels(
-                &bytes[..whole.min(bytes.len())],
-                note.width,
-                note.height,
-            );
+        self.copy_brought_up(note, bytes);
+    }
+
+    /// `bytes`, a whole picture of `size`, into layer `layer` of `array`, with its smaller levels when
+    /// the array has them. The array is left bound.
+    fn fill_layer(
+        &self,
+        array: &TextureArray,
+        layer: i32,
+        (width, height): (usize, usize),
+        bytes: &[u8],
+    ) {
+        let gl = &self.gl;
+        gl.bind_texture(TEXTURE_2D_ARRAY, array.name);
+        gl.tex_sub_image_layer(layer, width as i32, height as i32, bytes);
+        if array.levelled {
+            let whole = width * height * 4;
+            let lower =
+                texture_levels::lower_levels(&bytes[..whole.min(bytes.len())], width, height);
             for (n, level) in lower.iter().enumerate() {
                 gl.tex_sub_image_layer_level(
                     n as i32 + 1,
@@ -182,15 +229,6 @@ impl Gpu {
                 );
             }
         }
-        self.textures.insert(
-            note.pixels,
-            CachedTexture {
-                layer,
-                width: note.width,
-                height: note.height,
-            },
-        );
-        self.copy_brought_up(note, bytes);
     }
 
     /// The textures whose memory is gone let go of.

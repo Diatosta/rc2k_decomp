@@ -256,6 +256,10 @@ const PAINT_TINT: i32 = 2;
 /// Layers a new array has room for; it doubles when full.
 const FIRST_LAYERS: i32 = 16;
 
+/// How many the two arrays every scene reads have. Where the pictures are kept, room for a whole
+/// stage's: growing in a race sends them all again, which is seen as a halt.
+const MAIN_LAYERS: i32 = if KEEPS_PICTURES { 128 } else { FIRST_LAYERS };
+
 /// The textures of one size, each a layer of one GL texture array: batches that differ only
 /// in their textures are then one draw (`Batches::of_layered`), the driver's cost per draw
 /// being most of the GL thread's.
@@ -281,7 +285,16 @@ struct CachedTexture {
     layer: i32,
     width: usize,
     height: usize,
+    /// Its picture as it was brought up, where one is kept (`KEEPS_PICTURES`).
+    picture: Option<Vec<u8>>,
 }
+
+/// Whether the arrays are only ever filled from the game's pictures: these are then kept, to be sent
+/// again when an array grows, and the smaller levels are there from the start. Elsewhere the GPU
+/// copies the old array's layers into the bigger one and makes the levels of all of them at once.
+/// On a phone's kind of GPU (seen on an Adreno 650) that left every layer with the same picture, so
+/// that the whole race wore one page from the moment an array grew.
+const KEEPS_PICTURES: bool = cfg!(phone);
 
 pub struct Gpu {
     gl: Gles,
@@ -469,7 +482,7 @@ impl Gpu {
             arrays: HashMap::new(),
             bigs: Default::default(),
             flushes: 0,
-            mip_levels: false,
+            mip_levels: KEEPS_PICTURES,
             empty_array: 0,
             layer_scratch: draw::LayerScratch::default(),
             wash: None,
@@ -594,7 +607,7 @@ impl Gpu {
         gl.front_face(0x0900); // the shown ones are clockwise on the screen
         // Made now: a draw binds both whichever it reads.
         for size in MAIN_SIZES {
-            let array = self.make_array(size, FIRST_LAYERS);
+            let array = self.make_array(size, MAIN_LAYERS);
             self.arrays.insert(size, array);
         }
         Ok(())
