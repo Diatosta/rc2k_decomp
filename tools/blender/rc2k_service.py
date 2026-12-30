@@ -1,6 +1,7 @@
-"""The picture of a car in the service area, for the car add-on: the game itself draws it, in the scene the pictures of
-its own cars were taken in (its switch `--service-picture`), so what is here is how the game is found and asked. The
-buttons are in the form "Pictures and sounds" (`rc2k_panel`).
+"""The pictures of a car the game itself draws, for the car add-on: in the service area, in the scene the pictures of its
+own cars were taken in (the game's switch `--service-picture`), and the two small ones, the race's icon and the results
+rows' car (`--car-icons`). What is here is how the game is found and asked, and how what it made is kept. The buttons are
+in the form "Pictures and sounds" (`rc2k_panel`).
 
 The collection keeps where the car was last exported to (`rc2k_car_file`) and the van beside it (`rc2k_service_van`,
 `rc2k_service_van_picture`). The vans are the player's own game's: here are only their names."""
@@ -16,10 +17,31 @@ else:
     import rc2k_assets as assets
     import rc2k_car as car
 
-PICTURE = "rc2k_picture_service"
-# The last picture made here: its place and what was in it, so that the next one takes its place, but never that of a
-# picture the user made or changed.
-MADE = "rc2k_service_made"
+
+class Kind:
+    """A picture the game makes: the property that names it, the one that keeps the last one made here (its place and
+    what was in it, so that the next one takes its place, but never that of a picture the user made or changed), and
+    its file's folder, name and extension."""
+
+    def __init__(self, key, made, folder, ending, extension):
+        self.key, self.made, self.folder, self.ending, self.extension = key, made, folder, ending, extension
+
+    def unchanged(self, props, beside):
+        """The place of the last one made here, if the car still has it as it was made; else None."""
+        place, _, old = str(props.get(self.made) or "").partition(" ")
+        # An icon is named by its file's bare name.
+        named = place if self.folder == "media" else os.path.splitext(os.path.basename(place))[0]
+        path = os.path.join(beside, place)
+        if not place or props.get(self.key) != named or not os.path.isfile(path):
+            return None
+        with open(path, "rb") as f:
+            return place if sum_of(f.read()) == old else None
+
+
+PICTURE = Kind("rc2k_picture_service", "rc2k_service_made", "media", "_service", ".png")
+ICON = Kind("rc2k_icon", "rc2k_icon_made", "pictures", "_icon", ".pcx")
+ICON_MASK = Kind("rc2k_icon_mask", "rc2k_icon_mask_made", "pictures", "_icon_mask", ".pcx")
+RESULTS = Kind("rc2k_picture_results", "rc2k_results_made", "media", "_results", ".pcx")
 PLAIN, OWN = "plain", "own"
 # The game's vans as its `--van` names them, in its order (a test of the game's holds them to its list).
 VANS = (("ford", "van"), ("vauxhall", "van"), ("honda", "van"), ("renault", "camper"), ("subaru-estate", "estate car"),
@@ -68,6 +90,16 @@ class Target:
         """The program's switches for the picture into the file `out`."""
         return ["--service-picture", self.car, "--only-mod", self.mod, "--van", van, "--out", out]
 
+    def icon_arguments(self, folder):
+        """The program's switches for the two small pictures into `folder`."""
+        return ["--car-icons", self.car, "--only-mod", self.mod, "--out", folder]
+
+    def icon_files(self, folder):
+        """The files the program writes there: the race's icon, its mask and the results rows' car."""
+        mod, name = self.car.split(":")
+        name = "car_%02d" % int(name) if mod == "game" else name
+        return [os.path.join(folder, name + kind.ending + kind.extension) for kind in (ICON, ICON_MASK, RESULTS)]
+
 
 def van_of(choice, picture):
     """What `--van` is given for the choice in the list and the picture's file."""
@@ -112,27 +144,20 @@ def sum_of(data):
     return "%08x" % zlib.crc32(data)
 
 
-def place_for(props, beside, stem, data, free_place):
-    """The place in the mod's folder for the picture `data` just made: that of the last one made here, unless it was
-    changed since, else a free one (`free_place` as in `rc2k_media`)."""
-    place, _, old = str(props.get(MADE) or "").partition(" ")
-    path = os.path.join(beside, place)
-    if place and place == props.get(PICTURE) and os.path.isfile(path):
-        with open(path, "rb") as f:
-            if sum_of(f.read()) == old:
-                return place
-    return free_place(beside, "media", car.asset_id(stem) + "_service", ".png", data)
-
-
-def keep(props, beside, stem, data, free_place):
-    """Writes the picture beside the Blender file and notes it as the last one made; its place."""
-    place = place_for(props, beside, stem, data, free_place)
-    path = os.path.join(beside, place)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "wb") as f:
-        f.write(data)
-    props[MADE] = "%s %s" % (place, sum_of(data))
-    return place
+def keep(props, beside, stem, made, free_place):
+    """Writes the pictures made together (`made`: each one's kind and bytes) beside the Blender file and notes them as the
+    last ones made; their places. They take the places of the last ones, unless one of those was changed since: then
+    all get free ones (`free_place` as in `rc2k_media`), as an icon and its mask belong together."""
+    last = [kind.unchanged(props, beside) for kind, _ in made]
+    places = last if all(last) else [free_place(beside, kind.folder, car.asset_id(stem) + kind.ending, kind.extension, data)
+                                     for kind, data in made]
+    for (kind, data), place in zip(made, places):
+        path = os.path.join(beside, place)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        props[kind.made] = "%s %s" % (place, sum_of(data))
+    return places
 
 
 def beside_the_blend(bpy):
@@ -203,15 +228,35 @@ def self_test():
                 n += 1
             return "%s/%s_%d%s" % (folder, name, n, extension)
         # The next picture takes the last one's place, but not once that was changed or another is named.
+        def make(data):
+            return keep(props, game, "05", [(PICTURE, data)], free)[0]
         props = {}
         for data, place in ((b"one", 1), (b"two", 1)):
-            props[PICTURE] = keep(props, game, "05", data, free)
-            assert props[PICTURE] == "media/car_05_service_%d.png" % place
-        with open(os.path.join(game, props[PICTURE]), "wb") as f:
+            props[PICTURE.key] = make(data)
+            assert props[PICTURE.key] == "media/car_05_service_%d.png" % place
+        with open(os.path.join(game, props[PICTURE.key]), "wb") as f:
             f.write(b"painted over")
-        props[PICTURE] = keep(props, game, "05", b"three", free)
-        assert props[PICTURE] == "media/car_05_service_2.png"
-        props[PICTURE] = "media/another.png"
-        assert keep(props, game, "05", b"four", free) == "media/car_05_service_3.png"
+        props[PICTURE.key] = make(b"three")
+        assert props[PICTURE.key] == "media/car_05_service_2.png"
+        props[PICTURE.key] = "media/another.png"
+        assert make(b"four") == "media/car_05_service_3.png"
+
+        # An icon and its mask keep together: the one that was not changed is left to the one that was.
+        def make_icon(data):
+            places = keep(props, game, "boxy", [(ICON, data), (ICON_MASK, data + b" mask")], free)
+            props[ICON.key], props[ICON_MASK.key] = (os.path.splitext(os.path.basename(place))[0] for place in places)
+            return places
+        first = make_icon(b"one")
+        assert first == ["pictures/boxy_icon_1.pcx", "pictures/boxy_icon_mask_1.pcx"] and make_icon(b"two") == first
+        with open(os.path.join(game, first[0]), "wb") as f:
+            f.write(b"painted over")
+        assert make_icon(b"three") == ["pictures/boxy_icon_2.pcx", "pictures/boxy_icon_mask_2.pcx"]
+        with open(os.path.join(game, first[1]), "rb") as f:
+            assert f.read() == b"two mask"
+        for file, name in (("boxy.toml", "boxy"), ("05.toml", "car_05"), ("other/fast.toml", "fast")):
+            target = Target(os.path.join(cars, file))
+            assert [os.path.basename(path) for path in target.icon_files("x")] == [
+                name + "_icon.pcx", name + "_icon_mask.pcx", name + "_results.pcx"]
+        assert target.icon_arguments("x") == ["--car-icons", "other:fast", "--only-mod", "boxy", "--out", "x"]
     assert why_not(1, "\n It was not made: x\n", "WARNING") == "It was not made: x" and why_not(-6, "", "boom\n") == "boom"
     assert "-6" in why_not(-6, "", "")

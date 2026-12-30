@@ -646,19 +646,40 @@ editor > Collection > Custom Properties, at the bottom), where you can write it 
 Press **N** over the 3D view, open the tab **Rally** and then **Pictures and sounds**. (The form is in the Properties
 editor's **Collection** tab too.) Save the `.blend` first: the car's files are kept beside it.
 
-![The form "Rally Championship: pictures and sounds" with the Box Racer: 6 of 8 images on the car, each with two buttons; the four pages of the car choice, the seven pictures of the slideshow, the other pictures and the sounds, each with the name of its file on a button and a cross to take it away; last, the box that makes the service area picture: the car's file, the van and two buttons](images/car-media-form.png)
+![The form "Rally Championship: pictures and sounds" with the Box Racer: 6 of 8 images on the car, each with two buttons; the four pages of the car choice, the seven pictures of the slideshow, the other pictures and the sounds, each with the name of its file on a button and a cross to take it away; last, the box Made by the game: the car's file, the button for the race icon and the results picture, the van and the button for the service area picture](images/car-media-form.png)
 
 - **Click a file's name** (or "The base car's") to pick another, from any folder. The cross takes it away.
 - **Any picture will do** (PNG, JPEG, WebP, PCX and others). One the game does not take as it is gets made into what it
   takes: a page, a slide or the service area is cut to the right shape round its middle and scaled. The service area's
   can be [made by the game](#the-picture-of-the-service-area).
-- For the **race icon** and the **results** picture, use a picture of the car with a see-through background, a PNG for
-  instance. The icon's shape is made with it.
+- The **race icon** and the **results** picture can be [made by the game](#the-icons) too. To give your own, use a picture
+  of the car with a see-through background, a PNG for instance. The icon's shape is made with it.
   The icon also shows, much smaller, beside the clocks of the cars ahead and behind on the progress bar: a side view
   with clear colours reads best there.
 - **The slideshow** takes several files at once with **Add pictures**. The arrow shows a picture earlier.
 - **A sound must be right already**: WAV, mono, 16 bits. The add-on says what is wrong with one that is not.
 - What you pick is copied into `media` or `pictures` beside the `.blend`, and into your mod with the next [export](#export).
+
+### The icons
+
+The game draws two small pictures of your car the way its own cars have theirs: the **race icon** in the race's corner,
+from the front with a black rim, and the car in the **results** rows, from the side. At the bottom of **Pictures and
+sounds**, in **Made by the game**:
+
+1. [Export](#export) the car once into your mod, in the game's folder `mods`. The car's file is then named in the form.
+2. Press **Make the race icon and the results picture**. The car is exported again, the game draws it (without a window,
+   in a few seconds), and both are the car's: the icon and its shape (`..._icon`, `..._icon_mask`) lie in `pictures` and
+   the results picture in `media`, beside the `.blend` and in your mod. The icon is listed in `assets.toml` for you.
+
+- **After a change to the car** press it again: the new ones take the last ones' places. One you painted over, or
+  picked yourself, is kept as a file, and the new one gets a name of its own; to have yours back, click the name and
+  pick it.
+- **The windows** show the sky where the car has glass ([`windows`](#the-parts)) and nothing of the car is behind it. An
+  opening without glass is black in the race icon.
+- A car of any size is drawn whole. The results picture keeps the scale of the game's cars: a small car is small in it.
+- **On the progress bar** the race icon shows very small, seen from the front as the game's own later cars are there. A
+  side view you picked yourself reads better at that size.
+- Without Blender: [`--car-icons`](Running-and-options#a-cars-icons).
 
 ### The picture of the service area
 
@@ -668,7 +689,7 @@ your car too, in the very place its own cars were pictured in. At the bottom of 
 1. [Export](#export) the car once into your mod, in the game's folder `mods`. The car's file is then named in the form.
    It is where the button exports to; for a car made before this button, pick the file yourself.
 2. Choose the **van**: a plain white one, one of the game's teams', or **My own picture**.
-3. Press **Make it with the game**. The car is exported again, the game draws it (without a window, in a few seconds), and
+3. Press **Make the service area picture**. The car is exported again, the game draws it (without a window, in a few seconds), and
    the picture is the car's: it lies in `media` beside the `.blend` and in your mod. Blender goes on answering
    meanwhile, and **Esc** stops it.
 

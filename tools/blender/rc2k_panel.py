@@ -716,7 +716,7 @@ class SlideUp(bpy.types.Operator):
         return {"FINISHED"}
 
 
-# ---- the picture of the service area ----
+# ---- the pictures the game makes ----
 
 class FindProgram(bpy.types.Operator):
     """Choose the game's program (rc2k, on Windows rc2k.exe, on macOS the application). It is asked for once"""
@@ -744,9 +744,10 @@ class FindProgram(bpy.types.Operator):
 
 
 class AskTheGame:
-    """An operator that has the game make a picture and waits for it with Blender still answering: the game runs beside
+    """An operator that has the game make pictures and waits for them with Blender still answering: the game runs beside
     Blender, the status bar says so, and Esc stops it. In a Blender without windows it waits. What it is about is in
-    `ask`: the game's folder and the program's switches; `take` gets the picture's bytes."""
+    `ask`: the game's folder and the program's switches, which write the files `self.pictures`; `take` gets their
+    bytes, and says where it put them."""
     WAITING = "The game is making the picture (Esc stops it)"
     # Whether one is at work: a second press while the game runs is refused.
     busy = False
@@ -765,7 +766,7 @@ class AskTheGame:
         self.game = self.timer = None
         self.outputs = []
         self.folder = tempfile.TemporaryDirectory(prefix="rc2k_")
-        self.picture = os.path.join(self.folder.name, "picture.png")
+        self.pictures = [os.path.join(self.folder.name, "picture.png")]
         try:
             game, switches = self.ask(context, bpy.data.collections[self.car])
             program = assets.remembered_program(context) or service.program_in(game)
@@ -814,17 +815,19 @@ class AskTheGame:
 
     def done(self, context):
         try:
-            if self.game.returncode != 0 or not os.path.isfile(self.picture):
+            if self.game.returncode != 0 or not all(map(os.path.isfile, self.pictures)):
                 texts = []
                 for file in self.outputs:
                     file.seek(0)
                     texts.append(file.read().decode("utf-8", "replace"))
                 raise ValueError(service.why_not(self.game.returncode, *texts))
-            with open(self.picture, "rb") as f:
-                data = f.read()
+            made = []
+            for path in self.pictures:
+                with open(path, "rb") as f:
+                    made.append(f.read())
             if self.car not in bpy.data.collections:
                 raise ValueError("the car %s is not there any more" % self.car)
-            place = self.take(context, bpy.data.collections[self.car], data)
+            place = self.take(context, bpy.data.collections[self.car], *made)
         except (ValueError, OSError, RuntimeError) as why:
             return self.fail(context, why)
         self.tidy(context)
@@ -878,7 +881,7 @@ class MakeServicePicture(AskTheGame, bpy.types.Operator):
     """Make the car's picture of the service area as the game's own cars have theirs: under the tent, with a van beside
     it. The car is exported into its mod again, the game draws it, and the picture becomes the car's"""
     bl_idname = "rc2k.make_service_picture"
-    bl_label = "Make it with the game"
+    bl_label = "Make the service area picture"
     bl_options = {"UNDO", "INTERNAL"}
 
     def ask(self, context, collection):
@@ -886,13 +889,37 @@ class MakeServicePicture(AskTheGame, bpy.types.Operator):
         self.target = service.Target(bpy.path.abspath(collection.rc2k_car_file))
         van = service.van_of(collection.rc2k_service_van, bpy.path.abspath(collection.rc2k_service_van_picture))
         export_again(context, collection, self.target.file)
-        return self.target.game, self.target.arguments(van, self.picture)
+        return self.target.game, self.target.arguments(van, *self.pictures)
 
     def take(self, context, collection, data):
-        place = service.keep(collection, beside_the_file(), self.target.stem, data, media.free_place)
-        media.put(collection, service.PICTURE, 0, [("page", place)])
+        places = service.keep(collection, beside_the_file(), self.target.stem, [(service.PICTURE, data)], media.free_place)
+        media.put(collection, service.PICTURE.key, 0, [("page", places[0])])
         export_again(context, collection, self.target.file)
-        return place
+        return places[0]
+
+
+class MakeIcons(AskTheGame, bpy.types.Operator):
+    """Make the car's icon in the race's corner and its small picture in the results as the game's own cars have theirs.
+    The car is exported into its mod again, the game draws it, and the pictures become the car's"""
+    bl_idname = "rc2k.make_icons"
+    bl_label = "Make the race icon and the results picture"
+    bl_options = {"UNDO", "INTERNAL"}
+
+    def ask(self, context, collection):
+        beside_the_file()
+        self.target = service.Target(bpy.path.abspath(collection.rc2k_car_file))
+        self.pictures = self.target.icon_files(self.folder.name)
+        export_again(context, collection, self.target.file)
+        return self.target.game, self.target.icon_arguments(self.folder.name)
+
+    def take(self, context, collection, icon, mask, results):
+        beside, stem = beside_the_file(), self.target.stem
+        icon_places = service.keep(collection, beside, stem, [(service.ICON, icon), (service.ICON_MASK, mask)], media.free_place)
+        results_places = service.keep(collection, beside, stem, [(service.RESULTS, results)], media.free_place)
+        media.put(collection, service.ICON.key, 0, list(zip(("icon", "mask"), icon_places)))
+        media.put(collection, service.RESULTS.key, 0, [("small", results_places[0])])
+        export_again(context, collection, self.target.file)
+        return ", ".join(icon_places + results_places)
 
 
 class MakeVanPicture(AskTheGame, bpy.types.Operator):
@@ -904,7 +931,7 @@ class MakeVanPicture(AskTheGame, bpy.types.Operator):
 
     def ask(self, context, collection):
         beside_the_file()
-        return service.Target(bpy.path.abspath(collection.rc2k_car_file)).game, ["--van-template", self.picture]
+        return service.Target(bpy.path.abspath(collection.rc2k_car_file)).game, ["--van-template", *self.pictures]
 
     def take(self, context, collection, data):
         beside, n = beside_the_file(), 1
@@ -918,19 +945,25 @@ class MakeVanPicture(AskTheGame, bpy.types.Operator):
         return name
 
 
-def draw_service(layout, collection):
-    """How the picture of the service area is made: the car's file, the van, and the button."""
+def draw_made(layout, collection):
+    """What the game makes of the car: the car's file, a button for its two small pictures, and for the one of the service
+    area the van and a button."""
     box = layout.box().column()
     box.use_property_split, box.use_property_decorate = True, False
-    box.label(text="Make the service area picture", icon="RENDER_STILL")
+    box.label(text="Made by the game", icon="RENDER_STILL")
     box.prop(collection, "rc2k_car_file")
+
+    def button(operator):
+        row = box.row()
+        row.enabled = not AskTheGame.busy
+        row.operator(operator.bl_idname, text="The game is making it..." if AskTheGame.busy else operator.bl_label)
+    button(MakeIcons)
+    box.separator()
     box.prop(collection, "rc2k_service_van")
     if collection.rc2k_service_van == service.OWN:
         box.prop(collection, "rc2k_service_van_picture")
         box.operator(MakeVanPicture.bl_idname, icon="BRUSH_DATA")
-    row = box.row()
-    row.enabled = not AskTheGame.busy
-    row.operator(MakeServicePicture.bl_idname, text="The game is making it..." if AskTheGame.busy else MakeServicePicture.bl_label)
+    button(MakeServicePicture)
 
 
 def paint_images(collection):
@@ -1086,7 +1119,7 @@ def draw_media(layout, collection):
         box.label(text=title, icon=icon)
         for key, name, kind, _ in fields:
             file_row(box, name, str(collection.get(key) or ""), key, kind)
-    draw_service(layout, collection)
+    draw_made(layout, collection)
     if not bpy.data.filepath:
         layout.label(text="Save the Blender file to pick files", icon="INFO")
 
@@ -1181,7 +1214,7 @@ class CollectionDrivePanel(bpy.types.Panel):
 
 CLASSES = (CountCar, CarPanel, CollectionCarPanel, LookThrough, LookBack, ViewsPanel, ShowSurface, SurfacePanel, MakeMud, ClearMud, PaintMud, PaintingDone, MudPanel,
            PagesInLanguages, PagesPanel, CollectionPagesPanel,
-           FindProgram, MakeServicePicture, MakeVanPicture, PickFile, DropFile, SlideUp, PickPaint, PaintToFile, PaintAgain, MediaPanel, CollectionMediaPanel,
+           FindProgram, MakeServicePicture, MakeIcons, MakeVanPicture, PickFile, DropFile, SlideUp, PickPaint, PaintToFile, PaintAgain, MediaPanel, CollectionMediaPanel,
            DriveAsBase, DrivePanel, CollectionDrivePanel)
 
 
