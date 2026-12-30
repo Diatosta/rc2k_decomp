@@ -22,7 +22,9 @@ are in `blocks_store.rs`.
 | `single_rally_race` | `src/race/single_rally.rs` | Copies the menu's choices into the race's settings, runs the race, copies the results back (for two players, or three and four on a split screen, each player's side: `state_store::RaceState::car(k)`, `result(k)`, ...). |
 | `race_from_menu`, `run_race` | `src/race/race_end.rs` | One stage's whole life: load, record, play, close, tidy. |
 | `load_stage` | `src/race/stage_loading.rs` | Shows the loading picture and loads the stage. |
-| `run_once`, `choose_van`, `cast_shades` | `src/race/service_picture.rs` | Draws a car in the service area and writes the picture (`--service-picture`); the places in the scene and the vans are in `rc2k_core/src/race/service_scene.rs` and `service_vans.rs`. |
+| `run_once`, `take_frame`, `draw_alone_before` | `src/race/car_picture/mod.rs` | A run that draws pictures of a car for its own file and ends: the car loaded and set on its springs, the frames taken from the screen. |
+| `Icons`, `cut_out` | `src/race/car_picture/icons.rs` | The car's small pictures (`--car-icons`), from drawings of it alone before black and before white; the eye, the size, the rim and the glass are in `rc2k_core/src/race/car_icons.rs`. |
+| `Picture`, `choose_van`, `cast_shades` | `src/race/car_picture/service.rs` | Draws a car in the service area and writes the picture (`--service-picture`); the places in the scene and the vans are in `rc2k_core/src/race/service_scene.rs` and `service_vans.rs`. |
 | `loadlevel_init` | `src/race/loadlevel.rs` | The loading steps in order: course, objects, textures, sounds, pace notes. |
 | `load_level` | `src/race/course_data.rs` | Reads the course file. |
 | `open_replay`, `close_replay` | `src/race/replay.rs` | Starts and finishes the replay file. |

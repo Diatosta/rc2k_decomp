@@ -282,8 +282,8 @@ pub fn finish_saying(why: &str, shown: &str, code: u32) -> ! {
     log(&format!("standalone: ending: {why}"));
     // An error ends through the dialog, so that the player sees why (the log has it too).
     if code != 0 {
-        if crate::race::service_picture::active() {
-            crate::race::service_picture::refuse(shown);
+        if crate::race::car_picture::active() {
+            crate::race::car_picture::refuse(shown);
         }
         crate::error_dialog::fatal(shown);
     }
@@ -379,7 +379,7 @@ fn start(o: Owners<'static>) {
         crate::mods::check::finish(o, id);
     }
     // As does a run that writes the plain van's picture.
-    crate::race::service_picture::write_template(o);
+    crate::race::car_picture::write_template(o);
     probe_display(o.gfx, &o.gfx.draw_calls, o.system);
     start_workers(o);
     choose_screen_modes(o.gfx, &o.gfx.draw_calls, o.system);
@@ -642,10 +642,10 @@ fn program_switches_refused(args: &[String]) -> Option<String> {
         return Some("--render-replay needs --out <video file>".into());
     }
     if switches.render_replay.is_none()
-        && switches.service_picture.is_none()
+        && !switches.makes_pictures_of_a_car()
         && switches.out.is_some()
     {
-        return Some("--out goes with --render-replay or --service-picture".into());
+        return Some("--out goes with --render-replay, --service-picture or --car-icons".into());
     }
     if switches.render_replay.is_none()
         && (switches.size.is_some()
@@ -739,8 +739,8 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
         );
         std::process::exit(0);
     }
-    if let Err(why) = crate::race::service_picture::begin(switches) {
-        crate::race::service_picture::refuse(&why);
+    if let Err(why) = crate::race::car_picture::begin(switches) {
+        crate::race::car_picture::refuse(&why);
     }
     if let Err(why) = crate::video::begin(switches) {
         refuse_second_copy(&why);
@@ -757,7 +757,7 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
     // Held until the program ends. A refusal comes before the log is begun: the log of the
     // copy that runs is not emptied.
     let checking = crate::mods::check::active().is_some();
-    let picturing = crate::race::service_picture::active();
+    let picturing = crate::race::car_picture::active();
     let claimed = match switches.instance {
         // A run that checks a mod or makes a picture saves nothing, so it holds no lock and runs
         // beside a game.
@@ -775,7 +775,7 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
     let log_file = if checking {
         std::path::PathBuf::from(crate::mods::check::LOG_FILE)
     } else if picturing {
-        std::path::PathBuf::from(crate::race::service_picture::LOG_FILE)
+        std::path::PathBuf::from(crate::race::car_picture::LOG_FILE)
     } else {
         crate::single_copy::log_for(log_file, copy.number)
     };

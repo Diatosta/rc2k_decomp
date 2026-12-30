@@ -2,7 +2,7 @@
 //! writes them; `build_glyphs` makes a numbered path of a template in a buffer of its own.
 
 /// The text files\g\graphics\sprites\mbuts00.pcx (a NUL ends it).
-pub(super) static MBUTS: [u8; 37] = *b"files\\g\\graphics\\sprites\\mbuts00.pcx\0";
+pub static MBUTS: [u8; 37] = *b"files\\g\\graphics\\sprites\\mbuts00.pcx\0";
 
 /// The text files\d\gfx\jade.bun (a NUL ends it).
 pub static JADE: [u8; 21] = *b"files\\d\\gfx\\jade.bun\0";

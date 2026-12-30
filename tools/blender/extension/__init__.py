@@ -17,7 +17,7 @@ class RallyChampionshipPreferences(bpy.types.AddonPreferences):
                     "start from it, and a folder chosen in one of their dialogs is kept here")
     game_program: bpy.props.StringProperty(
         name="Game program", subtype="FILE_PATH",
-        description="The game's program, which draws a car's picture of the service area. Empty: the one in the folder of "
+        description="The game's program, which draws a car's icons and its picture of the service area. Empty: the one in the folder of "
                     "the game the car's mod is in")
 
     def draw(self, context):

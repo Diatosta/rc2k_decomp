@@ -50,7 +50,7 @@ For scripts, the code the program ends with at its start:
 | 3 | Another copy of the program runs in this folder already. |
 | 4 | A video whose card encoder wrote a damaged picture ([below](#rendering-a-replay-to-a-video)). |
 
-`--check-mod` has its own codes (in its row below), and so has [`--service-picture`](#pictures-of-the-service-area).
+`--check-mod` has its own codes (in its row below), and so have [`--service-picture`](#pictures-of-the-service-area) and [`--car-icons`](#a-cars-icons).
 
 ### Starting straight into a race
 
@@ -388,7 +388,36 @@ rc2k --service-picture my_mod:my_car --van van.png --out service.png
 - **The edges** are smoothed with 4 samples a pixel by a renderer that can (the GPU API's and OpenGL's); the pictures of the
   game's own cars have the steps of the graphics cards of 1999. The software rasteriser smooths nothing.
 - The exit code is 0 when the picture is written and 1 when it is not, with the reason printed (2 for a switch
-  the program cannot take). The run's log is `rc2k_service_picture.log`.
+  the program cannot take). The run's log is `rc2k_car_picture.log`.
+
+### A car's icons
+
+`--car-icons` draws a car's small pictures the way the game's own cars have theirs: the icon in the race's corner, from
+the front, with its black rim and the light blue sky behind the windows, and the small car of the results rows, from the
+side. They are written as a mod's car takes them. Like the service area's picture it takes a few seconds, opens no
+window, plays no sound and changes no option and no save; the
+[Blender add-on](Making-a-car#the-icons) has a button that does all of it. Run it in the game's folder:
+
+```
+rc2k --car-icons my_mod:my_car --out icons
+```
+
+| Switch | Effect |
+| --- | --- |
+| `--car-icons <mod:car>` | The car, named as for [`--service-picture`](#pictures-of-the-service-area). |
+| `--out <folder>` | A folder that is there. The files are written into it, over any of the same names. |
+
+| File | In the car's file |
+| --- | --- |
+| `my_car_icon.pcx`, `my_car_icon_mask.pcx` | [`icon` and `icon_mask`](Car-files#new-cars) of `[car]`: put them in the mod's `pictures` folder and list them in its `assets.toml` |
+| `my_car_results.pcx` | [`results`](Car-files#new-cars) of `[pictures]`: put it in `media` |
+
+- **The race icon** always fills its height; a car too long for that is drawn smaller, whole.
+- **The results picture** keeps the scale of the game's cars, so a small car is small in it, until a car is longer than the
+  picture. It has the car's night lamps on, as the game's have; the race icon has not.
+- **The windows** are the faces the car's glass is drawn on ([`windows`](Making-a-car#the-parts)): they show the sky where
+  nothing of the car is behind them. An opening without glass shows black in the race icon.
+- The exit codes and the log are those of the service area's picture.
 
 ### How the program runs here
 

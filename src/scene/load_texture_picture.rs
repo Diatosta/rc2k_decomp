@@ -173,7 +173,7 @@ pub fn load_texture_picture(
         return Ok((made, None));
     }
     // The van of a service area's picture may have a picture of its own.
-    if let Some(file) = crate::race::service_picture::van_sheet(number) {
+    if let Some(file) = crate::race::car_picture::service::van_sheet(number) {
         let replaced =
             crate::gfx::replacement_picture::replacement_from(file, "the van", texture, gfx)?;
         return Ok((replaced.game, replaced.big));

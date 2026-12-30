@@ -11,7 +11,7 @@
 use crate::draw_calls::texture_store::levels::{
     make_picture_level, picture_note, release_picture_level,
 };
-use crate::errors::Refused;
+use crate::errors::{BadInput, Refused};
 use crate::hud::layout_common::sprite;
 use crate::hud::owner::Hud;
 use crate::hud::pen::Pen;
@@ -19,11 +19,14 @@ use crate::owners::Owners;
 use crate::race::active_cars;
 use crate::race::owner_frame::Frame;
 use crate::render::TextureId;
-use crate::scene::load_hud_car_icons::icon_source;
+use crate::scene::load_hud_car_icons::ModPicturePath;
 use rc2k_core::drive::replay_frames::plays_inputs;
 use rc2k_core::gfx::big_picture::BigPicture;
 use rc2k_core::hud::quads;
-use rc2k_core::hud::small_cars::{IconOf, Sheet, SmallCar, shrink, small_car};
+use rc2k_core::hud::small_cars::{
+    MOD_ICON, Part, Sheet, SmallCar, Source, game_results_part, shrink, small_car,
+};
+use rc2k_core::race::car_media::Slot;
 use rc2k_program::draw::Blend;
 use std::collections::HashMap;
 
@@ -34,8 +37,8 @@ struct Made {
     texture: TextureId,
     /// The sheet's side in pixels.
     side: u32,
-    /// Each icon's picture: its rectangle on the sheet.
-    places: Vec<(IconOf, [u32; 4])>,
+    /// What each picture is made from, and its rectangle on the sheet.
+    places: Vec<(Source, [u32; 4])>,
 }
 
 impl SmallCars {
@@ -46,12 +49,50 @@ impl SmallCars {
 
 /// The small picture of car `number` of those in force.
 fn picture_of(number: u32) -> SmallCar {
-    let icon = active_cars::icon_of(number).map(|own| IconOf::Mod {
-        picture: own.picture,
-        mask: own.mask,
-    });
+    let own = match active_cars::media_path(number, Slot::Results) {
+        Some(_) => Some(Source::Results(number)),
+        None => active_cars::icon_of(number).map(|own| Source::Icon {
+            picture: own.picture,
+            mask: own.mask,
+        }),
+    };
     let known = (number as usize) < active_cars::count();
-    small_car(number, icon, known.then(|| active_cars::model_of(number)))
+    small_car(number, own, known.then(|| active_cars::model_of(number)))
+}
+
+/// The paths of a picture and, where it has one, of its mask.
+#[derive(PartialEq, Eq, Hash)]
+struct Files {
+    picture: Vec<u8>,
+    mask: Option<Vec<u8>>,
+}
+
+/// Where `source` is: its files, and the part of the picture the car is in (none: all of it).
+fn place_of(source: Source) -> Result<(Files, Option<Part>), Refused> {
+    let alone = |picture| Files {
+        picture,
+        mask: None,
+    };
+    Ok(match source {
+        Source::Results(car) => {
+            let picture = active_cars::media_path(car, Slot::Results)
+                .ok_or(BadInput("a car without the results picture it had"))?;
+            (alone(picture), None)
+        }
+        Source::Icon { picture, mask } => {
+            let files = Files {
+                picture: ModPicturePath::of(picture).0,
+                mask: Some(ModPicturePath::of(mask).0),
+            };
+            (files, Some(MOD_ICON))
+        }
+        Source::GameResults(car) => {
+            let sheet = crate::gfx::texts::MBUTS
+                .split_last()
+                .map_or(&[][..], |(_, path)| path);
+            (alone(sheet.to_vec()), Some(game_results_part(car)))
+        }
+    })
 }
 
 /// The cars the race may name as ahead or behind.
@@ -85,52 +126,53 @@ fn cars_of_the_race(o: Owners<'static>) -> Result<Vec<u32>, Refused> {
 
 /// Makes the sheet of the race that is being loaded, in place of the last race's.
 pub(crate) fn load(o: Owners<'static>) -> Result<(), Refused> {
-    let mut icons: Vec<IconOf> = Vec::new();
+    let mut sources: Vec<Source> = Vec::new();
     for car in cars_of_the_race(o)? {
-        if let SmallCar::Made(icon) = picture_of(car)
-            && !icons.contains(&icon)
+        if let SmallCar::Made(source) = picture_of(car)
+            && !sources.contains(&source)
         {
-            icons.push(icon);
+            sources.push(source);
         }
     }
-    // Several of the game's icons lie on one sheet: each is read once.
-    let mut read: HashMap<[Vec<u8>; 2], Option<BigPicture>> = HashMap::new();
-    let mut made: Vec<(IconOf, Vec<u32>)> = Vec::new();
-    for icon in icons {
-        let source = icon_source(o.scene, o.race, icon)?;
-        let sheet = match read.entry([source.picture, source.mask]) {
+    // The game's results pictures lie on one sheet: a file is read once.
+    let mut read: HashMap<Files, Option<BigPicture>> = HashMap::new();
+    let mut made: Vec<(Source, Vec<u32>)> = Vec::new();
+    for source in sources {
+        let (files, part) = place_of(source)?;
+        let picture = match read.entry(files) {
             std::collections::hash_map::Entry::Occupied(held) => held.into_mut(),
             std::collections::hash_map::Entry::Vacant(room) => {
-                let [picture, mask] = room.key();
-                let whole = crate::gfx::replacement_picture::whole_picture(picture, Some(mask))?;
+                let Files { picture, mask } = room.key();
+                let whole =
+                    crate::gfx::replacement_picture::whole_picture(picture, mask.as_deref())?;
                 room.insert(whole)
             }
         };
         // A picture that cannot be read is told by its reader, and its car has none here.
-        if let Some(sheet) = sheet {
-            match shrink(sheet, source.corner) {
-                Some(small) => made.push((icon, small)),
+        if let Some(picture) = picture {
+            match shrink(picture, part) {
+                Some(small) => made.push((source, small)),
                 None => crate::program_log::log(&format!(
-                    "hud: the icon {icon:?} is empty: its car has no picture on the progress bar"
+                    "hud: {source:?} is an empty picture: its car has none on the progress bar"
                 )),
             }
         }
     }
     let new = (!made.is_empty()).then(|| {
-        let (icons, pictures): (Vec<IconOf>, Vec<Vec<u32>>) = made.into_iter().unzip();
+        let (sources, pictures): (Vec<Source>, Vec<Vec<u32>>) = made.into_iter().unzip();
         let sheet = Sheet::of(&pictures);
         let side = sheet.side as u32;
         crate::program_log::log(&format!(
             "hud: {} small car pictures made for the progress bar",
-            icons.len()
+            sources.len()
         ));
         Made {
             texture: make_picture_level(side, sheet.rgba()),
             side,
-            places: icons
+            places: sources
                 .into_iter()
                 .enumerate()
-                .map(|(n, icon)| (icon, sheet.rect(n)))
+                .map(|(n, source)| (source, sheet.rect(n)))
                 .collect(),
         }
     });
@@ -150,13 +192,13 @@ pub(super) fn draw(
     number: u32,
     [x, y]: [u32; 2],
 ) -> Result<(), Refused> {
-    let icon = match picture_of(number) {
+    let source = match picture_of(number) {
         SmallCar::OfGame(rect) => return sprite(frame, hud, pen, rect, x, y),
-        SmallCar::Made(icon) => icon,
+        SmallCar::Made(source) => source,
     };
-    // An icon that could not be read has no picture: none rather than another car's.
+    // A picture that could not be read is not there: none rather than another car's.
     let Some((note, side, rect)) = hud.small_cars.0.as_ref().and_then(|made| {
-        let (_, rect) = made.places.iter().find(|(of, _)| *of == icon)?;
+        let (_, rect) = made.places.iter().find(|(of, _)| *of == source)?;
         let note = picture_note(made.texture, made.side, made.side)?;
         Some((note, made.side, *rect))
     }) else {

@@ -60,7 +60,7 @@ pub fn begin(switches: &Switches) -> Result<(), String> {
         for (name, given) in [
             (
                 "--out",
-                switches.out.is_some() && switches.service_picture.is_none(),
+                switches.out.is_some() && !switches.makes_pictures_of_a_car(),
             ),
             ("--size", switches.size.is_some()),
             ("--fps", switches.fps.is_some()),

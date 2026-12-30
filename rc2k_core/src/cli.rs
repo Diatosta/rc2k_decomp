@@ -198,7 +198,7 @@ pub const SWITCHES: &[Switch] = &[
     switch(
         "--out",
         Some("<file>"),
-        "the video file of --render-replay (.mp4 or .mkv), or the picture of --service-picture (.png); without an ffmpeg on the path, a folder of numbered PNGs named after it",
+        "the video file of --render-replay (.mp4 or .mkv), the picture of --service-picture (.png) or the folder of --car-icons; without an ffmpeg on the path, a folder of numbered PNGs named after it",
         Group::Replay,
     ),
     switch(
@@ -403,6 +403,12 @@ pub const SWITCHES: &[Switch] = &[
         "--service-picture",
         Some("<mod:car | game:N>"),
         "draw the car in the service area, as the game's own cars are shown there, into --out <file.png> (800 x 600: a car's pictures.service) and end; no window, no sound",
+        Group::Mods,
+    ),
+    switch(
+        "--car-icons",
+        Some("<mod:car | game:N>"),
+        "draw the car's small pictures, as the game's own cars have theirs, into the folder --out <folder> (the icon in the race's corner and its mask: car.icon and car.icon_mask; the one in the results rows: pictures.results) and end; no window, no sound",
         Group::Mods,
     ),
     switch(

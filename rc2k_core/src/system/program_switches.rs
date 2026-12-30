@@ -6,8 +6,9 @@ use crate::race::car_def::Patched;
 use crate::race::service_vans::VanChoice;
 
 /// The switches that take a value (the next word, or after `=`).
-pub(crate) const VALUED: [&str; 25] = [
+pub(crate) const VALUED: [&str; 26] = [
     "service-picture",
+    "car-icons",
     "van",
     "van-template",
     "describe-look",
@@ -116,6 +117,9 @@ pub struct Switches {
     /// `--service-picture`: the car whose picture in the service area is drawn into `out`; the program
     /// ends when it is written.
     pub service_picture: Option<Patched>,
+    /// `--car-icons`: the car whose small pictures (the race's icon with its mask, and the one of the
+    /// results rows) are drawn into the folder `out`; the program ends when they are written.
+    pub car_icons: Option<Patched>,
     /// `--van`: the van beside the car (the plain one when not given).
     pub van: Option<VanChoice>,
     /// `--van-template`: the file the plain van's picture is written into, to paint on; the program ends
@@ -239,6 +243,10 @@ impl Switches {
                     Patched::read(&value)
                         .map_err(|why| format!("--service-picture {value}: {why}"))?,
                 );
+            } else if key == "car-icons" {
+                found.car_icons = Some(
+                    Patched::read(&value).map_err(|why| format!("--car-icons {value}: {why}"))?,
+                );
             } else if key == "van" {
                 found.van = Some(VanChoice::read(&value)?);
             } else if key == "van-template" {
@@ -323,47 +331,54 @@ impl Switches {
         if found.check_mod.is_some() && (found.no_mods || found.new_mod.is_some()) {
             return Err("--check-mod does not go with --no-mods or --new-mod".to_owned());
         }
-        found.check_service_picture()?;
+        found.check_car_pictures()?;
         Ok(found)
     }
 }
 
 impl Switches {
-    /// Refuses the switches of a service area's picture that do not go together.
-    fn check_service_picture(&self) -> Result<(), String> {
+    /// Whether the run draws pictures of a car into `out`.
+    pub fn makes_pictures_of_a_car(&self) -> bool {
+        self.service_picture.is_some() || self.car_icons.is_some()
+    }
+
+    /// Refuses the switches of a car's pictures that do not go together.
+    fn check_car_pictures(&self) -> Result<(), String> {
         if self.van.is_some() && self.service_picture.is_none() {
             return Err("--van goes with --service-picture <car>".to_owned());
         }
-        if self.service_picture.is_none() && self.van_template.is_none() {
+        let (name, car, out) = if let Some(car) = &self.service_picture {
+            ("--service-picture", Some(car), "<file.png>")
+        } else if let Some(car) = &self.car_icons {
+            ("--car-icons", Some(car), "<folder>")
+        } else if self.van_template.is_some() {
+            ("--van-template", None, "")
+        } else {
             return Ok(());
-        }
+        };
         let others = [
+            ("--car-icons", self.car_icons.is_some()),
+            ("--van-template", self.van_template.is_some()),
             ("--render-replay", self.render_replay.is_some()),
             ("--measure-stage", self.measure_stage.is_some()),
             ("--check-mod", self.check_mod.is_some()),
             ("--new-mod", self.new_mod.is_some()),
             ("--describe-look", self.describe_look.is_some()),
         ];
-        let name = match self.service_picture {
-            Some(_) => "--service-picture",
-            None => "--van-template",
-        };
-        if let Some((other, _)) = others.iter().find(|(_, given)| *given) {
-            return Err(format!("{name} does not go with {other}"));
+        if let Some((other, _)) = others
+            .iter()
+            .find(|(other, given)| *given && *other != name)
+        {
+            return Err(format!("{name} does not go with {other}: ask for one"));
         }
-        let Some(car) = &self.service_picture else {
+        let Some(car) = car else {
             return Ok(());
         };
-        if self.van_template.is_some() {
-            return Err(
-                "--service-picture does not go with --van-template: ask for one".to_owned(),
-            );
-        }
         if self.no_mods && matches!(car, Patched::Added(_)) {
-            return Err("--no-mods leaves out the mod of the car of --service-picture".to_owned());
+            return Err(format!("--no-mods leaves out the mod of the car of {name}"));
         }
         if self.out.is_none() {
-            return Err("--service-picture needs --out <file.png>".to_owned());
+            return Err(format!("{name} needs --out {out}"));
         }
         Ok(())
     }
@@ -391,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn a_service_picture_is_read_with_what_goes_with_it() {
+    fn a_cars_pictures_are_read_with_what_goes_with_them() {
         let s = Switches::from_args(&[
             "--service-picture",
             "boxes:boxy",
@@ -412,8 +427,32 @@ mod tests {
         let s = Switches::from_args(&["--van-template", "van.png"]).unwrap();
         assert_eq!(s.van_template.as_deref(), Some("van.png"));
         assert!(Switches::from_args(&["--list-vans"]).unwrap().list_vans);
+        let s = Switches::from_args(&["--car-icons", "game:4", "--out", "a"]).unwrap();
+        assert_eq!(s.car_icons, Some(Patched::Game(4)));
+        assert!(s.makes_pictures_of_a_car());
         for (args, why) in [
             (&["--service-picture", "a:b"][..], "--out"),
+            (&["--car-icons", "a:b"], "--out <folder>"),
+            (&["--car-icons", "boxy", "--out", "a"], "boxy"),
+            (
+                &["--car-icons", "a:b", "--out", "a", "--no-mods"],
+                "--no-mods",
+            ),
+            (
+                &[
+                    "--car-icons",
+                    "a:b",
+                    "--out",
+                    "a",
+                    "--service-picture",
+                    "a:b",
+                ],
+                "--car-icons",
+            ),
+            (
+                &["--car-icons", "a:b", "--out", "a", "--van", "ford"],
+                "--van",
+            ),
             (&["--service-picture", "boxy", "--out", "a.png"], "boxy"),
             (&["--service-picture", "game:34", "--out", "a.png"], "33"),
             (&["--van", "ford"], "--service-picture"),

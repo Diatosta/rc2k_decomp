@@ -85,12 +85,29 @@ pub fn draw_view_scene(
         part,
     )?;
     camera_view(reads, &view.matrices, view)?;
-    draw_sky(&ctx)?;
+    // A picture of the car alone: nothing of the stage is drawn, only a backdrop.
+    let backdrop = crate::race::car_picture::backdrop();
+    match backdrop {
+        Some(colour) => {
+            draw_flat_view(
+                &view.polygon,
+                part,
+                &view.face,
+                reads,
+                &reads.screen,
+                view,
+                colour,
+            )?;
+        }
+        None => draw_sky(&ctx)?,
+    }
     view_light(&ctx)?;
     reset_lamps(&ctx)?;
     // `view_lamps` is not set to 0 here: nothing reads it.
     prepare_course_view(reads, view, part)?;
-    gather_visible_faces(&ctx)?;
+    if backdrop.is_none() {
+        gather_visible_faces(&ctx)?;
+    }
     gather_lamps(&ctx)?;
     lamps_wanted(
         reads.frame_cars,
@@ -106,7 +123,9 @@ pub fn draw_view_scene(
         crate::race::face_runs::draw_sort_list(&ctx, helper, car.is_some())?;
         crate::debug::timing::stop(crate::debug::timing::Stage::CourseEntries, begun);
         draw_race_slots(&ctx)?;
-        crate::race::car_shadow::cast_car_shadows(&ctx)?;
+        if backdrop.is_none() {
+            crate::race::car_shadow::cast_car_shadows(&ctx)?;
+        }
         crate::race::skidmarks::draw_skidmarks_if_on(&ctx)?;
         car_lights(&ctx)?;
         sort_entries(&lists.depth_entry_count, lists.depth_entries())?;

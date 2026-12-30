@@ -377,7 +377,7 @@ fn settle_for_display(
     use rc2k_core::gfx::resolutions::{Settled, size_from_display};
     let own_sizes = cfg!(any(phone, handheld, web))
         || crate::video::active()
-        || crate::race::service_picture::active();
+        || crate::race::car_picture::active();
     let covers = crate::platform::window_mode::get() != Default::default();
     let Some(on) = desktop.filter(|_| covers && !own_sizes) else {
         return;

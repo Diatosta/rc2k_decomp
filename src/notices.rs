@@ -78,7 +78,7 @@ pub fn own_text(id: u32) -> String {
 pub fn notice(text: &str) {
     crate::program_log::log(&format!("notice: {text}"));
     crate::video::note_notice(text);
-    crate::race::service_picture::note_notice(text);
+    crate::race::car_picture::note_notice(text);
     #[cfg(test)]
     RAISED
         .lock()

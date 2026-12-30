@@ -24,7 +24,7 @@ pub(super) fn draw_frame_rate(
     if rate == 0
         || frame.counter().show == 0
         || crate::video::active()
-        || crate::race::service_picture::active()
+        || crate::race::car_picture::active()
     {
         return Ok(());
     }

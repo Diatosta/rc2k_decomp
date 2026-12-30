@@ -968,7 +968,7 @@ pub(super) fn cast_car_shadows(
             .car(ctx.reads.work.block_number(n as usize)?)
             .body_matrix;
         // The service area's picture has shades of its own.
-        let shaded = crate::race::service_picture::cast_shades(&car, &mut |shade, turn| {
+        let shaded = crate::race::car_picture::service::cast_shades(&car, &mut |shade, turn| {
             work.point_count.set(shade.probe_count);
             cast_car_shadow(ctx, &work, shade, turn, SUN_PASS)
         })?;

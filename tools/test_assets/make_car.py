@@ -7,13 +7,13 @@ and the rain on the windscreen), from nothing but this script:
 
 It saves the car as the sample Blender file (by default `tools/blender/samples/rc2k_test_car.blend`), which is what a
 modder opens: the car laid out as the exporter wants it, with a Text block that says what each part is. Then it
-exports that car with the add-on into the folder. It also runs make_car_icon.py (the HUD icon), make_car_media.py
-(the car's sounds and small picture) and make_car_slides.py (the slideshow and the car pages, about a
+exports that car with the add-on into the folder. It also runs make_car_media.py
+(the car's sounds) and make_car_slides.py (the slideshow and the car pages, about a
 minute) on the folder and gives the exporter their names as the collection's properties, so the folder it writes is the repository's
 `mods/rc2k_test_car`. The icon, sounds and pictures are copied beside the Blender file too, in `media/` and
 `pictures/`, where the exporter finds them for a mod that has none. The folder's name is the mod's id. The made
-`.ro3`, `.pcx`, `.png` and `.wav` files are built output. The picture of the service area and that of its van are the
-game's work (`make_car_van.py`): the ones beside the sample are taken.
+`.ro3`, `.pcx`, `.png` and `.wav` files are built output. The icons and the picture of the service area with its van are the
+game's work (`make_car_by_game.py`): the ones beside the sample are taken.
 """
 
 import bmesh
@@ -40,6 +40,8 @@ PIXELS = 2 * SIDE
 CAR_ID = "rc2k_test_car"
 # The picture of the van beside the car in the service area, beside the Blender file.
 VAN_PICTURE = "media/box_van.png"
+# The race icon and its mask.
+ICONS = ("box_icon", "box_icon_mask")
 WHEEL_CORNERS, WHEEL_RADIUS, WHEEL_WIDTH = 12, 0.3, 0.22
 # How far a face that lies on another stands off it, metres, and one on that.
 OFF, OFF_TWICE = 0.006, 0.012
@@ -59,7 +61,7 @@ WIPER_LENGTH, WIPER_RISE = 0.47, 0.02
 
 MOD_TOML = """id = "rc2k_test_car"
 name = "Box Racer"
-version = "1.10.0"
+version = "1.11.0"
 author = "rc2k"
 description = "text:description"
 game = ">= 0.1"
@@ -236,10 +238,25 @@ def load_exporter():
 
 
 
-def service_pictures(folder):
-    """The picture of the service area and that of its van, which the game made (`make_car_van.py`), put into the mod."""
-    for name in ("media/box_service.png", VAN_PICTURE):
+def pictures_by_the_game(folder):
+    """The icons, the picture of the service area and that of its van, which the game made (`make_car_by_game.py`), put into
+    the mod."""
+    os.makedirs(os.path.join(folder, "pictures"), exist_ok=True)
+    icons = ["pictures/%s.pcx" % name for name in ICONS]
+    for name in ("media/box_service.png", "media/box_small.pcx", VAN_PICTURE, *icons):
         shutil.copyfile(os.path.join(HERE, "..", "blender", "samples", name), os.path.join(folder, name))
+
+
+def list_icons(folder):
+    """Lists the icons in the mod's `assets.toml`, where they are not yet."""
+    path = os.path.join(folder, "assets.toml")
+    text = open(path).read() if os.path.exists(path) else ""
+    lines = [line.strip() for line in text.splitlines()]
+    for name in ICONS:
+        if 'name = "%s"' % name not in lines:
+            text = text.rstrip("\n") + '\n\n[[picture]]\nname = "%s"\ntitle = "%s"\n' % (name, name)
+    with open(path, "w") as f:
+        f.write(text.lstrip("\n"))
 
 
 def choose_van(collection):
@@ -271,8 +288,8 @@ def run_script(name, folder):
 
 def lay_beside(collection, folder, beside):
     """Copies the sounds and pictures the car names, and its icon, from the mod's folder to the Blender file's."""
-    run_script("make_car_icon.py", folder)
-    names = [VAN_PICTURE] + ["pictures/%s.pcx" % collection[key] for key in ("rc2k_icon", "rc2k_icon_mask")]
+    list_icons(folder)
+    names = [VAN_PICTURE] + ["pictures/%s.pcx" % name for name in ICONS]
     for key, value in collection.items():
         if key.startswith(("rc2k_sound_", "rc2k_picture")):
             names += value.split(",")
@@ -772,10 +789,10 @@ def main():
     collection["rc2k_base"] = 3
     collection["rc2k_category"] = "BR7"
     collection["rc2k_rev_display"] = 1000
-    # The HUD icon and the car's own sounds and menu pictures: files made by make_car_icon.py and make_car_media.py,
-    # named by the collection's properties for the exporter.
+    # The car's own sounds and pictures: files made by make_car_media.py and by the game, named by the collection's
+    # properties for the exporter.
     run_script("make_car_media.py", folder)
-    service_pictures(folder)
+    pictures_by_the_game(folder)
     choose_van(collection)
     collection["rc2k_description"] = "\n".join(DESCRIPTION)
     collection["rc2k_figures"] = SPEC + SHEET
@@ -785,8 +802,7 @@ def main():
     # within some 0.4 m of the eye is not).
     collection["rc2k_driver_eye"] = (0.35, 1.1, -0.35)
     collection["rc2k_interior_eye"] = (0.0, 1.1, -0.45)
-    collection["rc2k_icon"] = "box_icon"
-    collection["rc2k_icon_mask"] = "box_icon_mask"
+    collection["rc2k_icon"], collection["rc2k_icon_mask"] = ICONS
     collection["rc2k_sound_revs"] = "media/box_revs.wav"
     collection["rc2k_sound_throttle"] = "media/box_throttle.wav"
     collection["rc2k_sound_announcer"] = "media/box_name.wav"

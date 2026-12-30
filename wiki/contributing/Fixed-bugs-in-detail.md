@@ -83,7 +83,7 @@ A new entry goes at the top here, with one row in its group on [Fixed bugs](Fixe
 - **What**: the clocks of the cars ahead and behind, on the progress bar's end caps, each have a small side picture of the car. The game's sheet holds 23, for its first 23 cars, and a car with a higher number was held to the last of them. The time trial of a course of several stages (this version's own) also took the driver's nationality for the car.
 - **In game**: each of the game's 11 further cars (the bonus cars) was shown as a Mitsubishi Evo there, and so was every car a mod adds. On a course of several stages the picture had nothing to do with the car.
 - **Seen or read**: seen in an arcade race against a mod's car, then read in the rule that picks the picture; the nationality was read on the way.
-- **Fix**: a car without a small picture of the game's gets one made from its icon, the one beside the place number (`rc2k_core::hud::small_cars`): the whole car in its own proportions, standing at the bottom of the same 36 x 13 pixels. They are made while the race loads, of the cars that race can show (`hud::small_cars`). The first 23 cars' pictures are the game's, as before.
+- **Fix**: a car without a small picture of the game's gets one made from its picture of the results rows, as the game's own are, or for a mod's car without one from its icon (`rc2k_core::hud::small_cars`): the whole car in its own proportions, standing at the bottom of the same 36 x 13 pixels. They are made while the race loads, of the cars that race can show (`hud::small_cars`). The first 23 cars' pictures are the game's, as before.
 
 ## Bends past the 12 500th checkpoint of a long course were graded from one place
 

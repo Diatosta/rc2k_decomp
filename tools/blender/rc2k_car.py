@@ -514,10 +514,12 @@ def other_cars(folder, stem):
     return "\n".join(texts)
 
 
-def assets_text(old, car_id, models, pictures, extra_pictures=(), others=""):
+def assets_text(old, car_id, models, pictures, extra_pictures=(), others="", there=()):
     """`assets.toml` with the blocks of this car's assets (names beginning `<car_id>_`) replaced by the new ones, in
     the place of the first of them (at the end when there was none), the other blocks kept as they were. Another car's
-    id may begin the same (`first`, `first_gt`): what the other cars' files (`others`) name is theirs."""
+    id may begin the same (`first`, `first_gt`): what the other cars' files (`others`) name is theirs.
+    What the car no longer has stays listed while its file is `there` (the names of the files in the mod's folders):
+    the game refuses a mod with a file that is not listed."""
     ours = "".join('\n[[model]]\nname = "%s"\n' % name for name in models)
     ours += "".join('\n[[picture]]\nname = "%s"\n' % name for name in pictures)
     parts, placed = [], False
@@ -527,7 +529,8 @@ def assets_text(old, car_id, models, pictures, extra_pictures=(), others=""):
             if line.strip().startswith("name"):
                 name = line.split("=", 1)[1].strip().strip('"')
                 break
-        is_ours = name in models or name in pictures or name.startswith(car_id + "_") and '"%s"' % name not in others
+        is_ours = name in models or name in pictures or (
+            name.startswith(car_id + "_") and '"%s"' % name not in others and name not in there)
         if not is_ours:
             parts.append("\n[[" + block.rstrip() + "\n")
         elif not placed:
@@ -541,6 +544,11 @@ def assets_text(old, car_id, models, pictures, extra_pictures=(), others=""):
         if '\nname = "%s"\n' % name not in "\n" + text + "\n":
             text += '\n[[picture]]\nname = "%s"\n' % name
     return text.lstrip("\n")
+
+
+def asset_files(folder):
+    """The names, without extension, of the files in the mod's folders of models and pictures."""
+    return {os.path.splitext(file)[0] for sub in ("models", "pictures") for file in os.listdir(os.path.join(folder, sub))}
 
 
 def check_name(text):
@@ -944,6 +952,9 @@ def _self_test():
     two = '[[model]]\nname = "x_body"\n\n[[model]]\nname = "x_gt_body"\n\n[[picture]]\nname = "x_old"\n'
     kept = assets_text(two, "x", ["x_body"], ["x_new"], others='body = "x_gt_body"\n')
     assert kept.count("x_gt_body") == kept.count("x_body") == kept.count("x_new") == 1 and "x_old" not in kept, kept
+    # A picture the car no longer has stays listed while its file is there.
+    kept = assets_text(two, "x", ["x_body"], ["x_new"], there={"x_old", "x_body"})
+    assert kept.count("x_old") == kept.count("x_body") == 1 and "x_gt_body" not in kept, kept
     # Shine, shade and a normal for each corner are written and read back; equal normals are written once.
     up, side = (0.0, 1.0, 0.0), (1.0, 0.0, 0.0)
     round_face = {"corners": [(0, 0, 0), (1, 0, 0), (2, 0, 0)], "place": 0, "group": 0, "normal": up,
@@ -1559,7 +1570,8 @@ if bpy:
             old = open(path).read() if os.path.exists(path) else ""
             others = other_cars(folder, stem)
             with open(path, "w") as f:
-                f.write(assets_text(old, car_id, list(files), names, [n for n in (icon, icon_mask) if n], others))
+                f.write(assets_text(old, car_id, list(files), names, [n for n in (icon, icon_mask) if n], others,
+                                    asset_files(folder)))
             manifest = os.path.join(folder, "mod.toml")
             if not os.path.exists(manifest) or not os.path.getsize(manifest):
                 mod_id = assets.clean_name(os.path.basename(folder))

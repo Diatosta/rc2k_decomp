@@ -180,7 +180,7 @@ fn unseen_run() -> bool {
         std::env::var("SDL_VIDEODRIVER")
             .is_ok_and(|driver| driver.eq_ignore_ascii_case("offscreen"))
     }) || crate::video::active()
-        || crate::race::service_picture::active()
+        || crate::race::car_picture::active()
 }
 
 /// Called at the end of every frame: hands the status over when what it is made from changed.

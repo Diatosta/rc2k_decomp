@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Makes the Box Racer's picture of the service area, with a van in the car's colours beside it:
+"""Has the game draw the Box Racer's icons and its picture of the service area, with a van in the car's colours beside it:
 
-    python3 tools/test_assets/make_car_van.py <the game's program> <the game's folder>
+    python3 tools/test_assets/make_car_by_game.py <the game's program> <the game's folder>
 
-The game's folder is an installed game with the mod `rc2k_test_car` in its `mods`. Written, both into the mod
+The game's folder is an installed game with the mod `rc2k_test_car` in its `mods`. Written, all both into the mod
 (`mods/rc2k_test_car/`) and beside the Blender file (`tools/blender/samples/`):
+  pictures/box_icon.pcx, pictures/box_icon_mask.pcx   the race icon and its mask (`--car-icons`)
+  media/box_small.pcx     the small picture of the results rows, also by `--car-icons`
   media/box_van.png       the van's picture for `--van`: the plain van's (`--van-template`) painted over. What is clear in it is
                           magenta, as in the game's own pictures: the game refuses a mod with a PNG with alpha in `media/`
   media/box_service.png   the service area's picture (`--service-picture`)
-Unlike the car's other files these two are made from the original game's pictures: the van's panels, the tent and the place
+Unlike the car's other files the last two are made from the original game's pictures: the van's panels, the tent and the place
 are its. Needs Pillow and numpy.
 """
 
@@ -16,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 
 import numpy as np
 from PIL import Image
@@ -107,17 +110,26 @@ def painted(template):
 
 def main():
     if len(sys.argv) != 3:
-        sys.exit("usage: make_car_van.py <the game's program> <the game's folder>")
+        sys.exit("usage: make_car_by_game.py <the game's program> <the game's folder>")
     program, game = map(os.path.abspath, sys.argv[1:])
-    van, service = (os.path.join(SAMPLES, "media", name) for name in ("box_van.png", "box_service.png"))
+    van, service = "media/box_van.png", "media/box_service.png"
+    # What the game names the icons after the car, and what they are here.
+    icons = {"icon": "pictures/box_icon.pcx", "icon_mask": "pictures/box_icon_mask.pcx", "results": "media/box_small.pcx"}
+
+    def beside(name):
+        return os.path.join(SAMPLES, name)
 
     def ask(*switches):
         subprocess.run([program, *switches], cwd=game, check=True)
-    ask("--van-template", van)
-    painted(Image.open(van)).save(van, optimize=True)
-    ask("--service-picture", CAR, "--van", van, "--out", service)
-    for made in (van, service):
-        shutil.copy(made, os.path.join(MOD, "media"))
+    ask("--van-template", beside(van))
+    painted(Image.open(beside(van))).save(beside(van), optimize=True)
+    ask("--service-picture", CAR, "--van", beside(van), "--out", beside(service))
+    with tempfile.TemporaryDirectory() as folder:
+        ask("--car-icons", CAR, "--out", folder)
+        for kind, name in icons.items():
+            shutil.copy(os.path.join(folder, "%s_%s.pcx" % (CAR.split(":")[1], kind)), beside(name))
+    for name in (van, service, *icons.values()):
+        shutil.copy(beside(name), os.path.join(MOD, name))
 
 
 if __name__ == "__main__":
