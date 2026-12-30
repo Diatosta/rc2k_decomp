@@ -8,7 +8,7 @@ hand is where it is nearest to that ring, and its shoulder is its far end. An em
 `steering_wheel_hub` (its place is the hub, its Z axis points to the driver), `driver_arm_left_hand`,
 `driver_arm_left_shoulder`, and the same for the right.
 
-Everything here is in Blender's axes and metres (the car's front is -Y, its left +X); `file_figures` turns it into the
+Everything here is in Blender's axes and metres (the car's front is -Y, its left +X); `file_text` turns it into the
 car file's. Run without Blender (`python3 rc2k_cabin.py`) it checks itself."""
 
 import math
