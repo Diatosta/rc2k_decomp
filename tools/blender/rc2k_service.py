@@ -135,16 +135,24 @@ def keep(props, beside, stem, data, free_place):
     return place
 
 
+def beside_the_blend(bpy):
+    """The options of a property that may hold a path from the Blender file's folder (`//media/van.png`). A Blender that
+    knows the option shows such a path as a file that is not there, and opens its file window elsewhere, without it;
+    an older one refuses the word."""
+    known = "is_path_supports_blend_relative" in bpy.types.Property.bl_rna.properties
+    return {"options": {"ANIMATABLE", "PATH_SUPPORTS_BLEND_RELATIVE"}} if known else {}
+
+
 def register():
     import bpy
     bpy.types.Collection.rc2k_car_file = bpy.props.StringProperty(
-        name="The car's file", subtype="FILE_PATH",
+        name="The car's file", subtype="FILE_PATH", **beside_the_blend(bpy),
         description="The car in your mod, in the game's folder: mods/<mod>/cars/<car>.toml. Exporting or importing the car "
                     "sets it")
     bpy.types.Collection.rc2k_service_van = bpy.props.EnumProperty(
         name="Van", items=van_items(), default=PLAIN, description="The van beside the car")
     bpy.types.Collection.rc2k_service_van_picture = bpy.props.StringProperty(
-        name="Its picture", subtype="FILE_PATH",
+        name="Its picture", subtype="FILE_PATH", **beside_the_blend(bpy),
         description="The van's picture, a square PNG or PCX laid out as the one the button beside it makes")
 
 
