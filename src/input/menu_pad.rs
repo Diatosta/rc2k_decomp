@@ -190,6 +190,12 @@ impl MenuPad {
         self.held.len() != before
     }
 
+    /// Every button held now is given up on until it is seen let go: it was pressed for the screen
+    /// before, and is not to repeat in the one that opens.
+    pub fn give_up_held(&mut self) {
+        self.ignored.append(&mut self.held);
+    }
+
     /// A button went down or up at `now` (ms); in a race START is the pause (the keyboard's
     /// Escape), and in a menu it enters.
     pub fn button(
@@ -564,6 +570,22 @@ mod tests {
             Some(MenuAction::Enter)
         );
         assert!(p.confirm_held());
+    }
+
+    #[test]
+    fn a_button_held_from_the_screen_before_does_nothing_until_pressed_anew() {
+        let mut p = MenuPad::default();
+        p.button(PadButton::DpadDown, PadEdge::Pressed, PadContext::Race, 0);
+        p.button(PadButton::South, PadEdge::Pressed, PadContext::Race, 10);
+        p.give_up_held();
+        assert_eq!(p.tick(5000), None);
+        p.button(PadButton::South, PadEdge::Released, PadContext::Menu, 5100);
+        assert_eq!(p.tick(9000), None);
+        assert_eq!(
+            p.button(PadButton::South, PadEdge::Pressed, PadContext::Menu, 9100),
+            Some(MenuAction::Enter)
+        );
+        assert_eq!(p.tick(9500), Some(MenuAction::Enter));
     }
 
     #[test]

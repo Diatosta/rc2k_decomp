@@ -58,6 +58,16 @@ pub fn hold(o: Owners<'static>, milliseconds: u32) {
     wait(o, milliseconds, Key::Ignored);
 }
 
+/// What was pressed before a screen that opens after a load is dropped: the presses kept while nobody
+/// looked at the window, the pending key and answer, and the repeats of a button still held, which does
+/// nothing until it is let go. The screen acts on what is pressed when it is there to be seen.
+pub fn forget_presses(o: Owners<'static>) {
+    crate::shell::frame::pump_messages_now(o);
+    crate::shell::events::give_up_held_buttons();
+    crate::input::take_key::take_key(o.input);
+    crate::input::menu_pad::take_answer(o.input);
+}
+
 /// The longest the wait for a confirm to be let go lasts (ms): a button that never comes up
 /// must not hold the screen for ever.
 const RELEASE_LIMIT_MS: u32 = 1000;
