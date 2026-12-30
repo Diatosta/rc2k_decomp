@@ -472,7 +472,7 @@ pub fn pieces(len: usize) -> impl Iterator<Item = (usize, usize)> {
 pub const RECEIVED_ROOT: &str = ".received";
 
 /// The folder a host's received mods are kept in, from the game's mods folder: named by the
-/// host (`host_key`, a text of the host's address) so that what one host sent never stands for
+/// host (`host_key`, a text of the host's address or Steam account) so that what one host sent never stands for
 /// what another did.
 pub fn received_folder(host_key: &str) -> String {
     let mut hash: u64 = 0xCBF2_9CE4_8422_2325;

@@ -360,7 +360,8 @@ At the join, host and client compare:
   the place of the player's mod of the same id for the session only. Its program does not get the data the player's
   own mod saved: it runs on an empty store of its own, gone with the session
   ([The program's own store](Program-interface#the-programs-own-store)).
-- A mod received once is not sent again while the host's files are the same. The folders of the eight
+- A mod received once is not sent again while the host's files are the same. Over Steam a host is known by its Steam
+  account, in whichever lobby it is; over TCP/IP by its address. The folders of the eight
   hosts used last (joined with their mods, or sent a mod) are kept.
 - The host sends a mod once to a connection. A machine that asks for it again is told the host does not send it; a
   machine that joins again may ask again.

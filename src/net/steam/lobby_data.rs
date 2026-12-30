@@ -10,6 +10,13 @@ pub fn lobby_instance(lobby: u64) -> [u8; 16] {
     g
 }
 
+/// The text that names the host whose Steam ID is `owner`, for the folder its mods are kept in. It is
+/// the account's and not the lobby's: each session is a lobby of its own, and the mods taken in the
+/// last one would be asked for again.
+pub fn host_key(owner: u64) -> String {
+    format!("steam-host-{owner}")
+}
+
 /// The lobby a session instance stands for, when it is one.
 pub fn instance_lobby(instance: &[u8; 16]) -> Option<u64> {
     (&instance[8..] == b"STEAMLBY").then(|| {
@@ -88,6 +95,17 @@ mod tests {
         let g = lobby_instance(0x0110_0001_2345_6789);
         assert_eq!(instance_lobby(&g), Some(0x0110_0001_2345_6789));
         assert_eq!(instance_lobby(&[7; 16]), None);
+    }
+
+    #[test]
+    fn a_host_has_one_name_in_every_lobby() {
+        use rc2k_core::net::mod_sync::received_folder;
+        let (host, other) = (0x0110_0001_2345_6789, 0x0110_0001_2345_678A);
+        assert_eq!(host_key(host), "steam-host-76561198552016777");
+        assert_ne!(
+            received_folder(&host_key(host)),
+            received_folder(&host_key(other))
+        );
     }
 
     #[test]

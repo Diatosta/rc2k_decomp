@@ -1,8 +1,8 @@
 //! Steam is not part of this build (a target without it): it is never available, and the
 //! connection list does not show it.
 
-use super::Missing;
-use crate::net::dp_session::{Desc, Session, Wire};
+use super::{Joined, Missing};
+use crate::net::dp_session::{Desc, Session};
 use rc2k_core::net::error::NetError;
 use std::sync::Arc;
 
@@ -30,6 +30,6 @@ pub fn lobbies(_application: [u8; 16]) -> Vec<Desc> {
 }
 
 /// A connection to the host of the lobby `instance` stands for: never reached.
-pub fn join(_instance: &[u8; 16]) -> Result<Box<dyn Wire>, NetError> {
+pub fn join(_instance: &[u8; 16]) -> Result<Joined, NetError> {
     Err(NetError::NoConnection)
 }
