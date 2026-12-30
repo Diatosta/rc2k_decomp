@@ -70,7 +70,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   "test new mode"; a "more options" button opens the second, which holds the rows added since (rain
   and snow, frame limit, 3D resolution, HUD area, anisotropic filtering, anti-aliasing, sharp scaling, the driver seen from inside); there
   the same button reads "first page" and comes back, as on the advanced page; "test new mode" is on both,
-  and "back" leaves the page from either. Pad, keyboard and mouse move through both like the other pages.
+  and "back" leaves the page from either. Pad and keyboard move through both like the other pages.
 - **Video card** (graphics page 1): the row, greyed in the original, names the graphics card the
   GPU renderer runs on and, where the system lists more than one (a laptop's integrated and
   discrete cards, two discrete cards), steps through them with the left and right keys; "test new
@@ -168,9 +168,14 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   new size at once and fills the window, with the HUD and the mirror laid out for its shape as on
   a wide screen (no black bars). Between a race's loading and its start the resize waits for the
   start. Choosing a listed size on the page still sizes
-  the window. Full screen and borderless are unchanged.
+  the window.
 - **Screen row** (graphics page): window (the default), full screen or borderless. **Alt+Enter**
-  toggles between a window and full screen at any time.
+  toggles between a window and full screen at any time. The system's mouse pointer is hidden in
+  full screen and borderless (the debug window, which is worked with the mouse, brings it back).
+- **Full screen has the monitor's own size.** Going from a window to full screen or borderless draws
+  the race at the monitor's size, whatever the window's was; so does starting on another monitor.
+  Another resolution chosen while in full screen stays for that monitor, and a size set by hand
+  (`custom_width`, `custom_height`) always wins.
 - **One window size.** The window keeps the race's screen size from start to end; the original
   switched the display between the menus and a race. The menus are still drawn at 800 x 600 and
   shown scaled in the window, centred, keeping the 4:3 shape. On a window of another shape the
@@ -439,7 +444,7 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 - **Replays can be rendered to a video**, with its sound: the viewer's "render to video" button
   (a third row under its two rows of buttons, showing the snapshot button's camera) opens a dialog
   in the error dialog's style before anything is rendered. Its rows, changed with Left and Right
-  (Enter steps them on; the mouse clicks them): the video's **size** (the screen's own, or any
+  (Enter steps them on): the video's **size** (the screen's own, or any
   resolution the graphics page lists: the game's sizes, the monitor's modes, the usual sizes that
   fit the desktop and a size set by hand), the **frames a second** (the rates of the graphics
   page's frame limit, and 30 and 60 whatever it lists), the **part** (the whole replay, from the
@@ -454,7 +459,7 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   (1440p or 4K are real 1440p and 4K frames, not an enlarged screen): the game starts a second copy
   of itself, with no window and no sound device, on a copy of the replay as it is viewed (edits
   included) in `savedata/videos/`, and the viewer waits behind a panel with a bar, the frames written, the speed, the time left
-  and a cancel button. Cancelling (button, Escape or a click) ends the copy and removes everything it
+  and a cancel button. Cancelling (button or Escape) ends the copy and removes everything it
   wrote; when it ends well a notice says the video is ready, and the viewer is where it was, the "render to video" button still chosen (the viewer's shortcut keys work on that row too). The
   copy does not save the options or the best times. Without an `ffmpeg` on the path the frames are
   numbered pictures: pressing "render" first opens a question that says no video can be made, that the
@@ -560,7 +565,8 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
 - **A computer driver's car in a network race that rolls over or gets stuck is put back on the road**, as a player's car is by the reset key and by the game's own stuck count: after seven seconds turned over (driven wheels off the ground) or not moving (under 2 m/s: pushing against a hay bale, a wall or another car). A car that is only slow but moves on is left alone, and so are the arcade's and a single machine's computer cars, which stay where they lie as in the original. Every machine counts for the copies of the computer cars it drives, so they also go on after the host's own race is done.
 - **A network race's replay is saved on its own** when "auto-save replays" is on (the advanced page), on each machine whose car finished, as a single race's is (the same twenty auto replay files).
 - **`/kick <name>`** in the chat: the host puts a player out.
-- The lobby has a "settings" button and, after a race, "save replay".
+- The lobby has a "settings" button and, after a race, "save replay". A row of buttons whose texts are
+  too long for the screen, as in Polish, stands closer together.
 - **The lobby names the session's mods** above the players' table ("mods: a, b"), and says "no mods"
   when the session has none, also when no mod is installed: [Mods in play](Mods-in-play).
 - **A rally whose course a mod's program builds can be raced over the network**: every machine builds the course itself from the host's order while the loading screen shows each player's progress, and the race starts only when every machine built the same course (by its hash); otherwise it is called off, everyone back in the lobby with the reason ([Network play](Network-play#a-course-a-mods-program-builds)).

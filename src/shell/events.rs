@@ -143,6 +143,9 @@ pub fn pump(o: crate::owners::Owners<'static>) {
             Event::ToggleDebugUi => crate::debug::overlay::toggle_ui(),
             Event::ToggleWindowMode => {
                 crate::platform::window_mode::set(crate::platform::window_mode::toggled());
+                #[cfg(not(handheld))]
+                crate::shell::window_follow::change_window_mode(o);
+                #[cfg(handheld)]
                 super::screen::apply_window_mode();
             }
             // The letter of a Ctrl shortcut is not typed too.
@@ -254,6 +257,27 @@ pub fn pump(o: crate::owners::Owners<'static>) {
         menu_action(input, action);
     }
     sync_text_input();
+    sync_pointer();
+}
+
+/// The system's mouse pointer hidden while the window covers the display (the game has no use for
+/// it), shown over a window and while the debug UI, which is worked with the mouse, is
+/// open.
+fn sync_pointer() {
+    static HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let covers = crate::shell::screen::SCREEN.lock().is_ok_and(|screen| {
+        screen
+            .as_ref()
+            .is_some_and(|s| crate::shell::screen::input_window(s.window).is_full_screen())
+    });
+    let hide = covers && !crate::debug::imgui_sdl::is_open();
+    if HIDDEN.swap(hide, std::sync::atomic::Ordering::Relaxed) != hide {
+        sdl::show_pointer(!hide);
+        log(&format!(
+            "platform: the mouse pointer {}",
+            if hide { "hidden" } else { "shown" }
+        ));
+    }
 }
 
 /// SDL's text input on while a text field is edited and off after (a screen keyboard, where

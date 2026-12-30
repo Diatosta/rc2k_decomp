@@ -28,6 +28,6 @@ mod timing_report;
 #[cfg(touch_screen)]
 pub(crate) mod touch_menu;
 #[cfg(not(handheld))]
-mod window_follow;
+pub(crate) mod window_follow;
 #[cfg_attr(handheld, path = "window_system_panel.rs")]
 mod window_system;

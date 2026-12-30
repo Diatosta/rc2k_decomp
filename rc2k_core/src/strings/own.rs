@@ -368,6 +368,10 @@ pub mod id {
     /// same), and of settings reset to their defaults ("{}" their names).
     pub const DAMAGED_SAVEGAME: u32 = FIRST + 0xE6;
     pub const DAMAGED_REPLAY: u32 = FIRST + 0xE7;
+    /// Why a saved game, a replay or a mod's series cannot be used with what is installed.
+    pub const SAVEGAME_REFUSED: u32 = FIRST + 0x1AC;
+    pub const REPLAY_REFUSED: u32 = FIRST + 0x1AD;
+    pub const SERIES_REFUSED: u32 = FIRST + 0x1AE;
     pub const SETTINGS_RESET: u32 = FIRST + 0xEF;
     /// The notice of a kept file (options, best times, settings) that is damaged and was not
     /// used: the game goes on with its defaults ("{}" the file's name).
@@ -428,6 +432,10 @@ pub mod id {
     pub const RENDER_FINISHING: u32 = FIRST + 0x1BA;
     pub const RENDER_DONE: u32 = FIRST + 0x104;
     pub const RENDER_FAILED: u32 = FIRST + 0x105;
+    /// The reasons for it that the game itself finds.
+    pub const RENDER_WHY_PICTURE: u32 = FIRST + 0x1B5;
+    pub const RENDER_WHY_FOLDER: u32 = FIRST + 0x1B6;
+    pub const RENDER_WHY_COPY: u32 = FIRST + 0x1BE;
     /// The speed of the render ("{}" the frames a second) and the time it has left ("{}" as
     /// minutes and seconds).
     pub const RENDER_SPEED: u32 = FIRST + 0x170;
@@ -832,6 +840,9 @@ pub const KEYS: &[(&str, u32)] = &[
     ("viewer.render_finishing", id::RENDER_FINISHING),
     ("viewer.render_done", id::RENDER_DONE),
     ("viewer.render_failed", id::RENDER_FAILED),
+    ("viewer.render_why_picture", id::RENDER_WHY_PICTURE),
+    ("viewer.render_why_folder", id::RENDER_WHY_FOLDER),
+    ("viewer.render_why_copy", id::RENDER_WHY_COPY),
     ("viewer.render_speed", id::RENDER_SPEED),
     ("viewer.render_left", id::RENDER_LEFT),
     ("viewer.render_encoder", id::RENDER_ENCODER),
@@ -856,6 +867,9 @@ pub const KEYS: &[(&str, u32)] = &[
     ("dialog.keys", id::DIALOG_KEYS),
     ("dialog.damaged_savegame", id::DAMAGED_SAVEGAME),
     ("dialog.damaged_replay", id::DAMAGED_REPLAY),
+    ("dialog.savegame_refused", id::SAVEGAME_REFUSED),
+    ("dialog.replay_refused", id::REPLAY_REFUSED),
+    ("dialog.series_refused", id::SERIES_REFUSED),
     ("dialog.settings_reset", id::SETTINGS_RESET),
     ("dialog.damaged_file", id::DAMAGED_FILE),
     ("dialog.not_saved", id::NOT_SAVED),
@@ -1369,6 +1383,22 @@ mod tests {
             assert!(file.unknown.is_empty(), "{name}: {:?}", file.unknown);
             for (key, id) in KEYS {
                 assert!(file.get(*id).is_some(), "{name} lacks {key}");
+            }
+        }
+    }
+
+    /// A text that takes a name or a number has as many places for them in every language.
+    #[test]
+    fn every_shipped_text_has_the_english_places() {
+        let places = |text: &[u8]| text.windows(2).filter(|w| w == b"{}").count();
+        for (name, text) in LANGUAGES {
+            let file = File::parse(text, Layout::of_language(name)).unwrap();
+            for (key, id) in KEYS {
+                assert_eq!(
+                    places(file.get(*id).unwrap()),
+                    places(english().get(*id).unwrap()),
+                    "{name} {key}"
+                );
             }
         }
     }

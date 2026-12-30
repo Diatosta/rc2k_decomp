@@ -3,11 +3,12 @@
 //! still for `SETTLE_MS` (the end of a drag). The new size becomes the race's size; in a running
 //! race the frame is made again at once at that size (the stage's textures and the race's state
 //! stay), so the picture fills the window as the menus' does. Between a race's loading and its
-//! run the resize waits. Full screen and borderless are never followed: their size is the
-//! display's.
+//! run the resize waits. In full screen and borderless the size is the display's own
+//! (`fit_display`), or the one the player chose on that display.
 
 use crate::platform::window_mode::{self, WindowMode};
 use crate::program_log::log;
+use rc2k_core::gfx::resolutions::Settled;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 /// How long the window must have kept its size before it is taken up.
@@ -44,16 +45,19 @@ pub fn follow(o: crate::owners::Owners<'static>, now: u64) {
         return;
     }
     let racing = o.race.course.in_race();
-    let (size, frame_is_race) = {
-        let Ok(mut screen) = crate::shell::screen::SCREEN.lock() else {
+    let size = {
+        let Ok(mut guard) = crate::shell::screen::SCREEN.lock() else {
             return;
         };
-        let Some(screen) = screen.as_mut() else {
+        let Some(screen) = guard.as_mut() else {
             return;
         };
         let shown = crate::shell::screen::input_window(screen.window);
         if window_mode::get() != WindowMode::Window || shown.is_full_screen() {
             LAST_EVENT.store(NONE, Relaxed);
+            drop(guard);
+            // The display itself may be another one now.
+            put_in_mode(o, false);
             return;
         }
         // Between a race's loading and its end the resize waits (its frame is made again once
@@ -70,8 +74,27 @@ pub fn follow(o: crate::owners::Owners<'static>, now: u64) {
         }) else {
             return;
         };
+        size
+    };
+    log(&format!(
+        "platform: the window was resized to {} x {}: the race's size from now on",
+        size.0, size.1
+    ));
+    take_window_size(o, size);
+}
+
+/// The window's `size` made the race's: kept in the options, the graphics page's list made again
+/// with it, and a running race's frame made again at it.
+fn take_window_size(o: crate::owners::Owners<'static>, size: (u32, u32)) {
+    let frame_is_race = {
+        let Ok(mut guard) = crate::shell::screen::SCREEN.lock() else {
+            return;
+        };
+        let Some(screen) = guard.as_mut() else {
+            return;
+        };
         screen.window_size = (size.0 as usize, size.1 as usize);
-        (size, !screen.menu)
+        !screen.menu
     };
     // The screen's lock is let go: making the list asks the display's modes through it.
     let (gfx, system) = (o.gfx, o.system);
@@ -84,6 +107,7 @@ pub fn follow(o: crate::owners::Owners<'static>, now: u64) {
         return;
     };
     crate::gfx::monitor_sizes::set_window(Some(size));
+    crate::gfx::monitor_sizes::set_settled_for(Settled::Window);
     display.mode.race_mode.set(mode);
     display
         .mode
@@ -96,15 +120,92 @@ pub fn follow(o: crate::owners::Owners<'static>, now: u64) {
             "platform: the screen mode choices are not made again: {why:?}"
         ));
     }
-    log(&format!(
-        "platform: the window was resized to {} x {}: the race's size from now on",
-        size.0, size.1
-    ));
     if frame_is_race {
         // The 3D drawing noted so far, before the screen is changed.
         crate::draw_calls::fans::noted::flush();
         crate::shell::screen::remake_race_frame_now(gfx, system);
     }
+}
+
+/// The window put into the kept window mode, the race's size first fitted to the display it is to
+/// cover. When the system refuses the mode the window stays one, and has its size back.
+pub fn change_window_mode(o: crate::owners::Owners<'static>) {
+    put_in_mode(o, true);
+}
+
+/// As `change_window_mode`; without `anyway` the mode is set only when the size changed.
+fn put_in_mode(o: crate::owners::Owners<'static>, anyway: bool) {
+    let before = crate::shell::screen::SCREEN
+        .lock()
+        .ok()
+        .and_then(|s| s.as_ref().map(|s| s.window_size));
+    let fitted = fit_display(o);
+    if !fitted && !anyway {
+        return;
+    }
+    crate::shell::screen::apply_window_mode();
+    if window_mode::get() != WindowMode::Window {
+        return;
+    }
+    match before.filter(|_| fitted) {
+        Some((w, h)) => take_window_size(o, (w as u32, h as u32)),
+        // Out of full screen: the window's own size is looked at once it is still, whether or not
+        // the system says it changed.
+        None => note_resize(u64::from(crate::platform::os::ticks())),
+    }
+}
+
+/// The race's size made the display's own when the window is to cover a display the size was not
+/// settled for (`resolutions::size_from_display`); a running race's frame is made again at it.
+/// Called before the window is put into its mode. Whether the window's size changed.
+fn fit_display(o: crate::owners::Owners<'static>) -> bool {
+    use crate::gfx::monitor_sizes;
+    if window_mode::get() == WindowMode::Window {
+        monitor_sizes::set_settled_for(Settled::Window);
+        return false;
+    }
+    let racing = o.race.course.in_race();
+    // While a race loads its frame stays; the size is taken the next time the list is made.
+    let ready = crate::shell::screen::SCREEN
+        .lock()
+        .is_ok_and(|s| s.as_ref().is_some_and(|s| s.menu || racing));
+    let desktop = crate::shell::screen::monitor_modes().1;
+    let settled = desktop.is_none_or(|on| monitor_sizes::settled_for() == Settled::Display(on));
+    if !ready || settled {
+        return false;
+    }
+    let (gfx, system) = (o.gfx, o.system);
+    if let Err(why) =
+        crate::gfx::screen_mode_choices::screen_mode_choices(gfx, &gfx.draw_calls, system, false)
+    {
+        log(&format!(
+            "platform: the screen mode choices are not made again: {why:?}"
+        ));
+        return false;
+    }
+    let Some((w, h)) = crate::shell::screen::mode_size(gfx, gfx.display.mode.race_mode.get())
+    else {
+        return false;
+    };
+    let size = (w as usize, h as usize);
+    let frame_is_race = {
+        let Ok(mut guard) = crate::shell::screen::SCREEN.lock() else {
+            return false;
+        };
+        let Some(screen) = guard.as_mut() else {
+            return false;
+        };
+        if screen.window_size == size {
+            return false;
+        }
+        screen.window_size = size;
+        !screen.menu
+    };
+    if frame_is_race {
+        crate::draw_calls::fans::noted::flush();
+        crate::shell::screen::remake_race_frame_now(gfx, system);
+    }
+    true
 }
 
 #[cfg(test)]

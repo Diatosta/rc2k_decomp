@@ -970,6 +970,18 @@ pub fn create_window(title: &std::ffi::CStr, width: usize, height: usize) -> Opt
     (!raw.is_null()).then_some(Window(raw))
 }
 
+/// The system's mouse pointer over the program's windows, shown or hidden.
+pub fn show_pointer(on: bool) {
+    // SAFETY: no arguments; called on the window's thread once SDL's video is up.
+    unsafe {
+        if on {
+            SDL_ShowCursor();
+        } else {
+            SDL_HideCursor();
+        }
+    }
+}
+
 /// The window's icon (title bar, task bar, window switcher): pixels three bytes each (red,
 /// green, blue), rows without a gap. False when SDL does not take it.
 pub fn set_window_icon(window: Window, width: usize, height: usize, rgb: &[u8]) -> bool {

@@ -286,7 +286,7 @@ fn restore(o: Owners<'static>) -> Result<Resume, Refused> {
 /// A saved game that does not fit what is installed: logged, the player told why, back at the menu.
 fn refused(menus: &crate::menu::owner::Menus, slot: u32, why: &str) {
     crate::program_log::log(&format!("saves::load_savegame: slot {slot} refused: {why}"));
-    crate::notices::notice(&format!("This saved game cannot be loaded here: {why}."));
+    crate::race::dialogs::notice(rc2k_core::strings::own::id::SAVEGAME_REFUSED, why);
     go_back::go_back(menus);
 }
 

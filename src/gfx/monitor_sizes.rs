@@ -5,6 +5,7 @@
 //! What the options keep is the size itself (`options::model::Display::race_size`).
 
 use rc2k_core::gfx::mode_choices::CUSTOM_SHIFT;
+use rc2k_core::gfx::resolutions::Settled;
 use std::sync::Mutex;
 
 /// The most sizes beyond the table (the top byte's numbers).
@@ -24,6 +25,8 @@ struct Sizes {
     /// The window's size when the list offers it as an entry of its own (no table, monitor or
     /// usual size is that one), shown as "(window)".
     window_listed: Option<(u32, u32)>,
+    /// What the race's size was settled for.
+    settled_for: Settled,
 }
 
 static SIZES: Mutex<Sizes> = Mutex::new(Sizes {
@@ -33,6 +36,7 @@ static SIZES: Mutex<Sizes> = Mutex::new(Sizes {
     custom: None,
     window: None,
     window_listed: None,
+    settled_for: Settled::Window,
 });
 
 fn lock() -> std::sync::MutexGuard<'static, Sizes> {
@@ -111,6 +115,15 @@ pub fn window() -> Option<(u32, u32)> {
 /// What the list made last offered as the window's own size (see `window_listed`).
 pub(super) fn set_window_listed(size: Option<(u32, u32)>) {
     lock().window_listed = size;
+}
+
+/// What the race's size was settled for.
+pub fn settled_for() -> Settled {
+    lock().settled_for
+}
+
+pub fn set_settled_for(settled: Settled) {
+    lock().settled_for = settled;
 }
 
 /// Whether `(width, height)` is the entry the list offers for the window's size.

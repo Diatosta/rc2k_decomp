@@ -234,11 +234,25 @@ pub fn ping_text(ms: u32) -> Vec<u8> {
     format!("{} ms", ms.min(999)).into_bytes()
 }
 
-/// The x of the lobby's next button left: past this one (its text `width` wide) and 8
-/// more.
-pub fn next_button_x(x: u32, width: u32) -> u32 {
+/// The lobby's rows of buttons: the right edge they start from and the space between two.
+const ROW: (u32, u32) = (0x310, 8);
+/// The same for a row whose texts are too long for that (the Polish ones): nearer the screen's edge
+/// and one another.
+const LONG_ROW: (u32, u32) = (0x31E, 0);
+
+/// Where a row of the lobby's buttons with texts `widths` wide starts on the right, and the space
+/// between two of them.
+pub fn button_row(widths: &[u32]) -> (u32, u32) {
+    let (right, gap) = ROW;
+    let long: u32 = widths.iter().map(|width| width + FRAME_MORE + gap).sum();
+    if long <= right { ROW } else { LONG_ROW }
+}
+
+/// The x of the lobby's next button left: past this one (its text `width` wide) and the space
+/// `gap`.
+pub fn next_button_x(x: u32, width: u32, gap: u32) -> u32 {
     x.wrapping_sub(width.wrapping_add(FRAME_MORE))
-        .wrapping_sub(8)
+        .wrapping_sub(gap)
 }
 
 /// The lobby's bottom row of buttons right to left: (the string, shown), items 0 .. 3: ready
@@ -505,7 +519,16 @@ mod tests {
         assert_eq!(LinkMode::Lobby.title(), 0x14C);
         assert_eq!(ping_text(42), b"42 ms".to_vec());
         assert_eq!(ping_text(5000), b"999 ms".to_vec());
-        assert_eq!(next_button_x(0x310, 0x40), 0x310 - 0x84 - 8);
+        assert_eq!(next_button_x(0x310, 0x40, 8), 0x310 - 0x84 - 8);
+        // A row that fits stands as it always did; one that does not is drawn closer, all of it
+        // on the screen.
+        assert_eq!(button_row(&[0x40, 0x60, 0x50, 0x30]), (0x310, 8));
+        let polish = [108, 194, 136, 88];
+        let (right, gap) = button_row(&polish);
+        let left = polish
+            .iter()
+            .fold(right as i32, |x, &w| next_button_x(x as u32, w, gap) as i32);
+        assert!(gap < 8 && right < 800 && left >= 0, "{left}");
         assert_eq!(lobby_buttons(true, false, false)[2], (0x15C, false));
         assert!(
             !upper_buttons(false, 0, false, true)[1].1 && upper_buttons(true, 0, false, true)[1].1
