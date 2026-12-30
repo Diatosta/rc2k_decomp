@@ -15,7 +15,7 @@
 use crate::errors::Refused;
 use crate::files::handle;
 use crate::race::owner::Race;
-use crate::race::replay_path::{last_race, replay_path};
+use crate::race::replay_path::replay_path;
 use crate::race::viewer::move_cells;
 use crate::race::viewer_buffers_store::ViewerBuffers;
 use crate::system::owner::System;
@@ -215,8 +215,9 @@ fn write_file(
         crate::clock::packed_local_time::packed_local_time(),
     );
     header.write_at(NAME_AT, name, "a replay's name")?;
-    // The last race's file opened to read from, the file to write to.
-    let Some(from) = handle::open_by_mode(&last_race(replay), 0)? else {
+    // The viewed file opened to read from, the file to write to.
+    let viewed = replay.replay_view().viewed_file.borrow().clone();
+    let Some(from) = handle::open_by_mode(&viewed, 0)? else {
         return Ok(false);
     };
     let Some(to) = handle::open_by_mode(path, 1)? else {

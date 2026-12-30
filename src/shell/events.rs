@@ -169,9 +169,13 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                     crate::input::typed_text::pasted(crate::platform::ffi::sdl_clipboard::text);
                 }
                 if down {
+                    let taken = crate::menu::replay_viewer::names_key::key_down(&o, key);
                     input
                         .devices
                         .set_key_state(key, crate::input::key_table::DOWN);
+                    if taken {
+                        continue;
+                    }
                     crate::input::take_key::pending_key(input)
                         .store(key, std::sync::atomic::Ordering::SeqCst);
                 } else {
@@ -187,7 +191,12 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                         crate::platform::ffi::sdl_input::joystick_name_for_id(id, "a joystick")
                     ));
                 }
-                pad_bound_controls(input, id, button, down, driving(o.race));
+                if let Some(moved) = as_profiled(id, button, down) {
+                    if crate::menu::replay_viewer::names_key::control_moved(&o, id, moved) {
+                        continue;
+                    }
+                    bound_menu_controls(input, id, moved, driving(o.race));
+                }
                 pad_button(driving(o.race), input, system, id, button, down);
             }
             // In a race the stick steers (the game's own devices): only the menus and the
@@ -210,8 +219,11 @@ pub fn pump(o: crate::owners::Owners<'static>) {
             Event::Joystick { id, input: what } => {
                 // A gamepad's joystick sends these beside its gamepad events, numbered as the
                 // device's own report has it: its menu controls come from the gamepad events
-                // (`pad_bound_controls`), numbered as the profiles are.
+                // (`as_profiled`), numbered as the profiles are.
                 if crate::platform::ffi::sdl_input::is_gamepad(id) {
+                    continue;
+                }
+                if crate::menu::replay_viewer::names_key::control_moved(&o, id, what) {
                     continue;
                 }
                 // A wheel's enter and back buttons end what ends on any key, in a race too.
@@ -594,16 +606,10 @@ fn menu_control_of(button: crate::input::menu_pad::PadButton) -> Option<MenuCont
     })
 }
 
-/// A gamepad's button, as the profile numbers it (`PAD_BUTTONS`, the cross as hat 0), to the menu
-/// controls its profile binds: the learning reads the pad through that numbering, so a raw joystick
-/// number (which differs by model: a DualSense's L3 / R3 among them) would miss.
-fn pad_bound_controls(
-    input: &crate::input::owner::Input,
-    id: JoystickId,
-    button: PadButton,
-    down: bool,
-    in_race: bool,
-) {
+/// What a gamepad's button moved, as the profile numbers it (`PAD_BUTTONS`, the cross as hat 0):
+/// the learning reads the pad through that numbering, so a raw joystick number (which differs by
+/// model: a DualSense's L3 / R3 among them) would miss. None for a button the profiles do not have.
+fn as_profiled(id: JoystickId, button: PadButton, down: bool) -> Option<sdl::JoystickInput> {
     use std::collections::HashMap;
     static CROSS: std::sync::Mutex<Option<HashMap<JoystickId, u8>>> = std::sync::Mutex::new(None);
     let bit = match button {
@@ -613,7 +619,7 @@ fn pad_bound_controls(
         PadButton::DpadLeft => Some(hat::LEFT),
         _ => None,
     };
-    let what = if let Some(bit) = bit {
+    if let Some(bit) = bit {
         let mut cross = CROSS
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -626,14 +632,12 @@ fn pad_bound_controls(
         } else {
             *bits &= !bit;
         }
-        sdl::JoystickInput::Hat(0, *bits)
+        Some(sdl::JoystickInput::Hat(0, *bits))
     } else {
-        match button.profile_number() {
-            Some(n) => sdl::JoystickInput::Button(n, down),
-            None => return,
-        }
-    };
-    bound_menu_controls(input, id, what, in_race);
+        button
+            .profile_number()
+            .map(|n| sdl::JoystickInput::Button(n, down))
+    }
 }
 
 /// The menu controls the controller's profile binds to what moved: each is pressed or let go as

@@ -75,6 +75,12 @@ impl Accepted {
         self.with_holding(super::race_uses::pieces_of)
     }
 
+    /// The pieces with which the mod decides how a race made without it would go
+    /// (`race_uses::deciding_pieces_of`).
+    pub fn deciding_pieces(&self) -> Vec<super::race_uses::Piece> {
+        self.with_holding(super::race_uses::deciding_pieces_of)
+    }
+
     /// `then` of what the mod holds, as the pieces of its files are told from it.
     fn with_holding<T>(&self, then: impl FnOnce(&super::race_uses::Holding<'_>) -> T) -> T {
         let interface: Vec<&str> = self

@@ -281,6 +281,9 @@ pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
             race.shared.view().player_options[1],
         ]),
     };
+    // The program that makes the video reads the settings from their file: what was changed here
+    // (the names over the cars) goes there first.
+    crate::saves::save_game_data::save_options_when_left(o);
     crate::menu::replay_viewer::render_progress::run(o, &job);
     Ok(())
 }

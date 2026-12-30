@@ -65,7 +65,7 @@ pub fn flush_due(mode: u32, tenth: u32) -> bool {
 /// The cars on the tape of every replay.
 pub const TAPE_CARS: u32 = 2;
 /// The cars on the tape of a replay with the extra tape (3 and 4 player races).
-pub(crate) const EXTENDED_TAPE_CARS: u32 = 4;
+pub const EXTENDED_TAPE_CARS: u32 = 4;
 /// The cars the extra tape holds: cars 2 and 3.
 pub const EXTRA_TAPE_CARS: u32 = EXTENDED_TAPE_CARS - TAPE_CARS;
 

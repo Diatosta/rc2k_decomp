@@ -2,7 +2,7 @@
 //! 100 a saved one (`savedata\replay\replay00` numbered); else one of the game's own
 //! (`files\replay\replay00` numbered by the number less 100), both through `files::numbered_path`.
 //! A number from `AUTO_FROM` is one of the ten auto-saved replays (`savedata\replay\autoN`).
-//! One number is the file named when the program was started (`Replay.given_file`): opened where
+//! One number is the file named when the program was started (`Replay::given_file`): opened where
 //! it lies, as the game's own are.
 //!
 //! Takes the number.
@@ -42,6 +42,13 @@ pub fn last_race(replay: &Replay) -> Vec<u8> {
     name
 }
 
+/// The file several replays are made into to be watched together, a copy's own as the last race's.
+pub fn together_file() -> Vec<u8> {
+    let mut name = b"var\\tmptogether".to_vec();
+    name.extend_from_slice(crate::single_copy::last_race_suffix().as_bytes());
+    name
+}
+
 /// The path's bytes (without the NUL), and whether it is the last race's name; `numbered_path`'s
 /// buffer is still filled.
 #[derive(Clone, Debug)]
@@ -68,11 +75,10 @@ pub fn replay_path(race: &Race, slot: u32) -> Result<ReplayPath, Refused> {
         }
         ReplayFile::Given => {
             let path = replay
-                .given_file
-                .get()
+                .given_file()
                 .ok_or(crate::errors::BadInput("no replay file was named"))?;
             return Ok(ReplayPath {
-                path: path.clone(),
+                path,
                 number,
                 last_race: false,
             });
