@@ -91,7 +91,8 @@ What a player needs:
   most half a megabyte not yet sent on a connection, and the sender waits for room as the line
   carries it, so a slow line takes longer but is not cut. A connection that takes nothing for
   15 seconds is ended. While a machine takes the mods, the host keeps it in the session whatever
-  the time (the joiner gives up after 20 minutes).
+  the time (the joiner gives up after 20 minutes). What was taken is kept: joining the same host again, in
+  the same lobby or a new one, asks only for mods that are new or changed.
 - **Why a Steam connection ended** is in both machines' logs (`net: steam: connection N ended:
   Steam end reason R (...): text`, or `closed here: ...` on the machine that ended it), and a
   joiner that loses the host while it takes the mods is told Steam's reason in the notice.

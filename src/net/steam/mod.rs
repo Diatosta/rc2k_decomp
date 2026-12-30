@@ -31,6 +31,17 @@ pub const PROVIDER: [u8; 16] = *b"RC2K-STEAM-PROV\0";
 /// The entry's name in the connection list.
 pub const CONNECTION_NAME: &[u8] = b"Steam (friends and lobbies)\0";
 
+/// A connection made to a session's host.
+#[cfg_attr(
+    not(steam_support),
+    allow(dead_code, reason = "only a build with Steam connects")
+)]
+pub struct Joined {
+    pub wire: Box<dyn crate::net::dp_session::Wire>,
+    /// The text that names the host, the same whichever lobby it is met in.
+    pub host_key: String,
+}
+
 // What a lobby's data says (no Steam library needed): the invitation of a launch argument is
 // read through it whether or not this build has Steam.
 #[cfg_attr(
@@ -40,7 +51,7 @@ pub const CONNECTION_NAME: &[u8] = b"Steam (friends and lobbies)\0";
 mod lobby_data;
 pub use lobby_data::{connect_lobby_argument, lobby_instance};
 #[cfg(steam_support)]
-pub use lobby_data::{desc_from_data, desc_to_data, instance_lobby, keys};
+pub use lobby_data::{desc_from_data, desc_to_data, host_key, instance_lobby, keys};
 
 #[cfg(steam_support)]
 mod real;

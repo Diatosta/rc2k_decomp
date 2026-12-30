@@ -4,7 +4,9 @@
 //! callbacks and moves the relay connections' messages into their readers' buffers.
 
 use super::Missing;
-use super::{PROVIDER, desc_from_data, desc_to_data, instance_lobby, keys, lobby_instance};
+use super::{
+    Joined, PROVIDER, desc_from_data, desc_to_data, host_key, instance_lobby, keys, lobby_instance,
+};
 use crate::net::dp_session::wire::Inbox;
 use crate::net::dp_session::{Desc, Session, Wire, protocol_tag};
 use crate::platform::ffi::steam::{Flat, LIBRARY, StartError};
@@ -709,7 +711,7 @@ pub fn lobbies(application: [u8; 16]) -> Vec<Desc> {
 }
 
 /// Joins the lobby `instance` stands for and connects to its owner through Steam's relay.
-pub fn join(instance: &[u8; 16]) -> Result<Box<dyn Wire>, NetError> {
+pub fn join(instance: &[u8; 16]) -> Result<Joined, NetError> {
     let lobby = instance_lobby(instance).ok_or(NetError::NoConnection)?;
     let steam = state().ok_or(NetError::NoConnection)?;
     let (tx, rx) = mpsc::channel();
@@ -751,7 +753,10 @@ pub fn join(instance: &[u8; 16]) -> Result<Box<dyn Wire>, NetError> {
         std::thread::sleep(Duration::from_millis(20));
     }
     status_in_lobby(lobby, false);
-    Ok(Box::new(SteamWire::new(conn, Some(guard))))
+    Ok(Joined {
+        wire: Box::new(SteamWire::new(conn, Some(guard))),
+        host_key: host_key(owner),
+    })
 }
 
 #[cfg(test)]

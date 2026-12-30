@@ -109,6 +109,18 @@ pub fn joined(o: Owners<'static>) -> Result<Option<InForce>, Refused> {
     let candidates = crate::mods::online::candidates(&key, &offer);
     let plan = mod_sync::plan(&offer, &candidates);
     if !plan.send.is_empty() {
+        for m in &plan.send {
+            let here = candidates.iter().find(|r| r.id == m.record.id);
+            crate::program_log::log(&format!(
+                "net: the host's mod {} {} is to be taken: {}",
+                m.record.id,
+                m.record.version,
+                here.map_or_else(
+                    || "it is not here".to_owned(),
+                    |r| format!("the one here ({}) has other files", r.version)
+                )
+            ));
+        }
         if let Some(why) = mod_sync::too_much(&plan.send) {
             crate::program_log::log(&format!("net: the host's mods are not taken: {why}"));
             not_joined(&too_much_text(&why));

@@ -460,10 +460,9 @@ fn open_steam(how: Open, desc: &Desc, password: &[u8]) -> Result<Arc<Session>, N
             Ok(session)
         }
         Open::Join => {
-            let wire = crate::net::steam::join(&desc.instance)?;
-            let joined = Session::join_over(wire, 0, password)?;
-            let key: String = desc.instance.iter().map(|b| format!("{b:02x}")).collect();
-            joined.set_host_key(&format!("steam-{key}"));
+            let host = crate::net::steam::join(&desc.instance)?;
+            let joined = Session::join_over(host.wire, 0, password)?;
+            joined.set_host_key(&host.host_key);
             Ok(joined)
         }
     }
