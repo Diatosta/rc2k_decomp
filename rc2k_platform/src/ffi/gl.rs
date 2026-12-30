@@ -147,17 +147,19 @@ library! { Table {
 /// `glClipControl`, which not every GL has.
 type ClipControl = unsafe extern "C" fn(u32, u32);
 
-/// The GL's `glClipControl` found by `lookup`, under either of its names. One that is found may
-/// still not be the context's: `Gles::clip_depth_from_zero` asks for its extension.
+/// The `glClipControl` of a desktop GL or of an ES one, whose name differs, found by `lookup`. One
+/// that is found may still not be the context's: `Gles::clip_depth_from_zero` asks for its
+/// extension.
 #[cfg(not(web))]
-fn clip_control(lookup: &dyn Fn(&CStr) -> P) -> Option<ClipControl> {
-    [c"glClipControl", c"glClipControlEXT"]
-        .into_iter()
-        .map(lookup)
-        .find(|symbol| !symbol.is_null())
-        // SAFETY: the symbol has the type the Khronos headers give both names; the library it
-        // comes from stays open for the program's life.
-        .map(|symbol| unsafe { std::mem::transmute::<P, ClipControl>(symbol) })
+fn clip_control(desktop: bool, lookup: &dyn Fn(&CStr) -> P) -> Option<ClipControl> {
+    let symbol = lookup(if desktop {
+        c"glClipControl"
+    } else {
+        c"glClipControlEXT"
+    });
+    // SAFETY: the symbol has the type the Khronos headers give both names; the library it comes
+    // from stays open for the program's life.
+    (!symbol.is_null()).then(|| unsafe { std::mem::transmute::<P, ClipControl>(symbol) })
 }
 
 /// Where the context's frames go, and what keeps the context alive.
@@ -344,7 +346,7 @@ impl Gles {
             };
             Ok(Gles {
                 table,
-                clip_control: clip_control(&lookup),
+                clip_control: clip_control(true, &lookup),
                 surface: Surface::Window(window, context),
                 desktop: true,
                 extent: RefCell::new(GlExtent::new()),
@@ -453,7 +455,7 @@ impl Gles {
             (egl.eglSwapInterval)(display, 0);
             Ok(Gles {
                 table,
-                clip_control: clip_control(&lookup),
+                clip_control: clip_control(false, &lookup),
                 surface: Surface::Panel {
                     egl,
                     display,
@@ -604,7 +606,12 @@ impl Gles {
         let Some(clip_control) = self.clip_control else {
             return false;
         };
-        if !self.has_extension(&[b"GL_ARB_clip_control", b"GL_EXT_clip_control"]) {
+        let extension: &[u8] = if self.desktop {
+            b"GL_ARB_clip_control"
+        } else {
+            b"GL_EXT_clip_control"
+        };
+        if !self.has_extension(&[extension]) {
             return false;
         }
         // SAFETY: the context has the extension, so the entry point is its own; plain numbers.
