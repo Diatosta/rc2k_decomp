@@ -6,6 +6,8 @@ use crate::menu::launch::english_name;
 
 /// The longest text Discord shows in one line of the status.
 pub const MAX_TEXT: usize = 128;
+/// The shortest: Discord refuses a whole status with a shorter one in it.
+pub const MIN_TEXT: usize = 2;
 
 /// The application's own picture's key in its art assets, and its caption.
 pub const LOGO_IMAGE: &str = "logo";
@@ -30,16 +32,53 @@ pub enum Event {
     Replay,
 }
 
+/// The car being driven.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Car {
+    /// Its name without its class.
+    pub name: String,
+    /// Its picture's key in the application's art assets: none for a car a mod adds, which has no
+    /// picture there.
+    pub picture: Option<String>,
+}
+
+impl Car {
+    /// A car of the game's by its English name.
+    pub fn of_the_game(name: &str) -> Car {
+        Car {
+            name: name.to_owned(),
+            picture: Some(car_key(name)),
+        }
+    }
+
+    /// A car a mod adds, by the name its file gives.
+    pub fn of_a_mod(name: &str) -> Car {
+        Car {
+            name: name.trim().to_owned(),
+            picture: None,
+        }
+    }
+}
+
+/// The name of a course a mod's program builds: its rally's, then its drive's when it has one of
+/// its own ("Connected: Wales").
+pub fn course_name(rally: &str, drive: Option<&str>) -> String {
+    match drive {
+        Some(drive) if drive != rally => format!("{rally}: {drive}"),
+        _ => rally.to_owned(),
+    }
+}
+
 /// What the player is doing now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Situation {
     Menus,
     Racing {
         event: Event,
-        /// The car's English name without its class, when known.
-        car: Option<&'static str>,
-        /// The stage's English name, when known.
-        stage: Option<&'static str>,
+        /// The car, when known.
+        car: Option<Car>,
+        /// The stage's name (the game's in English), when known.
+        stage: Option<String>,
     },
 }
 
@@ -50,7 +89,8 @@ pub struct Activity {
     pub state: Option<String>,
     /// When the race began, seconds since 1970; Discord shows the time elapsed from it.
     pub start: Option<u64>,
-    /// The big picture's asset key and caption: the car's, else the logo.
+    /// The big picture's asset key and caption: the car's, else the logo (with the car's name when
+    /// the car has no picture).
     pub large_image: String,
     pub large_text: String,
     /// The logo beside the car's picture (none when the logo is the big one).
@@ -112,6 +152,10 @@ fn article(word: &str) -> &'static str {
     }
 }
 
+fn long_enough(text: &str) -> bool {
+    text.trim().chars().count() >= MIN_TEXT
+}
+
 fn clip(text: String) -> String {
     if text.chars().count() <= MAX_TEXT {
         text
@@ -123,7 +167,7 @@ fn clip(text: String) -> String {
 /// The status for `situation`; `start` is when the race began.
 pub fn activity(situation: &Situation, start: u64) -> Activity {
     let logo = || LOGO_IMAGE.to_owned();
-    let Situation::Racing { event, car, stage } = *situation else {
+    let Situation::Racing { event, car, stage } = situation else {
         return Activity {
             details: "In the menus".to_owned(),
             state: None,
@@ -134,6 +178,12 @@ pub fn activity(situation: &Situation, start: u64) -> Activity {
             small_text: None,
         };
     };
+    // A name too short to stand alone is one Discord would refuse the status for.
+    let car = car.as_ref().filter(|car| long_enough(&car.name));
+    let (name, stage) = (
+        car.map(|car| car.name.as_str()),
+        stage.as_deref().filter(|stage| long_enough(stage)),
+    );
     let kind = match event {
         Event::SingleRally => Some("Single rally"),
         Event::TimeTrial => Some("Time trial"),
@@ -143,7 +193,7 @@ pub fn activity(situation: &Situation, start: u64) -> Activity {
     };
     let (details, state) = match event {
         Event::SingleRally | Event::TimeTrial | Event::Championship | Event::A8Championship => (
-            match car {
+            match name {
                 Some(car) => format!("Rallying {} {car}", article(car)),
                 None => "Rallying".to_owned(),
             },
@@ -155,7 +205,7 @@ pub fn activity(situation: &Situation, start: u64) -> Activity {
         ),
         Event::Arcade { level } => (
             format!("Arcade, level {level}"),
-            match (car, stage) {
+            match (name, stage) {
                 (Some(car), Some(stage)) => Some(format!("{car} at {stage}")),
                 (Some(only), None) | (None, Some(only)) => Some(only.to_owned()),
                 (None, None) => None,
@@ -163,7 +213,7 @@ pub fn activity(situation: &Situation, start: u64) -> Activity {
         ),
         Event::Network { players } => (
             "Network race".to_owned(),
-            match (stage, players) {
+            match (stage, *players) {
                 (Some(stage), 2..) => Some(format!("{stage} \u{b7} {players} players")),
                 (Some(stage), _) => Some(stage.to_owned()),
                 (None, 2..) => Some(format!("{players} players")),
@@ -173,21 +223,17 @@ pub fn activity(situation: &Situation, start: u64) -> Activity {
         Event::Replay => ("Watching a replay".to_owned(), stage.map(str::to_owned)),
     };
     // Network races and replays do not know the car's name here; a car given is shown.
-    let (large_image, large_text, small_image, small_text) = match car {
-        Some(car) => (
-            car_key(car),
-            car.to_owned(),
-            Some(logo()),
-            Some(LOGO_TEXT.to_owned()),
-        ),
-        None => (logo(), LOGO_TEXT.to_owned(), None, None),
+    let large_text = name.unwrap_or(LOGO_TEXT).to_owned();
+    let (large_image, small_image, small_text) = match car.and_then(|car| car.picture.clone()) {
+        Some(picture) => (picture, Some(logo()), Some(LOGO_TEXT.to_owned())),
+        None => (logo(), None, None),
     };
     Activity {
         details: clip(details),
         state: state.map(clip),
         start: Some(start),
         large_image,
-        large_text,
+        large_text: clip(large_text),
         small_image,
         small_text,
     }
@@ -344,7 +390,37 @@ mod tests {
     }
 
     fn racing(event: Event, car: Option<&'static str>, stage: Option<&'static str>) -> Activity {
+        let (car, stage) = (car.map(Car::of_the_game), stage.map(str::to_owned));
         activity(&Situation::Racing { event, car, stage }, 1000)
+    }
+
+    #[test]
+    fn a_mods_car_and_stage_by_their_names() {
+        let shown = |car: &str, stage: &str| {
+            let (car, stage) = (Some(Car::of_a_mod(car)), Some(stage.to_owned()));
+            let event = Event::SingleRally;
+            activity(&Situation::Racing { event, car, stage }, 1000)
+        };
+        let a = shown("Box Racer", &course_name("Connected", Some("Wales")));
+        assert_eq!(a.details, "Rallying a Box Racer");
+        assert_eq!(
+            a.state.as_deref(),
+            Some("Single rally \u{b7} Connected: Wales")
+        );
+        // The application has no picture of it: the logo, once, with the car's name.
+        assert_eq!((a.large_image.as_str(), a.small_image), ("logo", None));
+        assert_eq!(a.large_text, "Box Racer");
+        let a = shown("X", "Y");
+        assert_eq!(a.details, "Rallying");
+        assert_eq!(a.state.as_deref(), Some("Single rally"));
+        assert_eq!(a.large_text, LOGO_TEXT);
+        assert_eq!(shown(&"x".repeat(300), "Y").large_text.len(), MAX_TEXT);
+    }
+
+    #[test]
+    fn a_course_is_named_by_its_rally_and_drive() {
+        assert_eq!(course_name("Round trip", None), "Round trip");
+        assert_eq!(course_name("Wales", Some("Wales")), "Wales");
     }
 
     #[test]
