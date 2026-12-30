@@ -279,7 +279,7 @@ mod tests {
     #[test]
     fn the_badges_are_painted_out_of_the_rows() {
         for side in [SHEET, 2 * SHEET] {
-            let row_colour = |y: u32| 0xFF00_0000 | (y / (side / SHEET)) * 0x01_0101;
+            let row_colour = |y: u32| 0xFF00_0000 | ((y / (side / SHEET)) * 0x01_0101);
             let mut picture = BigPicture::white(side);
             for y in 0..side {
                 for x in 0..side {
