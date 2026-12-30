@@ -419,6 +419,7 @@ The full list, with what each bug was and how it was fixed, is in
 ## Credits
 
 - Diatosta: author and maintainer.
+- [pleban21](https://github.com/pleban21): Polish translation and fixes.
 - The original *Rally Championship 2000* is by Magnetic Fields (Software Design) Ltd.
 - Libraries: [SDL](https://libsdl.org) (window, input, sound, GPU), [Dear ImGui](https://github.com/ocornut/imgui) (the debug
   window), and the Rust crates `rayon`, `miniz_oxide`, `qrcode` and `rqrr` (the save code's QR codes).
