@@ -155,7 +155,10 @@ pub fn run(o: Owners<'static>, render: &Render) {
             }
         }
         Ended::EncoderDamaged => {
-            crate::race::dialogs::notice(id::RENDER_FAILED, "the encoder made a damaged picture");
+            say(
+                id::RENDER_FAILED,
+                &crate::notices::own_text(id::RENDER_WHY_PICTURE),
+            );
         }
     }
 }

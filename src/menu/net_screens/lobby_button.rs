@@ -7,7 +7,7 @@ use crate::net::owner::Net;
 use rc2k_core::net::screens;
 
 /// The button `string` for item `item` at (`x`, `y`); returns the next
-/// button's x.
+/// button's x, `gap` past it.
 #[allow(
     clippy::too_many_arguments,
     reason = "the button's string, item and place, and the owners"
@@ -19,6 +19,7 @@ pub(super) fn lobby_button(
     item: u32,
     x: u32,
     y: u32,
+    gap: u32,
     gfx: &'static crate::gfx::owner::Gfx,
     menus: &crate::menu::owner::Menus,
 ) -> Result<u32, Refused> {
@@ -32,5 +33,5 @@ pub(super) fn lobby_button(
         style.dim = true;
     }
     let width = draw_button(so, &net.lobby().edit, string, style, x, y, item, gfx, menus)?;
-    Ok(screens::next_button_x(x, width))
+    Ok(screens::next_button_x(x, width, gap))
 }

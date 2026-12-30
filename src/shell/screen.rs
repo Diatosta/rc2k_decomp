@@ -153,7 +153,7 @@ enum Purpose {
 }
 
 /// The screen's size for `mode`: a size beyond the table by its number, else the mode table's.
-fn mode_size(gfx: &Gfx, mode: u32) -> Option<(u32, u32)> {
+pub(super) fn mode_size(gfx: &Gfx, mode: u32) -> Option<(u32, u32)> {
     use crate::gfx::modes::Modes;
     if let Some(size) = crate::gfx::monitor_sizes::size_of_mode(mode) {
         return Some(size);

@@ -27,7 +27,7 @@ pub fn run_championship_in(o: crate::owners::Owners<'static>) -> Result<(), Refu
         // A series that goes on from a kept state has it put back first, as a saved game is.
         if let Err(why) = crate::programs::series::resume(o)? {
             crate::program_log::log(&format!("mods: series: cannot go on: {why}"));
-            crate::notices::notice(&format!("The series cannot go on: {why}."));
+            crate::race::dialogs::notice(rc2k_core::strings::own::id::SERIES_REFUSED, &why);
             crate::programs::series::over(o);
             return Ok(());
         }

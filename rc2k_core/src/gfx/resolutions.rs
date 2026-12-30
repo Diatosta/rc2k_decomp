@@ -107,6 +107,41 @@ pub fn extra_sizes(
     found
 }
 
+/// What the race's size was last settled for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Settled {
+    /// A window: the size is the window's.
+    #[default]
+    Window,
+    /// A display of this size, which the window covers.
+    Display((u32, u32)),
+    /// A display the options file does not name (a file written before it kept the size): the
+    /// race's size may be one the player chose for it, or what a window left.
+    Unnamed,
+}
+
+/// The size the race takes from the display when the window comes to cover it whole: the display's
+/// own `desktop` size, or none to leave the race's `size`. A size settled for this display stays,
+/// and so does one set by hand (`custom`); for an unnamed display the size stays when it is one of
+/// those `offered`, which a window's own size hardly ever is.
+pub fn size_from_display(
+    desktop: Option<(u32, u32)>,
+    settled: Settled,
+    size: Option<(u32, u32)>,
+    offered: &[(u32, u32)],
+    custom: Option<(u32, u32)>,
+) -> Option<(u32, u32)> {
+    let desktop = desktop.filter(|_| custom.is_none())?;
+    let stays = match settled {
+        Settled::Window => false,
+        Settled::Display(display) => display == desktop,
+        Settled::Unnamed => size.is_some_and(|size| {
+            size.0 <= desktop.0 && size.1 <= desktop.1 && offered.contains(&size)
+        }),
+    };
+    (!stays).then_some(desktop)
+}
+
 /// The size a `desktop` wider than `max_width` is cut to for a renderer that cannot carry the
 /// whole screen: `max_width` across, the desktop's ratio kept (an even height, at least 240);
 /// none when the desktop is not known or already fits.
@@ -179,6 +214,42 @@ pub fn modes_as_sizes(modes: &[(u32, u32, f32)]) -> Vec<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_over_the_display_takes_its_size_once() {
+        let (laptop, monitor) = ((2560, 1600), (1920, 1080));
+        let offered = [(1280, 720), monitor, laptop];
+        let taken = |desktop, settled, size| {
+            size_from_display(Some(desktop), settled, Some(size), &offered, None)
+        };
+        // From a window, whatever its size.
+        assert_eq!(taken(laptop, Settled::Window, (2560, 1506)), Some(laptop));
+        assert_eq!(taken(laptop, Settled::Window, (1280, 720)), Some(laptop));
+        // Another display than the last time.
+        let on_laptop = Settled::Display(laptop);
+        assert_eq!(taken(monitor, on_laptop, laptop), Some(monitor));
+        // The same display: what the player chose on it stays.
+        assert_eq!(taken(laptop, on_laptop, (1280, 720)), None);
+        // An unknown display, and a size set by hand, change nothing.
+        let none = size_from_display(None, on_laptop, Some(laptop), &offered, None);
+        assert_eq!(none, None);
+        let custom = Some((800, 600));
+        let by_hand = size_from_display(Some(laptop), Settled::Window, custom, &offered, custom);
+        assert_eq!(by_hand, None);
+    }
+
+    #[test]
+    fn an_older_file_keeps_a_chosen_size_and_loses_a_windows() {
+        let desktop = (1920, 1080);
+        let offered = [(1280, 720), (1920, 1080), (2560, 1440)];
+        let taken = |size| size_from_display(Some(desktop), Settled::Unnamed, size, &offered, None);
+        assert_eq!(taken(Some((1280, 720))), None);
+        assert_eq!(taken(Some((2560, 1506))), Some(desktop));
+        assert_eq!(taken(Some((1920, 1017))), Some(desktop));
+        // Offered, but larger than this display.
+        assert_eq!(taken(Some((2560, 1440))), Some(desktop));
+        assert_eq!(taken(None), Some(desktop));
+    }
 
     #[test]
     fn a_wide_desktop_is_cut_to_the_width_with_its_ratio() {

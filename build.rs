@@ -46,7 +46,12 @@ fn main() {
     link_windows_sdl(&dir);
     // The program's own thread runs the whole game, and Windows gives it 1 MiB unless the file asks
     // for more (Linux gives 8 MiB): the same room, so deep menu and drawing frames fit.
-    println!("cargo:rustc-link-arg-bins=/STACK:{WINDOWS_MAIN_STACK_BYTES}");
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg-bins=/STACK:{WINDOWS_MAIN_STACK_BYTES}");
+    } else {
+        // The MinGW linkers' spelling (the `gnullvm` target).
+        println!("cargo:rustc-link-arg-bins=-Wl,--stack,{WINDOWS_MAIN_STACK_BYTES}");
+    }
     icon_resource(&dir);
 }
 

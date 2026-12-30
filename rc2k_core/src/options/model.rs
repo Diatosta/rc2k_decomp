@@ -153,6 +153,11 @@ pub struct Display {
     /// new file, left out when the size is one of the list's, which `race_mode` names).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub race_size: Option<[u32; 2]>,
+    /// The display's size the race's size was settled for while the window covers the display
+    /// (`[width, height]`; only in the new file, left out for a window). On a display of another
+    /// size the race takes that display's own size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub race_desktop: Option<[u32; 2]>,
     /// A size set by hand: the race uses it and the page lists it as "custom" (only in the new
     /// file, with `custom_height`; left out when unset).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -299,6 +304,7 @@ impl Default for Display {
             sharp_scaling: false,
             driver_hidden: false,
             race_size: None,
+            race_desktop: None,
             custom_width: None,
             custom_height: None,
             window_mode: None,

@@ -662,7 +662,7 @@ pub(super) fn tell_damaged(slot: u32) {
 
 /// Tells the player why a replay cannot be played with the mods in force.
 pub(super) fn tell_refused(why: &str) {
-    crate::notices::notice(&format!("This replay cannot be played here: {why}."));
+    crate::race::dialogs::notice(rc2k_core::strings::own::id::REPLAY_REFUSED, why);
 }
 
 #[cfg(test)]

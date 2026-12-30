@@ -12,6 +12,7 @@ use crate::memory::plain_buffer::PlainBuffer;
 use crate::memory::session::PlayerSlot;
 use crate::owners::Owners;
 use crate::records::stages_store::{RECORD_LEN, RecordTable};
+use rc2k_core::gfx::resolutions::Settled;
 use rc2k_core::menu::stage_screens::SimulationSwitch;
 use rc2k_core::options::Options;
 use std::cell::Cell;
@@ -56,6 +57,10 @@ pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
     options.display.custom_height = custom.map(|c| c.1);
     let window = crate::platform::window_mode::get();
     options.display.window_mode = (window != Default::default()).then(|| window.name().to_owned());
+    options.display.race_desktop = match crate::gfx::monitor_sizes::settled_for() {
+        Settled::Display((w, h)) if window != Default::default() => Some([w, h]),
+        _ => None,
+    };
     let hud_box = crate::hud::box_ratio::get();
     options.display.hud_box = (hud_box != Default::default()).then(|| hud_box.name().to_owned());
     options.display.gpu = crate::render::gpu_choice::chosen();
@@ -153,6 +158,12 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
     // The size the file kept beyond the game's table was the window's: the list offers it when
     // nothing else does.
     crate::gfx::monitor_sizes::set_window(d.race_size.map(|[w, h]| (w, h)));
+    let covers = crate::platform::window_mode::get() != Default::default();
+    crate::gfx::monitor_sizes::set_settled_for(match d.race_desktop {
+        _ if !covers => Settled::Window,
+        Some([w, h]) => Settled::Display((w, h)),
+        None => Settled::Unnamed,
+    });
     // A video's frames between the ticks need the blend, whatever the options say.
     crate::race::blend::set_smooth(options.display.smooth_frames || crate::video::active());
     crate::net::car_names::set_on(options.display.car_names);

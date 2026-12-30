@@ -391,6 +391,9 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::PreviousWindowMode | ItemFn::NextWindowMode => {
             use crate::platform::window_mode as wm;
             wm::set(wm::get().step(matches!(f, ItemFn::NextWindowMode)));
+            #[cfg(not(handheld))]
+            crate::shell::window_follow::change_window_mode(o);
+            #[cfg(handheld)]
             crate::shell::screen::apply_window_mode();
             Ok(())
         }

@@ -234,12 +234,19 @@ fn rebuild(
             .map(|l| (l.width, l.height, l.mode & 0xFF))
             .collect();
         let table_sizes: Vec<(u32, u32)> = all.iter().map(|l| (l.width, l.height)).collect();
-        for (w, h) in rc2k_core::gfx::resolutions::extra_sizes(
+        let extra = rc2k_core::gfx::resolutions::extra_sizes(
             &table_sizes,
             &monitor,
             desktop,
             crate::gfx::monitor_sizes::custom().or(cap),
-        ) {
+        );
+        settle_for_display(
+            display,
+            &table,
+            &[table_sizes, extra.clone()].concat(),
+            desktop,
+        );
+        for (w, h) in extra {
             let Some(mode) = crate::gfx::monitor_sizes::mode_for(first.mode, &table, w, h) else {
                 break;
             };
@@ -354,4 +361,43 @@ fn rebuild(
     display.choices.mipmapping.set(figure);
     display.choices.made.set(true);
     Ok(true)
+}
+
+/// The race's size settled for the display while the window covers it whole
+/// (`resolutions::size_from_display`): the display's own, until the player chooses another of the
+/// `offered` on that display. The phones, the handheld and the browser have sizes of their own; a
+/// video has the size asked for.
+fn settle_for_display(
+    display: &Display,
+    table: &[(u32, u32, u32)],
+    offered: &[(u32, u32)],
+    desktop: Option<(u32, u32)>,
+) {
+    use crate::gfx::monitor_sizes;
+    use rc2k_core::gfx::resolutions::{Settled, size_from_display};
+    let own_sizes = cfg!(any(phone, handheld, web)) || crate::video::active();
+    let covers = crate::platform::window_mode::get() != Default::default();
+    let Some(on) = desktop.filter(|_| covers && !own_sizes) else {
+        return;
+    };
+    let race = display.mode.race_mode.get();
+    let size = monitor_sizes::size_of_mode(race).or_else(|| {
+        table
+            .iter()
+            .find(|&&(_, _, key)| key == race & 0xFF)
+            .map(|&(w, h, _)| (w, h))
+    });
+    let settled = monitor_sizes::settled_for();
+    let custom = monitor_sizes::custom();
+    if let Some((w, h)) = size_from_display(desktop, settled, size, offered, custom) {
+        let Some(mode) = monitor_sizes::mode_for(race, table, w, h) else {
+            return;
+        };
+        crate::program_log::log(&format!(
+            "screen: the race's size is the display's: {w} x {h}"
+        ));
+        display.mode.race_mode.set(mode);
+        monitor_sizes::set_window(Some((w, h)));
+    }
+    monitor_sizes::set_settled_for(Settled::Display(on));
 }

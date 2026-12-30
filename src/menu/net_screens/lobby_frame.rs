@@ -219,7 +219,18 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
         ),
     ];
     for (y, first_item, buttons) in rows {
-        let mut x = ROW_RIGHT;
+        let mut widths = Vec::new();
+        for &(id, _) in buttons.iter().filter(|&&(_, shown)| shown) {
+            let measured = crate::text::measure_string_by_id::measure_string_by_id_at(
+                o.string_owners(),
+                id,
+                crate::menu::net_screens::screen_calls::PALETTE,
+                0,
+                &mut GameCanvas::new(o.gfx),
+            )?;
+            widths.push(measured.width);
+        }
+        let (mut x, gap) = screens::button_row(&widths);
         for (n, (id, shown)) in buttons.into_iter().enumerate() {
             if !shown {
                 continue;
@@ -231,6 +242,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
                 first_item + n as u32,
                 x,
                 y,
+                gap,
                 o.gfx,
                 o.menus,
             )?;
@@ -251,9 +263,7 @@ pub(super) fn lobby_frame(o: crate::owners::Owners<'static>) -> Result<(), Refus
     Ok(())
 }
 
-/// Where the buttons' rows stand: the right edge they start from, and the y of the bottom row
-/// and of the one above it.
-const ROW_RIGHT: u32 = 0x310;
+/// Where the buttons' rows stand: the y of the bottom row and of the one above it.
 const BOTTOM_ROW_Y: u32 = 0x223;
 const UPPER_ROW_Y: u32 = 0x1F2;
 /// Where a player's ping is drawn: at the right of the name's column (the car's picture starts

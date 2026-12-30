@@ -222,7 +222,7 @@ pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
         crate::program_log::log(&format!("viewer: {}: {e}", folder.display()));
         crate::race::dialogs::notice(
             rc2k_core::strings::own::id::RENDER_FAILED,
-            "the folder savedata/videos could not be made",
+            &crate::notices::own_text(rc2k_core::strings::own::id::RENDER_WHY_FOLDER),
         );
         return Ok(());
     }
@@ -259,7 +259,7 @@ pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
     if !saved {
         crate::race::dialogs::notice(
             rc2k_core::strings::own::id::RENDER_FAILED,
-            "the replay could not be copied for the render",
+            &crate::notices::own_text(rc2k_core::strings::own::id::RENDER_WHY_COPY),
         );
         return Ok(());
     }
