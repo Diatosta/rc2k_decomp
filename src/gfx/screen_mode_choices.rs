@@ -366,7 +366,7 @@ fn rebuild(
 /// The race's size settled for the display while the window covers it whole
 /// (`resolutions::size_from_display`): the display's own, until the player chooses another of the
 /// `offered` on that display. The phones, the handheld and the browser have sizes of their own; a
-/// video has the size asked for.
+/// video and a picture of the service area have the size asked for.
 fn settle_for_display(
     display: &Display,
     table: &[(u32, u32, u32)],
@@ -375,7 +375,9 @@ fn settle_for_display(
 ) {
     use crate::gfx::monitor_sizes;
     use rc2k_core::gfx::resolutions::{Settled, size_from_display};
-    let own_sizes = cfg!(any(phone, handheld, web)) || crate::video::active();
+    let own_sizes = cfg!(any(phone, handheld, web))
+        || crate::video::active()
+        || crate::race::car_picture::active();
     let covers = crate::platform::window_mode::get() != Default::default();
     let Some(on) = desktop.filter(|_| covers && !own_sizes) else {
         return;

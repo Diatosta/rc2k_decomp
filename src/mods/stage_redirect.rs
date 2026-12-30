@@ -18,7 +18,7 @@ use super::ModStage;
 use rc2k_core::mods::overlay::{key, mod_path};
 use rc2k_core::mods::stage::{self, StageDef};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// A stage of a mod selected for the next load.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +52,15 @@ pub struct Selected {
 static ANY: AtomicBool = AtomicBool::new(false);
 
 static SELECTED: Mutex<Option<Selected>> = Mutex::new(None);
+
+/// How many times a stage was selected or let go in this run: what is made from the selection is
+/// out of date after one.
+static CHANGES: AtomicU32 = AtomicU32::new(0);
+
+/// How many times the selection was made anew so far in this run.
+pub fn changes() -> u32 {
+    CHANGES.load(Ordering::Acquire)
+}
 
 /// The look and the rain or snow a stage of a mod's rally is given in place of its own, and the
 /// mod whose rally it is (a look file is one of that mod's).
@@ -234,6 +243,7 @@ fn put(selected: Option<Selected>, conditions: Option<RallyConditions>) {
     ANY.store(selected.is_some(), Ordering::Release);
     *lock() = selected;
     *given() = conditions;
+    CHANGES.fetch_add(1, Ordering::Release);
 }
 
 /// The look and the rain or snow the selected stage's rally gives it, if it gives any.

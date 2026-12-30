@@ -261,31 +261,6 @@ impl CarState {
         }
     }
 
-    /// The state of the car standing where it is, as it is turned, its engine off.
-    pub fn at_rest(&self) -> CarState {
-        CarState {
-            words: std::array::from_fn(|n| match KINDS[n] {
-                Kind::Place | Kind::Pose => self.words[n],
-                Kind::Motion => 0,
-            }),
-        }
-    }
-
-    /// The state with its motion (`motion`) and its orientation (`pose`) those of `before`; the
-    /// place, the wheels' turn and the steering are always its own.
-    pub(crate) fn holding(&self, before: &CarState, motion: bool, pose: bool) -> CarState {
-        CarState {
-            words: std::array::from_fn(|n| {
-                let held = match KINDS[n] {
-                    Kind::Place => false,
-                    Kind::Pose => pose,
-                    Kind::Motion => motion,
-                };
-                if held { before.words[n] } else { self.words[n] }
-            }),
-        }
-    }
-
     /// The words put into a car's state in a block's layout.
     pub fn put(&self, car: &mut [u32; CAR_DWORDS]) {
         for (&at, &w) in STATE_AT.iter().zip(&self.words) {
@@ -297,44 +272,6 @@ impl CarState {
 /// What a block records of the cars driven elsewhere: for each step, the state of each car in
 /// the block's mask.
 pub type Tick = [Option<CarState>; MAX_CARS];
-
-/// What a recorded word says of the car.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    /// Where the car is, how far its wheels have turned and how they are steered.
-    Place,
-    /// How the car is turned.
-    Pose,
-    /// How it moves, and what its engine does.
-    Motion,
-}
-
-/// The kind of each recorded word, in `STATE_AT`'s order.
-const KINDS: [Kind; STATE_WORDS] = {
-    use Kind::{Motion, Place, Pose};
-    let runs: [(Kind, usize); 7] = [
-        (Place, 3),   // position
-        (Pose, 16),   // orientation
-        (Motion, 10), // velocities, speed, gear, revs
-        (Place, 2),   // the driven wheels' turn
-        (Motion, 4),  // slip and the sound's levels
-        (Place, 2),   // steering angle, and as drawn
-        (Motion, 3),  // spin
-    ];
-    let mut out = [Motion; STATE_WORDS];
-    let (mut n, mut r) = (0, 0);
-    while r < runs.len() {
-        let mut k = 0;
-        while k < runs[r].1 {
-            out[n] = runs[r].0;
-            n += 1;
-            k += 1;
-        }
-        r += 1;
-    }
-    assert!(n == STATE_WORDS);
-    out
-};
 
 /// How a recorded word is coded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -505,12 +442,6 @@ pub(crate) fn encode_states(
     }
     out[0] = done;
     out
-}
-
-/// Whether the states of every step of `ticks` for the cars in `mask` fit in a block.
-pub(crate) fn states_fit(bases: &[CarState; MAX_CARS], ticks: &[Tick], mask: u8) -> bool {
-    let bytes = encode_states(bases, ticks, mask, STATES_CAP);
-    usize::from(bytes[0]) == ticks.len().min(STEPS)
 }
 
 /// What `encode_states` made, back into the steps (the floats as recorded: `as_recorded`); none
@@ -722,37 +653,6 @@ pub struct Extension {
     /// The rules the race was played by that the original game does not have (`RULE`): none for
     /// a race played by the original's, and in a file written before there were any.
     pub rules: Option<RaceRules>,
-    /// What each car's own run was, in a replay made of several (`RUNS`,
-    /// `race::replays_together`); none in any other.
-    pub runs: Vec<RunRecord>,
-}
-
-/// A car's run in a replay made of several.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RunRecord {
-    /// The steps of the race its replay lasted: after them the car stands where it was.
-    pub steps: u32,
-    /// The number on its doors.
-    pub race_number: u32,
-}
-
-impl RunRecord {
-    /// The runs from their section's body: one for each of the `cars` cars; none for any other
-    /// number.
-    fn list_from_bytes(body: &[u8], cars: usize) -> Option<Vec<Self>> {
-        let (runs, []) = body.as_chunks::<8>() else {
-            return None;
-        };
-        let word = |b: &[u8]| u32::from_le_bytes(b.try_into().expect("four bytes"));
-        (runs.len() == cars).then(|| {
-            runs.iter()
-                .map(|run| RunRecord {
-                    steps: word(&run[..4]),
-                    race_number: word(&run[4..]),
-                })
-                .collect()
-        })
-    }
 }
 
 /// The rules of a race that the original game does not have: its opponents' settings and ghost
@@ -1019,7 +919,6 @@ const TAG_DIRECTION: [u8; 4] = *b"DIRN";
 const TAG_ARCADE: [u8; 4] = *b"ARCD";
 const TAG_TELEPORTS: [u8; 4] = *b"TELE";
 const TAG_RULES: [u8; 4] = *b"RULE";
-const TAG_RUNS: [u8; 4] = *b"RUNS";
 
 /// What the sound for more than two cars and the split-screen replay use, in words: kept in the
 /// file as the `NEXT` section so that a reader sees it. Every car's engine, gear and speed
@@ -1097,15 +996,6 @@ impl Extension {
         if let Some(rules) = self.rules.filter(|r| !r.is_original()) {
             put_section(&mut out, TAG_RULES, &rules.to_bytes());
         }
-        if !self.runs.is_empty() {
-            let body: Vec<u8> = self
-                .runs
-                .iter()
-                .flat_map(|r| [r.steps, r.race_number])
-                .flat_map(u32::to_le_bytes)
-                .collect();
-            put_section(&mut out, TAG_RUNS, &body);
-        }
         if let Some(play) = self.play.as_ref().filter(|p| p.changes_play()) {
             put_section(&mut out, TAG_PLAY, &play.to_bytes());
         }
@@ -1173,7 +1063,6 @@ impl Extension {
         let mut arcade = None;
         let mut teleports = Vec::new();
         let mut rules = None;
-        let mut runs = None;
         let mut league_by_class = false;
         let mut needed_only = false;
         let mut added = Vec::new();
@@ -1218,7 +1107,6 @@ impl Extension {
                 TAG_TELEPORTS => teleports = TeleportRecord::list_from_bytes(body)?,
                 // Damaged rules are not skipped: the race would be played by the original's.
                 TAG_RULES => rules = Some(RaceRules::from_bytes(body)?),
-                TAG_RUNS => runs = Some(body),
                 _ => {}
             }
         }
@@ -1233,11 +1121,6 @@ impl Extension {
         if teleports.iter().any(|t| t.problem(cars.len()).is_some()) {
             return None;
         }
-        // Damaged runs are not skipped: a car whose run is over would drive on.
-        let runs = match runs {
-            Some(body) => RunRecord::list_from_bytes(body, cars.len())?,
-            None => Vec::new(),
-        };
         let ext = Extension {
             cars,
             mods,
@@ -1251,7 +1134,6 @@ impl Extension {
             arcade,
             teleports,
             rules,
-            runs,
             needed_only,
         };
         layout_ok.then_some(ext)
@@ -1271,12 +1153,6 @@ impl Extension {
         TeleportRecord::list_from_bytes(section_body(bytes, TAG_TELEPORTS)?)?
             .iter()
             .find_map(|t| t.problem(cars))
-    }
-
-    /// Whether the run of car `car` is over at the step `clock` of the race (`RunRecord`): the car
-    /// stands where it was.
-    pub fn run_is_over(&self, car: usize, clock: u32) -> bool {
-        self.runs.get(car).is_some_and(|run| clock >= run.steps)
     }
 
     /// The cars recorded by states, bit n for car n.
@@ -1634,59 +1510,48 @@ impl ReplayFile {
         })
     }
 
-    /// The file's bytes as the game writes them (`file_bytes`).
+    /// The file's bytes as the game writes them: the header (its extension length set for the own
+    /// format, zero for the first format's), the extension, each block packed when that is smaller,
+    /// and the index.
     pub fn to_bytes(&self) -> Vec<u8> {
-        file_bytes(
-            self.format,
-            &self.header,
-            self.extension.as_ref(),
-            &self.blocks,
-        )
-    }
-}
-
-/// A replay file's bytes as the game writes them: the header (its extension length set for the
-/// own format, zero for the first format's), the extension, each of `blocks` packed when that is
-/// smaller, and the index. The blocks are taken one at a time.
-pub fn file_bytes<B: AsRef<[u8]>>(
-    format: FileFormat,
-    header: &[u8],
-    extension: Option<&Extension>,
-    blocks: impl IntoIterator<Item = B>,
-) -> Vec<u8> {
-    let extension = extension.map(Extension::to_bytes).unwrap_or_default();
-    let mut out = header.to_vec();
-    out[EXT_LEN_AT..EXT_LEN_AT + 4].copy_from_slice(&(extension.len() as u32).to_le_bytes());
-    out.extend(&extension);
-    let mut places = Vec::new();
-    for block in blocks {
-        let block = block.as_ref();
-        places.push(out.len() as u32);
-        let packed = crate::race::seal::pack_runs(block);
-        match crate::race::replay::packed_size(packed.len() as u32, block.len() as u32) {
-            Some(size) => {
-                let mut p = packed;
-                p.resize(size as usize, 0);
-                places.push((size as i32).wrapping_neg() as u32);
-                out.extend(p);
-            }
-            None => {
-                places.push(block.len() as u32);
-                out.extend(block);
+        let mut header = self.header.clone();
+        let extension = self
+            .extension
+            .as_ref()
+            .map(Extension::to_bytes)
+            .unwrap_or_default();
+        header[EXT_LEN_AT..EXT_LEN_AT + 4].copy_from_slice(&(extension.len() as u32).to_le_bytes());
+        let mut out = header;
+        out.extend(&extension);
+        let mut places = Vec::new();
+        for block in &self.blocks {
+            places.push(out.len() as u32);
+            let packed = crate::race::seal::pack_runs(block);
+            match crate::race::replay::packed_size(packed.len() as u32, block.len() as u32) {
+                Some(size) => {
+                    let mut p = packed;
+                    p.resize(size as usize, 0);
+                    places.push((size as i32).wrapping_neg() as u32);
+                    out.extend(p);
+                }
+                None => {
+                    places.push(block.len() as u32);
+                    out.extend(block);
+                }
             }
         }
+        let blocks = self.blocks.len() as u32;
+        let head = [crate::race::replay::INDEX_MAGIC, 0, blocks, 100 * blocks];
+        if self.format == FileFormat::Own {
+            out.extend(own_index_bytes(head, blocks, &places));
+        } else {
+            let mut index: Vec<u8> = head.iter().flat_map(|w| w.to_le_bytes()).collect();
+            index.extend(places.iter().flat_map(|p| p.to_le_bytes()));
+            index.resize(INDEX_LEN, 0);
+            out.extend(index);
+        }
+        out
     }
-    let blocks = (places.len() / 2) as u32;
-    let head = [crate::race::replay::INDEX_MAGIC, 0, blocks, 100 * blocks];
-    if format == FileFormat::Own {
-        out.extend(own_index_bytes(head, blocks, &places));
-    } else {
-        let mut index: Vec<u8> = head.iter().flat_map(|w| w.to_le_bytes()).collect();
-        index.extend(places.iter().flat_map(|p| p.to_le_bytes()));
-        index.resize(INDEX_LEN, 0);
-        out.extend(index);
-    }
-    out
 }
 
 #[cfg(test)]
@@ -1859,7 +1724,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
             cars: vec![
@@ -1910,7 +1774,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
         };
@@ -1928,7 +1791,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
             ..ext.clone()
@@ -1958,7 +1820,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
             cars: vec![
@@ -1989,7 +1850,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
             cars: vec![
@@ -2028,7 +1888,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
             cars: (0..players)
@@ -2095,7 +1954,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
             cars: (0..n)
@@ -2189,7 +2047,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
             cars: vec![
@@ -2256,7 +2113,6 @@ mod tests {
 
     fn one_car(teleports: Vec<TeleportRecord>) -> Extension {
         Extension {
-            runs: Vec::new(),
             mods: vec![],
             stage: None,
             rally: None,
@@ -2462,7 +2318,6 @@ mod tests {
                 direction: None,
                 arcade: None,
                 teleports: Vec::new(),
-                runs: Vec::new(),
                 rules: None,
                 needed_only: false,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
@@ -2508,7 +2363,6 @@ mod tests {
                 direction: None,
                 arcade: None,
                 teleports: Vec::new(),
-                runs: Vec::new(),
                 rules: None,
                 needed_only: false,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
@@ -2585,7 +2439,6 @@ mod tests {
                 direction: None,
                 arcade: None,
                 teleports: Vec::new(),
-                runs: Vec::new(),
                 rules: None,
                 needed_only: false,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
@@ -2665,7 +2518,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
         };
@@ -2690,7 +2542,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
         };
@@ -2724,7 +2575,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
         };
@@ -2763,7 +2613,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
         };
@@ -2796,7 +2645,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
         };
@@ -2849,7 +2697,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
         };
@@ -2881,7 +2728,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
         };
@@ -2916,7 +2762,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
         };
@@ -2947,7 +2792,6 @@ mod tests {
                 direction: None,
                 arcade: None,
                 teleports: Vec::new(),
-                runs: Vec::new(),
                 rules: None,
                 needed_only: false,
                 mods: vec![],
@@ -2995,7 +2839,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
         };
@@ -3055,7 +2898,6 @@ mod tests {
             direction,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
         };
@@ -3088,7 +2930,6 @@ mod tests {
             direction: Some(1),
             arcade,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
         };
@@ -3150,7 +2991,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
         };
@@ -3184,7 +3024,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
         };

@@ -43,7 +43,7 @@ pub enum Piece {
 }
 
 /// The bits of a replay header's stage word that hold the course number.
-pub(crate) const COURSE_BITS: u32 = 0xFF;
+const COURSE_BITS: u32 = 0xFF;
 /// A mod's manifest.
 const MANIFEST: &str = "mod.toml";
 /// The folder of the game's stages' files, and what each stage's folder name starts with.
@@ -136,27 +136,6 @@ pub fn pieces_of(holding: &Holding<'_>) -> Vec<Piece> {
         .filter_map(|key| piece_of(key, holding))
         .collect();
     set.into_iter().collect()
-}
-
-/// The pieces of the files with which a mod decides how a race made without it would go, were it in
-/// force: those of `pieces_of`, but for the models and pictures it adds for stages, which
-/// reach a race only through a stage that has them (a piece of its own).
-pub fn deciding_pieces_of(holding: &Holding<'_>) -> Vec<Piece> {
-    let added_for_stages = |key: &str| {
-        key == super::added::FILE
-            || key.starts_with(super::added::MODELS_FOLDER)
-            || key.starts_with(super::added::PICTURES_FOLDER)
-    };
-    let keys: Vec<&str> = holding
-        .keys
-        .iter()
-        .copied()
-        .filter(|key| !added_for_stages(key))
-        .collect();
-    pieces_of(&Holding {
-        keys: &keys,
-        ..*holding
-    })
 }
 
 /// What a race was set up with, as its replay names it.
@@ -449,7 +428,6 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
-            runs: Vec::new(),
             rules: None,
             needed_only: false,
         }
@@ -585,21 +563,5 @@ mod tests {
         assert!(why.contains("car `buggy`"), "{why}");
         // Another mod's stage is not this one's to lack.
         assert_eq!(uses.gone(&id("other"), &[]), None);
-    }
-
-    #[test]
-    fn models_and_pictures_added_for_stages_decide_no_race_by_themselves() {
-        let pack = ["assets.toml", "models/cone.ro3", "pictures/arrow.pcx"];
-        assert_eq!(pieces_of(&holding(&pack)), [Piece::Every]);
-        assert_eq!(deciding_pieces_of(&holding(&pack)), []);
-        let more = [
-            "assets.toml",
-            "files/tyres.txt",
-            "srclvls/level22/cdat00c.edits.toml",
-        ];
-        assert_eq!(
-            deciding_pieces_of(&holding(&more)),
-            [Piece::Every, Piece::GameStage(22)]
-        );
     }
 }

@@ -186,13 +186,13 @@ pub const SWITCHES: &[Switch] = &[
     switch(
         "--replay",
         Some("<slot | file>"),
-        "a saved replay's slot (0 .. 99), or a replay file's path; given again (up to 8, one stage), the replays play together as in ghost mode",
+        "a saved replay's slot (0 .. 99), or a replay file's path",
         Group::Replay,
     ),
     switch(
         "--render-replay",
         Some("<slot | file>"),
-        "render a replay (or several together, as --replay) to a video (with --out) instead of playing it, and end; headless, faster than real time",
+        "render a replay to a video (with --out) instead of playing it, and end; headless, faster than real time",
         Group::Replay,
     ),
     switch(

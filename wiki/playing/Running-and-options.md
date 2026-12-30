@@ -219,41 +219,6 @@ If the slot holds no replay, or the file is not a replay of this game, the progr
 before anything loads, with a message that says why and lists the saved replays by slot and
 name.
 
-#### Several replays together
-
-`--replay` given more than once (up to eight times, slots and files mixed) plays the replays together,
-their cars driving side by side as in [ghost mode](Network-play#ghost-mode): to compare the drivers of a
-championship, or your own runs.
-
-```sh
-rc2k --replay 3 --replay 7 --replay ~/kept/anns_run.rc2r
-```
-
-- Each replay is first played by itself behind the loading screen, with its own mods, physics settings and
-  tyres, and the way its car went is noted. Then the viewer opens on one replay with all the cars in it.
-- All the cars get the start signal together. They pass through each other, and a car close to the camera is
-  see-through. A false start or a penalty stays as it was driven.
-- The first replay's car is the first car, the second's the second, and so on. Each has its
-  driver's name over it, as in a network race; [the same key](Network-play#names-over-the-cars) shows and hides them.
-- The light, the weather and the splits' rivals are the first replay's.
-- A car whose replay is over stays where it stood; the replay ends with the longest one.
-- Of a network race the car of the player who recorded it is taken; of a split screen the first player's,
-  and the others' while there is room.
-- It is an ordinary replay (written to `var/tmptogether`, over the one made before): cut it, change its cameras, save it into a slot,
-  make a video of it.
-- `--render-replay` given more than once renders them together.
-- Several `replay =` lines in a launch file do the same; a `--replay` on the command line is played in place of the file's.
-
-The program stops with a message that names the replay when:
-
-| The replay | Why |
-| --- | --- |
-| was driven on another stage, or the other way along it | the cars would not be on one road |
-| was cut or pasted in the viewer (a part left out at its end is fine) | its race can no longer be laid beside the others' by the clock |
-| was made with a mod in another version or with other settings than another replay's, where that changes how the game plays | only one can be in force |
-| was made without a mod that another one needs and that changes its stage or its car | it would be another race |
-| is damaged, or its mods are not here | as for a replay by itself |
-
 ### Rendering a replay to a video
 
 Video rendering is a desktop feature: the replay viewer offers it (and `--render-replay`
@@ -273,7 +238,7 @@ rc2k --render-replay savedata/replay/replay00 --out run.mp4 --size 1920x1080 --f
 
 | Switch | What it does |
 | --- | --- |
-| `--render-replay` | A replay's slot or file, as `--replay` takes it; given more than once, [the replays together](#several-replays-together). The program ends when the replay has played. No race switch and no `--replay` goes with it. |
+| `--render-replay` | A replay's slot or file, as `--replay` takes it. The program ends when the replay has played. No race switch and no `--replay` goes with it. |
 | `--out` | The video file. Needed. |
 | `--size` | The size of the video's frames, `WIDTHxHEIGHT` (each side 160 .. 16384): the race screen is made this size for the render, whatever the options hold. Without it, the race size of the options. |
 | `--quality` | `low`, `medium`, `high` (the default) or `best`: how well the encoder keeps the picture (software encoder: constant rate factor 28, 23, 20, 18, with the presets `veryfast`, `veryfast`, `faster`, `fast`; a graphics card's H.264 encoder: quantiser 32, 29, 26, 24; its AV1 encoder: 165, 140, 110, 80; VideoToolbox: quality 40, 55, 70, 85). At 1920 x 1080 and 60 frames a second, "best" makes about 24 Mbit/s (11 GB an hour) on a graphics card's H.264 encoder (high about 19, medium 13, low 9), the software encoder about 30 and the AV1 encoder about 21: the picture is the same to the eye as the lossless frames. |

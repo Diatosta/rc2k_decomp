@@ -89,7 +89,6 @@ mod muddy_texel;
 mod music;
 mod name_plates;
 pub(crate) mod norms;
-pub(crate) mod note_run;
 pub(crate) mod numbers_store;
 mod objects;
 pub(crate) mod opponents;

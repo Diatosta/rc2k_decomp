@@ -16,11 +16,14 @@ doing (Discord's "Rich Presence"). The handheld, Android, iOS and web builds do 
 | A replay in the viewer | Watching a replay | the stage's name |
 
 While racing, Discord shows the time elapsed since the race began. Names are in English whatever
-language the game runs in; a car's class mark ("(A8)") is left off. What the game cannot tell
+language the game runs in; a car's class mark ("(A8)") is left off. A car or a
+stage a mod adds is shown by the name the mod gives it, and a course of several stages by its rally's and
+its own ("Connected: Wales"). What the game cannot tell
 is left out of the text (a car in a network race or a replay, say). The big picture is the
 car's, named by the car's English name in lower case with every run of other characters turned
 into one underscore (`seat_cordoba_wrc`, `moo_1_8bse_turbo`, `renault_clio`), the logo (`logo`)
-beside it; in the menus the logo alone.
+beside it; in the menus the logo alone. A mod's car has no picture there: the logo stands for it, and
+its name is the logo's caption.
 
 ## The switch
 
