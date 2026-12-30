@@ -6,7 +6,6 @@ use crate::drive::replay_frames_store::ReplayFrames;
 use crate::memory::plain_buffer::PlainBuffer;
 use crate::memory::session::{GameThread, with_runs};
 use crate::race::groups_store::ViewerAndKinds;
-use crate::race::note_run::Noted;
 use crate::race::replay_path::LAST_RACE_LEN;
 use crate::race::replay_staging_store::ReplayStaging;
 use crate::race::replay_v2_store::ReplayV2;
@@ -22,9 +21,8 @@ pub struct Replay {
     finish: GameThread<RefCell<Finish>>,
     /// The last race's replay file's name (`race::replay_path`).
     pub last_race: [u8; LAST_RACE_LEN],
-    /// The replay file the viewer opens by its path (`viewer::GIVEN_FILE`): one named when the
-    /// program was started (`menu::launch`), or the one several replays were made into.
-    given_file: std::sync::Mutex<Option<Vec<u8>>>,
+    /// A replay file named when the program was started (`menu::launch`): its path, once known.
+    pub given_file: std::sync::OnceLock<Vec<u8>>,
     /// The viewer's panel through the kinds' tables (`race::groups_store`).
     pub viewer_and_kinds: ViewerAndKinds,
     /// The render row under the viewer's buttons.
@@ -45,8 +43,6 @@ struct ReplayMain {
     seal_key: Cell<u32>,
     seal_work: RefCell<SealWork>,
     v2: ReplayV2,
-    /// The runs noted while a replay is played unseen (`race::note_run`); none in any other play.
-    noted: RefCell<Option<Noted>>,
 }
 
 impl Replay {
@@ -54,7 +50,7 @@ impl Replay {
         Replay {
             finish: GameThread::new(RefCell::new(Finish::new())),
             last_race: with_runs(&[(0, b"var\\tmprpl\0")]),
-            given_file: std::sync::Mutex::new(None),
+            given_file: std::sync::OnceLock::new(),
             viewer_and_kinds: ViewerAndKinds::new(),
             render_row: crate::race::render_row::RenderRow::new(),
             viewer_tip: crate::race::viewer_tip::ViewerTip::new(),
@@ -67,30 +63,8 @@ impl Replay {
                 seal_key: Cell::new(0),
                 seal_work: RefCell::new(SealWork::new()),
                 v2: ReplayV2::new(),
-                noted: RefCell::new(None),
             }),
         }
-    }
-
-    /// The path of the replay file the viewer opens as `viewer::GIVEN_FILE`; none until named.
-    pub fn given_file(&self) -> Option<Vec<u8>> {
-        self.given_file
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-    }
-
-    /// Names the replay file the viewer opens as `viewer::GIVEN_FILE`.
-    pub fn give_file(&self, path: Vec<u8>) {
-        *self
-            .given_file
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(path);
-    }
-
-    /// The runs being noted (`race::note_run`), to write: no other borrow may be held.
-    pub fn noted_mut(&self) -> RefMut<'_, Option<Noted>> {
-        self.main.get().noted.borrow_mut()
     }
 
     /// The finish state, read.

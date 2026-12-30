@@ -1658,37 +1658,11 @@ pub fn hold_loading_frame(o: crate::owners::Owners<'static>) {
     }
 }
 
-/// With `RC2K_CAR_PLACES` (a check): after each tick the step the race is at and every car's place,
-/// as the whole numbers the race keeps, logged, so that a car of one replay can be held against
-/// the same car of another.
-fn log_car_places(race: &Race) {
-    use std::sync::OnceLock;
-    static ON: OnceLock<bool> = OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var_os("RC2K_CAR_PLACES").is_some()) {
-        return;
-    }
-    let blocks = race.car_blocks();
-    let cars = (race.shared.view().race_cars as usize).min(blocks.cars.len());
-    let places: Vec<String> = blocks.cars[..cars]
-        .iter()
-        .map(|car| {
-            let [x, y, z] = car.position.map(|c| c.to_bits() as i32);
-            format!("{x} {y} {z}")
-        })
-        .collect();
-    crate::program_log::log(&format!(
-        "car places {}: {}",
-        blocks.cars[0].step_clock,
-        places.join(", ")
-    ));
-}
-
 /// With `RC2K_SIM_HASH` (a check, as `RC2K_FAN_HASH` for the drawing): the car blocks and the random state hashed after each tick and logged,
 /// so that two runs of a replay can be compared tick by tick (the simulation must stay
 /// bit-identical). The blocks are hashed by field path and value (`drive::sim_hash`), so the
 /// records' layout does not matter.
 pub fn sim_hash_step(race: &Race) {
-    log_car_places(race);
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
     static ON: OnceLock<bool> = OnceLock::new();

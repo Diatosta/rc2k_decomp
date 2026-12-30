@@ -22,7 +22,7 @@ fn car_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refuse
     let block = race.shared.work().car_block(slot as usize);
     race.shared.work_mut().work_block = block;
     crate::drive::load_car::load_car(&race.shared)?;
-    if race.shared.car().driver_kind.is_car() && !crate::drive::replay_v2_step::run_is_over(race) {
+    if race.shared.car().driver_kind.is_car() {
         crate::drive::pilot::take_wheel(race, net)?;
         crate::drive::teleport::apply(race, net)?;
         crate::drive::read_car_controls::read_car_controls(race, scene, net)?;
@@ -43,7 +43,6 @@ fn car_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refuse
     race.shared.car_mut().run_ticks = value;
     crate::drive::store_car::store_car(&race.shared)?;
     crate::drive::replay_v2_step::after_step(race)?;
-    crate::race::note_run::note_step(race)?;
     Ok(())
 }
 
