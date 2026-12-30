@@ -16,7 +16,7 @@ impl Gpu {
         gl.tex_parameter(TEXTURE_2D, 0x2801, 0x2600);
         gl.tex_parameter(TEXTURE_2D, 0x2800, 0x2600);
         gl.bind_renderbuffer(0x8D41, self.depth);
-        gl.renderbuffer_storage(0x8D41, 0x81A6, width, height);
+        gl.renderbuffer_storage(0x8D41, self.depth_form.format(), width, height);
         gl.bind_framebuffer(FRAMEBUFFER, self.framebuffer);
         gl.framebuffer_texture_2d(FRAMEBUFFER, 0x8CE0, self.colour);
         gl.framebuffer_renderbuffer(FRAMEBUFFER, 0x8D00, self.depth);
@@ -52,7 +52,7 @@ impl Gpu {
         gl.tex_parameter(TEXTURE_2D, 0x2801, 0x2600);
         gl.tex_parameter(TEXTURE_2D, 0x2800, 0x2600);
         gl.bind_renderbuffer(0x8D41, depth);
-        gl.renderbuffer_storage(0x8D41, 0x81A6, width, height);
+        gl.renderbuffer_storage(0x8D41, self.depth_form.format(), width, height);
         gl.bind_framebuffer(FRAMEBUFFER, framebuffer);
         gl.framebuffer_texture_2d(FRAMEBUFFER, 0x8CE0, colour);
         gl.framebuffer_renderbuffer(FRAMEBUFFER, 0x8D00, depth);
@@ -101,7 +101,7 @@ impl Gpu {
             },
         };
         gl.bind_renderbuffer(0x8D41, made.depth);
-        gl.renderbuffer_storage(0x8D41, 0x81A6, size.0, size.1);
+        gl.renderbuffer_storage(0x8D41, self.depth_form.format(), size.0, size.1);
         let mut complete = true;
         for n in 0..2 {
             gl.bind_texture(TEXTURE_2D, made.colour[n]);
@@ -268,9 +268,7 @@ impl Gpu {
         gl.bind_framebuffer(FRAMEBUFFER, framebuffer);
         gl.viewport(0, 0, viewport.0, viewport.1);
         if clear {
-            gl.depth_mask(true);
-            gl.clear_depth(1.0);
-            gl.clear(DEPTH_BIT);
+            depth::clear(gl);
         }
         let through = Through {
             slot: target.slot(),

@@ -169,9 +169,7 @@ impl Gpu {
         };
         gl.viewport(0, 0, view_width, view_height);
         if self.depth_is_new {
-            gl.depth_mask(true);
-            gl.clear_depth(1.0);
-            gl.clear(DEPTH_BIT);
+            depth::clear(gl);
             self.depth_is_new = false;
         }
     }

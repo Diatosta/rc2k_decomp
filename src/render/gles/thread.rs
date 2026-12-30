@@ -418,7 +418,6 @@ pub fn stop() -> bool {
         }
     };
     *window_lock() = None;
-    crate::render::LINEAR_DEPTH.store(false, std::sync::atomic::Ordering::Relaxed);
     crate::render::gpu_stopped();
     let Front { jobs, threads, .. } = front;
     // The batching thread ends with the game's side, the GL's with the batching thread.
@@ -520,7 +519,6 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
                 mirror: MirrorStages::new((), ()),
                 wash_held: 0,
             }));
-            crate::render::LINEAR_DEPTH.store(true, std::sync::atomic::Ordering::Relaxed);
             crate::render::gpu_started();
         }
         Err(why) => log(&format!(

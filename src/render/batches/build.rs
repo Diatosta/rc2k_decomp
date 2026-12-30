@@ -881,7 +881,7 @@ impl Batches {
         self.repeat = None;
         let first_vertex = self.vertices.len() as u32;
         // A triangle over the whole target, at the farthest depth, cut by the scissor.
-        let far = crate::render::farthest_depth();
+        let far = rc2k_core::draw_calls::depth::CLEAR;
         let corner = |x: f32, y: f32| -> Vertex {
             [
                 x.to_bits(),
