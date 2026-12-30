@@ -103,6 +103,7 @@ pub fn open_viewed_replay(
         };
     };
     shared.set_replay_file_id(Some(file));
+    replay.replay_view().viewed_file.replace(path);
     replay.replay_view().replay_block.set(0);
     replay.replay_view().replay_frame.set(0);
     // Whether a buffer's read is good (`read_good`), given its first word after.

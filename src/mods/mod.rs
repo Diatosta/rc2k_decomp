@@ -1592,9 +1592,32 @@ fn installed_weighed() -> Vec<rc2k_core::mods::record::Installed> {
 /// The mods in force that the race of `uses` needed (`race_uses::needed`), in their order, as a
 /// replay keeps them.
 pub fn needed_records(uses: &rc2k_core::mods::race_uses::Uses) -> Vec<ModRecord> {
+    let (needed, left) = needed_split(Accepted::pieces, uses);
+    if !left.is_empty() {
+        let left: Vec<&str> = left.iter().map(|r| r.id.as_str()).collect();
+        log(&format!(
+            "the replay keeps the mods the race needed; not these, which decide nothing it used: {}",
+            left.join(", ")
+        ));
+    }
+    needed
+}
+
+/// The mods in force that would have decided how a race of `uses` made without them went
+/// (`Accepted::deciding_pieces`), in their order.
+pub fn reaching_records(uses: &rc2k_core::mods::race_uses::Uses) -> Vec<ModRecord> {
+    needed_split(Accepted::deciding_pieces, uses).0
+}
+
+/// The mods in force that the race of `uses` needed, each weighed by its `pieces`, and the others,
+/// each in their order.
+fn needed_split(
+    pieces: fn(&Accepted) -> Vec<rc2k_core::mods::race_uses::Piece>,
+    uses: &rc2k_core::mods::race_uses::Uses,
+) -> (Vec<ModRecord>, Vec<ModRecord>) {
     let guard = state();
     let Some(s) = guard.as_ref() else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
     let in_force: Vec<&Accepted> = s
         .in_force
@@ -1602,7 +1625,7 @@ pub fn needed_records(uses: &rc2k_core::mods::race_uses::Uses) -> Vec<ModRecord>
         .filter_map(|id| accepted_of(&s.folders, id))
         .collect();
     let pieces: Vec<Vec<rc2k_core::mods::race_uses::Piece>> =
-        in_force.iter().map(|m| m.pieces()).collect();
+        in_force.iter().map(|m| pieces(m)).collect();
     let depends: Vec<Vec<ModId>> = in_force
         .iter()
         .map(|m| {
@@ -1626,22 +1649,10 @@ pub fn needed_records(uses: &rc2k_core::mods::race_uses::Uses) -> Vec<ModRecord>
         )
         .collect();
     let needed = rc2k_core::mods::race_uses::needed(&weighed, uses);
-    let left: Vec<&str> = in_force
-        .iter()
-        .map(|m| m.manifest.id.as_str())
-        .filter(|id| !needed.iter().any(|n| n.as_str() == *id))
-        .collect();
-    if !left.is_empty() {
-        log(&format!(
-            "the replay keeps the mods the race needed; not these, which decide nothing it used: {}",
-            left.join(", ")
-        ));
-    }
     records
         .iter()
-        .filter(|r| needed.contains(&&r.id))
         .cloned()
-        .collect()
+        .partition(|r| needed.contains(&&r.id))
 }
 
 /// `made_with`'s mods against those installed, weighed as `weigh` says.
@@ -2949,6 +2960,14 @@ fn played_with(
         .filter(|r| ids.contains(&r.id))
         .cloned()
         .collect()
+}
+
+/// The mods of a replay `made_with` that are in force while it is played (`enter_race`).
+pub fn in_force_for(
+    made_with: &[ModRecord],
+    weigh: rc2k_core::mods::record::Weigh<'_>,
+) -> Vec<ModRecord> {
+    played_with(made_with, &report(made_with, weigh))
 }
 
 /// Exactly the mods a saved game was `made_with` put in force, the menus included; `leave_menus`

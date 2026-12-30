@@ -9,6 +9,21 @@ use crate::race::owner::Race;
 use rc2k_core::drive::replay_frames::{PLAYING, RECORDING};
 use rc2k_core::race::replay_v2::{CarState, MAX_CARS, STEPS};
 
+/// Whether the current car's run is over in the replay that plays, one made of several
+/// (`rc2k_core::race::replays_together`): the car stands where the second's start put it and is
+/// not driven.
+pub fn run_is_over(race: &Race) -> bool {
+    if race.course.replay_mode() != PLAYING || !race.viewer_buffers().v2 {
+        return false;
+    }
+    let car = race.shared.work().current_car as usize;
+    let Some(clock) = race.car_blocks().cars.get(car).map(|c| c.step_clock) else {
+        return false;
+    };
+    let v2 = race.replay.v2().lock();
+    v2.ext.as_ref().is_some_and(|e| e.run_is_over(car, clock))
+}
+
 pub fn after_step(race: &Race) -> Result<(), BadInput> {
     if !race.viewer_buffers().v2 {
         return Ok(());

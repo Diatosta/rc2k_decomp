@@ -36,6 +36,7 @@ screen: it lives in the `game_data` module (`src/game_data/owner.rs`, `GameData`
 | `Game` | `src/menu/flow_game.rs` | The game's side of the event flows whose logic is in `rc2k_core::menu::flow`. |
 | `asked`, `run_once` | `src/menu/launch.rs` | The launch switches (`--stage` and the rest, `--replay`): starting straight into a race or a replay. |
 | `replay_viewer` | `src/menu/replay_viewer/` | The replay viewer: its key loop (`mod.rs`), the actions its buttons do, the frame (list, bar, panel), the name shown under the highlighted button, and the render-to-video row with its dialog and progress panel. Loading and tidying the replay's stage, the page's palettes, the snapshot and the saving screen are beside them. The state it works on is `race::viewer_list_store`, `race::render_row`, `race::viewer_tip` and the viewer stores. |
+| `make_together` | `src/menu/replay_viewer/together.rs` | Several replays watched together: each played unseen and noted (`race::note_run`), one replay made of them (`rc2k_core::race::replays_together`). |
 | `net_screens` | `src/menu/net_screens/` | The network game's screens: settings, connection and session lists, the lobby with its chat and buttons, and the messages between them; `start_link` runs them in turn. |
 | `confirm_leaving` | `src/menu/confirm_leaving.rs` | The "leave?" question. |
 | `MenuId` | `src/menu/menus_store.rs` | A menu's item table, by name. |

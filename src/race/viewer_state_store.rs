@@ -33,6 +33,9 @@ pub struct ReplayViewBlock {
     pub snapshot_asked: Cell<bool>,
     /// The slot is 222 (`race::viewer`).
     pub last_race_viewed: Cell<bool>,
+    /// The file the open replay's blocks are read from: the last race's (a saved replay is copied
+    /// there when it is opened), or one opened where it lies.
+    pub viewed_file: std::cell::RefCell<Vec<u8>>,
     /// Modes 4 and 5 (`race::viewer`).
     pub viewer_only_shown: Cell<bool>,
     /// Mode 5 (`race::viewer`).
@@ -64,6 +67,7 @@ impl ReplayViewBlock {
             play_end: Cell::new(Some(0)),
             snapshot_asked: Cell::new(false),
             last_race_viewed: Cell::new(false),
+            viewed_file: std::cell::RefCell::new(Vec::new()),
             viewer_only_shown: Cell::new(false),
             viewer_keys_ignored: Cell::new(false),
             key_after_play: Cell::new(false),
