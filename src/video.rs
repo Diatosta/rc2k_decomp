@@ -58,7 +58,10 @@ pub const DEFAULT_FPS: u32 = 60;
 pub fn begin(switches: &Switches) -> Result<(), String> {
     if switches.render_replay.is_none() {
         for (name, given) in [
-            ("--out", switches.out.is_some()),
+            (
+                "--out",
+                switches.out.is_some() && switches.service_picture.is_none(),
+            ),
             ("--size", switches.size.is_some()),
             ("--fps", switches.fps.is_some()),
             ("--quality", switches.quality.is_some()),

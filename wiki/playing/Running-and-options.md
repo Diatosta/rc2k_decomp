@@ -50,7 +50,7 @@ For scripts, the code the program ends with at its start:
 | 3 | Another copy of the program runs in this folder already. |
 | 4 | A video whose card encoder wrote a damaged picture ([below](#rendering-a-replay-to-a-video)). |
 
-`--check-mod` has its own codes (in its row below).
+`--check-mod` has its own codes (in its row below), and so has [`--service-picture`](#pictures-of-the-service-area).
 
 ### Starting straight into a race
 
@@ -395,6 +395,35 @@ snapshot button's camera picture) and, after it, **mods**, which lists the mods 
 - Meanwhile the viewer shows a panel with the progress bar, the frames written, the speed (frames a second over the
   last ten seconds) and the time left, and a cancel button until it ends. Cancelling removes what was written.
 - A render started this way (or from the command line) does not save the options or the best times.
+
+### Pictures of the service area
+
+`--service-picture` draws a car in the service area the way the game's own cars are shown there: the same place, tent, light
+and camera, with a van beside the car. The picture is a PNG of 800 x 600, ready to be a mod's car's
+[`pictures.service`](Car-files#new-cars). It takes a few seconds, opens no window, plays no sound, changes no option
+and no save, and can run while the game is open. The [Blender add-on](Making-a-car#the-picture-of-the-service-area) has a
+button that does all of it. Run it in the game's folder:
+
+```
+rc2k --service-picture my_mod:my_car --out service.png
+rc2k --service-picture my_mod:my_car --van renault --out service.png
+rc2k --van-template van.png
+rc2k --service-picture my_mod:my_car --van van.png --out service.png
+```
+
+| Switch | Effect |
+| --- | --- |
+| `--service-picture <mod:car>` | The car: a mod's by its mod's id and its file's name, or one of the game's as `game:0` to `game:33`. The mod does not have to be on: it is put in force for the picture, with the mods it needs. For a car a mod only changes, add `--only-mod <that mod>`. |
+| `--out <file.png>` | The picture's file. One that is there is written over. |
+| `--van <van>` | The van beside the car: one of the game's by its name or number, `plain`, or a picture of your own (`.png` or `.pcx`, square) on the plain van's shape. Without it, the plain van: white, with no team's name. |
+| `--list-vans` | Prints the names and numbers of the game's vans, each with its shape (van, camper, lorry or estate car), and ends. |
+| `--van-template <file.png>` | Writes the plain van's picture, to paint a team on for `--van` (the upper of its two long sides is the one seen), and ends. |
+
+- The vans, the tent and the place come from your own copy of the game, so a picture shows the original game's art.
+- **The edges** are smoothed with 4 samples a pixel by a renderer that can (the GPU API's and OpenGL's); the pictures of the
+  game's own cars have the steps of the graphics cards of 1999. The software rasteriser smooths nothing.
+- The exit code is 0 when the picture is written and 1 when it is not, with the reason printed (2 for a switch
+  the program cannot take). The run's log is `rc2k_service_picture.log`.
 
 ### How the program runs here
 

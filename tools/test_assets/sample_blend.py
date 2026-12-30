@@ -55,6 +55,12 @@ def save(path):
     """Nothing selected (the exporter then takes the active collection's meshes), the file saved compressed."""
     for obj in bpy.context.view_layer.objects:
         obj.select_set(False)
+    # A file window's last folder is one of this machine's.
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            for space in area.spaces:
+                if space.type == "FILE_BROWSER" and space.params:
+                    space.params.directory = b"//"
     # No .blend1 backup beside the sample; the user's preference is put back.
     paths = bpy.context.preferences.filepaths
     versions, paths.save_version = paths.save_version, 0

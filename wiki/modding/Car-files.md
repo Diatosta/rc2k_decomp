@@ -242,7 +242,7 @@ Another path is refused: `sounds.revs: <path> is not a path of the mod's folder 
 | --- | --- | --- |
 | `sounds.revs`, `sounds.throttle` | the engine's two loops (the whole file loops: make its end meet its start) | mono, 16 bits, 8000 to 48000 Hz, at least 2000 samples, at most 1 MB |
 | `sounds.announcer` | the line the car choice plays when the car is shown | the same, any length up to 8 MB |
-| `pictures.service` | the service area's background | a PNG or PCX of exactly 800 x 600 |
+| `pictures.service` | the service area's background; the game can [make it](Running-and-options#pictures-of-the-service-area), as its own cars have theirs | a PNG or PCX of exactly 800 x 600 |
 | `pictures.pages` | the car choice's pages (description, engine, transmission, vehicle) behind the game's texts: exactly 4 | each 800 x 600 |
 | `pictures.slides` | the car choice's slideshow, shown in this order: 1 to 100, in place of all the model's | each a PNG or PCX of exactly 640 x 480; the game's title bar covers the top 50 or so rows |
 | `pictures.results` | the small car beside a driver in the results, the standings, the best times and the network lobby | a PCX of full colour (3 planes of 8 bits), at most 64 x 32 pixels; magenta (255, 0, 255) around the car is see-through; a picture of more or fewer than one shape is left out with a line in the log |

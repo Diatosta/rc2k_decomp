@@ -7,6 +7,7 @@ entry links to. What changed for players is on [Differences from the original](D
 
 ## Changes
 
+- **The game makes a car's picture of the service area** (Blender add-on 1.13.0): a button in **Pictures and sounds** has the game draw your car under the tent, as its own cars are pictured, with a plain van beside it, one of the game's teams' or one you painted ([The picture of the service area](Making-a-car#the-picture-of-the-service-area)). Without Blender: `--service-picture` ([Running and options](Running-and-options#pictures-of-the-service-area)).
 - **The Blender add-on's file windows show a stage's `LOCALDAT` and a mod's `assets.toml` in every Blender it runs in** (1.12.1): Blender before 5.3 left them out unless its filter was switched off.
 - **A mod's car can have a steering wheel that turns and a driver whose arms go with it** (add-on 1.12.0): name the meshes `steering_wheel`, `driver`, `driver_arm_left` and `driver_arm_right`; the exporter measures the wheel's hub and the arms' shoulders and hands, and there is nothing to weight. The car's file gets a `[model.cabin]`, which an older game does not know and refuses; cars without it are drawn as before. The Box Racer (1.9.0) has all four ([The steering wheel and the driver](Making-a-car#the-steering-wheel-and-the-driver)).
 - **A mod's championship saved after a rally was retired from goes on**: going on was refused with "the saved game is corrupt". It goes on with the next rally, and so does one kept before this version: nothing was wrong with what was kept, and mods need no change.

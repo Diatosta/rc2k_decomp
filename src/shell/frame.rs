@@ -260,7 +260,8 @@ pub fn show_frame_now(o: crate::owners::Owners<'static>) -> bool {
         if super::device_lost::recover(o) {
             return true;
         }
-        let shot_wanted = crate::remote::shot_wanted();
+        let picture_wanted = crate::race::service_picture::frame_wanted();
+        let shot_wanted = crate::remote::shot_wanted() || picture_wanted;
         let video_wanted = crate::video::frame_wanted();
         // The video's frames come back from the GPU a frame late, while the next one is drawn
         // (a screenshot wants the picture at once, and any other renderer brings it back now).
@@ -291,6 +292,13 @@ pub fn show_frame_now(o: crate::owners::Owners<'static>) -> bool {
             && let Some(screen) = screen.as_ref()
         {
             // Before it is shown: on the GPU's path showing clears the canvas.
+            if picture_wanted {
+                crate::race::service_picture::frame(
+                    &screen.pixels.to_vec(),
+                    screen.width as u32,
+                    screen.height as u32,
+                );
+            }
             let shot = crate::remote::shot_wanted().then(|| screen.pixels.to_vec());
             let video_frame = (video_wanted && !queued.started).then(|| {
                 let began = std::time::Instant::now();

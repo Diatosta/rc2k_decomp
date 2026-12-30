@@ -73,6 +73,28 @@ pub fn replacement_for(
     }))
 }
 
+/// The picture `file` (a PNG or PCX as it is on the disk) for `texture`, whatever the game's own file
+/// for it is; `label` names it in a notice.
+pub fn replacement_from(
+    file: Arc<[u8]>,
+    label: &str,
+    texture: u32,
+    gfx: &crate::gfx::owner::Gfx,
+) -> Result<Replaced, Refused> {
+    let needs = TextureNeeds::of(&Record::of(texture, gfx)?);
+    let refused = |why: rc2k_core::Invalid| BadInput(why.0);
+    let copy = crate::gfx::hires_cache::make_copy(&file, needs.size, None).map_err(refused)?;
+    let bigger = is_bigger(copy.size.0, copy.size.1, needs.size);
+    let replacement = Replacement::in_memory(file, copy.size, needs.size, needs.size, None)
+        .map_err(refused)?
+        .named(Some(label.to_owned()));
+    Ok(Replaced {
+        game: put_game_copy(copy.pixels, needs.size, texture, gfx)?,
+        big: (bigger && crate::render::hires::wanted())
+            .then(|| Arc::new(replacement.graded(gfx.grading.in_use()))),
+    })
+}
+
 /// What a replacement is made for: the texture's size, and whether its transparency is a second
 /// picture's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,20 +207,19 @@ fn plan(
 
 /// The picture the game shows for the file `original`, whole and in the size of its file: the PNG
 /// beside it where that wins, else the file itself; its alpha its own, or that of the second
-/// picture `second`. None for a file that cannot be used, which the player is told of.
+/// picture `second`, if it has one. None for a file that cannot be used, which the player is told of.
 pub fn whole_picture(
     original: &[u8],
-    second: &[u8],
+    second: Option<&[u8]>,
 ) -> Result<Option<rc2k_core::gfx::big_picture::BigPicture>, Refused> {
     let path = winning_png(original)?.unwrap_or_else(|| original.to_vec());
     let told = |why: &str| damaged(&path, why).map(|_| None);
     let Some(located) = locate(&path)? else {
         return told("the file cannot be read");
     };
-    let mask = if has_own_alpha(&located) {
-        None
-    } else {
-        second_picture_mask(second)?.0
+    let mask = match second {
+        Some(second) if !has_own_alpha(&located) => second_picture_mask(second)?.0,
+        _ => None,
     };
     let Ok(bytes) = located.bytes() else {
         return told("the file cannot be read");

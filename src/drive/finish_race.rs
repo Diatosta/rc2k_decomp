@@ -62,7 +62,7 @@ fn lead_cell(car: &mut Car, field: Lead) -> WordMut<'_> {
     }
 }
 
-fn set_up(race: &Race) {
+pub(crate) fn set_up(race: &Race) {
     for (at, v) in finish_routine::set_up() {
         match at {
             Set::Var(x) => set_var(race, x, v),

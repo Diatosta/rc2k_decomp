@@ -1622,6 +1622,22 @@ if bpy:
         if context.preferences.use_preferences_save:
             bpy.ops.wm.save_userpref()
 
+    def remembered_program(context):
+        """The game's program the user chose ("" for none): from the extension's preferences, or this session's when the
+        add-on runs on its own."""
+        entry = context.preferences.addons.get(__package__) if __package__ else None
+        return bpy.path.abspath(entry.preferences.game_program) if entry else context.window_manager.get("rc2k_program", "")
+
+    def remember_program(context, path):
+        """Keeps `path` as the game's program, in the preferences as `remember_game_folder` does."""
+        entry = context.preferences.addons.get(__package__) if __package__ else None
+        if entry is None:
+            context.window_manager["rc2k_program"] = path
+            return
+        entry.preferences.game_program = path
+        if context.preferences.use_preferences_save:
+            bpy.ops.wm.save_userpref()
+
     def pick_in_game_folder(operator, context, *inside):
         """Opens the file picker of an import in the remembered game folder (in `inside` of its `files`), when there
         is one and the picker has no place of its own yet."""

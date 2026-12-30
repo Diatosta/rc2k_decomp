@@ -692,13 +692,13 @@ pub fn start() {
     for note in notes {
         log(&note);
     }
-    // A run made for one mod (`--only-mod`) or that checks one (`--check-mod`) has it in force
-    // with the mods it needs (alone, a mod with `depends` would be left out); the saved list
-    // stays as it was.
+    // A run made for one mod (`--only-mod`), that checks one (`--check-mod`) or that draws a car of
+    // one (`--service-picture`) has it in force with the mods it needs (alone, a mod with `depends`
+    // would be left out); the saved list stays as it was.
     let switches = crate::platform::os::program_switches();
     let one = match switches.only_mod.as_deref() {
         Some(id) => Some(id),
-        None => check::active(),
+        None => check::active().or(crate::race::service_picture::mod_of_the_car()),
     };
     let in_play = match one {
         _ if safe => ModList::default(),
@@ -1052,6 +1052,20 @@ pub fn standing(id: &str) -> Standing {
         Some(_) if s.left_out.iter().any(|(left, _)| left == id) => Standing::Refused,
         Some(_) if s.in_force.iter().any(|on| on == id) => Standing::InForce,
         Some(_) => Standing::NotInForce,
+    }
+}
+
+/// Why the mod `id` was refused, when it was.
+pub fn why_refused(id: &str) -> Option<String> {
+    let guard = state();
+    let s = guard.as_ref()?;
+    match &s.folders.iter().find(|f| f.id == id)?.result {
+        Err(why) => Some(why.clone()),
+        Ok(_) => s
+            .left_out
+            .iter()
+            .find(|(left, _)| left == id)
+            .map(|(_, why)| why.clone()),
     }
 }
 

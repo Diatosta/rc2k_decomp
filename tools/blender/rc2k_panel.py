@@ -6,6 +6,9 @@ what the car choice's pages say of the car (`rc2k_pages`); and beside it "Pictur
 
 import json
 import os
+import subprocess
+import tempfile
+import time
 
 import bpy
 
@@ -17,6 +20,7 @@ if __package__:
     from . import rc2k_media as media
     from . import rc2k_mud as mud
     from . import rc2k_pages as pages
+    from . import rc2k_service as service
     from . import rc2k_surface as surface
 else:
     import rc2k_assets as assets
@@ -26,6 +30,7 @@ else:
     import rc2k_media as media
     import rc2k_mud as mud
     import rc2k_pages as pages
+    import rc2k_service as service
     import rc2k_surface as surface
 
 INSIDE = {"body", "interior", "bonnet", "mirror_a", "mirror_b", "inside_wiper_a", "inside_wiper_b", *car.cabin.PARTS}
@@ -711,6 +716,223 @@ class SlideUp(bpy.types.Operator):
         return {"FINISHED"}
 
 
+# ---- the picture of the service area ----
+
+class FindProgram(bpy.types.Operator):
+    """Choose the game's program (rc2k, on Windows rc2k.exe, on macOS the application). It is asked for once"""
+    bl_idname = "rc2k.find_program"
+    bl_label = "This is the game's program"
+    bl_options = {"INTERNAL"}
+
+    filepath: bpy.props.StringProperty(subtype="FILE_PATH", options={"SKIP_SAVE"})
+
+    def invoke(self, context, event):
+        folder = assets.remembered_game_folder(context)
+        if folder:
+            self.filepath = os.path.join(bpy.path.abspath(folder), service.PROGRAM_NAMES[0])
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        program = service.chosen_program(self.filepath)
+        if not os.path.isfile(program):
+            self.report({"ERROR"}, "choose the game's program itself")
+            return {"CANCELLED"}
+        assets.remember_program(context, program)
+        self.report({"INFO"}, "the game's program is kept: press the button again")
+        return {"FINISHED"}
+
+
+class AskTheGame:
+    """An operator that has the game make a picture and waits for it with Blender still answering: the game runs beside
+    Blender, the status bar says so, and Esc stops it. In a Blender without windows it waits. What it is about is in
+    `ask`: the game's folder and the program's switches; `take` gets the picture's bytes."""
+    WAITING = "The game is making the picture (Esc stops it)"
+    # Whether one is at work: a second press while the game runs is refused.
+    busy = False
+
+    def invoke(self, context, event):
+        return self.start(context, waits=False)
+
+    def execute(self, context):
+        return self.start(context, waits=True)
+
+    def start(self, context, waits):
+        if AskTheGame.busy:
+            self.report({"WARNING"}, "the game is making a picture already")
+            return {"CANCELLED"}
+        self.car = page_car(context).name
+        self.game = self.timer = None
+        self.outputs = []
+        self.folder = tempfile.TemporaryDirectory(prefix="rc2k_")
+        self.picture = os.path.join(self.folder.name, "picture.png")
+        try:
+            game, switches = self.ask(context, bpy.data.collections[self.car])
+            program = assets.remembered_program(context) or service.program_in(game)
+            if not program:
+                self.tidy(context)
+                if bpy.app.background:
+                    raise ValueError("the game's program is not in %s" % game)
+                bpy.ops.rc2k.find_program("INVOKE_DEFAULT")
+                return {"CANCELLED"}
+            # Into files, not pipes: a pipe nobody reads would stop the game.
+            for name in ("said", "warned"):
+                self.outputs.append(open(os.path.join(self.folder.name, name), "w+b"))
+            said, warned = self.outputs
+            self.game = subprocess.Popen([program, *switches], cwd=game, stdin=subprocess.DEVNULL, stdout=said,
+                                         stderr=warned)
+        except (ValueError, OSError, RuntimeError) as why:
+            return self.fail(context, why)
+        self.until = time.monotonic() + service.LONGEST
+        if waits:
+            try:
+                self.game.wait(service.LONGEST)
+            except subprocess.TimeoutExpired:
+                return self.fail(context, "the game did not end")
+            return self.done(context)
+        AskTheGame.busy = True
+        self.timer = context.window_manager.event_timer_add(0.2, window=context.window)
+        context.workspace.status_text_set(self.WAITING)
+        context.window_manager.modal_handler_add(self)
+        return {"RUNNING_MODAL"}
+
+    def modal(self, context, event):
+        if event.type == "ESC" and event.value == "PRESS":
+            self.tidy(context)
+            self.report({"INFO"}, "stopped: no picture was made")
+            return {"CANCELLED"}
+        if event.type != "TIMER":
+            return {"PASS_THROUGH"}
+        if self.game.poll() is not None:
+            return self.done(context)
+        if time.monotonic() > self.until:
+            return self.fail(context, "the game did not end")
+        return {"PASS_THROUGH"}
+
+    def cancel(self, context):
+        self.tidy(context)
+
+    def done(self, context):
+        try:
+            if self.game.returncode != 0 or not os.path.isfile(self.picture):
+                texts = []
+                for file in self.outputs:
+                    file.seek(0)
+                    texts.append(file.read().decode("utf-8", "replace"))
+                raise ValueError(service.why_not(self.game.returncode, *texts))
+            with open(self.picture, "rb") as f:
+                data = f.read()
+            if self.car not in bpy.data.collections:
+                raise ValueError("the car %s is not there any more" % self.car)
+            place = self.take(context, bpy.data.collections[self.car], data)
+        except (ValueError, OSError, RuntimeError) as why:
+            return self.fail(context, why)
+        self.tidy(context)
+        self.report({"INFO"}, "made: " + place)
+        return {"FINISHED"}
+
+    def fail(self, context, why):
+        self.tidy(context)
+        # What an operator called from here reported begins so.
+        self.report({"ERROR"}, str(why).strip().removeprefix("Error: "))
+        return {"CANCELLED"}
+
+    def tidy(self, context):
+        """Stops the game if it still runs, and takes away what waiting for it needed."""
+        if self.game is not None and self.game.poll() is None:
+            self.game.kill()
+            self.game.wait()
+        for file in self.outputs:  # closed first: Windows keeps a folder with an open file in it
+            file.close()
+        if self.timer is not None:
+            context.window_manager.event_timer_remove(self.timer)
+            context.workspace.status_text_set(None)
+            self.timer = None
+            AskTheGame.busy = False
+        self.folder.cleanup()
+
+
+def export_again(context, collection, path):
+    """Exports the whole car of `collection` to the file it was exported to before; what is selected stays so."""
+    def layer_of(layer):
+        return layer if layer.collection == collection else next(filter(None, map(layer_of, layer.children)), None)
+    to_object_mode(context)
+    view = context.view_layer
+    chosen, active, was = [o for o in view.objects if o.select_get()], view.objects.active, view.active_layer_collection
+    layer = layer_of(view.layer_collection)
+    if layer is None:
+        raise ValueError("the car %s is not in this scene" % collection.name)
+    try:
+        for obj in chosen:
+            obj.select_set(False)
+        view.active_layer_collection = layer
+        bpy.ops.export_scene.rc2k_car(filepath=path)
+    finally:
+        view.active_layer_collection = was
+        for obj in chosen:
+            obj.select_set(True)
+        view.objects.active = active
+
+
+class MakeServicePicture(AskTheGame, bpy.types.Operator):
+    """Make the car's picture of the service area as the game's own cars have theirs: under the tent, with a van beside
+    it. The car is exported into its mod again, the game draws it, and the picture becomes the car's"""
+    bl_idname = "rc2k.make_service_picture"
+    bl_label = "Make it with the game"
+    bl_options = {"UNDO", "INTERNAL"}
+
+    def ask(self, context, collection):
+        beside_the_file()
+        self.target = service.Target(bpy.path.abspath(collection.rc2k_car_file))
+        van = service.van_of(collection.rc2k_service_van, bpy.path.abspath(collection.rc2k_service_van_picture))
+        export_again(context, collection, self.target.file)
+        return self.target.game, self.target.arguments(van, self.picture)
+
+    def take(self, context, collection, data):
+        place = service.keep(collection, beside_the_file(), self.target.stem, data, media.free_place)
+        media.put(collection, service.PICTURE, 0, [("page", place)])
+        export_again(context, collection, self.target.file)
+        return place
+
+
+class MakeVanPicture(AskTheGame, bpy.types.Operator):
+    """Make the plain van's picture, from your game's files, to paint your team on in any painting program. It is put beside
+    the Blender file and chosen here"""
+    bl_idname = "rc2k.make_van_picture"
+    bl_label = "Make one to paint on"
+    bl_options = {"UNDO", "INTERNAL"}
+
+    def ask(self, context, collection):
+        beside_the_file()
+        return service.Target(bpy.path.abspath(collection.rc2k_car_file)).game, ["--van-template", self.picture]
+
+    def take(self, context, collection, data):
+        beside, n = beside_the_file(), 1
+        while os.path.exists(os.path.join(beside, "van%s.png" % ("" if n == 1 else "_%d" % n))):
+            n += 1
+        name = "van%s.png" % ("" if n == 1 else "_%d" % n)
+        path = os.path.join(beside, name)
+        with open(path, "wb") as f:
+            f.write(data)
+        collection.rc2k_service_van_picture = path
+        return name
+
+
+def draw_service(layout, collection):
+    """How the picture of the service area is made: the car's file, the van, and the button."""
+    box = layout.box().column()
+    box.use_property_split, box.use_property_decorate = True, False
+    box.label(text="Make the service area picture", icon="RENDER_STILL")
+    box.prop(collection, "rc2k_car_file")
+    box.prop(collection, "rc2k_service_van")
+    if collection.rc2k_service_van == service.OWN:
+        box.prop(collection, "rc2k_service_van_picture")
+        box.operator(MakeVanPicture.bl_idname, icon="BRUSH_DATA")
+    row = box.row()
+    row.enabled = not AskTheGame.busy
+    row.operator(MakeServicePicture.bl_idname, text="The game is making it..." if AskTheGame.busy else MakeServicePicture.bl_label)
+
+
 def paint_images(collection):
     """The images the car's faces wear, which the exporter counts: each with its meshes' names."""
     found = {}
@@ -864,6 +1086,7 @@ def draw_media(layout, collection):
         box.label(text=title, icon=icon)
         for key, name, kind, _ in fields:
             file_row(box, name, str(collection.get(key) or ""), key, kind)
+    draw_service(layout, collection)
     if not bpy.data.filepath:
         layout.label(text="Save the Blender file to pick files", icon="INFO")
 
@@ -958,7 +1181,7 @@ class CollectionDrivePanel(bpy.types.Panel):
 
 CLASSES = (CountCar, CarPanel, CollectionCarPanel, LookThrough, LookBack, ViewsPanel, ShowSurface, SurfacePanel, MakeMud, ClearMud, PaintMud, PaintingDone, MudPanel,
            PagesInLanguages, PagesPanel, CollectionPagesPanel,
-           PickFile, DropFile, SlideUp, PickPaint, PaintToFile, PaintAgain, MediaPanel, CollectionMediaPanel,
+           FindProgram, MakeServicePicture, MakeVanPicture, PickFile, DropFile, SlideUp, PickPaint, PaintToFile, PaintAgain, MediaPanel, CollectionMediaPanel,
            DriveAsBase, DrivePanel, CollectionDrivePanel)
 
 

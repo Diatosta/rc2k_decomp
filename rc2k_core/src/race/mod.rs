@@ -61,6 +61,8 @@ pub mod route_clock;
 pub mod route_reference;
 pub mod seal;
 pub mod sections;
+pub mod service_scene;
+pub mod service_vans;
 pub mod shadow;
 pub mod skids;
 pub mod snapshot;

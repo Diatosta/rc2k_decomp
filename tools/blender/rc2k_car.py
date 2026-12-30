@@ -363,6 +363,12 @@ def is_new_car(stem):
     return "/" not in stem and not stem.isdigit()
 
 
+def remember_file(collection, path):
+    """Notes on the car's collection the file it was exported to or imported from, for the picture of the service area."""
+    if hasattr(collection, "rc2k_car_file"):  # `rc2k_service` has it; without the panels nobody asks
+        collection.rc2k_car_file = path
+
+
 def asset_id(stem):
     """What the names of a car's models and pictures begin with, by its file's stem."""
     if is_new_car(stem):
@@ -1032,6 +1038,8 @@ def _self_test():
     pages.self_test()
     drive.self_test()
     media_files.self_test()
+    import rc2k_service  # which uses this file
+    rc2k_service.self_test()
     assets_test = getattr(assets, "tomllib", None)
     here = os.path.join(HERE, "..", "..", "mods", "rc2k_test_car")
     if assets_test is not None and os.path.isdir(here):
@@ -1528,7 +1536,7 @@ if bpy:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, "wb") as f:
                     f.write(assets.pcx_bytes(mud.FILE_SIDE, mud.FILE_SIDE, mud.file_rgb([maps.get(i) for i in images])))
-            path = os.path.join(folder, "cars", *(stem + ".toml").split("/"))
+            path = path_of_car = os.path.join(folder, "cars", *(stem + ".toml").split("/"))
             os.makedirs(os.path.dirname(path), exist_ok=True)
             description, figures = str(collection.get("rc2k_description", "")).splitlines(), str(collection.get("rc2k_figures", ""))
             if os.path.exists(path):
@@ -1557,6 +1565,7 @@ if bpy:
                 mod_id = assets.clean_name(os.path.basename(folder))
                 with open(manifest, "w") as f:
                     f.write('id = "%s"\nname = "%s"\nversion = "1.0.0"\nauthor = "unknown"\n' % (mod_id, car_name(collection, car_id)))
+            remember_file(collection, path_of_car)
             self.report({"INFO"}, "cars/%s.toml written in %s" % (stem, folder))
             self.report({"INFO"}, "the car has %(points)d points, %(directions)d directions of light and %(faces)d faces" % size)
             exported = {ROLES[group] for (group, variant, _, _), _, _ in pieces if not variant}
@@ -1834,6 +1843,7 @@ if bpy:
             maps = mud.file_maps(*assets.picture_rgb(file))
         wear_mud(collection, maps, [images.get(name) for name in pictures[:mud.MAPS]])
         show_surface(collection)
+        remember_file(collection, path)
         return collection
 
     def import_game_car(context, game, number, car_id):

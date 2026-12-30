@@ -276,9 +276,9 @@ fn finish(
     step(Call::PlayTune3)
 }
 
-/// The debug UI's test races: the players' records into the race's settings as a race does (the
-/// HUD, the keys, the set-up, ...), without their damage and wear.
-#[cfg(debug_ui)]
+/// For a race no menu leads to (the debug UI's test races, the picture of the service area): the
+/// players' records into the race's settings as a race does (the HUD, the keys, the set-up, ...),
+/// without their damage and wear.
 pub fn player_settings_in(
     menus: &Menus,
     race: &Race,

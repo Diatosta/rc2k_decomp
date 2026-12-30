@@ -151,6 +151,23 @@ impl StagePrefsFile {
         Ok(())
     }
 
+    /// Picture `new` in every loaded place of the lists that holds `old`: what is drawn with that one
+    /// is drawn with this. Refused: a stage that does not list `old`.
+    pub fn swap_picture(&mut self, old: u32, new: u32) -> Result<(), Invalid> {
+        let places: Vec<usize> = LOADED_PICTURES
+            .iter()
+            .flat_map(|&(at, count)| (0..count).map(move |n| at + 4 * n))
+            .filter(|&at| self.dword(at) == old)
+            .collect();
+        if places.is_empty() {
+            return Err(Invalid("the stage does not list the picture to be changed"));
+        }
+        for at in places {
+            self.set_dword(at, new);
+        }
+        Ok(())
+    }
+
     /// Slot `slot` made to hold object kind `kind`. Refused: a slot the table has no place for.
     pub fn set_slot_kind(&mut self, slot: u8, kind: u32) -> Result<(), Invalid> {
         if !OBJECT_TABLE_SLOTS.contains(&usize::from(slot)) {
@@ -387,6 +404,17 @@ mod tests {
         }
         assert!(full.add_pictures(&[(0x500, large)]).is_err());
         assert!(full.add_pictures(&[(1, large)]).is_ok());
+    }
+
+    #[test]
+    fn a_picture_is_swapped_where_it_is_listed() {
+        let mut p = prefs();
+        p.set_dword(PICTURE_LISTS_A_AT + 8, 1214);
+        p.swap_picture(1214, 1203).unwrap();
+        assert_eq!(p.dword(PICTURE_LISTS_A_AT + 8), 1203);
+        let before = p.clone();
+        assert!(p.swap_picture(1214, 1203).is_err());
+        assert_eq!(p, before);
     }
 
     /// A 128 x 128 picture goes in list B, whose textures are its size, even while list A has room

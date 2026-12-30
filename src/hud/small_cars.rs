@@ -102,7 +102,7 @@ pub(crate) fn load(o: Owners<'static>) -> Result<(), Refused> {
             std::collections::hash_map::Entry::Occupied(held) => held.into_mut(),
             std::collections::hash_map::Entry::Vacant(room) => {
                 let [picture, mask] = room.key();
-                let whole = crate::gfx::replacement_picture::whole_picture(picture, mask)?;
+                let whole = crate::gfx::replacement_picture::whole_picture(picture, Some(mask))?;
                 room.insert(whole)
             }
         };
