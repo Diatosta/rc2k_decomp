@@ -13,7 +13,7 @@
 //! fourth row. Refuses an object's number of 0x100 or more, no records, no points' table, no
 //! matrix, and normals without points.
 //!
-//! The steering wheel of a car seen from inside without its driver turns here (`race::cabin_view`).
+//! The steering wheel and the driver's arms of a car are turned and bent here (`race::cabin_view`).
 //!
 //! The arithmetic (the moved point, the rotation, the normals) is the x87's, in plain Rust over
 //! `X` (`math/x87_float.rs`), rounding as the control word says.
@@ -152,10 +152,16 @@ pub fn place_object_points(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Resu
         from = from.wrapping_add(12);
         number = number.wrapping_add(1);
     }
-    match ctx.view.cabin.wheel() {
-        Some(wheel) => place_wheel(ctx, &object, &wheel, &matrix),
-        None => Ok(()),
+    for part in ctx
+        .view
+        .cabin
+        .moved_parts()
+        .iter()
+        .flat_map(|parts| parts.iter())
+    {
+        place_moved(ctx, &object, part, &matrix)?;
     }
+    Ok(())
 }
 
 /// A point rotated into `r`, and projected when it is in front of the eye.
@@ -181,20 +187,21 @@ fn place(
     }
 }
 
-/// The points of the car's steering wheel placed again, turned. Apart from the loop over every
-/// object's points, which is the hot one; a car's body has one shape, so nothing here is between two.
-fn place_wheel(
+/// The points of a part of the car that moves (its steering wheel, an arm) placed again, moved. Apart
+/// from the loop over every object's points, which is the hot one; a car's body has one shape, so
+/// nothing here is between two.
+fn place_moved(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
     object: &Object,
-    wheel: &rc2k_core::race::cabin::WheelTurn,
+    part: &crate::race::cabin_view::MovedPart,
     matrix: &[f32; 16],
 ) -> Result<(), Refused> {
     let first = object.table.wrapping_add(object.first.wrapping_mul(12));
-    for &from in wheel.places() {
+    for &from in &part.places {
         let number = object.first.wrapping_add(from.wrapping_sub(first) / 12);
         let record = point_records::of_object_point(number);
         let mut r = point_records::get(ctx.part, record)?;
-        let point = wheel.turned(ctx.reads.stage.object_points.point(from)?);
+        let point = part.how.moved(ctx.reads.stage.object_points.point(from)?);
         place(ctx, &point, matrix, &mut r);
         point_records::set(ctx.part, record, r)?;
     }

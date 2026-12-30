@@ -1,5 +1,5 @@
 """Makes the Box Racer's mod `rc2k_test_car` and its Blender file: a clearly made-up boxy car (body, cabin, windows, four
-wheels, bumpers, bonnet, spoiler, lamps, mirrors, a hull and a dented shape; the race number and the rally's plate on
+wheels, a steering wheel and a driver (`car_driver`), bumpers, bonnet, spoiler, lamps, mirrors, a hull and a dented shape; the race number and the rally's plate on
 the doors, lamps that light, wheels that blur, glass that cracks, a rev display, wipers and the places of the lights, the exhaust
 and the rain on the windscreen), from nothing but this script:
 
@@ -28,6 +28,7 @@ from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import car_driver  # noqa: E402
 import car_pictures  # noqa: E402
 import sample_blend  # noqa: E402
 
@@ -55,7 +56,7 @@ WIPER_LENGTH, WIPER_RISE = 0.47, 0.02
 
 MOD_TOML = """id = "rc2k_test_car"
 name = "Box Racer"
-version = "1.8.1"
+version = "1.9.0"
 author = "rc2k"
 description = "text:description"
 game = ">= 0.1"
@@ -141,6 +142,14 @@ is fine (wheel_fl.001), and a mesh named none of these is part of the body.
                   the same as the driver sees them: they sweep in the rain and the snow. Each turns
                   about its lowest point. Hidden here with the eye: they lie where the others do
   outside         the air scoop on the roof: seen from outside and from the bonnet, never from the seats
+  steering_wheel  turns as the car steers, about its own hub, which the exporter measures: a flat round
+                  ring and what is on it, the column left to the interior
+  driver          the body and the head. "Driver seen from inside: hidden" (the game's graphics page)
+                  leaves them and the arms out
+  driver_arm_left, driver_arm_right
+                  each from the shoulder to the hand on the rim, model it with the wheel straight: the
+                  hand goes with the wheel, the shoulder stays, the arm bends between. After these four
+                  names only a full stop and what you like (driver.head): driver_seat is of the body
   rain_windscreen four corners on the glass (drawn here as wire; the game does not draw it): where the
                   drops gather, and the plane the wipers turn in
   hull            what the car hits walls and the ground with, up to its roof: 2 to 55 points,
@@ -173,7 +182,7 @@ Empties named light_head, light_brake ... are where the lights glow, on the car'
 game mirrors them. Without any the car has its base car's. The one named exhaust is where the smoke comes out.
 
 PICTURES: each face's material has an Image Texture node feeding Base Color (the images
-"paint", "tyre", "marks", "rims" and "glass", PNGs of 512 x 512 packed in this file). At most 8
+"paint", "tyre", "marks", "rims", "glass" and "driver", PNGs of 512 x 512 packed in this file). At most 8
 images; UVs give the place.
 Faces are lit as Blender shades them: the tyres are Shade Smooth with sharp edges, the rest is flat.
 The material "paint" has the custom property rc2k_shine, 3: how much of the sky it reflects (0 when it is not
@@ -543,6 +552,23 @@ def sort_out(collection, collection_of):
         collection.objects.unlink(obj)
 
 
+def seat_driver(collection, mat):
+    """The steering wheel, the driver and the arms (`car_driver`), straight ahead."""
+    for name, part in car_driver.parts().items():
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(part.points, [], part.faces)
+        layer = mesh.uv_layers.new(name="UVMap")
+        for poly, colour, smooth in zip(mesh.polygons, part.colours, part.smooth):
+            left, top, right, bottom = car_driver.cell(colour)
+            corners = [(left, bottom), (right, bottom), (right, top), (left, top)]
+            for n, loop in enumerate(poly.loop_indices):
+                u, v = corners[n % 4]
+                layer.data[loop].uv = (u / SIDE, 1.0 - v / SIDE)
+            poly.use_smooth = smooth
+        mesh.materials.append(mat)
+        collection.objects.link(bpy.data.objects.new(name, mesh))
+
+
 def changing_parts(collection, body, marks, rims, clear, cracks):
     """The car's things that change: their meshes, in collections of their own, and the empties of the lights."""
     inner = {}
@@ -717,6 +743,7 @@ def main():
         objects[name] = obj
     changing_parts(collection, objects["body"], marks, rims, clear, cracks)
     rain_and_exhaust(collection, rubber)
+    seat_driver(collection, material("driver", picture("driver", car_driver.picture)))
     crumple(collection.all_objects)
     sort_out(collection, exporter.looks.collection_of)
     # The hull is only points the car hits with: drawn as wire, so the car shows through it.

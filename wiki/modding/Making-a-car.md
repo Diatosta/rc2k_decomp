@@ -180,6 +180,9 @@ so cannot fall off.
 | `wiper_right`, `wiper_left` | the [wipers](#wipers-and-the-windscreen-in-the-rain) as they are seen from outside | no |
 | `inside_wiper_a`, `inside_wiper_b` | the wipers as the driver sees them | no |
 | `outside` | what is seen from outside and from the bonnet, never from the seats: an air scoop, wide arches, a rear wing's struts, whatever would be in the driver's way | no |
+| `steering_wheel` | the [steering wheel](#the-steering-wheel-and-the-driver): it turns as the car steers | no |
+| `driver` | the driver's body and head | no |
+| `driver_arm_left`, `driver_arm_right` | the driver's arms with the hands, which stay on the wheel | no |
 | `hull` | the collision points (below) | no |
 
 Other names mean other things, each in its section: a [look](#numbers-lamps-glass-the-things-that-change)
@@ -208,6 +211,11 @@ does not draw it from the seats, so it cannot be in the driver's way.
 
 **Limits.** At most 4096 points and 4096 faces in the body, faces of 3 to 64 corners (triangles and quads are the
 usual), and a model file of at most 262144 bytes.
+
+**Eight cars in one race** share one room for their points and [directions of light](#points-and-directions-of-light), and
+each keeps its own copy. Up to about 3500 of the two together, eight of your car fit; with more, a full race can be
+refused with `a shape that does not fit the objects' memory`. The Box Racer has 2054 and 1111. A driver costs a lot of
+them: shade the fingers and the wheel's rim flat, as the Box Racer's are.
 
 ### Points and directions of light
 
@@ -702,6 +710,61 @@ export, in a file that is there. They go along too when you export the model
 **A change to how a car drives makes it another car** for its replays, saved games and records: the game asks before it
 plays an old replay with it. So settle the figures before you give the car away.
 
+## The steering wheel and the driver
+
+In the game's own cars the steering wheel turns and the driver's arms go with it. Four meshes give your car the same.
+All are optional; a car with none of them is drawn as it always was.
+
+![The Box Racer's driver at the wheel: turned to the left, straight ahead and turned to the right, above from the seat and below from the front. The hands stay on the rim, the shoulders stay in their place and the arms bend between them](images/car-driver.png)
+
+| Mesh | What it is | What the game does with it |
+| --- | --- | --- |
+| `steering_wheel` | the rim, the spokes and the middle | turns it about its own hub |
+| `driver` | the body and the head | draws it still |
+| `driver_arm_left`, `driver_arm_right` | an arm from the shoulder to the hand, the glove included | keeps the hand on the rim and the shoulder in its place, and bends the arm between them |
+
+**Step by step:**
+
+1. Move the wheel's faces out of `interior` into a mesh of their own (**P > Selection** in Edit Mode) and name it
+   `steering_wheel`. Leave the column in the interior.
+2. Set the wheel straight ahead, tilted as it sits in the car.
+3. Model the driver's body and head as `driver`, in the seat.
+4. Model each arm as one mesh with its hand closed round the rim. The left arm is the one on the car's left (+X).
+5. Export. Blender's status bar says what was measured:
+   `the steering wheel is 0.28 m across and leans back 30 degrees; driver_arm_left is 0.62 m from shoulder to hand`.
+
+There are no bones to add and no weights to paint: the exporter measures the wheel's hub and axis, and each arm's
+shoulder (its far end) and hand (where it is nearest to the rim).
+
+- **The names are exact**: after them comes only a full stop and what you like (`driver.head`, `driver_arm_left.001`).
+  `driver_seat` is part of the body, and the exporter tells you so.
+- **An arm needs a `steering_wheel`** to hold. One arm alone is fine: the other hand may lie on the gear lever, as part of
+  `driver`.
+- **Let the shoulder's end reach a little into the body.** The end stays where it is, so no gap opens.
+- **Give an arm some rings of edges** along it, a few at the elbow: it can bend only where it has points. The last 9 cm up
+  to the middle of the hand turn with the wheel as one piece.
+- **How far it turns.** With the driver seen the wheel turns up to 46 degrees to each side, as in the game's cars: no
+  farther than hands reach that hold on. With "driver seen from inside" set to hidden (the graphics page), the
+  driver and the arms are left out of the driver's and the interior view, and the wheel turns the whole way, as far as
+  the player's own steering wheel does.
+- **Where they are seen**: from inside, and from outside while the car is within some 20 m.
+- The driver's eye is inside the head. The game draws faces only from their front, so the head is not in the way.
+- They get the interior's [shade](#shine-shade-and-round-surfaces) and no mud, unless you say otherwise.
+
+**A wheel of an odd shape.** A round wheel is measured, one with a flat bottom too. For a yoke the exporter asks for an
+empty:
+
+1. **Add > Empty > Single Arrow**, and name it `steering_wheel_hub`.
+2. Put it at the point the wheel turns about.
+3. Turn it until the arrow (its Z axis) points to the driver.
+
+In the same way an empty `driver_arm_left_hand` or `driver_arm_left_shoulder` (or `driver_arm_right_...`) says where
+an arm holds the rim or stays, should the measured place not suit you. An imported car gets these empties where its
+file says something else than its meshes.
+
+**A car with these parts needs this version of the game.** An older one refuses the mod and names the reason, ``unknown field
+`cabin` ``. To tell players which game to get, write it in `mod.toml` ([Mod manifest](Mod-manifest)).
+
 ## Export
 
 1. Select the car's meshes. With none selected, the active collection's meshes are taken.
@@ -816,14 +879,16 @@ with it are kept apart from the game's own, and a replay or a saved game made wi
 | Kind | Names | Section |
 | --- | --- | --- |
 | Meshes: the parts | `body`, `interior`, `windows`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, `front_bumper`, `bonnet`, `rear_bumper`, `spoiler`, `lamps`, `mirror_a`, `mirror_b`, `wiper_right`, `wiper_left`, `inside_wiper_a`, `inside_wiper_b`, `outside` | [The parts](#the-parts) |
+| Meshes: the driver | `steering_wheel`, `driver`, `driver_arm_left`, `driver_arm_right` | [The steering wheel and the driver](#the-steering-wheel-and-the-driver) |
 | Meshes: not drawn | `hull`, `rain_windscreen` | [The parts](#the-parts), [Wipers](#wipers-and-the-windscreen-in-the-rain) |
 | Meshes: looks | `number_tens`, `number_units`, `number_below_10`, `rally_plate`, `rev_display` (panels, or with `_<n>`), `lit_...`, `dark_...`, `wheel_.._slow`, `wheel_.._fast`, `crack_...` | [The things that change](#numbers-lamps-glass-the-things-that-change) |
 | Shape key | `dent` | [Damage](#damage-the-dent-shape-key) |
 | Empties | `light_head`, `light_spot_1`, `light_spot_2`, `light_spot_3`, `light_brake`, `light_brake_middle`, `light_tail`, `light_reverse`, `light_fog`, `exhaust` | [Lights and the exhaust](#lights-and-the-exhaust) |
+| Empties, for odd shapes only | `steering_wheel_hub`, `driver_arm_left_shoulder`, `driver_arm_left_hand`, `driver_arm_right_shoulder`, `driver_arm_right_hand` | [The steering wheel and the driver](#the-steering-wheel-and-the-driver) |
 | Cameras or empties | `view_bumper`, `view_bonnet`, `view_driver`, `view_interior` | [The cameras](#the-cameras) |
 
 Capital letters do not matter, and a name may go on after a full stop (`body.001`). The longest role a name begins
-with is the one it has.
+with is the one it has; the driver's four names are taken only as they are.
 
 ### Custom properties
 
@@ -849,10 +914,12 @@ A model file keeps each face's part as a number, its **group**. The game's refus
 | 2 | `windows` | 9 | `rear_bumper` | 16 | `inside_wiper_a` |
 | 3 | `wheel_fl` | 10 | `spoiler` | 17 | `inside_wiper_b` |
 | 4 | `wheel_fr` | 11 | `lamps` | 18 | `outside` |
-| 5 | `wheel_rl` | 12 | `mirror_a` | | |
-| 6 | `wheel_rr` | 13 | `mirror_b` | | |
+| 5 | `wheel_rl` | 12 | `mirror_a` | 19 | `steering_wheel` |
+| 6 | `wheel_rr` | 13 | `mirror_b` | 20 | `driver` |
+| 21 | `driver_arm_left` | 22 | `driver_arm_right` | | |
 
-The game reads the parts from the groups, so the model needs no table of its own.
+The game reads the parts from the groups, so the model needs no table of its own. Only groups 19 to 22 need
+[`[model.cabin]`](Car-files#a-model-of-its-own-model) in the car's file; without it they are faces like any others.
 
 ### Limits
 
@@ -898,6 +965,15 @@ already.
 | `N empties are the exhaust: the game has smoke from one` | one `exhaust` |
 | `two objects are the eye of the X view` | one camera or empty a view |
 | `rain_windscreen has N points (it needs its four corners)`, `rain_windscreen is no windscreen: ...` | four corners, the top at least 0.1 m above the bottom and not ahead of it |
+| `steering_wheel is not round ...`, `steering_wheel is not flat ...` | take what is not the wheel (the column) out of the mesh, or place the empty `steering_wheel_hub` ([the wheel](#the-steering-wheel-and-the-driver)) |
+| `steering_wheel does not look to the driver ...` | turn the wheel to face the seat |
+| `steering_wheel is N m across (0.16 to 0.80) ...` | model in metres, or apply the scale |
+| `the empty steering_wheel_hub does not point to the driver ...` | turn the empty until its Z axis comes out of the wheel towards the seat |
+| `driver_arm_left does not reach the steering wheel: its nearest point is N m from the rim ...` | move the hand onto the rim |
+| `driver_arm_left is N m long from its shoulder to its hand ...` | the mesh is the whole arm up to the sleeve's end, not only the hand |
+| `driver_arm_left and driver_arm_right are the wrong way round ...` | swap the names: the car's left is at +X |
+| `the car has the mesh driver_arm_left and no steering_wheel ...` | name the wheel's mesh `steering_wheel` |
+| `the empty X marks a mesh the car does not have`, `the empty X is N m away from the mesh ...` | remove the empty, or put it in its place |
 | `rc2k_pictures_pages names N pictures, the car choice has 4 pages` | four files, separated by commas |
 | `rc2k_pictures_slides names N pictures, a slideshow has at most 100` | fewer pictures |
 | `the car's id (the file's name) is lower case letters, digits, _ and - (at most 32, not only digits)` | another file name |

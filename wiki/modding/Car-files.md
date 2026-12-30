@@ -436,6 +436,11 @@ fog = [0.4, 0.76, -1.82]
 [model.windscreen]         # optional: where the rain and the snow gather
 top = [0.52, 1.27, 0.23]   # the glass's top right corner
 bottom = [0.66, 0.88, 0.81]  # its bottom right corner; the left ones mirror them
+
+[model.cabin]              # optional: the steering wheel and the driver are parts of the model
+steering_wheel = { hub = [0.35, 0.92, 0.2], axis = [0.0, 0.309, -0.951] }
+driver_arm_left = { shoulder = [0.19, 0.97, -0.41], hand = [0.18, 0.92, 0.2] }
+driver_arm_right = { shoulder = [0.52, 0.97, -0.41], hand = [0.52, 0.92, 0.2] }
 ```
 
 Every place is three numbers in metres: x to the car's right, y above the ground, z forward from the car's middle.
@@ -454,10 +459,13 @@ Every place is three numbers in metres: x to the car's right, y above the ground
 | `[model.views]` `driver_eye`, `interior_eye`, `bonnet_eye`, `bumper_eye` | places within 5 m | where a view looks from ([The cameras](Making-a-car#the-cameras)) | the base car's (the bumper's: the game's) |
 | `[model.lights]` `head`, `spot_1`, `spot_2`, `spot_3`, `brake`, `brake_middle`, `tail`, `reverse`, `fog` | places within 5 m | where each light glows: the right one of a pair, which the game mirrors; `brake_middle` is alone ([Lights and the exhaust](Making-a-car#lights-and-the-exhaust)) | with the table: that light has no glow. Without the table: the base car's lights |
 | `[model.windscreen]` `top`, `bottom` | the glass's right corners, each at least 0.1 m from the middle, the top at least 0.1 m above the bottom and not ahead of it | where the rain, the snow and the dirt gather, and the plane the inside wipers turn in | the base car's windscreen |
+| `[model.cabin]` | a table, empty for a car with a driver alone | the faces of groups 19 to 22 are the steering wheel, the driver and the arms ([The steering wheel and the driver](Making-a-car#the-steering-wheel-and-the-driver)) | they are faces like any others |
+| `steering_wheel` `hub`, `axis` | a place within 5 m; a direction whose last number is below 0 | the point the wheel turns about, and the way from it to the driver | no steering wheel |
+| `driver_arm_left`, `driver_arm_right` `shoulder`, `hand` | places 0.15 to 1.5 m apart, the hand within 0.1 m of the rim | the end of the arm that stays, and the middle of the hand on the rim; an arm needs a `steering_wheel` | no such arm |
 
 - The model files are `assets.toml` models ([Asset packs](Adding-models-and-pictures)), numbered by the game.
 - The parts are told by the groups of the model's faces
-  ([the groups](Making-a-car#the-groups)), so the file has no table of them.
+  ([the groups](Making-a-car#the-groups)), so the file has no table of them; `[model.cabin]` only says where the driver's parts move.
 - **What the car keeps from its base car** (`model`): the sounds, the figures of `[spec]` and `[flags]` (the car's
   own `[spec]` and `[flags]` write over them as usual), and the menu pages' pictures. Also,
   unless the file gives its own: what the rev display shows, the lights' places, the exhaust's place, the windscreen, the views, the icon, and
@@ -471,10 +479,11 @@ Every file is checked when the mod is found, and a bad one refuses the whole mod
 | --- | --- |
 | the names in `[model]` | each is in `assets.toml` |
 | `pictures` | exactly 8 |
-| the wheels, the views, the lights, the exhaust, the windscreen | within the ranges of the table above |
+| the wheels, the views, the lights, the exhaust, the windscreen, the cabin | within the ranges of the table above |
 | a model file | not cut short, some points and faces, faces of 3 to 64 corners, within the size and counts of [Making a car](Making-a-car#limits) |
 | the body | has the needed parts (the body and the four wheels); no face of group 31; no face of a look the game does not have; every face's picture 0 to 7 or 1000 to 3999 |
 | each wheel's group | centred within 0.25 m of its axle |
+| the steering wheel and the arms, with `[model.cabin]` | each has its faces and its figures, or neither; the hub within 0.1 m of the wheel's faces, a shoulder and a hand within 0.2 m of the arm's |
 | the dented body | as many points and faces as the body, of the same looks |
 | the hull | 2 to 55 points, none lower than 0.14 m |
 | the mud picture | 256 x 256; no `gets_mud = true` without one |

@@ -367,6 +367,12 @@ Cars are `cars/<name>.toml` ([Car files](Car-files)). A file named by two digits
 | `` flags.gets_mud: a car with a model of its own gathers mud where its `[pictures] mud` says, and it names none (the game's mud maps fit the game's pictures) `` | Name a mud picture, or take `gets_mud = true` out of the file. |
 | `pictures.mud: <file>: a mud picture that is not 256 x 256` | The four maps are one picture of that size. |
 | `a new car's file is named by an id of lower-case letters, digits, _ and - (at most 32, not only digits: those name the game's cars), e.g. cars/my_rally_car.toml` | A new car's file name is not a valid id. |
+| `model.cabin.steering_wheel.axis: (...) does not point back, to the driver ...`, `... is no direction` | The [steering wheel's](Car-files#a-model-of-its-own-model) axis is written the wrong way round, or is three zeros. |
+| `model.cabin.driver_arm_left: the hand is <n> m from the shoulder ...` | The two places of an arm are too near or too far apart. |
+| `model.cabin.driver_arm_left: an arm holds a steering_wheel, and the car has none` | Name the wheel's mesh `steering_wheel`, or export the arm as part of `driver`. |
+| `model.cabin has a steering_wheel, and the body no face of group 19 (steering_wheel)`, `the body has faces of group 21 (driver_arm_left), and model.cabin does not say where the driver_arm_left is` | The model and the car's file are not of one export. Export the car again. |
+| `the steering_wheel's hub is <n> m outside its faces`, `the driver_arm_left's hand is <n> m from the steering_wheel's rim ...`, `the driver_arm_left's shoulder is <n> m outside its faces` | A place in `[model.cabin]` does not fit the model, as after moving a mesh without exporting. Export the car again. |
+| `` unknown field `cabin` `` | The game is older than the car: it does not know cars with a [driver of their own](Making-a-car#the-steering-wheel-and-the-driver). |
 | `car.name: 1 to 32 printable ASCII characters, none of them a space at either end` | The name is empty, over 32 characters, not ASCII, or has a space at an end. |
 | `car.model: <n> is not an original car's number, 0 to 33` | The model of the new car is one of the game's. |
 | `car.description: at most 7 lines of at most 48 characters, letters with accents (Latin-1) among them` | The description has more lines, a longer one, or a character the game's fonts have not. With its words in `lang/`, it is the player's language's text that is wrong. |

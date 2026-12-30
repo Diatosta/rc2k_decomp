@@ -1166,7 +1166,7 @@ impl LightRecords {
         let record = &mut self.own[at];
         *record = base;
         record.axles = Axles::from_words(own.axles);
-        record.groups = rc2k_core::race::car_model::group_words();
+        record.groups = rc2k_core::race::car_model::group_words(own.cabin.is_some());
         if let Some(eye) = own.driver_eye {
             record.eyes.driver = eye;
         }

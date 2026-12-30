@@ -10,7 +10,7 @@ and a Text block, `README`, that says what each is).
 
 It is the hand-test mod for the car pipeline: the model exporter, the checks on a car's files, the car choice
 with its own pictures and sounds, damage (the dented body, windows that crack, lamps that fail), the race number and the rally's
-plate on the doors, the lit lamps and their glows, the blurred wheels, the rev display and the HUD icon. No automated test reads this
+plate on the doors, the lit lamps and their glows, the blurred wheels, the rev display, the HUD icon, and the steering wheel with the driver whose arms follow it. No automated test reads this
 folder; it is looked at in the game. It is also the shortest complete example of a car with its own model.
 If you want a car with no art, read [sample_car](../sample_car/README.md) instead.
 
@@ -32,6 +32,7 @@ rc2k_test_car/
   pictures/rc2k_test_car_glass      the windows: black trim, clear inside it (the PNG's alpha; magenta in the .pcx)
   pictures/rc2k_test_car_marks      the digits, the plates, the rev display and the lamps' colours
   pictures/rc2k_test_car_rims       the wheels' rims, slow and fast
+  pictures/rc2k_test_car_driver     the driver's and the steering wheel's plain colours
   pictures/box_icon.pcx             the HUD icon sheet
   pictures/box_icon_mask.pcx        the icon's mask
   media/box_revs.wav                the engine's revs sound

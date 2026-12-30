@@ -28,7 +28,7 @@ else:
     import rc2k_pages as pages
     import rc2k_surface as surface
 
-INSIDE = {"body", "interior", "bonnet", "mirror_a", "mirror_b", "inside_wiper_a", "inside_wiper_b"}
+INSIDE = {"body", "interior", "bonnet", "mirror_a", "mirror_b", "inside_wiper_a", "inside_wiper_b", *car.cabin.PARTS}
 # What the game draws of the player's car in each view. The lamps are seen from the car at night only.
 SEEN = {"bumper": set(), "bonnet": {"body", "bonnet", "outside"}, "driver": INSIDE, "interior": INSIDE}
 VIEW_LABELS = {"bumper": "Bumper", "bonnet": "Bonnet", "driver": "Driver", "interior": "Interior"}

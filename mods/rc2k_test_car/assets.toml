@@ -1,3 +1,11 @@
+[[picture]]
+name = "box_icon"
+title = "box_icon"
+
+[[picture]]
+name = "box_icon_mask"
+title = "box_icon_mask"
+
 [[model]]
 name = "rc2k_test_car_body"
 
@@ -23,7 +31,4 @@ name = "rc2k_test_car_rims"
 name = "rc2k_test_car_glass"
 
 [[picture]]
-name = "box_icon"
-
-[[picture]]
-name = "box_icon_mask"
+name = "rc2k_test_car_driver"
