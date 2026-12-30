@@ -89,6 +89,15 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// made of the kept builds may be out of date after one.
 static BUILDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// How many times a course was chosen or let go in this run: what is made from the choice is out of
+/// date after one.
+static CHANGES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// How many times the course was chosen anew so far in this run.
+pub fn changes() -> u32 {
+    CHANGES.load(Ordering::Acquire)
+}
+
 /// How many courses the program has built so far in this run.
 pub fn builds() -> u32 {
     BUILDS.load(Ordering::Relaxed)
@@ -113,6 +122,8 @@ pub fn choose(chosen: Option<Chosen>) {
     kept.built = None;
     kept.record = None;
     kept.sources = None;
+    drop(kept);
+    CHANGES.fetch_add(1, Ordering::Release);
 }
 
 /// The race is over: nothing is kept of the course, its pictures or its sections.

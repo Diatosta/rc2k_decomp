@@ -183,12 +183,6 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
         { stage_loading::load_stage(race, o) }?;
         race_end::reset_race_sounds(&race_end::SoundVars::game(sound), o)?;
         crate::menu::replay_viewer::palettes::viewer_palettes(shared, scene, gfx, o.system)?;
-        // The cars of a replay made of several have each the number of its own race.
-        if let Some(ext) = race.replay.v2().lock().ext.as_ref() {
-            for (car, run) in race.car_blocks_mut().cars.iter_mut().zip(&ext.runs) {
-                car.start_slot_value = run.race_number;
-            }
-        }
         // A network race's replay is lit by its players' cars (`frame_draw::lamp_cars`).
         let players = race.replay.v2().lock().network_players();
         shared.view_mut().network_replay_players = players.map_or(0, |cars| u32::from(cars.0));
