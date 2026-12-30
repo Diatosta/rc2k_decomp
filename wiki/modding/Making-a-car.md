@@ -679,7 +679,8 @@ your car too, in the very place its own cars were pictured in. At the bottom of 
 - **A van of your own**: choose **My own picture** and press **Make one to paint on**. The plain van's picture, made
   from your game's files, is put beside the `.blend` as `van.png`. Paint your team on it in any paint program that
   keeps its see-through parts (the windows and what is round the wheels), save it as a PNG and press the button. It
-  may be larger, as long as it is square.
+  may be larger, as long as it is square. Of the van's two long sides, the upper one is the one the picture
+  shows.
 - **The game's vans, and every picture made here, hold the original game's pictures.** They come from your own copy of
   the game. The scene is the original's too, whichever van you choose: think of that before you give the mod to others.
 - When the game makes no picture, Blender shows what it said. The same picture can be made without Blender:

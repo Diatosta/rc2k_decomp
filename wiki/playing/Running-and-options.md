@@ -382,7 +382,7 @@ rc2k --service-picture my_mod:my_car --van van.png --out service.png
 | `--out <file.png>` | The picture's file. One that is there is written over. |
 | `--van <van>` | The van beside the car: one of the game's by its name or number, `plain`, or a picture of your own (`.png` or `.pcx`, square) on the plain van's shape. Without it, the plain van: white, with no team's name. |
 | `--list-vans` | Prints the names and numbers of the game's vans, each with its shape (van, camper, lorry or estate car), and ends. |
-| `--van-template <file.png>` | Writes the plain van's picture, to paint a team on for `--van`, and ends. |
+| `--van-template <file.png>` | Writes the plain van's picture, to paint a team on for `--van` (the upper of its two long sides is the one seen), and ends. |
 
 - The vans, the tent and the place come from your own copy of the game, so a picture shows the original game's art.
 - **The edges** are smoothed with 4 samples a pixel by a renderer that can (the GPU API's and OpenGL's); the pictures of the
