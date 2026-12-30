@@ -2,6 +2,8 @@
 //! the sender first. Players 8 and up are ignored.
 //! - 'JGSM': the four input dwords.
 //! - 'XGSM': nine extra dwords.
+//! - 'DGSM': the wear and damage as its own machine has them, over what this copy added up. The sums
+//!   of the gauges, the failures and the smoke follow at the car's next step.
 //! - 'PGSM': the position the car should be at, its axes, its motion, then the remaining dwords.
 //!   The place and the axes go through `net::smoothing`: carried forward by the message's age, and
 //!   after the car's first 1000 steps, if they are 10 or more away from the car's, the car jumps

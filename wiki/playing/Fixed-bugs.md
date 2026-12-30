@@ -87,6 +87,8 @@ how it was found and what the game does now.
 
 | Bug | What a player saw |
 | --- | --- |
+| [Another player's car was damaged and worn differently on each machine](Fixed-bugs-in-detail#another-players-car-was-damaged-and-worn-differently-on-each-machine) | The other player's car smoked, lost parts or stood broken on your screen while its driver's was sound, or the other way round. |
+| [The first two cars of a network race ran on the tyres of each machine's last race](Fixed-bugs-in-detail#the-first-two-cars-of-a-network-race-ran-on-the-tyres-of-each-machines-last-race) | Two players' cars gripped as the machine's last single race had left them, and the other's car slid and wore otherwise on each screen. |
 | [Network race: the computer drivers' cars drifted apart once the host had finished](Fixed-bugs-in-detail#network-race-the-computer-drivers-cars-drifted-apart-once-the-host-had-finished) | With the host finished and two or more players still racing, each player saw the computer cars in different places. |
 | [Network race: a player who left while the race loaded kept everyone waiting](Fixed-bugs-in-detail#network-race-a-player-who-left-while-the-race-loaded-kept-everyone-waiting) | The host, and every other player with it, stayed on the loading screen for good, with no way on but to quit; the race never started. |
 | [Network race messages with a car's place below zero were refused](Fixed-bugs-in-detail#network-race-messages-with-a-cars-place-below-zero-were-refused) | The other player's car stood still or sat far off over most of some stages. |

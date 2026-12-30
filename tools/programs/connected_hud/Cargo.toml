@@ -12,3 +12,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 rc2k_program.workspace = true
+
+# The tests make what the game sends, which only the game's side of the interface may.
+[dev-dependencies]
+rc2k_program = { workspace = true, features = ["host"] }

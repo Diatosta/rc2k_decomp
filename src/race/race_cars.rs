@@ -12,7 +12,7 @@ use crate::race::tables_store::Listed;
 use rc2k_core::physics::gearbox::GearboxKind;
 use rc2k_core::race::cars::DriverKind;
 use rc2k_core::race::outcome::RaceOutcome;
-use rc2k_core::words::optional_from_word;
+use rc2k_core::words::{optional_from_word, optional_to_word};
 
 /// The eight car blocks (fixed; `car_blocks` lists them), 0xFE0 apart. Player n's (0, 1) kind, tyre
 /// and gearbox choice word: `car_kinds[n]`, `car_tyres[n]`, `car_gearings[n]`.
@@ -410,12 +410,22 @@ fn brake_value(race: &Race, n: usize) -> u32 {
     )
 }
 
+/// Makes the first players' chosen tyres those their cars were just set up with. No tyres are chosen
+/// in a network race: the choices are this machine's, left by its last race, and with them the first
+/// two cars would grip and wear differently on each machine.
+fn keep_set_up_tyres(race: &Race) {
+    for n in 0..seats(race) {
+        let set_up = optional_to_word(race.car_blocks_mut().cars[n].tyre_kind);
+        race.shared.vars_mut().car_tyres[n] = set_up;
+    }
+}
+
 /// Runs `reset_car_blocks`; without a network game, `drop_absent_player`, `set_player_car_kinds` and
 /// `auto_set_up_car` of the two players, their `steering_sensitivity` from
 /// `RaceState.settings.cars[0].steering_sensitivity` /
 /// `RaceState.settings.cars[1].steering_sensitivity` (`brake_value`); else `auto_set_up_car` of
-/// every car of the race, then `set_player_car_kinds`. Refuses, in a network game, no cars or more
-/// than 8, before anything.
+/// every car of the race, then `set_player_car_kinds` with the tyres of the set-up kept
+/// (`keep_set_up_tyres`). Refuses, in a network game, no cars or more than 8, before anything.
 fn set_up_mode_0_cars(
     race: &Race,
     net_race: &rc2k_core::net::net_race::NetRaceSlot,
@@ -438,6 +448,7 @@ fn set_up_mode_0_cars(
             for n in 0..cars {
                 auto_set_up_car(race, &mut *race.shared.race_car_mut(n as usize)?)?;
             }
+            keep_set_up_tyres(race);
             set_player_car_kinds(race);
         }
     }
@@ -976,5 +987,21 @@ mod tests {
         assert_eq!((offset_of(w[23].0), w[23].1), (0x38, 1));
         assert_eq!((offset_of(w[24].0), w[24].1), (0x8C, 700));
         assert_eq!(reset_block(3, 3, 0)[0].1, 0);
+    }
+
+    /// In a network race every car keeps the tyres of its set-up, whatever the machine's last race
+    /// left as the first two players' choices.
+    #[test]
+    fn a_network_race_takes_no_tyres_from_the_last_race() {
+        let _lock = crate::test_support::test_lock();
+        let race = crate::test_support::own::race();
+        race.shared.vars_mut().car_tyres[..2].copy_from_slice(&[4, 1]);
+        for (car, tyre) in race.car_blocks_mut().cars.iter_mut().zip([Some(2), None]) {
+            car.tyre_kind = tyre;
+        }
+        keep_set_up_tyres(race);
+        set_player_car_kinds(race);
+        let blocks = race.car_blocks_mut();
+        assert_eq!([0, 1].map(|n| blocks.cars[n].tyre_kind), [Some(2), None]);
     }
 }

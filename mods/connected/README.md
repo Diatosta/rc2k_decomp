@@ -23,7 +23,9 @@ it. How the mod works is in [Connected rally, internals](../../wiki/contributing
   last stage's finish, and the bends of the roads between the stages (`road_calls` in `programs/joins.toml`:
   `"shape"`, the default, or `"none"`).
 - A "Route bar" on the HUD instead of the game's progress bar: a window of the course with the car a third in,
-  and a thin bar of the whole.
+  and a thin bar of the whole. In a network race and in a split screen it marks the other players' cars too, each in
+  the colour it has on the map: a triangle over the window, and a mark on the thin bar, which alone shows a car that
+  is outside the window (more than 7.2 km behind or 14.4 km ahead). The bots are not marked, as on the game's bar.
 - The mod's name, its setting and its HUD piece are in English and Portuguese (`lang/en.toml`, `lang/pt.toml`).
 
 ## How to try it

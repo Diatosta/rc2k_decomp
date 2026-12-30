@@ -31,6 +31,7 @@
     remote.py carplace                   the first car's place in the race (metres: x, height, z)
     remote.py cabin hidden|shown | cabin the driver left out of the car seen from inside, or back / the angle its steering wheel was last drawn at (degrees to the right)
     remote.py damage                     the player's car's damage words as the race has them (the parts a service repairs; the engine first, the tyres last)
+    remote.py gauges                     every car's number, step count, tyre kind and wear and damage gauges (a network race's copies compared)
     remote.py setup                      the player's car's setups as the race has them (tyre, brake balance, ride height, stiffness, steering, gear ratio)
     remote.py lit                        the course faces the car has touched: object slot, kind, contact kind, the bytes a touch moves (turn, count, way, tilt) and the offset a knock gave
     remote.py renderer gpu|gl|software   swaps the 3D's renderer in game (desktop); the answer names the one that runs
@@ -623,7 +624,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('steer', 'follow', 'counting', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'pace', 'damage', 'cabin', 'setup', 'lit', 'cars', 'carplace', 'time', 'ghost', 'clock', 'chat', 'renderer', 'debugui', 'nettab', 'netdrop', 'netbad', 'nethealth', 'ending', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('steer', 'follow', 'counting', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'pace', 'damage', 'cabin', 'setup', 'lit', 'cars', 'gauges', 'carplace', 'time', 'ghost', 'clock', 'chat', 'renderer', 'debugui', 'nettab', 'netdrop', 'netbad', 'nethealth', 'ending', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

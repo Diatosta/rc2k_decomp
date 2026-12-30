@@ -1,6 +1,6 @@
-//! Logs "send j" and sends the 'JGSM' message with the car's four input dwords; `send_position`
-//! and `send_extra` are the same with other dwords, sharing this body. Called every fourth
-//! step.
+//! Logs "send j" and sends the 'JGSM' message with the car's four input dwords; `send_position`,
+//! `send_extra` and `send_damage` are the same with other dwords, sharing this body. Called every
+//! fourth step.
 
 use crate::errors::{BadInput, Refused};
 use crate::memory::plain_place::WordMut;
@@ -10,10 +10,10 @@ use crate::net::send_message::send_payload;
 use crate::physics::car_store::Car;
 use crate::race::owner::Race;
 use rc2k_core::net::message::Payload;
-use rc2k_core::net::race::Limit::{Checkpoint, Free, Gauge, Gear, Large, Pedal, Position};
+use rc2k_core::net::race::Limit::{Checkpoint, Free, Gauge, Gear, Large, Pedal, Position, Wear};
 use rc2k_core::net::race::{Kind, Limit};
 
-/// What one of the three sends: its log text  and its kind (the
+/// What one of the four sends: its log text  and its kind (the
 /// tag and the car block's dwords: `rc2k_core::net::race::Kind`).
 pub struct Message {
     pub text: &'static std::ffi::CStr,
@@ -35,6 +35,7 @@ pub fn fields(kind: Kind) -> &'static [Field] {
         Kind::Inputs => &INPUT_FIELDS,
         Kind::Position => &POSITION_FIELDS,
         Kind::Extra => &EXTRA_FIELDS,
+        Kind::Damage => &DAMAGE_FIELDS,
     }
 }
 
@@ -104,6 +105,66 @@ const EXTRA_FIELDS: [Field; 9] = [
     (|c| (&mut c.lights_on).into(), Free),
 ];
 
+/// The gauges the physics raises and lowers (the sums of them, the overall ones, and the failures
+/// each step works out afresh from them), then the dents and the bits of the parts still on the car,
+/// which the dents and the tyres' wear take off: together, so that a copy which lost a part by a
+/// hit of its own has it back with the dents that keep it on.
+const DAMAGE_FIELDS: [Field; 53] = [
+    (|c| (&mut c.brake_fade).into(), Wear),
+    (|c| (&mut c.damper_wear[0]).into(), Wear),
+    (|c| (&mut c.damper_wear[1]).into(), Wear),
+    (|c| (&mut c.brake_heat[0]).into(), Wear),
+    (|c| (&mut c.brake_heat[1]).into(), Wear),
+    (|c| (&mut c.engine_heat).into(), Wear),
+    (|c| (&mut c.engine_damage).into(), Wear),
+    (|c| (&mut c.exhaust_damage).into(), Wear),
+    (|c| (&mut c.turbo_damage).into(), Wear),
+    (|c| (&mut c.cooling_damage).into(), Wear),
+    (|c| (&mut c.clutch_damage).into(), Wear),
+    (|c| (&mut c.differential_damage).into(), Wear),
+    (|c| (&mut c.gear_wear[0]).into(), Wear),
+    (|c| (&mut c.gear_wear[1]).into(), Wear),
+    (|c| (&mut c.gear_wear[2]).into(), Wear),
+    (|c| (&mut c.gear_wear[3]).into(), Wear),
+    (|c| (&mut c.gear_wear[4]).into(), Wear),
+    (|c| (&mut c.gear_wear[5]).into(), Wear),
+    (|c| (&mut c.gear_wear[6]).into(), Wear),
+    (|c| (&mut c.gear_wear[7]).into(), Wear),
+    (|c| (&mut c.gear_wear[8]).into(), Wear),
+    (|c| (&mut c.wheel_hit_damage[0]).into(), Wear),
+    (|c| (&mut c.wheel_hit_damage[1]).into(), Wear),
+    (|c| (&mut c.wheel_hit_damage[2]).into(), Wear),
+    (|c| (&mut c.wheel_hit_damage[3]).into(), Wear),
+    (|c| (&mut c.body_hit_damage).into(), Wear),
+    (|c| (&mut c.electrics_damage).into(), Wear),
+    (|c| (&mut c.light_damage[0]).into(), Wear),
+    (|c| (&mut c.light_damage[1]).into(), Wear),
+    (|c| (&mut c.light_damage[2]).into(), Wear),
+    (|c| (&mut c.light_damage[3]).into(), Wear),
+    (|c| (&mut c.light_damage[4]).into(), Wear),
+    (|c| (&mut c.light_damage[5]).into(), Wear),
+    (|c| (&mut c.steering_damage).into(), Wear),
+    (|c| (&mut c.suspension_damage[0]).into(), Wear),
+    (|c| (&mut c.suspension_damage[1]).into(), Wear),
+    (|c| (&mut c.suspension_damage[2]).into(), Wear),
+    (|c| (&mut c.suspension_damage[3]).into(), Wear),
+    (|c| (&mut c.brake_wear_a).into(), Wear),
+    (|c| (&mut c.brake_wear_b).into(), Wear),
+    (|c| (&mut c.tyre_wears[0]).into(), Wear),
+    (|c| (&mut c.tyre_wears[1]).into(), Wear),
+    (|c| (&mut c.tyre_wears[2]).into(), Wear),
+    (|c| (&mut c.tyre_wears[3]).into(), Wear),
+    (|c| (&mut c.impact_octant_marks[0]).into(), Gauge),
+    (|c| (&mut c.impact_octant_marks[1]).into(), Gauge),
+    (|c| (&mut c.impact_octant_marks[2]).into(), Gauge),
+    (|c| (&mut c.impact_octant_marks[3]).into(), Gauge),
+    (|c| (&mut c.impact_octant_marks[4]).into(), Gauge),
+    (|c| (&mut c.impact_octant_marks[5]).into(), Gauge),
+    (|c| (&mut c.impact_octant_marks[6]).into(), Gauge),
+    (|c| (&mut c.impact_octant_marks[7]).into(), Gauge),
+    (|c| (&mut c.parts_present).into(), Free),
+];
+
 /// The shared body: the car block, the message built at `RaceWork::net_message`.
 pub(super) fn send_fields(race: &Race, net: &Net, m: &Message) -> Result<(), Refused> {
     let shared = &race.shared;
@@ -163,6 +224,35 @@ mod tests {
             offsets(Kind::Extra),
             [0x64, 0x68, 0x6C, 0x70, 0x74, 0x78, 0x7C, 0x80, 0x84]
         );
+    }
+
+    /// The damage message carries every gauge but those worked out from the others each step.
+    #[test]
+    fn the_damage_message_has_every_gauge_that_is_not_worked_out() {
+        use crate::physics::car_offsets_1999::offset_changed_by;
+        let sent: Vec<usize> = fields(Kind::Damage)
+            .iter()
+            .filter(|(_, limit)| *limit == Limit::Wear)
+            .map(|(field, _)| offset_changed_by(|c| field(c).set_bits(1)))
+            .collect();
+        let count = crate::physics::reset_car_grades::gauge_bits(&Car::new()).len();
+        let gauges = (0..count).map(|n| {
+            offset_changed_by(|c| {
+                crate::physics::reset_car_grades::gauge_words(c)[n].set_bits(1);
+            })
+        });
+        let worked_out: [fn(&mut Car); 7] = [
+            |c| c.damage_failed = true,
+            |c| c.gearbox_damage = f32::from_bits(1),
+            |c| c.body_damage = f32::from_bits(1),
+            |c| c.lights_damage = f32::from_bits(1),
+            |c| c.overall_suspension_damage = f32::from_bits(1),
+            |c| c.brake_damage = f32::from_bits(1),
+            |c| c.tyre_wear = f32::from_bits(1),
+        ];
+        let worked_out = worked_out.map(offset_changed_by);
+        let kept: Vec<usize> = gauges.filter(|at| !worked_out.contains(at)).collect();
+        assert_eq!(sent, kept);
     }
 
     /// The limits are the ranges the core's table matched by position (and the checkpoints').

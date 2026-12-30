@@ -48,12 +48,14 @@ pub enum Counted {
     Position,
     /// 'XGSM'.
     Extra,
+    /// 'DGSM'.
+    Damage,
     /// Anything else a player sends in a race.
     Other,
 }
 
 /// How many kinds are counted.
-pub const KINDS: usize = 4;
+pub const KINDS: usize = 5;
 
 impl Counted {
     /// Every kind, in the order of the counters.
@@ -61,6 +63,7 @@ impl Counted {
         Counted::Inputs,
         Counted::Position,
         Counted::Extra,
+        Counted::Damage,
         Counted::Other,
     ];
 
@@ -75,6 +78,7 @@ impl Counted {
             Counted::Inputs => "JGSM",
             Counted::Position => "PGSM",
             Counted::Extra => "XGSM",
+            Counted::Damage => "DGSM",
             Counted::Other => "other",
         }
     }
@@ -543,11 +547,11 @@ mod tests {
         h.sent(Counted::Inputs);
         h.tick(1700, true);
         let p = &h.players[1];
-        assert_eq!(p.received, [3, 1, 0, 0]);
+        assert_eq!(p.received, [3, 1, 0, 0, 0]);
         assert_eq!(p.bytes, 18 * 3 + 170);
-        assert_eq!(p.rate, [3, 1, 0, 0]);
+        assert_eq!(p.rate, [3, 1, 0, 0, 0]);
         assert_eq!(p.gaps.back(), Some(&1400));
-        assert_eq!(h.sent_rate, [1, 0, 0, 0]);
+        assert_eq!(h.sent_rate, [1, 0, 0, 0, 0]);
     }
 
     #[test]
@@ -593,7 +597,7 @@ mod tests {
         h.received(1, Counted::Other, 3, 1500);
         h.tick(1600, true);
         assert!(h.take_lines()[0].contains("no message from player 2"));
-        assert_eq!(h.players[1].received, [1, 0, 0, 1]);
+        assert_eq!(h.players[1].received, [1, 0, 0, 0, 1]);
     }
 
     #[test]
