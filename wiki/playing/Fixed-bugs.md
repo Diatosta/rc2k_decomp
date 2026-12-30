@@ -80,6 +80,7 @@ how it was found and what the game does now.
 | [A saved replay showed other places at the checkpoints than the race](Fixed-bugs-in-detail#a-saved-replay-showed-other-places-at-the-checkpoints-than-the-race) | A car that passed a checkpoint 1st showed something like 46th there in the saved replay. |
 | [The replay viewer's two-player pictures were the other way round](Fixed-bugs-in-detail#the-replay-viewers-two-player-pictures-were-the-other-way-round) | Choosing the two cars together, the item's picture showed the players the other way round from the screen. |
 | [A replay viewer's still frame ignored the layout until first played](Fixed-bugs-in-detail#a-replay-viewers-still-frame-ignored-the-layout-until-first-played) | Until first played, the viewer showed the first car alone whatever the car item chose. |
+| [A replay opened by its path was saved with another race's seconds](Fixed-bugs-in-detail#a-replay-opened-by-its-path-was-saved-with-another-races-seconds) | A replay started with `--replay <file>` and saved, or made into a video, from the viewer was damaged or another race. |
 | [The replay viewer ignored the graphics options](Fixed-bugs-in-detail#the-replay-viewer-ignored-the-graphics-options) | The same replay looked darker and flatter opened at the game's start than after a race. |
 
 ## Network play

@@ -41,6 +41,7 @@ mod list_step;
 pub(crate) mod load_stage;
 mod mark_items;
 pub(crate) mod mods_window;
+pub(crate) mod names_key;
 mod palettes;
 mod panel;
 mod pictures_notice;
@@ -52,6 +53,7 @@ pub(crate) mod replay_mode_2;
 mod snapshot;
 mod tidy_stage;
 mod tip;
+pub(crate) mod together;
 
 use crate::errors::Refused;
 use crate::owners::Owners;
@@ -135,7 +137,8 @@ pub enum Mode {
 
 /// Where the stopped viewer's key leads.
 enum Next {
-    Sound,
+    /// The key does nothing here.
+    Unused,
     Mark,
     Action(Action),
 }
@@ -321,6 +324,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
     list_state.write().choice = Some(6);
     // The pending key dropped.
     crate::input::take_key::take_key(o.input);
+    o.input.take_names_press();
     mark_items::mark_viewer_items(race, list)?;
     // A launched replay, and a test run's picture check: the item chosen (play) at once, as
     // Return would.
@@ -347,6 +351,7 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
         let value = list_state.item()?;
         list_state.write().choice_before = value;
         let mut key = crate::menu::list_take_key::list_take_key(list_state, o.input);
+        let names_pressed = o.input.take_names_press();
         if session.flags.quitting.is_set() {
             return Ok(Viewed::Left);
         }
@@ -380,15 +385,20 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
             continue;
         }
         let next = if (key as i8) <= 0 {
-            Next::Mark
+            Next::Unused
         } else {
             stopped_key(race, o, list, key)?
         };
+        if names_pressed
+            && rc2k_core::race::viewer_names::acts_on_still(key, !matches!(next, Next::Unused))
+        {
+            crate::net::car_names::turn();
+        }
         let next = match next {
             Next::Action(action) => action_next(race, o, Some(action))?,
             other => other,
         };
-        if let Next::Mark = next {
+        if key as i8 <= 0 || matches!(next, Next::Mark) {
             mark(race, list_state, list, key)?;
         }
         // The menu sound asked for.
@@ -404,6 +414,8 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
         if list_state.read().list_leave {
             return Ok(Viewed::Left);
         }
+        // A press in a window an action opened was not over the still picture.
+        o.input.take_names_press();
     }
 }
 
@@ -424,7 +436,7 @@ fn action_next(
             crate::menu::replay_viewer::action::viewer_action(race, o, action)?;
             Next::Mark
         }
-        None => Next::Sound,
+        None => Next::Unused,
     })
 }
 
@@ -443,7 +455,7 @@ fn stopped_key(
             scan_codes::RIGHT => Next::Action(Action::Step { back: false }),
             scan_codes::ESCAPE => Next::Action(Action::Undo { end_edit: true }),
             scan_codes::ENTER => Next::Action(Action::EndEdit),
-            _ => Next::Sound,
+            _ => Next::Unused,
         });
     }
     // The row under the buttons ("render to video", then "mods"): the down arrow from the lower row
@@ -580,11 +592,11 @@ fn shortcut(race: &Race, key: u8) -> Next {
         return Next::Action(action);
     }
     if race.shared.replay_file().viewer_editing == 0 {
-        return Next::Sound;
+        return Next::Unused;
     }
     KEYS.iter()
         .find(|&&(k, _)| k == key)
-        .map_or(Next::Sound, |&(_, action)| Next::Action(action))
+        .map_or(Next::Unused, |&(_, action)| Next::Action(action))
 }
 
 /// Whether the down arrow from the item `from` of the rows leads nowhere: the key table has no

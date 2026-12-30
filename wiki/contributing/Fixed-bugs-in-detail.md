@@ -1623,3 +1623,12 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: with big pictures on, the stage and the cars darker and stronger in colour than with them off: an orange of 255, 136, 27 drawn as 255, 118, 36.
 - **Seen or read**: seen on one car exported with its pictures at 256 x 256 and at 512 x 512.
 - **Fix**: a big picture remembers the grading its texture is read with and is graded as it is decoded (`rc2k_core::gfx::pixels::Grade`, tested against the game's copy).
+
+## A replay opened by its path was saved with another race's seconds
+
+*Fixed*: 2026-12-30.
+
+- **What**: this version's own mistake. Saving a viewed replay reads its blocks from the last race's file (`var/tmprpl`), where a slot's replay is copied when it is opened. A replay file named on the command line is opened where it lies and was never copied there.
+- **In game**: a replay opened with `--replay <file>` and saved into a slot, or made into a video from the viewer, held the last race's seconds under its own stage and cars, or could not be saved.
+- **Seen or read**: read in `race::save_viewed_replay`.
+- **Fix**: the viewer keeps which file it opened (`ReplayViewBlock::viewed_file`), and saving reads that one.

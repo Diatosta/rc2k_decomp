@@ -1,7 +1,7 @@
 //! `menu::replay_viewer::frame`: one frame of the replay viewer (`screens::run_frame`'s function). At the
 //! replay's end (`replay_at_end`) the screen is cleared (`gfx::clear_back_surface`); the scene
 //! begins; unless at the end, the block's cameras are put into it (`drive::replay_frame_marks`)
-//! and the frame is drawn (`race::show_replay_still`). When a picture is asked
+//! and the frame is drawn (`race::show_replay_still`), with the names over the cars. When a picture is asked
 //! (`snapshot_asked`), the request is cleared, the scene ends (`draw_calls::states::scene_layer::end_layer`), the picture is
 //! saved (`snapshot`) and shown. Else, when stopped (`viewer_stopped` 1), the list's
 //! texture (`viewer_list_texture`, `draw_calls::states::set_texture`), eight render states, each item, the bar's
@@ -32,6 +32,7 @@ pub(super) fn viewer_frame(o: Owners<'static>) -> Result<bool, Refused> {
     if !race.shared.replay_file().replay_at_end {
         crate::drive::replay_frame_marks::replay_frame_marks(race)?;
         crate::race::show_replay_still::show_replay_still(race, o)?;
+        draw_names(o);
     }
     if replay.replay_view().snapshot_asked.get() {
         replay.replay_view().snapshot_asked.set(false);
@@ -56,6 +57,15 @@ pub(super) fn viewer_frame(o: Owners<'static>) -> Result<bool, Refused> {
     }
     // Not shown: the frame is lost.
     Ok(!crate::shell::frame::show_frame_now(o))
+}
+
+/// The names over the cars, on the picture as drawn so far and so under the panel. The scene stays
+/// open: the panel draws with the states the picture leaves (no depth test between its pieces).
+fn draw_names(o: Owners<'static>) {
+    crate::draw_calls::fans::noted::flush();
+    if let Some(_locked) = crate::gfx::with_locked_surface::lock_or_join(o.gfx, o.system) {
+        crate::net::car_names::draw(o);
+    }
 }
 
 /// The list, the bar and the panel (stopped).

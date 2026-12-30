@@ -191,6 +191,27 @@ pub fn menu_map_of(input: &Input, name: &str) -> Option<rc2k_core::input::profil
         .find(|map| MenuControl::ALL.iter().any(|&c| map.is_bound(c)))
 }
 
+/// The control that shows and hides the names over the cars for `player`, on the controller at
+/// place `controller` of the table when that one is called `name`; none when it is another
+/// controller, or the player has given the names no control on it.
+pub fn names_control(
+    input: &Input,
+    player: u32,
+    controller: u32,
+    name: &str,
+) -> Option<rc2k_core::input::profile::Digital> {
+    let (id, _) = identity(input, controller)?;
+    if id.name != name {
+        return None;
+    }
+    all(input)
+        .get(player as usize)?
+        .iter()
+        .find(|profile| profile.device == id)?
+        .bindings
+        .names
+}
+
 /// What the first device reads now, as the profiles take it.
 pub fn first_reading(input: &Input) -> Option<RawInput> {
     input

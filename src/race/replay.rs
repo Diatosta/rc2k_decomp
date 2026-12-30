@@ -119,6 +119,16 @@ pub(crate) fn sealed_choice(race: &Race) -> Option<rc2k_core::race::replay::Seal
     }))
 }
 
+/// The player's name the viewed replay's sealed header keeps; empty when it does not open to a
+/// part the game sealed.
+pub(crate) fn sealed_player(race: &Race) -> Vec<u8> {
+    use rc2k_core::race::replay::{SEAL_KEY, opened, sealed_player};
+    let sealed = race.replay_work().sealed_header;
+    sealed_player(&opened(&sealed, |block| {
+        crate::race::save_seal::open_block(SEAL_KEY, block)
+    }))
+}
+
 /// Where the version byte and the player's name stand in the sealed header.
 const VERSION_AT: usize = 4;
 const PLAYER_NAME_AT: usize = 0xD;

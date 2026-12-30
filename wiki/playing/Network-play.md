@@ -224,8 +224,12 @@ the name the player's ping, as the lobby shows it. Over the host's car it is you
 - **A key shows and hides them**: "names (online)", the last row of the keyboard page. At first it is the key right of
   L: `;` on an English keyboard, Ç on a Portuguese one. A controller has the same row on its buttons
   page, with no button at first ([Controllers](Controllers#the-buttons-page)). The choice is kept for the next start.
-- The replay of a network race shows the names too, without the pings, if they were on when you last raced. The key
-  itself works in races only.
+- The replay of a network race shows the names too, without the pings, and so do
+  [several replays played together](Running-and-options#several-replays-together).
+- **In the replay viewer** the first player's key and controller button work too, on the still picture and while the
+  replay plays (the play goes on). A key or button the viewer itself uses on the still picture, such as F1 or the
+  controller's enter button, keeps its use there and shows or hides the names only during the play.
+- A picture or a video made from the viewer has the names if they are shown when you ask for it.
 
 ### Ghost mode
 
