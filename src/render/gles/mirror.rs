@@ -107,6 +107,8 @@ impl Gpu {
                 layer,
                 width: size.0,
                 height: size.1,
+                // Drawn anew each frame.
+                picture: None,
             },
         );
         let Some(array) = self.arrays.get(&size) else {
