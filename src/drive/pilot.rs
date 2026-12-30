@@ -5,8 +5,10 @@
 //! player's device gives and are recorded as such (`take_wheel`), so the race replays as it was
 //! driven, and switching the driver on or off at any step is the same as a player letting go of
 //! the keys or taking them again. Like a player's device it leaves the race's computer-driver
-//! state alone: it drives on its own copy. A held race (`RC2K_HELD_RACE`) keeps the driver's own controls
-//! (`direct`): the checks' hashes are of those.
+//! state alone: it drives on its own copy. In a network race it drives this machine's car alone, and
+//! its words are the ones sent, so the other machines' copies of the car are driven by them too. A
+//! held race (`RC2K_HELD_RACE`) keeps the driver's own controls (`direct`): the checks' hashes are of
+//! those.
 
 use crate::drive::replay_state::{DriverState, driver_state, exchange_driver_state};
 use crate::errors::{BadInput, Refused};
@@ -86,9 +88,9 @@ pub fn set_on(on: bool) {
 }
 
 /// Whether the computer's own controls (not words a tape keeps) drive a player's car: a held
-/// race or a network race (whose cars the messages keep together, not a tape) with the switch on.
-pub fn direct(net: &crate::net::owner::Net) -> bool {
-    on() && (crate::remote::held_race() || net.race_slot.is_on())
+/// race with the switch on.
+pub fn direct() -> bool {
+    on() && crate::remote::held_race()
 }
 
 /// A new race: no car driven yet.
@@ -223,9 +225,11 @@ pub fn driver_keys(race: &Race, checkpoint: u32) -> u32 {
 
 /// Whether the computer is to drive the work car this step by words (not `direct`).
 fn takes_wheel(shared: &RaceShared, race: &Race, net: &crate::net::owner::Net) -> bool {
+    let net_player = net.race_slot.get().map(|n| n.player);
+    let car = shared.work().current_car;
     on() && !crate::remote::held_race()
-        && shared.work().current_car < shared.view().players
-        && !net.race_slot.is_on()
+        && rc2k_core::drive::computer_at_wheel::own_cars(net_player, shared.view().players)
+            .contains(&car)
         && !plays_inputs(race.course.replay_mode())
 }
 
@@ -285,7 +289,18 @@ pub fn take_wheel(race: &Race, net: &crate::net::owner::Net) -> Result<(), Refus
     let reset = pedals == NO_PEDALS && driver_keys(race, shared.car().checkpoint) & RESET_KEY != 0;
     // The keys the car held the step before (`read_car_controls` reads them as they stand).
     let held_before = shared.car().input_keys;
-    shared.run_mut().input_words = input_words(DriverControls { reset, ..controls }, held_before);
+    let words = input_words(DriverControls { reset, ..controls }, held_before);
+    shared.run_mut().input_words = words;
+    if net.race_slot.is_on() {
+        // The words the car sends the others (`net::send_inputs`).
+        let mut car = shared.car_mut();
+        [
+            car.kept_throttle_word,
+            car.kept_keys_word,
+            car.kept_steering_word,
+            car.kept_brake_word,
+        ] = words;
+    }
     crate::drive::record_inputs_if::record_inputs_if(race, net)?;
     Ok(())
 }

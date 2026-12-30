@@ -7,6 +7,7 @@ entry links to. What changed for players is on [Differences from the original](D
 
 ## Changes
 
+- **The connected rally's bar marks every player's car** (`connected` 1.4.0): in a network race and in a split screen the other players are on the route bar, each in the colour it has on the map. A HUD piece of your own can do the same: `marker_color` of each car is always given ([A program's HUD](Program-hud)).
 - **The Blender add-on no longer shows a file beside the `.blend` as missing** (1.13.1): in new versions of Blender the van's picture and the car's file in **Pictures and sounds** were marked as not found when their path began at the `.blend`'s folder (`//media/box_van.png`), as the Box Racer's does. The pictures were made all the same.
 - **The picture of the service area is made with the game set to full screen too**: it was refused ("the picture came out 1024 x 768") when the options had a full-screen window.
 - **The Discord status names a mod's car and stage**: both were left out, or shown by the name of the game's stage they are made from ([Discord status](Discord-status)).

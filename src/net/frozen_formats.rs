@@ -95,6 +95,7 @@ fn the_race_messages_are_built_from_the_car() {
         (Kind::Inputs, c"send j"),
         (Kind::Position, c"send p"),
         (Kind::Extra, c"send x"),
+        (Kind::Damage, c"send d"),
     ] {
         let mut car = crate::test_support::own::race().shared.car_mut();
         for (n, (field, _)) in fields(kind).iter().enumerate() {
@@ -129,15 +130,19 @@ fn the_race_messages_are_built_from_the_car() {
         [vec![0x83], dwords(&[0x4D53_4758]), dwords(&extra)].concat()
     );
     assert_eq!(hash(&built[1]), POSITION_HASH);
+    let damage: Vec<u32> = (0..53).map(|n| 0x1000 + n).collect();
+    assert_eq!(
+        built[3],
+        [vec![0x84], dwords(&[0x4D53_4744]), dwords(&damage)].concat()
+    );
 }
 
 /// The 'PGSM' message of `the_race_messages_are_built_from_the_car`.
 const POSITION_HASH: u64 = 10_747_184_649_910_218_868;
 
 /// Guards what a received race message does to a car: 'JGSM' sets the four input words, 'XGSM'
-/// the nine extra dwords, 'PGSM' leaves a place under ten metres off to the smoothing and jumps
-/// to a far one after the first thousand steps; a message with a
-/// value no car holds, an unknown tag, and a player past the eighth change nothing.
+/// the nine extra dwords, 'DGSM' the wear and damage, 'PGSM' leaves a place under ten metres off to
+/// the smoothing and jumps to a far one after the first thousand steps; a message with a value no car holds, an unknown tag, and a player past the eighth change nothing.
 #[test]
 fn a_received_message_is_put_into_the_senders_car() {
     let _lock = crate::test_support::test_lock();
@@ -167,6 +172,29 @@ fn a_received_message_is_put_into_the_senders_car() {
     let mut held = extras.clone();
     held[8] = 1;
     assert_eq!(bits(Kind::Extra), held);
+
+    // The damage: the owner's gauges take the place of the copy's, up or down, and one no car could
+    // have (the engine's past any gauge) leaves the copy as it was.
+    let worn: Vec<u32> = (0..53u8)
+        .map(|n| match n {
+            0..44 => f32::from(n).to_bits(),
+            44..52 => 0.25f32.to_bits(),
+            _ => 0xFFFF_FFDF,
+        })
+        .collect();
+    r.shared.race_car_mut(2).expect("car 2").engine_damage = 100.0;
+    let damage = |values: &[u32]| [dwords(&[0x4D53_4744]), dwords(values)].concat();
+    assert!(apply_message(r, net, 2, &damage(&worn)).is_ok());
+    assert_eq!(bits(Kind::Damage), worn);
+    {
+        let car = r.shared.race_car(2).expect("car 2");
+        assert_eq!((car.engine_heat, car.engine_damage), (5.0, 6.0));
+        assert_eq!(car.parts_present, 0xFFFF_FFDF);
+    }
+    let mut past = vec![0; 53];
+    past[6] = 1.0e6f32.to_bits();
+    assert!(apply_message(r, net, 2, &damage(&past)).is_ok());
+    assert_eq!(bits(Kind::Damage), worn);
 
     // A place 3 metres off (units of 1/65536 metre), the steps past 1000: not jumped to; the
     // car's own place stays for the smoothing to correct, a step at a time.

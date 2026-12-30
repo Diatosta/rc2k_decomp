@@ -120,13 +120,14 @@ fn the_sequence_bytes_run_0x80_to_0xff() {
     assert_eq!(&seen[0x7E..0x81], &[0xFF, 0x80, 0x81]);
 }
 
-/// Guards the three race payloads' tags (the ASCII of 'JGSM', 'PGSM' and 'XGSM' as the first
-/// dword, little-endian), and that each tag reads back to its kind.
+/// Guards the four race payloads' tags (the ASCII of 'JGSM', 'PGSM', 'XGSM' and 'DGSM' as the
+/// first dword, little-endian), and that each tag reads back to its kind.
 #[test]
 fn the_race_tags_are_their_letters() {
     assert_eq!(race::Kind::Inputs.tag().to_le_bytes(), *b"JGSM");
     assert_eq!(race::Kind::Position.tag().to_le_bytes(), *b"PGSM");
     assert_eq!(race::Kind::Extra.tag().to_le_bytes(), *b"XGSM");
+    assert_eq!(race::Kind::Damage.tag().to_le_bytes(), *b"DGSM");
     for kind in race::SENT {
         assert_eq!(race::Kind::of(kind.tag()), Some(kind));
     }
@@ -134,11 +135,11 @@ fn the_race_tags_are_their_letters() {
 }
 
 /// Guards the cadence: over 0x300 own steps the inputs go out 192 times (every fourth step),
-/// the place 24 times (at count & 0x1F == 2) and the extra dwords 3 times (count & 0xFF == 1),
-/// and the first steps that send each.
+/// the place 24 times (at count & 0x1F == 2), the extra dwords 3 times (count & 0xFF == 1) and
+/// the damage 6 times (count & 0x7F == 0x12), and the first steps that send each.
 #[test]
-fn the_cadence_of_the_three_messages_is_frozen() {
-    let mut sent = [Vec::new(), Vec::new(), Vec::new()];
+fn the_cadence_of_the_four_messages_is_frozen() {
+    let mut sent = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
     for count in 0..0x300u32 {
         for (n, kind) in race::SENT.into_iter().enumerate() {
             if kind.due(count).0 {
@@ -146,10 +147,11 @@ fn the_cadence_of_the_three_messages_is_frozen() {
             }
         }
     }
-    assert_eq!([sent[0].len(), sent[1].len(), sent[2].len()], [192, 24, 3]);
+    assert_eq!(sent.each_ref().map(Vec::len), [192, 24, 3, 6]);
     assert_eq!(sent[0][..3], [0, 4, 8]);
     assert_eq!(sent[1][..3], [2, 0x22, 0x42]);
     assert_eq!(sent[2], [1, 0x101, 0x201]);
+    assert_eq!(sent[3][..3], [0x12, 0x92, 0x112]);
 }
 
 /// Guards the player record's bytes as the core builds them for this machine's player: the

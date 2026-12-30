@@ -14,6 +14,12 @@
 //! their neighbours (`THIN_BUDGET` rectangles at most, whatever the course), and last the band's
 //! rightmost stretches are cut.
 //!
+//! The other players' cars are marked as the game's bar marks them: a triangle over the band in the
+//! colour the game gives the player (`CarState::marker_color`; a computer's car has none and is not
+//! marked), the viewed car's own over them all. The band shows a part of the course only: a car
+//! outside its window has no triangle, and is found on the thin bar, where every marked car has a
+//! mark. Their marks take their rectangles from the rest of the drawing (`Shares`).
+//!
 //! The bar is drawn again whenever a car's way along the course changes, so a call must stay well
 //! within a HUD call's instructions on the longest course (the test `connected_route_bar` holds it
 //! to half): what follows from the places alone is worked out once and kept (`KEPT`) until the
@@ -35,6 +41,7 @@ use rc2k_program::draw::{
 };
 use rc2k_program::guest::Failure;
 use rc2k_program::hud::{HudFrameIn, HudInput, HudInputs};
+use rc2k_program::limits::MAX_VERTICES_PER_VIEW;
 
 /// Where the bar's parts lie across the strip: its left edge in units from the view's centre (the
 /// anchor) and its width.
@@ -104,19 +111,48 @@ const STRIP_BOTTOM: f32 = 32.0;
 const TAB_HEIGHT: f32 = 10.0;
 const THIN_TOP: f32 = 2.0;
 const THIN_HEIGHT: f32 = 4.0;
-/// The most rectangles a call draws (4 vertices each, 512 a view).
+/// The most rectangles a call draws, and a rectangle's and a car's triangle's vertices.
 const MAX_RECTS: usize = 124;
-/// The rectangles of the thin bar's marks: the window's two ends and the car's mark of two. They
-/// are drawn last and the rest of the drawing keeps clear of them.
+const RECT_VERTICES: usize = 4;
+const TRIANGLE_VERTICES: usize = 3;
+/// The rectangles of the thin bar's marks: the window's two ends and the viewed car's mark of two.
+/// They are drawn last and the rest of the drawing keeps clear of them.
 const MARK_RECTS: usize = 4;
-/// The most rectangles the rest of the drawing (frame, band and thin bar) has.
-const BODY_RECTS: usize = MAX_RECTS - MARK_RECTS;
+/// The rectangles of the frame and the band on the longest rally (71 places, 95 km), road stripes
+/// and all: the thin bar leaves them their room.
+const BAND_RECTS: usize = 79;
 /// The most rectangles the thin bar (its tab and parts) is made of, however many parts the course
-/// has: what is beyond is shown by merging parts. The longest rally (71 places, 95 km) has the
-/// band 70 rectangles at most beside the frame's 5, so that the thin bar and the stripes fit.
+/// has: what is beyond is shown by merging parts.
 const THIN_BUDGET: usize = 40;
 /// The stripes' spacing on a road, in places.
 const STRIPE_EVERY: f32 = 14.0;
+
+/// How the rectangles a call may draw are shared out, with as many other cars marked as there are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Shares {
+    /// The most rectangles of the whole drawing: with every marked car's triangle they are within
+    /// the vertices of a view.
+    most: usize,
+    /// Those of all but the marks: the frame, the band and the thin bar.
+    body: usize,
+    /// Those of the thin bar.
+    thin: usize,
+}
+
+impl Shares {
+    fn of(others: usize) -> Shares {
+        let triangles = (others + 1) * TRIANGLE_VERTICES;
+        let most = ((MAX_VERTICES_PER_VIEW as usize).saturating_sub(triangles) / RECT_VERTICES)
+            .min(MAX_RECTS);
+        // Another car's mark on the thin bar is one rectangle.
+        let body = most.saturating_sub(MARK_RECTS + others);
+        Shares {
+            most,
+            body,
+            thin: body.saturating_sub(BAND_RECTS).min(THIN_BUDGET),
+        }
+    }
+}
 
 fn alpha(c: [u8; 3], a: u8) -> Rgba {
     [c[0], c[1], c[2], a]
@@ -144,8 +180,9 @@ struct Route {
     places: Vec<CoursePlace>,
     /// The course's parts, in order.
     parts: Vec<Part>,
-    /// The width of the bar the parts' ends were placed across.
-    fitted: f32,
+    /// The width of the bar the parts' ends were placed across, and the most rectangles the thin
+    /// bar was shaped to.
+    fitted: (f32, usize),
     /// The parts the thin bar shows across that bar: `parts`, or those merged when the bar would
     /// have more rectangles than its budget.
     drawn: Vec<Part>,
@@ -294,17 +331,18 @@ impl Route {
         Some(Route {
             places: places.clone(),
             parts: parts(places),
-            fitted: f32::NAN,
+            fitted: (f32::NAN, 0),
             drawn: Vec::new(),
             edges: true,
             thin_rects: 0,
         })
     }
 
-    /// Places the thin bar's parts across `bar`, if they are not already across one of its width.
-    fn fit(&mut self, bar: Span) {
-        if self.fitted == bar.width {
-            return;
+    /// Places the thin bar's parts across `bar`, in `budget` rectangles at most, if they are not
+    /// already placed so; whether they were placed anew.
+    fn fit(&mut self, bar: Span, budget: usize) -> bool {
+        if self.fitted == (bar.width, budget) {
+            return false;
         }
         let span = self.length();
         // A part starts where the one before it ends.
@@ -317,15 +355,16 @@ impl Route {
             part.right = bar.pixel(part.to, span);
             left = part.right;
         }
-        self.fitted = bar.width;
-        self.shape_thin(bar.width);
+        self.fitted = (bar.width, budget);
+        self.shape_thin(bar.width, budget);
+        true
     }
 
     /// Chooses what the thin bar draws across a bar of `width`: every part with its edge when that
     /// is within the budget, else every part without edges, else the parts merged in runs of at
     /// least a share of the bar's width, so that no more than the budget's rectangles are made.
-    fn shape_thin(&mut self, width: f32) {
-        let room = THIN_BUDGET - TAB_RECTS;
+    fn shape_thin(&mut self, width: f32, budget: usize) {
+        let room = budget - TAB_RECTS;
         self.edges = thin_part_rects(&self.parts, true) <= room;
         if self.edges || thin_part_rects(&self.parts, false) <= room {
             self.drawn.clone_from(&self.parts);
@@ -727,8 +766,16 @@ fn thin_fill(c: &mut Canvas, bar: Span, part: &Part, passed: bool) -> bool {
     )
 }
 
-/// The thin bar's marks: the window's two ends and the car's mark, the car `car` metres along.
-fn thin_marks(c: &mut Canvas, bar: Span, route: &Route, window: (f64, f64), car: f64) {
+/// The thin bar's marks: the window's two ends and the viewed car's mark in its `color`, the car
+/// `car` metres along.
+fn thin_marks(
+    c: &mut Canvas,
+    bar: Span,
+    route: &Route,
+    window: (f64, f64),
+    car: f64,
+    color: Rgba,
+) {
     let span = route.length();
     let bar_top = STRIP_BOTTOM + THIN_TOP;
     let x0 = bar.left;
@@ -743,7 +790,32 @@ fn thin_marks(c: &mut Canvas, bar: Span, route: &Route, window: (f64, f64), car:
     }
     let at = x0 + bar.pixel(car.clamp(0.0, span), span);
     c.rect(at - 2.0, bar_top - 2.0, 5.0, THIN_HEIGHT + 4.0, BLACK);
-    c.rect(at - 1.0, bar_top - 1.0, 3.0, THIN_HEIGHT + 2.0, WHITE);
+    c.rect(at - 1.0, bar_top - 1.0, 3.0, THIN_HEIGHT + 2.0, color);
+}
+
+/// Another car's mark on the thin bar.
+fn other_thin_mark(c: &mut Canvas, bar: Span, route: &Route, other: Other) {
+    let span = route.length();
+    let at = bar.left + bar.pixel(other.along.clamp(0.0, span), span);
+    c.rect(
+        at - 1.0,
+        STRIP_BOTTOM + THIN_TOP - 1.0,
+        3.0,
+        THIN_HEIGHT + 2.0,
+        other.color,
+    );
+}
+
+/// A car's marker on the band: a triangle over the place `x`.
+fn marker(x: f32, color: Rgba) -> DrawCmd {
+    DrawCmd::Poly {
+        points: vec![
+            Point { x: x - 5.0, y: 0.0 },
+            Point { x: x + 5.0, y: 0.0 },
+            Point { x, y: 8.0 },
+        ],
+        color,
+    }
 }
 
 /// The viewed car's course, or the first car's.
@@ -754,6 +826,35 @@ fn car_of(input: &HudFrameIn) -> Option<&CarCourse> {
         .iter()
         .find(|c| c.slot == input.viewed)
         .or_else(|| input.course.cars.first())
+}
+
+/// A marked car other than the viewed one: how far along the course it is, in metres, and its
+/// colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Other {
+    along: f64,
+    color: Rgba,
+}
+
+/// The colour the game marks the car in `slot` in; `None` for a car it does not mark.
+fn color_of(input: &HudFrameIn, slot: u8) -> Option<Rgba> {
+    input.cars.iter().find(|c| c.slot == slot)?.marker_color
+}
+
+/// The marked cars other than the one in slot `own`, in the game's order.
+fn others(input: &HudFrameIn, own: u8) -> Vec<Other> {
+    input
+        .course
+        .cars
+        .iter()
+        .filter(|car| car.slot != own)
+        .filter_map(|car| {
+            Some(Other {
+                along: f64::from(car.along),
+                color: color_of(input, car.slot)?,
+            })
+        })
+        .collect()
 }
 
 /// The handler of `Event::HudFrame` for the piece `route_bar`, in the raw form: `input` is the
@@ -795,7 +896,7 @@ pub fn draw_route_bar(input: &[u8]) -> Result<Vec<u8>, Failure> {
 }
 
 /// The bar's drawing into `block`: `meta`, then the strip with every detail, or without the road
-/// stripes when that does not fit (the lines between parts left out last), then the car's marker.
+/// stripes when that does not fit (the lines between parts left out last), then the cars' markers.
 fn draw(
     input: &HudFrameIn,
     kept: &mut Kept,
@@ -804,6 +905,9 @@ fn draw(
     block: &mut BlockWriter,
 ) -> Result<(), Failure> {
     let metres = f64::from(car.along);
+    let color = color_of(input, car.slot).unwrap_or(WHITE);
+    let others = others(input, car.slot);
+    let shares = Shares::of(others.len());
     let bar = Span::of(input);
     let edges = screen_edges(input);
     let Kept {
@@ -811,7 +915,9 @@ fn draw(
         frame: kept_frame,
         thin: kept_thin,
     } = kept;
-    route.fit(bar);
+    if route.fit(bar, shares.thin) {
+        *kept_thin = None;
+    }
     let route = &*route;
     let window = route.window(metres);
     // The parts whose end the car has passed (they are in order).
@@ -832,13 +938,13 @@ fn draw(
     // The frame and the band have what the thin bar (within its budget) and the marks leave. Whether
     // every detail fits: the strip with the road stripes counted; past the limit the band is what
     // is left out, from its right end.
-    let band_limit = BODY_RECTS - route.thin_rects;
+    let band_limit = shares.body.saturating_sub(route.thin_rects);
     let mut count = Canvas::new(frame_piece.rects, None);
     count.limit = band_limit;
     main_band(&mut count, bar, route, window, metres, &car.figures, true);
     let stripes = count.rects < band_limit;
-    // The meta and anchor, the rectangles and the marker.
-    block.reserve(3 * RECT_RECORD_BYTES + MAX_RECTS * RECT_RECORD_BYTES);
+    // The meta and anchor, the rectangles and the markers.
+    block.reserve((3 + others.len() + MAX_RECTS) * RECT_RECORD_BYTES);
     write(
         &[
             meta,
@@ -853,23 +959,24 @@ fn draw(
     c.limit = band_limit;
     c.put(frame_piece)?;
     let at = main_band(&mut c, bar, route, window, metres, &car.figures, stripes);
-    c.limit = BODY_RECTS;
+    c.limit = shares.body;
     thin.write(route.thin_rects, bar, route, reached);
     c.put(&thin.piece)?;
     // The marks have the rectangles kept for them.
-    c.limit = MAX_RECTS;
-    thin_marks(&mut c, bar, route, window, metres);
-    // The car's marker: a triangle over the band.
-    let x = bar.left + at;
-    let marker = DrawCmd::Poly {
-        points: vec![
-            Point { x: x - 5.0, y: 0.0 },
-            Point { x: x + 5.0, y: 0.0 },
-            Point { x, y: 8.0 },
-        ],
-        color: WHITE,
-    };
-    write(&[marker], block)
+    c.limit = shares.most;
+    for &other in &others {
+        other_thin_mark(&mut c, bar, route, other);
+    }
+    thin_marks(&mut c, bar, route, window, metres, color);
+    // The cars' markers over the band, the viewed car's over the others'.
+    let (lo, hi) = window;
+    let mut markers = Vec::with_capacity(others.len() + 1);
+    for other in others.iter().filter(|o| (lo..=hi).contains(&o.along)) {
+        let x = bar.left + bar.pixel(other.along - lo, hi - lo);
+        markers.push(marker(x, other.color));
+    }
+    markers.push(marker(bar.left + at, color));
+    write(&markers, block)
 }
 
 /// The handler of `Event::DebugSection`: the mod's section of the debug window, for the course
@@ -914,6 +1021,7 @@ pub fn debug_section(course: CourseIn) -> Result<DebugSection, Failure> {
 mod tests {
     use super::*;
     use rc2k_program::course::ROLE_SPLIT;
+    use rc2k_program::limits::MAX_HUD_CARS;
 
     /// The bar the game's own strip has at 4:3.
     const BAR: Span = Span {
@@ -949,7 +1057,7 @@ mod tests {
             cars: Vec::new(),
         };
         let mut route = Route::of(&course).expect("a course with places");
-        route.fit(BAR);
+        route.fit(BAR, THIN_BUDGET);
         route
     }
 
@@ -984,10 +1092,11 @@ mod tests {
         assert!(many.drawn.windows(2).all(|w| w[0].to == w[1].from));
     }
 
+    /// With the most cars a race has, and alone.
     #[test]
     fn the_band_with_its_stripes_fits_beside_the_frame_the_thin_bar_and_the_marks() {
         // The longest rally: every place of the window in the band, at every car place.
-        let route = route(14, 6_000.0);
+        let mut route = route(14, 6_000.0);
         let frame = Piece::of(|c| frame(c, BAR, (-400.0, 400.0))).rects;
         let length = route.length();
         let mut most = 0;
@@ -997,7 +1106,25 @@ mod tests {
             main_band(&mut band, BAR, &route, route.window(car), car, &[], true);
             most = most.max(band.rects);
         }
-        assert!(most + route.thin_rects + MARK_RECTS <= MAX_RECTS, "{most}");
+        assert!(most <= BAND_RECTS, "{most}");
+        for others in [0, 1, MAX_HUD_CARS - 1] {
+            let shares = Shares::of(others);
+            route.fit(BAR, shares.thin);
+            assert!(route.thin_rects <= shares.thin, "{others}");
+            assert!(most + route.thin_rects <= shares.body, "{others}: {most}");
+            assert!(shares.body + MARK_RECTS + others <= shares.most, "{others}");
+            let vertices = shares.most * RECT_VERTICES + (others + 1) * TRIANGLE_VERTICES;
+            assert!(vertices <= MAX_VERTICES_PER_VIEW as usize, "{others}");
+        }
+        // A car alone has the bar as it is with no other marks to draw.
+        assert_eq!(
+            Shares::of(0),
+            Shares {
+                most: MAX_RECTS,
+                body: MAX_RECTS - MARK_RECTS,
+                thin: THIN_BUDGET
+            }
+        );
     }
 
     #[test]
@@ -1013,7 +1140,7 @@ mod tests {
                 cars: Vec::new(),
             };
             let mut route = Route::of(&course).unwrap();
-            route.fit(bar);
+            route.fit(bar, THIN_BUDGET);
             assert!(
                 route.thin_rects <= THIN_BUDGET,
                 "{width}: {}",

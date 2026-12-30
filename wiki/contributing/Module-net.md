@@ -31,7 +31,7 @@ received messages, the lobby screens' variables. Parts are in `src/net/store.rs`
 | `host_session`, `join_session` | files of the same names | Starting or joining a game. |
 | `receive_thread` | `src/net/receive_thread.rs` | The thread that waits for messages and files them. |
 | `send_message` | `src/net/send_message.rs` | Sends one message to the other players. |
-| `race_step` | `src/net/race_step.rs` | Each simulation step of the own car: sends inputs, place and motion at their intervals. |
+| `race_step` | `src/net/race_step.rs` | Each simulation step of the own car: sends inputs, place and motion, wear and damage at their intervals. |
 | `copy_received`, `apply_received` | files of the same names | Takes the received messages under the lock and applies them to the remote cars. |
 | `follow_remote` | `src/net/follow_remote.rs` | A remote car's step: the correction its smoothing still owes the place and axes. |
 | `smoothing` | `src/net/smoothing.rs`, `rc2k_core/src/net/smooth.rs` | The remote cars' smoothing: each position message's age, the place and heading carried forward, the spring that corrects the shown car. |

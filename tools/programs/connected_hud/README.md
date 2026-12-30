@@ -33,9 +33,16 @@ The main bar is a window of 21.6 km of the course (`WINDOW_METRES`) with the car
 (`CAR_SHARE`), drawn as the game draws its stage bar: a frame, parts with their borders, colours by how the car
 did at the place that ends each, a line between parts. A stage's start is marked by two white lines and its
 finish by a chequer; a road (a finish line to the next start line) is striped. A thin bar under it shows the
-whole course. A call may cost `MAX_RECTS` rectangles of the view's 512 vertices, and `MARK_RECTS` of them are kept
-for the car's mark on the thin bar, which is always drawn. What does not fit is simplified before it is left
-out: the road stripes go first, then the thin bar's edges between parts, then the thin bar's narrowest parts are
+whole course.
+
+The other players' cars are marked as the game's progress bar marks them: a triangle over the band in the colour
+the game gives each (`marker_color` of `CarState`, which every HUD call is told), the viewed car's own over them. A
+computer's car has no such colour and is not marked. A car outside the window has no triangle; the thin bar has a
+mark for every one.
+
+A call may cost `MAX_RECTS` rectangles of the view's 512 vertices, and `MARK_RECTS` of them are kept for the viewed
+car's mark on the thin bar, which is always drawn. Each other car takes a rectangle and a triangle (`Shares` works
+out what is left for the rest). What does not fit is simplified before it is left out: the road stripes go first, then the thin bar's edges between parts, then the thin bar's narrowest parts are
 merged into their neighbours (the bar has `THIN_BUDGET` rectangles however many parts the course has), and last
 the band's rightmost stretches are cut.
 
@@ -54,7 +61,7 @@ call's instructions.
   draws (`drawn`: the parts, or those merged by `merged`, and whether they have edges) and how many rectangles
   the thin bar has. `Route::of` makes it from the course and answers none for a course with fewer than two places
   or places out of order; `fit` places the parts across a bar's width and `shape_thin` chooses what the thin bar
-  draws there, within its budget. `length` is the course's length,
+  draws there, within its budget (`THIN_BUDGET`, less when many cars are marked). `length` is the course's length,
   `road_after(i)` says whether the stretch after place `i` is a road, and `window(at)` is the window with the car
   a third in, held inside the course.
 - `Kept` (in the thread-local `KEPT`) is what a call keeps for the next: the route, the frame (a `Piece`) and the
@@ -62,7 +69,7 @@ call's instructions.
   for. A `ThinBar` writes its parts only as far as the drawings have needed them, and writes a part's fill again
   in its place when the car passes the part's end.
 - `Canvas` writes rectangles into a block (or only counts them), with the rectangles the drawing has cost and
-  the most it may have (`limit`: `BODY_RECTS` until the marks, then `MAX_RECTS`): `Canvas::rect` adds one, `put`
+  the most it may have (`limit`: `Shares::body` until the marks, then `Shares::most`): `Canvas::rect` adds one, `put`
   puts a piece in, and `room` and `full` say whether more fit.
 - `kind(figures, i)` gives the colour of the stretch that ends at place `i + 1`, from the figures the car made
   there (the game's split colours).
@@ -72,12 +79,14 @@ call's instructions.
 - `main_band` draws the main bar's quads for the window (`stretch` one stretch between places) and answers the
   car's place across the bar.
 - `thin_tab`, `thin_part` and `thin_fill` draw the thin bar under the strip: its tab and borders, and a part for
-  each stage and each road, driven ones coloured; `thin_marks` the window's two ends and the car's mark.
-- `car_of` is the viewed car's course, or the first car's.
+  each stage and each road, driven ones coloured; `thin_marks` the window's two ends and the viewed car's
+  mark; `other_thin_mark` another car's.
+- `car_of` is the viewed car's course, or the first car's; `others` the other marked cars (`Other`), with the
+  colours `color_of` finds; `marker` a car's triangle.
 - `draw_route_bar` is the handler of the HUD piece. It answers a `DrawCmd::Meta` that keeps the drawing until the
   course input changes, anchors at the top centre, puts in the frame, draws the band (without the stripes when,
-  counted first, they do not fit), puts in the thin bar, draws its marks and a triangle over the band at the
-  car's place. A course with no usable places answers only the first command.
+  counted first, they do not fit), puts in the thin bar, draws its marks and a triangle over the band at each
+  marked car's place. A course with no usable places answers only the first command.
 - `debug_section` is the handler of the debug window's section "Stages and joins": a button and a mark for the
   start of each stage and for the middle of each join (a finish line and the start line after it); the button
   puts the car there.
