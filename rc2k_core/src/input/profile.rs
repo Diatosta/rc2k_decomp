@@ -200,6 +200,13 @@ impl Default for AxisSettings {
     }
 }
 
+impl AxisSettings {
+    /// The range as a share of the travel, up to 1.
+    fn range_share(&self) -> f64 {
+        f64::from(self.range.clamp(1, 1000)) / 1000.0
+    }
+}
+
 /// What a profile binds. The analogue bindings are for steering, throttle and brake; every
 /// action has a digital binding too (a button or a hat direction), the analogue ones are what
 /// an axis gives instead.
@@ -651,19 +658,18 @@ impl Profile {
     }
 
     /// How far the player has turned the steering wheel this profile is for (radians, to the right
-    /// positive): the axis as the wheel gives it, whatever its range, dead zone and curve make of it
-    /// for the car. None for a controller that is not a wheel or steers by no centred axis.
+    /// positive): the axis as the wheel gives it, whatever its dead zone and curve make of it for the
+    /// car, up to the end of its range, past which the car steers no further. None for a controller
+    /// that is not a wheel or steers by no centred axis.
     pub fn wheel_angle(&self, raw: &RawInput) -> Option<f32> {
         let axis = match self.bindings.steering_axis {
             Some(AxisUse::Centred { axis }) if self.wheel => axis,
             _ => return None,
         };
-        let turned = unit(*raw.axes.get(axis as usize)?);
-        let turned = if self.settings(axis).invert {
-            -turned
-        } else {
-            turned
-        };
+        let settings = self.settings(axis);
+        let range = settings.range_share();
+        let turned = unit(*raw.axes.get(axis as usize)?).clamp(-range, range);
+        let turned = if settings.invert { -turned } else { turned };
         Some((turned * f64::from(self.full_rotation_degrees) / 2.0).to_radians() as f32)
     }
 
@@ -683,7 +689,7 @@ fn unit(raw: i32) -> f64 {
 /// curve of `settings` (`travel` the fraction moved, 0 .. 1).
 pub fn shaped(settings: &AxisSettings, travel: f64) -> f64 {
     let dead = settings.dead_zone.min(1000) as f64 / 1000.0;
-    let range = settings.range.clamp(1, 1000) as f64 / 1000.0;
+    let range = settings.range_share();
     let m = if travel <= dead {
         0.0
     } else if range <= dead {
@@ -1421,13 +1427,13 @@ pub fn shown(profile: &Profile, row: Row) -> Shown {
 mod tests {
     use super::*;
 
-    /// The wheel's own angle, whatever the profile makes of the axis for the car.
+    /// The wheel's own angle, whatever the dead zone and the curve make of the axis for the car.
     #[test]
     fn a_wheel_says_how_far_it_is_turned() {
         let mut p = Profile::new(id(), Kind::Wheel);
         p.full_rotation_degrees = 540;
         let settings = p.settings_mut(0);
-        (settings.range, settings.dead_zone, settings.sensitivity) = (400, 100, 80);
+        (settings.dead_zone, settings.sensitivity) = (100, 80);
         let degrees = |p: &Profile, share: f64| {
             let mut raw = RawInput::default();
             raw.axes[0] = (share * 32767.0).round() as i32;
@@ -1443,6 +1449,31 @@ mod tests {
         p.wheel = true;
         p.bindings.steering_axis = None;
         assert_eq!(degrees(&p, 1.0), None);
+    }
+
+    /// A wheel of 1080 degrees with a range of 270 stops at 135 either side, where the car is at full
+    /// lock.
+    #[test]
+    fn a_wheel_turned_past_its_range_is_seen_at_the_ranges_end() {
+        let mut p = Profile::new(id(), Kind::Wheel);
+        p.full_rotation_degrees = 1080;
+        p.settings_mut(0).range = 250;
+        let steering = p.bindings.steering_axis.unwrap();
+        for (degrees, seen) in [
+            (0.0, 0.0),
+            (90.0, 90.0),
+            (-134.0, -134.0),
+            (135.0, 135.0),
+            (200.0, 135.0),
+            (-540.0, -135.0),
+        ] {
+            let mut raw = RawInput::default();
+            raw.axes[0] = (degrees / 540.0 * 32767.0_f64).round() as i32;
+            let shown = p.wheel_angle(&raw).unwrap().to_degrees();
+            assert!((shown - seen).abs() < 0.1, "{degrees}: {shown}");
+            let full = axis_value(&p, &steering, &raw).unsigned_abs() == FULL;
+            assert_eq!(full, seen.abs() == 135.0, "{degrees}");
+        }
     }
 
     #[test]
