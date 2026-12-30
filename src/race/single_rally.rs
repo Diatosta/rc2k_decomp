@@ -645,9 +645,7 @@ pub fn step(o: crate::owners::Owners<'static>, call: Call) -> Result<(), Refused
         Call::SetUpFrontEndScene => {
             crate::scene::set_up_front_end_scene::set_up_front_end_scene_in(o)?;
         }
-        Call::TakeKey => {
-            crate::input::take_key::take_key(o.input);
-        }
+        Call::TakeKey => crate::system::pause::forget_presses(o),
         Call::PlayTune3 => crate::sound::play_tune_3::play_tune_3(o),
     }
     Ok(())

@@ -469,6 +469,16 @@ writing of `var\ral.cfg`. *Fixed*: 2026-11-26.
 - **Fix**: the Escape flags are cleared whenever a screen leaves, as the original does
   once any of the four screens has been seen (`menu::screen_loop::clear_escape`).
 
+## A button held at the end of a race went on pressing in the results
+
+**What it is:** this version's own fault, not the original's. A gamepad's button repeats in the menus while it is held, as a key does. The time it had been held was counted through the race's end and the menus' load, so a button still down when the first page after the race opened repeated there at once.
+
+**In game:** with a gamepad, a button held a little too long on the quit question pressed on in the pages after the race: the results and the next stage's page were passed unseen, and a new race could start.
+
+**Seen or read:** seen (a double press after leaving a race; repeated with the button held for 2.5 seconds, which ran on into a new race).
+
+**Fix:** before the first page after a race takes any press, what was pressed for the screen before is dropped, and a button still held does nothing until it is let go and pressed anew (`system::pause::forget_presses`, `MenuPad::give_up_held`).
+
 ## The intro plays over and over after a race left by the quit question
 
 *Original*: `menu::play_films` (0x4161CD) calls the credits' race `race::credits_race`

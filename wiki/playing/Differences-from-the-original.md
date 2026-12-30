@@ -107,8 +107,9 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
 - **Driver seen from inside** (graphics page 2; shown by default): "hidden" leaves the driver, arms and
   hands out of the two views from inside a car, and the steering wheel then turns by the whole angle:
   - with a steering wheel it stands exactly as yours does, at every frame drawn. The angle is the
-    wheel's own, before the dead zone, response curve and range, from the "full rotation" of its
-    profile ([Controllers](Controllers#the-axes-list)): set that to your wheel's;
+    wheel's own, before the dead zone and response curve, from the "full rotation" of its
+    profile ([Controllers](Controllers#the-axes-list)): set that to your wheel's. With a shorter "range"
+    it stops where the car is at full lock;
   - with a gamepad, stick or keys, in a replay and in a car you only watch, it follows the car's own
     steering, at most three quarters of a turn from lock to lock;
   - a split screen has no views from inside, so nothing changes there;
