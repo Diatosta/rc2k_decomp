@@ -165,21 +165,6 @@ pub fn sealed_choice(plain: &[u32; 64]) -> Option<SealedChoice> {
         .then_some(choice)
 }
 
-/// Where the opened sealed part keeps the player's name, and its room.
-const SEALED_PLAYER: std::ops::Range<usize> = 0xD..0x2D;
-
-/// The player's name an opened sealed part keeps, up to its end mark; empty when it is not one
-/// the game sealed.
-pub fn sealed_player(plain: &[u32; 64]) -> Vec<u8> {
-    if sealed_choice(plain).is_none() {
-        return Vec::new();
-    }
-    SEALED_PLAYER
-        .map(|at| plain[at / 4].to_le_bytes()[at % 4])
-        .take_while(|&b| b != 0)
-        .collect()
-}
-
 /// Which way a replay's stage is driven (0 forward, 1 reverse; the race's `direction`, before a
 /// stage's own turn): the way the file records (a file written since it was kept), else the way
 /// of the front end's choice its sealed part keeps when that choice is the stage the replay was
@@ -316,12 +301,6 @@ mod tests {
             before = block;
         }
         assert_eq!(opened(&sealed, open), plain);
-        // A name goes up to its end mark; a part that is not the game's names nobody.
-        let mut named = plain;
-        named[3] |= u32::from(b'A') << 8 | u32::from(b'n') << 16;
-        assert!(sealed_player(&named).is_empty());
-        named[0] = seal_checksum(&named[1..]);
-        assert_eq!(sealed_player(&named), b"An");
         assert_eq!(
             sealed_choice(&plain),
             Some(SealedChoice {

@@ -33,9 +33,7 @@
 //! - `--replay <slot or file>`: a replay instead of a race, played in the replay viewer as one
 //!   chosen in the replays menu is: a saved replay's slot (0 .. 99, the number at the end of its
 //!   file's name, `savedata\replay\replayNN`; the menu's pages count them the same way, twenty
-//!   a page from 0), or a replay file's path. No race switch goes with it. Given more than once,
-//!   the replays (up to eight, of one stage) are played together as in ghost mode; those on the
-//!   command line take the place of a launch file's.
+//!   a page from 0), or a replay file's path. No race switch goes with it.
 //! - `--then menus|quit`: after the race, its results and the menus (the default), or the
 //!   program ends (in a championship or the arcade: after the first race). After a replay: the viewer stays until it is left, then the menus; or the
 //!   program ends when the replay has played.
@@ -489,15 +487,6 @@ impl Given {
             .find(|(k, _)| k == key)
             .map(|(_, v)| v.as_str())
     }
-
-    /// Every value given for `key`, in order.
-    fn every(&self, key: &str) -> Vec<&str> {
-        self.values
-            .iter()
-            .filter(|(k, _)| k == key)
-            .map(|(_, v)| v.as_str())
-            .collect()
-    }
 }
 
 /// The launch switches among `args` (the program's words after its own name), with each one's
@@ -621,16 +610,10 @@ pub enum Replay {
 /// The saved replays' slots: 0 up to this.
 pub const REPLAY_SLOTS: u32 = 100;
 
-/// The most replays one launch plays together: a car each.
-pub const MOST_REPLAYS: usize = crate::race::replay_v2::MAX_CARS;
-
 /// A launch into the replay viewer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplayLaunch {
     pub replay: Replay,
-    /// The replays played together with it as in ghost mode, in the order given; none for a
-    /// replay by itself.
-    pub with: Vec<Replay>,
     pub then: Then,
 }
 
@@ -844,12 +827,6 @@ impl Asked {
                 read_file(file).map_err(|why| LaunchError(format!("--launch {file}: {why}")))?;
             all.values = file_lines(&text, file)?;
         }
-        // A replay named on the command line is played in the place of the file's, not with them.
-        for key in ["replay", "render-replay"] {
-            if given.iter().any(|(k, _)| k == key) {
-                all.values.retain(|(k, _)| k != key);
-            }
-        }
         all.values
             .extend(given.into_iter().filter(|(k, _)| k != "launch"));
         if all.values.is_empty() {
@@ -859,15 +836,13 @@ impl Asked {
             return Ok(Some(Asked::Net(net)));
         }
         // A replay to render to video is played as a launched replay that ends the program.
-        let (rendering, watching) = (all.every("render-replay"), all.every("replay"));
-        if !rendering.is_empty() && !watching.is_empty() {
+        let rendering = all.last("render-replay");
+        if rendering.is_some() && all.last("replay").is_some() {
             return Err(LaunchError(
                 "--render-replay and --replay do not go together: give one".into(),
             ));
         }
-        let renders = !rendering.is_empty();
-        let named = if renders { rendering } else { watching };
-        let Some((first, others)) = named.split_first() else {
+        let Some(named) = rendering.or(all.last("replay")) else {
             return Launch::from_given(&all).map(|l| Some(Asked::Race(Box::new(l))));
         };
         if let Some(other) = RACE_ONLY.iter().find(|key| all.last(key).is_some()) {
@@ -875,16 +850,13 @@ impl Asked {
                 "--replay does not go with --{other}: a replay holds its own stage, cars and random numbers"
             )));
         }
-        if named.len() > MOST_REPLAYS {
-            return Err(LaunchError(format!(
-                "{} replays are named, and {MOST_REPLAYS} cars drive together at most",
-                named.len()
-            )));
-        }
         Ok(Some(Asked::Replay(ReplayLaunch {
-            replay: replay(first)?,
-            with: others.iter().map(|v| replay(v)).collect::<Result<_, _>>()?,
-            then: if renders { Then::Quit } else { then(&all)? },
+            replay: replay(named)?,
+            then: if rendering.is_some() {
+                Then::Quit
+            } else {
+                then(&all)?
+            },
         })))
     }
 }
@@ -1193,52 +1165,9 @@ mod tests {
     }
 
     #[test]
-    fn several_replays_are_played_together() {
-        let file = "replay = 7\nreplay = 8\nthen = quit";
-        let read = |args: &[&str]| Asked::from_args(args, &mut |_| Ok(file.into()));
-        let together = |args: &[&str]| match read(args) {
-            Ok(Some(Asked::Replay(r))) => (r.replay, r.with, r.then),
-            other => panic!("{other:?}"),
-        };
-        let kept = Replay::File("kept/run".into());
-        assert_eq!(
-            together(&["--replay", "3", "--replay=kept/run", "--replay", "3"]),
-            (
-                Replay::Slot(3),
-                vec![kept.clone(), Replay::Slot(3)],
-                Then::Menus
-            )
-        );
-        assert_eq!(
-            together(&["--render-replay", "kept/run", "--render-replay", "4"]),
-            (kept, vec![Replay::Slot(4)], Then::Quit)
-        );
-        // A launch file's play together; one on the command line takes their place.
-        assert_eq!(
-            together(&["--launch", "f"]),
-            (Replay::Slot(7), vec![Replay::Slot(8)], Then::Quit)
-        );
-        assert_eq!(
-            together(&["--replay", "1", "--launch", "f"]),
-            (Replay::Slot(1), Vec::new(), Then::Quit)
-        );
-        let many = |n: usize| -> Vec<&str> { ["--replay", "1"].repeat(n) };
-        assert_eq!(together(&many(MOST_REPLAYS)).1.len(), MOST_REPLAYS - 1);
-        assert!(read(&many(MOST_REPLAYS + 1)).unwrap_err().0.contains('9'));
-        assert!(read(&["--replay", "1", "--replay", "100"]).is_err());
-        assert!(read(&["--replay", "1", "--render-replay", "2"]).is_err());
-    }
-
-    #[test]
     fn replay_by_slot_or_file() {
         let read = |args: &[&str]| Asked::from_args(args, &mut |_| Ok("replay = 7 # held".into()));
-        let replay = |replay, then| {
-            Ok(Some(Asked::Replay(ReplayLaunch {
-                replay,
-                with: Vec::new(),
-                then,
-            })))
-        };
+        let replay = |replay, then| Ok(Some(Asked::Replay(ReplayLaunch { replay, then })));
         assert_eq!(
             read(&["--replay", "0"]),
             replay(Replay::Slot(0), Then::Menus)

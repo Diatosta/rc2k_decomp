@@ -510,7 +510,7 @@ pub(super) fn scatter(frame: &ReplayFrame, cars: &mut [Car], work: &mut RaceWork
 }
 
 /// A car's first `CAR_DWORDS` dwords, field by field at the file's offsets.
-pub fn gather_car(car: &Car) -> [u32; CAR_DWORDS] {
+pub(super) fn gather_car(car: &Car) -> [u32; CAR_DWORDS] {
     let mut bytes = vec![0u8; CAR_BYTES];
     car_fields(
         &mut car.clone(),

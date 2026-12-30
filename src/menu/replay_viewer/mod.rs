@@ -53,7 +53,6 @@ pub(crate) mod replay_mode_2;
 mod snapshot;
 mod tidy_stage;
 mod tip;
-pub(crate) mod together;
 
 use crate::errors::Refused;
 use crate::owners::Owners;

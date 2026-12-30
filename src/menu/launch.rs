@@ -434,12 +434,8 @@ fn run_championship(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> 
 /// menu goes on, or the program ends.
 fn run_replay(o: Owners<'static>, launch: &ReplayLaunch) -> Result<(), Refused> {
     use crate::menu::replay_viewer::{Viewed, launched_replay};
+    let slot = find_replay(o, &launch.replay)?;
     crate::program_log::log(&format!("menu::launch: {launch:?}"));
-    let slot = if launch.with.is_empty() {
-        find_replay(o, &launch.replay)
-    } else {
-        make_together(o, launch)?
-    };
     let quit = launch.then == Then::Quit;
     let viewed = launched_replay(o.race, o, slot, quit)?;
     if viewed == Viewed::Nothing {
@@ -453,23 +449,6 @@ fn run_replay(o: Owners<'static>, launch: &ReplayLaunch) -> Result<(), Refused> 
         crate::standalone::leave_on_close(o);
     }
     Ok(())
-}
-
-/// The viewer's slot for the launch's several replays, made into one in which their cars drive
-/// together. Those that cannot be watched together end the program with the reason.
-fn make_together(o: Owners<'static>, launch: &ReplayLaunch) -> Result<u32, Refused> {
-    use crate::menu::replay_viewer::together::{Named, make_together};
-    let named: Vec<Named> = std::iter::once(&launch.replay)
-        .chain(&launch.with)
-        .map(|replay| Named {
-            said: format!("replay {}", said(replay)),
-            path: path_of(replay),
-        })
-        .collect();
-    if let Err(why) = make_together(o.race, o, &named)? {
-        refuse(&format!("the replays cannot be watched together\n{why}"));
-    }
-    Ok(rc2k_core::race::viewer::GIVEN_FILE)
 }
 
 /// The launch's replay as its messages name it.
@@ -536,9 +515,10 @@ fn replay_name(path: &[u8]) -> Result<Vec<u8>, String> {
     Ok(name[..end].to_vec())
 }
 
-/// The file of the launch's replay. One that is not there or not a replay ends the program with
-/// the saved replays listed.
-fn path_of(replay: &Replay) -> Vec<u8> {
+/// The viewer's slot for the launch's replay: the saved one's own, or the named file's (its
+/// path kept for the viewer). One that is not there or not a replay ends the program with the
+/// saved replays listed.
+fn find_replay(o: Owners<'static>, replay: &Replay) -> Result<u32, Refused> {
     let path = match replay {
         Replay::Slot(slot) => crate::race::replay_path::file_to_load(*slot, saved_replay(*slot)),
         Replay::File(file) => crate::files::ansi_bytes(file),
@@ -561,20 +541,17 @@ fn path_of(replay: &Replay) -> Vec<u8> {
         };
         refuse(&format!("replay {}: {why}\n{listed}", said(replay)));
     }
-    path
-}
-
-/// The viewer's slot for the launch's replay: the saved one's own, or the named file's (its
-/// path kept for the viewer).
-fn find_replay(o: Owners<'static>, replay: &Replay) -> u32 {
-    let path = path_of(replay);
-    match replay {
+    Ok(match replay {
         Replay::Slot(slot) => *slot,
         Replay::File(_) => {
-            o.race.replay.give_file(path);
+            o.race
+                .replay
+                .given_file
+                .set(path)
+                .map_err(|_| BadInput("a replay file named twice"))?;
             rc2k_core::race::viewer::GIVEN_FILE
         }
-    }
+    })
 }
 
 /// A stage on the stage screen: its group, rally (the screen's sub, 0-based) and number

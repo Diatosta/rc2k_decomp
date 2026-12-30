@@ -17,7 +17,6 @@ Paths are relative to the game's folder (the one that holds `files` and `var`).
 | File | What it is |
 | --- | --- |
 | `var/tmprpl` | The last race's replay. Written during every race, overwritten by the next. In the own format (see "The own format"). |
-| `var/tmptogether` | The replay last made of several (`--replay` given more than once, [below](#a-replay-made-of-several)). In the own format. |
 | `savedata/replay/replayNN.rc2r` | A saved replay, in the own format, `NN` = slot `00` .. `99`. Made from the last race's replay or from the viewer. |
 | `savedata/replay/replayNN` | The same slot's replay in the original's format, written beside it only when that format can hold the race (below) and deleted when it cannot. A replay opened from an original's file alone is saved as this file alone. |
 | `savedata/replay/autoN` (and `.rc2r`) | An auto-saved replay (the advanced page's "auto-saving replays"), `N` = `0` .. `19` (twenty, as many as a page of the replay list holds): written like a slot's, after each stage the player's car finished, into the file after the newest (an empty one first), so the oldest is replaced. The replay load list shows them as its last page, "Auto", newest first by the time stamp in each header. The viewer knows them as slots from 512 (512 + N). |
@@ -434,7 +433,6 @@ sections. The sections of this version:
 | `ARCD` | 28 | Only in an arcade race: what its set-up reads besides the header, seven u32s: the game's arcade level whose tables it reads (0 .. 5), the stage of that level (from 0), how far past the stage it reads the table of the best place (a [mod](Mods)'s level of fewer than six stages), then what a mod's level sets: its rivals, the pace share of the first and of the last start place and its share of the clock (thousandths; each 0 when the level leaves it to the game's tables). Playback sets the race up with them, whatever race was run before or is in force. A file without it (written before it was kept) is played with the game's tables at the level and stage of the last race; a damaged one makes the file unreadable. |
 | `TELE` | 44 a teleport | Only in a race with a car teleported by the [debug window](The-debug-window#teleport-the-car-put-on-the-line) or the computer driver's jump past a place it stalls at: for each, in order, eleven dwords: the car's step clock (always the last step of a second, `clock % 100 == 99`: a teleport waits for it, so the next block's state holds the car where it was put), the car, the kind (0 a checkpoint, 1 a place), then a checkpoint and seven zeros, or the place's x, y, z (metres) and heading (degrees) as four f64s. Playback puts the car there on the same step, before its controls are read, so the frames match the recording. The recording's `var/tmprpl` gets the section when the race ends (its blocks move after it). A replay with the section is not also saved in the original's format. A file without it (written before teleports waited) plays as it did: the car jumps at the next block; a damaged one makes the file unreadable, and so does a teleport the race cannot have had (the log says which): a car past the race's, another step than a second's last or one past the most blocks a replay holds, a checkpoint past the most a stage has (24576), or a place that is no number or past the 32 km each way the course's numbers hold. A checkpoint the stage does not have as it is now is left out with a line in the log, and the next block's state puts the car. |
 | `RULE` | 12 | Only in a race played by rules the original game does not have: three u32s. How many different cars the computer drivers of an arcade race drive (3 to 5; 3 in any other race), which cars they are (0 as the original chooses them, 3 any car; 0 in any other race), and ghost mode (1: the race's cars pass through each other; else 0). A section that names rules this program does not know is refused, not skipped: the race would be another one. A race played by the original's rules has no section. |
-| `RUNS` | 8 a car | Only in a replay made of several ([below](#a-replay-made-of-several)): for each car two u32s, the steps its own replay lasted (from there on the car is not driven: it stands as the blocks' states have it) and the number on its doors. A section of another length makes the file unreadable. |
 | `PLAY` | the record | Only in a race a mod's [program](Program-races#start-state-modifiers-and-opponents) started with something that changes how the cars drive or how the race looks: the record [below](#the-play-section). A record this game cannot read makes it refuse the file with the reason (it would otherwise play the race with other figures). |
 
 #### The `PLAY` section
@@ -482,23 +480,6 @@ looks. A replay that keeps any mod is never also written in the original's forma
 A file with a `RULE` section has the version `0x00020002`, with or without mods, so that a program that does not
 know the rules refuses the file instead of playing another race (cars that pass through each other would collide,
 five different opponents would be three).
-
-### A replay made of several
-
-`--replay` given more than once makes one file of the replays (`rc2k_core::race::replays_together`,
-`menu::replay_viewer::together`), written to `var/tmptogether`. Each replay is played by itself, unseen, with its own mods,
-and its car is noted; the cars are never driven together. The file is an ordinary one of the own format:
-
-- Every car is a player's, recorded by its motion (flags 1 and 8): at each step it is put where its own replay had it.
-  The whole state at each second's start (damage, splits, lights, clocks) and the inputs are its own replay's too, so
-  what the motion does not hold (dust, skid marks, the brake lights) follows from them as in its own replay.
-- `RULE` has ghost mode, `DIRN` the way, `RUNS` each car's length and number, `MODS` every replay's mods.
-- The header (stage, seed, physics switches, sealed part), the course, the look and the rivals are the first replay's; the race
-  is of the kind a network race is (mode 0, one player, as many cars).
-- The loose parts of all the cars share the block's eight places; past eight the ones that came off last are kept.
-- The motion of eight fast cars may need more than a block's room. Then the words that say how a car moves, and if
-  need be how it is turned, change only every few steps in that second; the places, the wheels' turn and the steering stay
-  those of every step. The log says in how many seconds.
 
 ### Mods and the replay checker
 
