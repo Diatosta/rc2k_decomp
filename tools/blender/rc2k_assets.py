@@ -1321,7 +1321,7 @@ if bpy:
         bl_idname = "export_scene.rc2k_assets"
         bl_label = "Rally Championship asset pack"
         filename_ext = ".toml"
-        filter_glob: bpy.props.StringProperty(default="assets.toml", options={"HIDDEN"})
+        filter_glob: bpy.props.StringProperty(default="*assets.toml", options={"HIDDEN"})
 
         def execute(self, context):
             folder = os.path.dirname(self.filepath)
@@ -1668,7 +1668,7 @@ if bpy:
         bl_idname = "import_scene.rc2k_assets"
         bl_label = "Rally Championship asset pack"
         filename_ext = ".toml"
-        filter_glob: bpy.props.StringProperty(default="assets.toml", options={"HIDDEN"})
+        filter_glob: bpy.props.StringProperty(default="*assets.toml", options={"HIDDEN"})
 
         def execute(self, context):
             try:
@@ -2055,7 +2055,8 @@ if bpy:
         bl_idname = "import_scene.rc2k_stage"
         bl_label = "Rally Championship stage"
         filename_ext = ""
-        filter_glob: bpy.props.StringProperty(default="LOCALDAT;localdat", options={"HIDDEN"})
+        # Blender before 5.3 compares the file's whole path with the filter: a bare name would show nothing.
+        filter_glob: bpy.props.StringProperty(default="*LOCALDAT", options={"HIDDEN"})
         course: bpy.props.BoolProperty(name="Course", default=True, description="The course's ground and walls")
 
         def invoke(self, context, event):
