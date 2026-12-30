@@ -279,7 +279,7 @@ profile instead:
 
 A profile has `wheel` (true for a wheel; the axes list switches it) and `full_rotation_degrees`
 (900 unless changed), for showing a wheel's range in degrees and, with the driver hidden (the graphics
-page's "driver seen from inside"), for turning the car's steering wheel exactly as far as yours: half the
+page's "driver seen from inside"), for turning the car's steering wheel (a mod's car's too, if its model has one that turns) exactly as far as yours: half the
 full rotation at the end of the axis, whatever its dead zone and curve. It stops at the end of the range,
 where the car is at full lock, however much further yours is turned. Profiles are in the options file
 ([Options files](Options-files)); the controller pages show the controls' bindings from them

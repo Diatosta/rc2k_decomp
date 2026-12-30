@@ -22,7 +22,8 @@ MAP_BYTES = MAP_SIDE * MAP_SIDE
 MAPS = 4  # the pictures of a car that take mud
 FILE_SIDE = 2 * MAP_SIDE
 # The parts that take none: what is inside the car, the glass and what wipes it.
-CLEAN_PARTS = {"interior", "windows", "wiper_right", "wiper_left", "inside_wiper_a", "inside_wiper_b"}
+CLEAN_PARTS = {"interior", "windows", "wiper_right", "wiper_left", "inside_wiper_a", "inside_wiper_b",
+               "steering_wheel", "driver", "driver_arm_left", "driver_arm_right"}
 WHEEL_PARTS = {"wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"}
 # The game's cars that gather mud and the numbers of their files (`files/b/mudfile.0NN`).
 GAME_FILES = {**{n: n for n in range(23)}, 6: 11, 33: 33}

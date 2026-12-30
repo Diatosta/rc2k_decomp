@@ -117,7 +117,7 @@ mod tests {
         records
             .own
             .push(crate::race::light_records_store::LightRecord {
-                groups: rc2k_core::race::car_model::group_words(),
+                groups: rc2k_core::race::car_model::group_words(false),
                 ..crate::race::light_records_store::LightRecord::EMPTY
             });
         let bonnet = GroupWord::Bonnet as usize - GroupWord::NightLamps as usize;

@@ -114,7 +114,8 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
     steering, at most three quarters of a turn from lock to lock;
   - a split screen has no views from inside, so nothing changes there;
   - from outside, in the mirrors and in replays' outside views every car keeps its driver;
-  - a mod's car with a model of its own is drawn as before.
+  - a mod's car with a model of its own does the same where its maker named the steering wheel and the driver
+    ([Making a car](Making-a-car#the-steering-wheel-and-the-driver)), and is drawn as before where not.
 - **Screen sizes.** The resolution list holds the monitor's own modes, the usual sizes of 4:3,
   16:10, 16:9, 21:9 and 32:9 that fit the desktop and those of the game's eight that fit it, each with its ratio, listed by width, then height (the
   same order on every platform, a phone's or a page's own size included). Any

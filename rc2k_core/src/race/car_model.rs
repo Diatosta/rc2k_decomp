@@ -31,7 +31,8 @@
 //!
 //! Also optional: `exhaust = [x, y, z]` in `[model]`, where the exhaust's smoke and flames come out
 //! (metres as above), `rev_display = 1000`, the revs from one look of the dashboard's rev display to
-//! the next (left out: what the base car's shows), and `[model.windscreen]` (`car_windscreen`).
+//! the next (left out: what the base car's shows), `[model.windscreen]` (`car_windscreen`) and
+//! `[model.cabin]` (`car_cabin`).
 //!
 //! The parts of the car are told by the group of the faces (the low five bits of a face's byte +7),
 //! in one numbering for every model (`Role`). A face names its picture by place 0 to 7 in the car's
@@ -41,6 +42,7 @@
 //! A face may be one look of a thing that changes on the car (its race number, a lamp, a cracked
 //! window): its variant says which thing, its look when it is drawn (`looks_of`).
 
+use super::car_cabin::{CabinSpec, RawCabin};
 use super::car_windscreen::{RawWindscreen, Windscreen};
 use serde::Deserialize;
 
@@ -104,10 +106,18 @@ pub enum Role {
     InsideWiperB,
     /// What only the views from outside and from the bonnet show: from the seats it would be in the way.
     Outside,
+    /// The steering wheel, which turns as the car steers. This one and the three after it are parts only
+    /// of a car whose file has `[model.cabin]` (`car_cabin`).
+    SteeringWheel,
+    /// The driver's body and head, left out of the views from inside with the arms by the player's choice.
+    Driver,
+    /// The driver's arms, each with its hand, which holds the wheel.
+    DriverArmLeft,
+    DriverArmRight,
 }
 
 impl Role {
-    pub const ALL: [Role; 19] = [
+    pub const ALL: [Role; 23] = [
         Role::Body,
         Role::Interior,
         Role::Windows,
@@ -127,7 +137,14 @@ impl Role {
         Role::InsideWiperA,
         Role::InsideWiperB,
         Role::Outside,
+        Role::SteeringWheel,
+        Role::Driver,
+        Role::DriverArmLeft,
+        Role::DriverArmRight,
     ];
+
+    /// The driver.
+    pub const DRIVER: [Role; 3] = [Role::Driver, Role::DriverArmLeft, Role::DriverArmRight];
 
     /// The group number of the role's faces: the role's place in `ALL`.
     pub fn group(self) -> u32 {
@@ -156,6 +173,10 @@ impl Role {
             Role::InsideWiperA => "inside_wiper_a",
             Role::InsideWiperB => "inside_wiper_b",
             Role::Outside => "outside",
+            Role::SteeringWheel => "steering_wheel",
+            Role::Driver => "driver",
+            Role::DriverArmLeft => "driver_arm_left",
+            Role::DriverArmRight => "driver_arm_right",
         }
     }
 
@@ -200,6 +221,7 @@ pub(crate) struct RawModel {
     exhaust: Option<[f64; 3]>,
     rev_display: Option<u32>,
     windscreen: Option<RawWindscreen>,
+    cabin: Option<RawCabin>,
 }
 
 /// The revs a step of a car's own rev display may have: at least what one picture of the game's has.
@@ -281,6 +303,8 @@ pub struct ModelSpec {
     pub rev_display: Option<u32>,
     /// The windscreen; `None`: the base car's.
     pub windscreen: Option<Windscreen>,
+    /// The steering wheel and the driver; `None`: the car has none of its own.
+    pub cabin: Option<CabinSpec>,
 }
 
 /// The id of the asset a car's file names: `name` when it names another mod's (`mod/name`), else
@@ -354,6 +378,7 @@ impl ModelSpec {
             ));
         }
         let windscreen = raw.windscreen.map(Windscreen::from_raw).transpose()?;
+        let cabin = raw.cabin.map(CabinSpec::from_raw).transpose()?;
         for name in [Some(&raw.body), raw.dented.as_ref(), Some(&raw.hull)]
             .into_iter()
             .flatten()
@@ -380,6 +405,7 @@ impl ModelSpec {
             exhaust_mm: eye(raw.exhaust),
             rev_display: raw.rev_display,
             windscreen,
+            cabin,
         })
     }
 
@@ -427,6 +453,8 @@ pub struct OwnModel {
     pub rev_display: Option<u32>,
     /// The windscreen, where the car gives it.
     pub windscreen: Option<Windscreen>,
+    /// The steering wheel and the driver, where the car has them as parts.
+    pub cabin: Option<CabinSpec>,
     /// The place of the car's record among the models' records (`car_def::cars_with_new` sets it).
     pub record: u32,
 }
@@ -452,6 +480,7 @@ impl OwnModel {
             exhaust_mm: spec.exhaust_mm,
             rev_display: spec.rev_display,
             windscreen: spec.windscreen,
+            cabin: spec.cabin,
             record: 0,
         }
     }
@@ -498,10 +527,15 @@ pub enum GroupWord {
 /// How many words a light record's groups are.
 pub const GROUP_WORDS: usize = GroupWord::BonnetGroups as usize + 1;
 
+/// The mask of the groups of `roles`.
+pub fn groups_of(roles: &[Role]) -> u32 {
+    roles.iter().fold(0, |mask, role| mask | 1 << role.group())
+}
+
 /// The group words of a light record for the standard numbering (`Role::group`): the far groups all but
-/// the interior.
-pub fn group_words() -> [u32; GROUP_WORDS] {
-    let bit = |roles: &[Role]| roles.iter().fold(0u32, |m, r| m | 1 << r.group());
+/// the interior. `has_cabin`: the steering wheel and the driver are parts of the car (`car_cabin`), drawn
+/// from inside and, as the game's cars' are, from near outside.
+pub fn group_words(has_cabin: bool) -> [u32; GROUP_WORDS] {
     let mut words = [NO_GROUP; GROUP_WORDS];
     for (word, role) in [
         (GroupWord::WheelFrontLeft, Role::WheelFrontLeft),
@@ -525,8 +559,8 @@ pub fn group_words() -> [u32; GROUP_WORDS] {
     }
     let every_group = (0..=LAST_GROUP).fold(0u32, |m, n| m | 1 << n);
     words[GroupWord::FarGroups as usize] =
-        every_group & !bit(&[Role::Interior, Role::InsideWiperA, Role::InsideWiperB]);
-    words[GroupWord::InsideGroups as usize] = bit(&[
+        every_group & !groups_of(&[Role::Interior, Role::InsideWiperA, Role::InsideWiperB]);
+    words[GroupWord::InsideGroups as usize] = groups_of(&[
         Role::Body,
         Role::Interior,
         Role::Bonnet,
@@ -535,7 +569,12 @@ pub fn group_words() -> [u32; GROUP_WORDS] {
         Role::InsideWiperA,
         Role::InsideWiperB,
     ]);
-    words[GroupWord::BonnetGroups as usize] = bit(&[Role::Body, Role::Bonnet, Role::Outside]);
+    words[GroupWord::BonnetGroups as usize] = groups_of(&[Role::Body, Role::Bonnet, Role::Outside]);
+    if has_cabin {
+        let cabin = groups_of(&[Role::SteeringWheel]) | groups_of(&Role::DRIVER);
+        words[GroupWord::FarGroups as usize] &= !cabin;
+        words[GroupWord::InsideGroups as usize] |= cabin;
+    }
     words
 }
 
@@ -732,6 +771,17 @@ pub fn check_files(
             ));
         }
     }
+    if let Some(cabin) = &spec.cabin {
+        cabin.check(|role| {
+            let own = faces.iter().filter(|f| f.group == role.group());
+            own.flat_map(|f| &f.points)
+                .map(|&p| {
+                    let [fx, fy, fz] = points[p as usize];
+                    [fz, fy, -fx]
+                })
+                .collect()
+        })?;
+    }
     if let Some(dented) = dented {
         let (dented_points, dented_faces) = read(dented, "the dented body")?;
         check_pictures(&dented_faces, "the dented body")?;
@@ -885,7 +935,7 @@ mod tests {
         // 4 points a box: a hull of 8 points.
         assert_eq!(check_files(&spec, &body(), None, &hull), Ok(()));
         assert_eq!(spec.axle_words(), [1300, 1200, 605, 300, 300]);
-        let words = group_words();
+        let words = group_words(false);
         assert_eq!(words[0..6], [3, 4, 5, 6, 2, Role::Lamps.group()]);
         assert_eq!(
             words[GroupWord::FrontBumper as usize],
@@ -901,6 +951,42 @@ mod tests {
         // The seats look over the bonnet; what is outside only is not in their view.
         assert_eq!(words[17] >> Role::Bonnet.group() & 1, 1);
         assert_eq!(words[17] >> Role::Outside.group() & 1, 0);
+    }
+
+    #[test]
+    fn the_wheel_and_the_driver_are_parts_only_of_a_car_that_says_so() {
+        let cabin = 0b1111 << Role::SteeringWheel.group();
+        let (without, with) = (group_words(false), group_words(true));
+        for (word, has, had) in [
+            (GroupWord::FarGroups, 0, cabin),
+            (GroupWord::InsideGroups, cabin, 0),
+            (GroupWord::BonnetGroups, 0, 0),
+        ] {
+            assert_eq!(without[word as usize] & cabin, had);
+            assert_eq!(with[word as usize] & cabin, has);
+            assert_eq!((without[word as usize] ^ with[word as usize]) & !cabin, 0);
+        }
+        // A wheel among the faces, its figures in the file or not.
+        let hull = file(&[(0, 0, [0.0, 0.5, 0.0]), (0, 0, [1.0, 0.5, 0.0])]);
+        let mut boxes = vec![
+            (0, 0, [0.0, 0.7, 0.0]),
+            (3, 1, [-1.3, 0.3, -0.8]),
+            (4, 1, [-1.3, 0.3, 0.8]),
+            (5, 1, [1.2, 0.3, -0.8]),
+            (6, 1, [1.2, 0.3, 0.8]),
+        ];
+        let read = |cabin: &str| {
+            ModelSpec::from_raw(toml::from_str(&format!("{SPEC}{cabin}")).unwrap()).unwrap()
+        };
+        let own =
+            read("[cabin]\nsteering_wheel = { hub = [0.3, 0.9, 0.2], axis = [0.0, 0.3, -0.9] }\n");
+        let why = check_files(&own, &file(&boxes), None, &hull).unwrap_err();
+        assert!(why.contains("steering_wheel"), "{why}");
+        boxes.push((Role::SteeringWheel.group(), 1, [-0.2, 0.9, 0.3]));
+        assert_eq!(check_files(&own, &file(&boxes), None, &hull), Ok(()));
+        assert_eq!(check_files(&spec(), &file(&boxes), None, &hull), Ok(()));
+        let why = check_files(&read("[cabin]\n"), &file(&boxes), None, &hull).unwrap_err();
+        assert!(why.contains("group 19"), "{why}");
     }
 
     /// `body` with its first face made look `look` of variant `variant`.

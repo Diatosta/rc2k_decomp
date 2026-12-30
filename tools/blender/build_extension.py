@@ -21,6 +21,7 @@ FILES = [
     ("extension/__init__.py", "__init__.py"),
     ("rc2k_assets.py", "rc2k_assets.py"),
     ("rc2k_car.py", "rc2k_car.py"),
+    ("rc2k_cabin.py", "rc2k_cabin.py"),
     ("rc2k_looks.py", "rc2k_looks.py"),
     ("rc2k_mud.py", "rc2k_mud.py"),
     ("rc2k_drive.py", "rc2k_drive.py"),

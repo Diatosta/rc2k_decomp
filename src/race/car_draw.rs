@@ -404,9 +404,8 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
         .wrapping_add(0x50);
     ctx.view.cars.borrow_mut().object_number = object_number;
     car_body_matrix(ctx.reads.course(), &ctx.view.cars, &ctx.view.matrices);
-    if sits_in {
-        ctx.view.cabin.enter_car();
-    }
+    let drawn = ctx.view.cars.borrow().group_mask & shown;
+    ctx.view.cabin.enter_car(ctx, car, sits_in, drawn)?;
     crate::race::frame_draw::start_kept_reflections(ctx.view);
     crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,
