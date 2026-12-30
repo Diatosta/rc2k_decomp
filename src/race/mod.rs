@@ -134,6 +134,7 @@ mod seal_store;
 mod seal_tables;
 pub(crate) mod section_files;
 pub(crate) mod sections;
+pub(crate) mod service_picture;
 mod set_all_plates;
 mod set_up_credits_race;
 pub(crate) mod settings_copy;

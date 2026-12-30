@@ -99,7 +99,8 @@ fn disabled() -> bool {
 
 /// The owners if a dialog can be shown now.
 fn ready() -> Option<Owners<'static>> {
-    if disabled() || cfg!(test) {
+    // A run that makes a picture has no screen to answer a dialog on.
+    if disabled() || cfg!(test) || crate::race::service_picture::active() {
         return None;
     }
     let o = OWNERS.with(Cell::get)?;

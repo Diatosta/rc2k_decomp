@@ -82,9 +82,9 @@ pub fn run_front_end(o: Owners<'static>) -> Result<(), Refused> {
     // What the start-up found wrong and mended (the options file's bad values): the screen and
     // the fonts are there now.
     crate::error_dialog::show_pending();
-    // The films, at the game's start, unless a race or a replay was asked for on the command line (the
-    // main menu's set-up runs it, `menu::launch`).
-    if crate::menu::launch::asked().is_none() {
+    // The films, at the game's start, unless a race, a replay or a picture was asked for on the
+    // command line (the main menu's set-up runs it, `menu::launch`).
+    if crate::menu::launch::asked().is_none() && !crate::race::service_picture::active() {
         crate::menu::play_films::play_films(o, false)?;
     }
     crate::logfile::log_write::log_nul(STARTING, true, 1);

@@ -30,6 +30,7 @@ FILES = [
     ("rc2k_pages.py", "rc2k_pages.py"),
     ("rc2k_media.py", "rc2k_media.py"),
     ("rc2k_surface.py", "rc2k_surface.py"),
+    ("rc2k_service.py", "rc2k_service.py"),
     ("rc2k_panel.py", "rc2k_panel.py"),
 ]
 

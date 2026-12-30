@@ -26,6 +26,9 @@ pub fn letter_number(character: u8) -> u8 {
     }
 }
 
+/// The race number of a car that wears none: its doors' plates stay blank.
+pub const NO_NUMBER: u32 = u32::MAX;
+
 /// The race number's digits (tens, units; units alone below ten); `NO_DIGIT` where none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Digits {
@@ -35,6 +38,13 @@ pub struct Digits {
 }
 
 pub fn number_digits(number: u32) -> Digits {
+    if number == NO_NUMBER {
+        return Digits {
+            tens: NO_DIGIT,
+            units: NO_DIGIT,
+            alone: NO_DIGIT,
+        };
+    }
     let (tens, units) = (number / 10, number % 10);
     if tens != 0 {
         Digits {
@@ -91,6 +101,8 @@ mod tests {
         );
         assert_eq!(number_digits(7).alone, 7);
         assert_eq!(number_digits(7).tens, NO_DIGIT);
+        let none = number_digits(NO_NUMBER);
+        assert_eq!([none.tens, none.units, none.alone], [NO_DIGIT; 3]);
         assert_eq!(stage_plate(0), (0, 0));
         assert_eq!(stage_plate(0x2A), (3, 1));
         assert_eq!(stage_plate(0x100), (6, 9));

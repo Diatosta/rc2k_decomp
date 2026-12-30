@@ -198,7 +198,7 @@ pub const SWITCHES: &[Switch] = &[
     switch(
         "--out",
         Some("<file>"),
-        "the video file of --render-replay (.mp4 or .mkv); without an ffmpeg on the path, a folder of numbered PNGs named after it",
+        "the video file of --render-replay (.mp4 or .mkv), or the picture of --service-picture (.png); without an ffmpeg on the path, a folder of numbered PNGs named after it",
         Group::Replay,
     ),
     switch(
@@ -397,6 +397,30 @@ pub const SWITCHES: &[Switch] = &[
         "--check-mod",
         Some("<id>"),
         "read the mod mods/<id> as a start of the game does, start its programs, print what the log would say of it and end: with code 0 when the game takes the mod, 1 when it refuses it or a program of it stops",
+        Group::Mods,
+    ),
+    switch(
+        "--service-picture",
+        Some("<mod:car | game:N>"),
+        "draw the car in the service area, as the game's own cars are shown there, into --out <file.png> (800 x 600: a car's pictures.service) and end; no window, no sound",
+        Group::Mods,
+    ),
+    switch(
+        "--van",
+        Some("<name | number | file>"),
+        "with --service-picture: the van beside the car, one of the game's teams' (--list-vans) or the plain one with a picture of your own (.png or .pcx); a plain white one when not given",
+        Group::Mods,
+    ),
+    switch(
+        "--list-vans",
+        None,
+        "print the vans --van takes and end",
+        Group::Mods,
+    ),
+    switch(
+        "--van-template",
+        Some("<file.png>"),
+        "write the plain van's picture, made from the game's own files, to paint your team on for --van, and end",
         Group::Mods,
     ),
     switch(

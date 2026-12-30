@@ -646,11 +646,12 @@ editor > Collection > Custom Properties, at the bottom), where you can write it 
 Press **N** over the 3D view, open the tab **Rally** and then **Pictures and sounds**. (The form is in the Properties
 editor's **Collection** tab too.) Save the `.blend` first: the car's files are kept beside it.
 
-![The form "Rally Championship: pictures and sounds" with the Box Racer: 4 of 8 images on the car, each with two buttons; the four pages of the car choice, the seven pictures of the slideshow, the other pictures and the sounds, each with the name of its file on a button and a cross to take it away](images/car-media-form.png)
+![The form "Rally Championship: pictures and sounds" with the Box Racer: 6 of 8 images on the car, each with two buttons; the four pages of the car choice, the seven pictures of the slideshow, the other pictures and the sounds, each with the name of its file on a button and a cross to take it away; last, the box that makes the service area picture: the car's file, the van and two buttons](images/car-media-form.png)
 
 - **Click a file's name** (or "The base car's") to pick another, from any folder. The cross takes it away.
 - **Any picture will do** (PNG, JPEG, WebP, PCX and others). One the game does not take as it is gets made into what it
-  takes: a page, a slide or the service area is cut to the right shape round its middle and scaled.
+  takes: a page, a slide or the service area is cut to the right shape round its middle and scaled. The service area's
+  can be [made by the game](#the-picture-of-the-service-area).
 - For the **race icon** and the **results** picture, use a picture of the car with a see-through background, a PNG for
   instance. The icon's shape is made with it.
   The icon also shows, much smaller, beside the clocks of the cars ahead and behind on the progress bar: a side view
@@ -658,6 +659,33 @@ editor's **Collection** tab too.) Save the `.blend` first: the car's files are k
 - **The slideshow** takes several files at once with **Add pictures**. The arrow shows a picture earlier.
 - **A sound must be right already**: WAV, mono, 16 bits. The add-on says what is wrong with one that is not.
 - What you pick is copied into `media` or `pictures` beside the `.blend`, and into your mod with the next [export](#export).
+
+### The picture of the service area
+
+The screen of the service area shows the car under a tent, a van of its team beside it. The game makes that picture for
+your car too, in the very place its own cars were pictured in. At the bottom of **Pictures and sounds**:
+
+1. [Export](#export) the car once into your mod, in the game's folder `mods`. The car's file is then named in the form.
+   It is where the button exports to; for a car made before this button, pick the file yourself.
+2. Choose the **van**: a plain white one, one of the game's teams', or **My own picture**.
+3. Press **Make it with the game**. The car is exported again, the game draws it (without a window, in a few seconds), and
+   the picture is the car's: it lies in `media` beside the `.blend` and in your mod. Blender goes on answering
+   meanwhile, and **Esc** stops it.
+
+- **After a change to the car** press it again: the new picture takes the last one's place. One you painted over is
+  kept, and the new one gets a name of its own.
+- The first time, Blender may ask for **the game's program**: `rc2k`, on Windows `rc2k.exe`, on macOS the application. It
+  asks when the program is not in the game's folder, and keeps the answer in the extension's preferences.
+- **A van of your own**: choose **My own picture** and press **Make one to paint on**. The plain van's picture, made
+  from your game's files, is put beside the `.blend` as `van.png`. Paint your team on it in any paint program that
+  keeps its see-through parts (the windows and what is round the wheels), save it as a PNG and press the button. It
+  may be larger, as long as it is square.
+- **The game's vans, and every picture made here, hold the original game's pictures.** They come from your own copy of
+  the game. The scene is the original's too, whichever van you choose: think of that before you give the mod to others.
+- When the game makes no picture, Blender shows what it said. The same picture can be made without Blender:
+  [`--service-picture`](Running-and-options#pictures-of-the-service-area).
+
+### The images on the car
 
 **On the car** lists the images the model wears, out of the [8 it may have](#pictures), with some of the meshes that wear
 each:

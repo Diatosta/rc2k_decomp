@@ -2,8 +2,14 @@
 //! renderer draws (`--renderer`) and whether another copy may run beside this one
 //! (`--allow-another`), or runs as a numbered instance with its own saved state (`--instance`). The words after the program's own name, as `menu::launch` takes them.
 
+use crate::race::car_def::Patched;
+use crate::race::service_vans::VanChoice;
+
 /// The switches that take a value (the next word, or after `=`).
-pub(crate) const VALUED: [&str; 22] = [
+pub(crate) const VALUED: [&str; 25] = [
+    "service-picture",
+    "van",
+    "van-template",
     "describe-look",
     "new-mod",
     "mod-name",
@@ -29,7 +35,8 @@ pub(crate) const VALUED: [&str; 22] = [
 ];
 
 /// The switches that take none.
-pub const PLAIN: [&str; 6] = [
+pub const PLAIN: [&str; 7] = [
+    "--list-vans",
     "--program",
     "--allow-another",
     "--no-sound",
@@ -106,6 +113,16 @@ pub struct Switches {
     /// `--check-mod`: the id of a mod to read and start as a run would; the program says what
     /// it found and ends.
     pub check_mod: Option<String>,
+    /// `--service-picture`: the car whose picture in the service area is drawn into `out`; the program
+    /// ends when it is written.
+    pub service_picture: Option<Patched>,
+    /// `--van`: the van beside the car (the plain one when not given).
+    pub van: Option<VanChoice>,
+    /// `--van-template`: the file the plain van's picture is written into, to paint on; the program ends
+    /// when it is written.
+    pub van_template: Option<String>,
+    /// `--list-vans`: the names `--van` takes are printed and the program ends.
+    pub list_vans: bool,
     /// `--hud`: the first two cars' HUD pieces in the render (the viewer's own, which the
     /// render's replay has no other way to know: the players' settings are taken in by a race
     /// started from the menus).
@@ -157,6 +174,7 @@ impl Switches {
                     "--no-mod-hud" => found.no_mod_hud = true,
                     "--no-mods" => found.no_mods = true,
                     "--program" => found.program = true,
+                    "--list-vans" => found.list_vans = true,
                     _ => found.allow_another = true,
                 }
                 continue;
@@ -216,6 +234,15 @@ impl Switches {
                 found.project_dir = Some(value);
             } else if key == "check-mod" {
                 found.check_mod = Some(value);
+            } else if key == "service-picture" {
+                found.service_picture = Some(
+                    Patched::read(&value)
+                        .map_err(|why| format!("--service-picture {value}: {why}"))?,
+                );
+            } else if key == "van" {
+                found.van = Some(VanChoice::read(&value)?);
+            } else if key == "van-template" {
+                found.van_template = Some(value);
             } else if key == "out" {
                 found.out = Some(value);
             } else if key == "size" {
@@ -296,7 +323,49 @@ impl Switches {
         if found.check_mod.is_some() && (found.no_mods || found.new_mod.is_some()) {
             return Err("--check-mod does not go with --no-mods or --new-mod".to_owned());
         }
+        found.check_service_picture()?;
         Ok(found)
+    }
+}
+
+impl Switches {
+    /// Refuses the switches of a service area's picture that do not go together.
+    fn check_service_picture(&self) -> Result<(), String> {
+        if self.van.is_some() && self.service_picture.is_none() {
+            return Err("--van goes with --service-picture <car>".to_owned());
+        }
+        if self.service_picture.is_none() && self.van_template.is_none() {
+            return Ok(());
+        }
+        let others = [
+            ("--render-replay", self.render_replay.is_some()),
+            ("--measure-stage", self.measure_stage.is_some()),
+            ("--check-mod", self.check_mod.is_some()),
+            ("--new-mod", self.new_mod.is_some()),
+            ("--describe-look", self.describe_look.is_some()),
+        ];
+        let name = match self.service_picture {
+            Some(_) => "--service-picture",
+            None => "--van-template",
+        };
+        if let Some((other, _)) = others.iter().find(|(_, given)| *given) {
+            return Err(format!("{name} does not go with {other}"));
+        }
+        let Some(car) = &self.service_picture else {
+            return Ok(());
+        };
+        if self.van_template.is_some() {
+            return Err(
+                "--service-picture does not go with --van-template: ask for one".to_owned(),
+            );
+        }
+        if self.no_mods && matches!(car, Patched::Added(_)) {
+            return Err("--no-mods leaves out the mod of the car of --service-picture".to_owned());
+        }
+        if self.out.is_none() {
+            return Err("--service-picture needs --out <file.png>".to_owned());
+        }
+        Ok(())
     }
 }
 
@@ -319,6 +388,69 @@ mod tests {
         let s = Switches::from_args(&["--renderer=gpu", "--renderer", "software"]).unwrap();
         assert_eq!(s.renderer.as_deref(), Some("software"));
         assert!(!s.allow_another);
+    }
+
+    #[test]
+    fn a_service_picture_is_read_with_what_goes_with_it() {
+        let s = Switches::from_args(&[
+            "--service-picture",
+            "boxes:boxy",
+            "--van=ford",
+            "--out",
+            "a.png",
+        ])
+        .unwrap();
+        assert_eq!(
+            s.service_picture,
+            Some(Patched::Added("boxes:boxy".parse().unwrap()))
+        );
+        assert_eq!(s.van, Some(VanChoice::read("ford").unwrap()));
+        assert_eq!(s.out.as_deref(), Some("a.png"));
+        let s = Switches::from_args(&["--service-picture", "game:14", "--out", "a.png"]).unwrap();
+        assert_eq!(s.service_picture, Some(Patched::Game(14)));
+        assert_eq!(s.van, None);
+        let s = Switches::from_args(&["--van-template", "van.png"]).unwrap();
+        assert_eq!(s.van_template.as_deref(), Some("van.png"));
+        assert!(Switches::from_args(&["--list-vans"]).unwrap().list_vans);
+        for (args, why) in [
+            (&["--service-picture", "a:b"][..], "--out"),
+            (&["--service-picture", "boxy", "--out", "a.png"], "boxy"),
+            (&["--service-picture", "game:34", "--out", "a.png"], "33"),
+            (&["--van", "ford"], "--service-picture"),
+            (
+                &[
+                    "--service-picture",
+                    "a:b",
+                    "--out",
+                    "a.png",
+                    "--van",
+                    "lada",
+                ],
+                "ford",
+            ),
+            (
+                &["--service-picture", "a:b", "--out", "a.png", "--no-mods"],
+                "--no-mods",
+            ),
+            (
+                &[
+                    "--service-picture",
+                    "a:b",
+                    "--out",
+                    "a.png",
+                    "--render-replay",
+                    "1",
+                ],
+                "--render-replay",
+            ),
+            (
+                &["--van-template", "v.png", "--check-mod", "a"],
+                "--check-mod",
+            ),
+        ] {
+            let said = Switches::from_args(args).unwrap_err();
+            assert!(said.contains(why), "{args:?}: {said}");
+        }
     }
 
     #[test]

@@ -30,7 +30,7 @@ use super::car_data::{KIND_ROWS, SPEC_ROWS};
 use super::car_media::{CarMedia, RawPictures, RawSounds, Slot};
 use super::car_model::{ModelSpec, OwnModel, RawModel};
 use super::car_sheet::{RawSheet, Sheet};
-use crate::mods::id::{ContentId, ModId};
+use crate::mods::id::{BadName, ContentId, ModId};
 use crate::programs::hud::text::first_unsupported;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -314,6 +314,26 @@ pub enum Patched {
     Game(usize),
     /// One a mod adds: the file `cars/<mod>/<car>.toml`.
     Added(ContentId),
+}
+
+impl Patched {
+    /// The car `text` names: `game:<0 .. 33>`, or a mod's car as `<mod>:<car>`.
+    pub fn read(text: &str) -> Result<Self, String> {
+        if let Some(number) = text.strip_prefix("game:") {
+            return number
+                .parse()
+                .ok()
+                .filter(|n| *n < CARS)
+                .map(Self::Game)
+                .ok_or_else(|| format!("a car of the game is game:0 to game:{}", CARS - 1));
+        }
+        text.parse().map(Self::Added).map_err(|why: BadName| {
+            format!(
+                "a car is <mod>:<car>, or game:<number> for one of the game's: {}",
+                why.0
+            )
+        })
+    }
 }
 
 /// What a mod's `cars/<NN>.toml` or `cars/<mod>/<car>.toml` changes of a car.
