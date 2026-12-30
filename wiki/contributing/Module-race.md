@@ -33,6 +33,7 @@ are in `blocks_store.rs`.
 | `show_frame` | `src/race/show_frame.rs` | Puts the finished picture on the screen. |
 | `race_keys` | `src/race/frame.rs` | The race's own keys: views and the like. |
 | `draw_car` | `src/race/car_draw.rs` | Draws a car from its parts. |
+| `cabin_view` | `src/race/cabin_view.rs` | The car seen from inside with its driver left out: which groups are hidden and how far the steering wheel is turned, worked out for each view before the views are drawn. Which groups, and where each wheel's hub is: `rc2k_core/src/race/cabin.rs`. |
 | `draw_skidmarks` | `src/race/skidmarks.rs` | The skid marks on the road. |
 | `load_mud`, `init_mud` | `src/race/mud.rs` | Mud that gathers on a car's textures. |
 | `tidy_everything` | `src/race/race_end.rs` | Frees the stage. |

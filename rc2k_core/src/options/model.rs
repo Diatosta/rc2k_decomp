@@ -137,6 +137,10 @@ pub struct Display {
     /// new file; off when missing).
     #[serde(default, skip_serializing_if = "is_off")]
     pub sharp_scaling: bool,
+    /// The driver left out of the car seen from inside, whose steering wheel then turns as the
+    /// player's own (only in the new file; off when missing).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub driver_hidden: bool,
     /// The renderer tried first at start (`"gpu"` or `"software"`; the advanced page sets it).
     /// Only in the new file; left out when nothing was chosen, which is the normal order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -293,6 +297,7 @@ impl Default for Display {
             anisotropic_filtering: crate::gfx::sampling_levels::OFF,
             multisampling: crate::gfx::sampling_levels::OFF,
             sharp_scaling: false,
+            driver_hidden: false,
             race_size: None,
             custom_width: None,
             custom_height: None,

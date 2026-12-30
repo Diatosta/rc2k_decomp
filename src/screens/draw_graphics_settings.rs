@@ -23,10 +23,11 @@ const NAMES: [Name; 8] = [
     (|menus, _| menus.options.read().headlights, 0x394, 8),
 ];
 
-/// The page's anisotropic filtering, anti-aliasing and sharp scaling items.
+/// The page's anisotropic filtering, anti-aliasing, sharp scaling and driver items.
 const ANISOTROPY_ITEM: u32 = 0x11;
 const ANTI_ALIASING_ITEM: u32 = 0x12;
 const SHARP_SCALING_ITEM: u32 = 0x14;
+const DRIVER_INSIDE_ITEM: u32 = 0x15;
 
 /// The frame limit as the page shows it: "off", "display (72 fps)" or "30 fps".
 fn frame_limit_text(o: crate::owners::Owners<'static>) -> Vec<u8> {
@@ -94,7 +95,7 @@ const GAME_ROWS: [(u32, u32); 9] = [
 /// The first part's rows added to the game's own: the screen mode, on the row after the game's.
 const FIRST_PART_ADDED: [Placed; 1] = [row(0xE, 9, 0x20E1)];
 /// The second part's rows, in order.
-const SECOND_PART: [Placed; 7] = [
+const SECOND_PART: [Placed; 8] = [
     row(0x10, 0, 0x20B0),
     row(0xB, 1, 0x20C8),
     row(0xC, 2, 0x20E8),
@@ -102,6 +103,11 @@ const SECOND_PART: [Placed; 7] = [
     row(ANISOTROPY_ITEM, 4, 0x21DA),
     row(ANTI_ALIASING_ITEM, 5, 0x21DB),
     row(SHARP_SCALING_ITEM, 6, 0x21DD),
+    row(
+        DRIVER_INSIDE_ITEM,
+        7,
+        rc2k_core::strings::own::id::DRIVER_INSIDE,
+    ),
 ];
 /// The table's y of the row an item is on is `FIRST_ROW_Y + 27 * row` for the rows of the first
 /// part, so an item `raised` by the difference stands on another row.
@@ -257,6 +263,12 @@ pub fn draw_graphics_settings(
                 id::OFF
             };
             graphics_value(&mut screen, 6, &own(sharp))?;
+            let driver = if crate::race::cabin_view::driver_hidden() {
+                id::DRIVER_HIDDEN
+            } else {
+                id::DRIVER_SHOWN
+            };
+            graphics_value(&mut screen, 7, &own(driver))?;
         } else {
             let ids = NAMES.map(|(setting, first, _)| setting(menus, gfx).wrapping_add(first));
             rc2k_core::screens::settings_pages::graphics(

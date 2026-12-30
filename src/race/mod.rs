@@ -11,6 +11,7 @@ pub(crate) mod blend;
 mod blit_map_tiles;
 pub(crate) mod blocks_store;
 pub(crate) mod buffers_store;
+pub(crate) mod cabin_view;
 mod car_draw;
 pub(crate) mod car_draw_state;
 pub(crate) mod car_grades;

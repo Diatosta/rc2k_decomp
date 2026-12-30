@@ -376,6 +376,10 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             crate::render::sampling::toggle_sharp_scaling();
             Ok(())
         }
+        ItemFn::ToggleDriverInside => {
+            crate::race::cabin_view::set_driver_hidden(!crate::race::cabin_view::driver_hidden());
+            Ok(())
+        }
         ItemFn::PreviousHudBox | ItemFn::NextHudBox => {
             crate::hud::box_ratio::step(matches!(f, ItemFn::NextHudBox));
             Ok(())

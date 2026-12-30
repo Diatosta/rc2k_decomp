@@ -24,7 +24,7 @@
 //! the game's scale: 0x100 is all of it.
 
 use crate::input::device_id::DeviceId;
-use crate::input::devices::{FULL, FULL_LEFT, HAT_CENTRED, Readings};
+use crate::input::devices::{FULL, FULL_LEFT, HAT_CENTRED, Readings, STEERED_BY_BUTTON};
 use serde::{Deserialize, Serialize};
 
 /// How many axes a controller's profile numbers.
@@ -650,6 +650,23 @@ impl Profile {
         &mut self.axes[at]
     }
 
+    /// How far the player has turned the steering wheel this profile is for (radians, to the right
+    /// positive): the axis as the wheel gives it, whatever its range, dead zone and curve make of it
+    /// for the car. None for a controller that is not a wheel or steers by no centred axis.
+    pub fn wheel_angle(&self, raw: &RawInput) -> Option<f32> {
+        let axis = match self.bindings.steering_axis {
+            Some(AxisUse::Centred { axis }) if self.wheel => axis,
+            _ => return None,
+        };
+        let turned = unit(*raw.axes.get(axis as usize)?);
+        let turned = if self.settings(axis).invert {
+            -turned
+        } else {
+            turned
+        };
+        Some((turned * f64::from(self.full_rotation_degrees) / 2.0).to_radians() as f32)
+    }
+
     #[cfg(test)]
     /// The range of an axis in degrees for a wheel: the range's share of the full rotation.
     pub(crate) fn range_degrees(&self, axis: u8) -> u32 {
@@ -824,7 +841,7 @@ pub fn readings(
     let mut bits = hat_bits(raw, b, shifter);
     let (left, right) = (pressed(Action::Left), pressed(Action::Right));
     let steering = if left || right {
-        bits |= 0x1000;
+        bits |= STEERED_BY_BUTTON;
         match (left, right) {
             (true, false) => FULL_LEFT,
             (false, true) => FULL,
@@ -868,7 +885,7 @@ fn keys_only(keys: &Keys) -> Readings {
         (true, true) => 0,
     };
     if key(Action::Left) || key(Action::Right) {
-        bits |= 0x1000;
+        bits |= STEERED_BY_BUTTON;
     }
     let mut pedal = |action: Action, flag: u32| {
         if key(action) {
@@ -1403,6 +1420,30 @@ pub fn shown(profile: &Profile, row: Row) -> Shown {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The wheel's own angle, whatever the profile makes of the axis for the car.
+    #[test]
+    fn a_wheel_says_how_far_it_is_turned() {
+        let mut p = Profile::new(id(), Kind::Wheel);
+        p.full_rotation_degrees = 540;
+        let settings = p.settings_mut(0);
+        (settings.range, settings.dead_zone, settings.sensitivity) = (400, 100, 80);
+        let degrees = |p: &Profile, share: f64| {
+            let mut raw = RawInput::default();
+            raw.axes[0] = (share * 32767.0).round() as i32;
+            p.wheel_angle(&raw).map(f32::to_degrees)
+        };
+        for (share, turned) in [(-1.0, -270.0), (-0.5, -135.0), (0.0, 0.0), (0.25, 67.5)] {
+            assert!((degrees(&p, share).unwrap() - turned).abs() < 0.1);
+        }
+        p.settings_mut(0).invert = true;
+        assert!((degrees(&p, 1.0).unwrap() + 270.0).abs() < 0.1);
+        p.wheel = false;
+        assert_eq!(degrees(&p, 1.0), None);
+        p.wheel = true;
+        p.bindings.steering_axis = None;
+        assert_eq!(degrees(&p, 1.0), None);
+    }
 
     #[test]
     fn a_pad_gears_down_on_x_and_brakes_by_hand_on_b_while_a_wheel_keeps_its_buttons() {

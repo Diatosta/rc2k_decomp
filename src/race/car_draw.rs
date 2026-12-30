@@ -290,6 +290,7 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
         ctx.view.cars.borrow_mut().group_masks[to] = field(word)?;
     }
     let state = ctx.view.cars.borrow().state_of(car)?;
+    let inside = state & 4 != 0;
     let bit = ctx.view.cars.borrow().group_masks[17];
     ctx.view.cars.borrow_mut().group_mask = u32::MAX;
     if state & 2 != 0 {
@@ -357,6 +358,11 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
     if view_car == state.drawn_car && state.view_car_flag_a_bits != 0 {
         ctx.view.cars.borrow_mut().group_mask = u32::MAX;
     }
+    // The car the view is inside, which its driver can be left out of.
+    let sits_in = inside && view_car == state.drawn_car;
+    if sits_in {
+        ctx.view.cars.borrow_mut().group_mask &= !ctx.view.cabin.hidden_groups();
+    }
     ctx.view.light.borrow_mut().light_lowest = 0;
     ctx.view.light.borrow_mut().light_highest = 0xFF;
     ctx.view.light.borrow_mut().light_level = ctx.reads.stage_prefs.read(|p| p.light_level);
@@ -398,6 +404,9 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
         .wrapping_add(0x50);
     ctx.view.cars.borrow_mut().object_number = object_number;
     car_body_matrix(ctx.reads.course(), &ctx.view.cars, &ctx.view.matrices);
+    if sits_in {
+        ctx.view.cabin.enter_car();
+    }
     crate::race::frame_draw::start_kept_reflections(ctx.view);
     crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,
@@ -407,6 +416,7 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
         )),
     )?;
     crate::race::frame_draw::end_kept_reflections(ctx.view);
+    ctx.view.cabin.leave_car();
     ctx.view.light.borrow_mut().light_kind_extra = 1;
     if below(ctx.view.cars.borrow().car_depth, 0x3C_0000) {
         for (bit, matrix) in [0x20u32, 0x40, 0x80, 0x100]

@@ -104,6 +104,7 @@ mod place_graded_points;
 mod place_rain_view;
 mod place_snow_view;
 mod place_spline;
+pub use place_spline::wheel_turned;
 mod plain;
 mod pong;
 mod pong_ball_hits;

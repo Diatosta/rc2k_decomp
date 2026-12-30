@@ -149,6 +149,15 @@ impl DeviceSlot {
         self.record.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The record, unless the input thread has it just now: for the drawing, which does not wait.
+    pub fn record_if_free(&self) -> Option<MutexGuard<'_, InputDevice>> {
+        match self.record.try_lock() {
+            Ok(record) => Some(record),
+            Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        }
+    }
+
     /// The record, locked, and the link: what the input thread's functions work on.
     pub fn lock(&self) -> Device<'_> {
         Device {

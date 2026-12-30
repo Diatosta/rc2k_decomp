@@ -110,7 +110,7 @@ Opened from the controller page.
 | --- | --- |
 | one for each axis the controller has (up to six) | a live bar of where the axis is now, as the race takes it. A centred axis fills from the middle to the side it leans, a pedal or trigger from the left. Return opens the axis's page. |
 | "wheel" | yes or no. Set from SDL's type at first; left and right change it. |
-| "full rotation" (a wheel only) | 900 degrees at first, in steps of 10, from 90 to 1800. |
+| "full rotation" (a wheel only) | 900 degrees at first, in steps of 10, from 90 to 1800. Set it to what your wheel turns from lock to lock: with the driver hidden, the wheel in the car turns by it. |
 
 - A gamepad's axes are the left stick x and y, the right stick x and y and the two triggers.
 - The rows are packed: "wheel" comes straight after the last axis the controller has, and the highlight skips what is
@@ -278,7 +278,9 @@ profile instead:
 | invert | The axis the other way round. |
 
 A profile has `wheel` (true for a wheel; the axes list switches it) and `full_rotation_degrees`
-(900 unless changed), for showing a wheel's range in degrees. Profiles are in the options file
+(900 unless changed), for showing a wheel's range in degrees and, with the driver hidden (the graphics
+page's "driver seen from inside"), for turning the car's steering wheel exactly as far as yours: half the
+full rotation at the end of the axis, whatever its dead zone, curve and range. Profiles are in the options file
 ([Options files](Options-files)); the controller pages show the controls' bindings from them
 and "Undo changes" puts the page's profile back as it was when the page was entered.
 
