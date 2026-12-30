@@ -14,6 +14,7 @@
 use crate::programs::interface::{CallResult, EventCall, InterfaceHost, Spec};
 use rc2k_core::content::registry::{GameCar, GameContent, GameStage, ModRows, Registry};
 use rc2k_core::hud::anchor::BoxRatio;
+use rc2k_core::hud::drivers::MARKER_COLOURS;
 use rc2k_core::programs::answers::Sources;
 use rc2k_core::programs::host::{FileError, Files};
 use rc2k_core::programs::hud::view::ViewBox;
@@ -104,7 +105,14 @@ fn course(places: usize, km: f64) -> Vec<CoursePlace> {
     out
 }
 
-/// A frame of an arcade race of eight cars at `width` x `height` pixels, the viewed car (slot 0)
+/// The colour the game marks the car in `slot` in: every car is a player's (a full network race), so
+/// that the bar has the most marks it can have.
+fn marker(slot: u8) -> Rgba {
+    let [_, red, green, blue] = MARKER_COLOURS[usize::from(slot)].to_be_bytes();
+    [red, green, blue, 255]
+}
+
+/// A frame of a network race of eight cars at `width` x `height` pixels, the viewed car (slot 0)
 /// `along` metres down `places`, the others spread behind and ahead of it.
 fn frame(places: &[CoursePlace], along: f64, (width, height): (u32, u32)) -> Vec<u8> {
     let view = ViewBox::new([0, 0, width, height], [0, 0, width, height], BoxRatio::Full).unwrap();
@@ -153,7 +161,12 @@ fn frame(places: &[CoursePlace], along: f64, (width, height): (u32, u32)) -> Vec
             left: bar_left,
             right: bar_right,
         },
-        cars: (0..MAX_HUD_CARS as u8).map(CarState::new).collect(),
+        cars: (0..MAX_HUD_CARS as u8)
+            .map(|slot| CarState {
+                marker_color: Some(marker(slot)),
+                ..CarState::new(slot)
+            })
+            .collect(),
         course: CourseIn {
             places: places.to_vec(),
             cars,
@@ -225,7 +238,7 @@ struct Cost {
     failed: Option<u32>,
     /// The first step whose drawing is not the one of the program it is compared with.
     differs: Option<u32>,
-    /// The first step whose drawing has no mark of the car on the thin bar, if one has none.
+    /// The first step whose drawing leaves out a car's mark on the thin bar, if one does.
     unmarked: Option<u32>,
     /// The most rectangles one drawing had.
     most_rects: usize,
@@ -255,6 +268,16 @@ fn has_car_mark(list: &DrawList) -> bool {
         && (black.w, black.h) == (5.0, 8.0)
         && (white.w, white.h) == (3.0, 6.0)
         && white.x - black.x == 1.0
+}
+
+/// Whether every other car has its mark (3 x 6 in its colour) on the thin bar.
+fn has_other_marks(list: &DrawList) -> bool {
+    let rects = rects(list);
+    (1..MAX_HUD_CARS as u8).all(|slot| {
+        rects
+            .iter()
+            .any(|(rect, color)| **color == marker(slot) && (rect.w, rect.h) == (3.0, 6.0))
+    })
 }
 
 /// The bar's calls with the car driven down a course of `places` places over `km` km at `size`
@@ -291,7 +314,7 @@ fn cost(places: usize, km: f64, size: (u32, u32), same_as: Option<&[u8]>) -> Cos
                 differs = Some(step);
             }
         }
-        if unmarked.is_none() && !has_car_mark(&list) {
+        if unmarked.is_none() && !(has_car_mark(&list) && has_other_marks(&list)) {
             unmarked = Some(step);
         }
         most_rects = most_rects.max(rects(&list).len());
@@ -356,7 +379,7 @@ fn the_route_bar_runs_under_half_a_hud_calls_instructions_on_long_courses() {
                 "; not the drawing of RC2K_ROUTE_BAR_SAME_AS from step {step}"
             )),
             cost.unmarked.map_or(String::new(), |step| format!(
-                "; no mark of the car at step {step}"
+                "; no mark of a car at step {step}"
             )),
         );
         if cost.worst.0 > MOST_USED
