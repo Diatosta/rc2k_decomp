@@ -7,6 +7,7 @@ pub mod car_cabin;
 pub mod car_class;
 pub mod car_data;
 pub mod car_def;
+pub mod car_icons;
 pub mod car_index;
 pub mod car_item;
 pub mod car_marks;

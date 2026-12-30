@@ -205,6 +205,8 @@ progress bar: the whole car, shrunk to fit 36 x 13 pixels. A `.png` beside the i
 | `icon` | A picture of the mod's `assets.toml` (a bare name, the mod's own: not a pack's), its `.pcx` 256 x 256 pixels as the game's icon sheets are. The icon is the 82 x 42 pixels in its top left corner; the rest is not drawn. |
 | `icon_mask` | The picture of the icon's shape, as the game's masks are: black where the icon is, white where it is see-through, grey for a soft edge. |
 
+- **The game can draw both** from the car itself, as its own cars' icons are: [`--car-icons`](Running-and-options#a-cars-icons),
+  or the [Blender add-on's button](Making-a-car#the-icons).
 - A car that names no icon shows the icon of its `model` car.
 - Refused, with the reason: a name that `assets.toml` does not list, a picture that is not 256 x 256, an `icon`
   without its `icon_mask` or the other way round. For example: `cars/box.toml: car.icon: pictures/box_icon.pcx:
@@ -245,7 +247,7 @@ Another path is refused: `sounds.revs: <path> is not a path of the mod's folder 
 | `pictures.service` | the service area's background; the game can [make it](Running-and-options#pictures-of-the-service-area), as its own cars have theirs | a PNG or PCX of exactly 800 x 600 |
 | `pictures.pages` | the car choice's pages (description, engine, transmission, vehicle) behind the game's texts: exactly 4 | each 800 x 600 |
 | `pictures.slides` | the car choice's slideshow, shown in this order: 1 to 100, in place of all the model's | each a PNG or PCX of exactly 640 x 480; the game's title bar covers the top 50 or so rows |
-| `pictures.results` | the small car beside a driver in the results, the standings, the best times and the network lobby | a PCX of full colour (3 planes of 8 bits), at most 64 x 32 pixels; magenta (255, 0, 255) around the car is see-through; a picture of more or fewer than one shape is left out with a line in the log |
+| `pictures.results` | the small car beside a driver in the results, the standings, the best times and the network lobby; the game can [make it](Running-and-options#a-cars-icons) | a PCX of full colour (3 planes of 8 bits), at most 64 x 32 pixels; magenta (255, 0, 255) around the car is see-through; a picture of more or fewer than one shape is left out with a line in the log |
 | `pictures.mud` | where the player's car gathers mud | a PNG or PCX of exactly 256 x 256 |
 
 A PNG here is plain colour of 24 bits or a full palette of 256: no alpha channel, no 16 bits a channel, not interlaced

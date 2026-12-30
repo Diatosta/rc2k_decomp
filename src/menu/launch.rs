@@ -108,7 +108,7 @@ pub fn reseed(
 /// The main menu's set-up: the launch, if one was asked for and has not run yet.
 pub(super) fn run_once(entry: &crate::menu::screen_loop::Entry) -> Result<(), Refused> {
     static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    crate::race::service_picture::run_once(entry.owners);
+    crate::race::car_picture::run_once(entry.owners);
     match asked() {
         Some(asked) if !RAN.swap(true, Ordering::Relaxed) => match asked {
             Asked::Race(launch) => run(entry.owners, launch),

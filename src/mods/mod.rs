@@ -693,12 +693,12 @@ pub fn start() {
         log(&note);
     }
     // A run made for one mod (`--only-mod`), that checks one (`--check-mod`) or that draws a car of
-    // one (`--service-picture`) has it in force with the mods it needs (alone, a mod with `depends`
-    // would be left out); the saved list stays as it was.
+    // one (`--service-picture`, `--car-icons`) has it in force with the mods it needs (alone, a mod
+    // with `depends` would be left out); the saved list stays as it was.
     let switches = crate::platform::os::program_switches();
     let one = match switches.only_mod.as_deref() {
         Some(id) => Some(id),
-        None => check::active().or(crate::race::service_picture::mod_of_the_car()),
+        None => check::active().or(crate::race::car_picture::mod_of_the_car()),
     };
     let in_play = match one {
         _ if safe => ModList::default(),

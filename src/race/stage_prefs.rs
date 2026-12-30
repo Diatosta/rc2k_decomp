@@ -51,7 +51,7 @@ pub(super) fn load_prefs(race: &Race) -> Result<(), Refused> {
         }
     }
     let stage = race.shared.vars().stage_number;
-    crate::race::service_picture::choose_van(&mut prefs)?;
+    crate::race::car_picture::service::choose_van(&mut prefs)?;
     prefs.swap_stage_texture(stage);
     prefs.tweak_stage(stage);
     prefs.clear_precipitation_range(race.shared.work().no_precipitation != 0);

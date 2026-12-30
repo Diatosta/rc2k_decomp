@@ -260,7 +260,7 @@ pub fn show_frame_now(o: crate::owners::Owners<'static>) -> bool {
         if super::device_lost::recover(o) {
             return true;
         }
-        let picture_wanted = crate::race::service_picture::frame_wanted();
+        let picture_wanted = crate::race::car_picture::frame_wanted();
         let shot_wanted = crate::remote::shot_wanted() || picture_wanted;
         let video_wanted = crate::video::frame_wanted();
         // The video's frames come back from the GPU a frame late, while the next one is drawn
@@ -293,8 +293,8 @@ pub fn show_frame_now(o: crate::owners::Owners<'static>) -> bool {
         {
             // Before it is shown: on the GPU's path showing clears the canvas.
             if picture_wanted {
-                crate::race::service_picture::frame(
-                    &screen.pixels.to_vec(),
+                crate::race::car_picture::keep_frame(
+                    screen.pixels.to_vec(),
                     screen.width as u32,
                     screen.height as u32,
                 );

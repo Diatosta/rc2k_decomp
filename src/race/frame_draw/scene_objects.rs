@@ -208,11 +208,24 @@ pub fn draw_view_tint(
     screen: &crate::memory::session::Screen,
     view: &crate::race::view_scratch::ViewScratch,
 ) -> Result<(), Refused> {
+    draw_flat_view(poly, part, face, reads, screen, view, 0x20_4080)
+}
+
+/// The whole view as a screen quad in `colour` (0xRRGGBB).
+pub fn draw_flat_view(
+    poly: &crate::scene::polygon_work_store::PolygonWork,
+    part: &crate::scene::scratch_store::PartScratch,
+    face: &crate::race::face_work::FaceWork,
+    reads: crate::scene::workers::DrawReads<'_>,
+    screen: &crate::memory::session::Screen,
+    view: &crate::race::view_scratch::ViewScratch,
+    colour: u32,
+) -> Result<(), Refused> {
     view.quad.borrow_mut().corners[0] = 0u32;
     view.quad.borrow_mut().corners[1] = view.polygon.window.borrow().view_size[0];
     view.quad.borrow_mut().corners[4] = 0u32;
     view.quad.borrow_mut().corners[5] = view.polygon.window.borrow().view_size[1];
-    view.quad.borrow_mut().colour[0] = 0x20_4080u32;
+    view.quad.borrow_mut().colour[0] = colour;
     poly.scalars.borrow_mut().polygon_textures[0] = rc2k_core::scene::textures::NONE;
     poly.scalars.borrow_mut().polygon_sides = Sides::FIRST_ONLY;
     draw_screen_quad(poly, part, face, reads, screen, view)

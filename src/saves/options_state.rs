@@ -131,7 +131,7 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
     // The size set by hand wins; else the size the file kept beyond the game's table.
     // A video's size, or a service area's picture's, wins over both.
     let wanted = crate::video::size()
-        .or(crate::race::service_picture::size())
+        .or(crate::race::car_picture::size())
         .or(crate::gfx::monitor_sizes::custom())
         .or(d.race_size.map(|[w, h]| (w, h)));
     // A phone with no size kept starts at its own screen's size (the game's list has only

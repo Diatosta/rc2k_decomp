@@ -17,6 +17,7 @@ pub mod mode_choices;
 pub mod nv12;
 pub mod paint_layer;
 pub mod pcx;
+pub mod pcx_write;
 pub mod picture;
 pub mod picture_cache;
 pub mod picture_loss;
