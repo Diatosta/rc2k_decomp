@@ -479,6 +479,16 @@ writing of `var\ral.cfg`. *Fixed*: 2026-11-26.
 
 **Fix:** before the first page after a race takes any press, what was pressed for the screen before is dropped, and a button still held does nothing until it is let go and pressed anew (`system::pause::forget_presses`, `MenuPad::give_up_held`).
 
+## The button that resumes a race also changed gear
+
+**What it is:** when a stopped race goes on, the keys the car heard last are cleared, so every key still held counts as newly pressed. The original's question is answered by keys that do nothing in the car; a gamepad's "back", which answers it here, is also the gear down of the usual profile.
+
+**In game:** the car changed down each time a race was resumed with a gamepad, or with a headset's controllers.
+
+**Seen or read:** seen (resuming a race).
+
+**Fix:** a gear, lights, names or camera key held as the race goes on, after the question or a pause, reaches the car only once it has been let go and pressed anew; the pedals, the steering, the handbrake and the reset act at once (`rc2k_core::drive::controls::HeldOver`). What is recorded in a replay is what the car heard.
+
 ## The intro plays over and over after a race left by the quit question
 
 *Original*: `menu::play_films` (0x4161CD) calls the credits' race `race::credits_race`

@@ -4,9 +4,13 @@
 use crate::input::layouts::Layouts;
 use crate::input::store::{Devices, ForceFeedback, Keyboard};
 use crate::memory::session::GameThread;
+use rc2k_core::drive::controls::HeldOver;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// The devices a race can number (`drive::device_axes`).
+const RACE_DEVICES: usize = 8;
 
 /// The input's state.
 pub struct Input {
@@ -50,6 +54,8 @@ pub struct Input {
     /// A bit for each race device whose controller has gone while the player drove with it, until
     /// it is back or the race has taken it (`take_lost_controllers`).
     lost_controllers: AtomicU32,
+    /// The keys of each race device held since a stopped race went on (`race_goes_on`).
+    held_over: Mutex<[HeldOver; RACE_DEVICES]>,
     /// A player's profile as it was when the controller's bindings page was entered, for its
     /// "cancel changes" item to put back.
     pub profile_undo: Mutex<Option<(u32, rc2k_core::input::profile::Profile)>>,
@@ -132,6 +138,24 @@ impl Input {
         self.lost_controllers.fetch_and(!(1 << device), Relaxed);
     }
 
+    /// A stopped race goes on: what its devices hold now was pressed for the question or the pause.
+    pub fn race_goes_on(&self) {
+        *self.held_over() = [HeldOver::race_goes_on(); RACE_DEVICES];
+    }
+
+    /// The keys word of race device `device`'s next reading as its car is to have it.
+    pub fn heard_keys(&self, device: u32, keys: u32) -> u32 {
+        self.held_over()
+            .get_mut(device as usize)
+            .map_or(keys, |held| held.heard(keys))
+    }
+
+    fn held_over(&self) -> MutexGuard<'_, [HeldOver; RACE_DEVICES]> {
+        self.held_over
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The race devices (a bit each) whose controller has gone since the last call and is not
     /// back, once.
     pub fn take_lost_controllers(&self) -> u32 {
@@ -199,6 +223,7 @@ impl Input {
             race_profiles: Mutex::new([const { None }; 4]),
             in_use: Mutex::new([const { rc2k_core::input::in_use::InUse::new() }; 4]),
             lost_controllers: AtomicU32::new(0),
+            held_over: Mutex::new([HeldOver::NONE; RACE_DEVICES]),
             profile_undo: Mutex::new(None),
             learn_rest: Mutex::new(None),
             devices_listed: std::sync::atomic::AtomicBool::new(false),

@@ -34,6 +34,48 @@ pub const FLIP_BIT: u32 = 8;
 pub const NAMES_BIT: u32 = 0x10;
 pub const VIEW_BIT: u32 = 0x20;
 
+/// The keys that act once when they are pressed: both gears and what `FLIP_BIT`, `NAMES_BIT` and
+/// `VIEW_BIT` do. The others (the handbrake, the reset) act while they are held.
+const ACT_ONCE: u32 = 1 | 2 | FLIP_BIT | NAMES_BIT | VIEW_BIT;
+
+/// For how many readings after a stopped race goes on every such key counts as held from before: a
+/// tenth of a second, for a press that is seen by the question before a reading has it.
+const SETTLING: u32 = 10;
+
+/// The keys of a device held as a stopped race goes on: they answered the question (a gamepad's
+/// "back" may be the gear down too), so the car hears of each only once it has been let go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeldOver {
+    keys: u32,
+    settling: u32,
+}
+
+impl HeldOver {
+    /// No key is held over.
+    pub const NONE: HeldOver = HeldOver {
+        keys: 0,
+        settling: 0,
+    };
+
+    /// The race goes on.
+    pub const fn race_goes_on() -> HeldOver {
+        HeldOver {
+            keys: ACT_ONCE,
+            settling: SETTLING,
+        }
+    }
+
+    /// The keys word `keys` of the device's next reading as the car is to have it.
+    pub fn heard(&mut self, keys: u32) -> u32 {
+        if self.settling > 0 {
+            self.settling -= 1;
+        } else {
+            self.keys &= keys;
+        }
+        keys & !self.keys
+    }
+}
+
 /// The flipped switch.
 pub fn flipped(v: bool) -> bool {
     !v
@@ -128,6 +170,33 @@ pub fn device_curve(x: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_that_answered_the_question_is_no_gear() {
+        const GEAR_DOWN: u32 = 2;
+        const HANDBRAKE: u32 = 4;
+        let mut held = HeldOver::race_goes_on();
+        // Seen late, and held for as long as one likes; what acts while it is held goes on.
+        assert_eq!(held.heard(0), 0);
+        for _ in 0..3 * SETTLING {
+            assert_eq!(held.heard(GEAR_DOWN | HANDBRAKE), HANDBRAKE);
+        }
+        // Another key pressed meanwhile is heard, and the held one again once it was let go.
+        assert_eq!(held.heard(GEAR_DOWN | VIEW_BIT), VIEW_BIT);
+        assert_eq!(held.heard(0), 0);
+        assert_eq!(held.heard(GEAR_DOWN), GEAR_DOWN);
+        let mut nothing = HeldOver::NONE;
+        assert_eq!(nothing.heard(u32::MAX), u32::MAX);
+    }
+
+    #[test]
+    fn with_nothing_held_the_first_press_after_the_question_is_heard() {
+        let mut held = HeldOver::race_goes_on();
+        for _ in 0..=SETTLING {
+            assert_eq!(held.heard(0xE00), 0xE00);
+        }
+        assert_eq!(held.heard(1), 1);
+    }
 
     #[test]
     fn keys() {
