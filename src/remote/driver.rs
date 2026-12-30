@@ -770,6 +770,28 @@ fn run(o: &Owners<'static>, line: &str) {
                 .collect::<Vec<_>>()
                 .join(" "),
         ),
+        // Every car's step count and wear and damage gauges (`gauge_words`' order), for comparing
+        // the copies of one car on the machines of a network race (`tools/remote.py gauges`).
+        ("gauges", []) => Some(
+            race_cars(o.race)
+                .iter()
+                .enumerate()
+                .map(|(n, car)| {
+                    let gauges = crate::physics::reset_car_grades::gauge_bits(car);
+                    let gauges: Vec<String> = gauges
+                        .iter()
+                        .map(|&bits| format!("{:.4}", f32::from_bits(bits)))
+                        .collect();
+                    format!(
+                        "{n}@{}@{}:{}",
+                        car.step_clock,
+                        car.tyre_kind.map_or(-1, |kind| kind as i32),
+                        gauges.join(",")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" "),
+        ),
         // The player's car's damage words as the race started with them (the 13 the race keeps of
         // the record's 14: the parts a service repairs, the tyres' last), `tools/remote.py damage`.
         // The first car's place (metres) in the race, its height too: what the car stands on
