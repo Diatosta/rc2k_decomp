@@ -269,7 +269,8 @@ impl JoystickRef {
 }
 
 /// A plain virtual joystick (not a gamepad) of `axes`, `buttons` and `hats`, with the USB ids
-/// given, attached as if plugged in (the remote driver's stand-in stick): its id, or none.
+/// given, attached as if plugged in (the remote driver's stand-in stick, or with `wheel` a stand-in
+/// steering wheel): its id, or none.
 #[cfg(feature = "remote")]
 pub fn attach_virtual_stick(
     axes: u16,
@@ -277,9 +278,15 @@ pub fn attach_virtual_stick(
     hats: u16,
     vendor: u16,
     product: u16,
+    wheel: bool,
 ) -> Option<SDL_JoystickID> {
+    let kind = if wheel {
+        SDL_JOYSTICK_TYPE_WHEEL
+    } else {
+        SDL_JOYSTICK_TYPE_FLIGHT_STICK
+    };
     let desc = SDL_VirtualJoystickDesc {
-        r#type: SDL_JOYSTICK_TYPE_FLIGHT_STICK.0 as u16,
+        r#type: kind.0 as u16,
         naxes: axes,
         nbuttons: buttons,
         nhats: hats,

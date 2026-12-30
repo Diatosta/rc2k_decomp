@@ -16,6 +16,9 @@ pub type KeyTable = [u8; 0x100];
 /// The device's state (DirectInput's `DIJOYSTATE`, 0x50 bytes).
 pub type State = [u8; 0x50];
 
+/// The bit of a reading whose steering is a key's or a button's: all of it or none.
+pub const STEERED_BY_BUTTON: u32 = 0x1000;
+
 /// A reading of a device: steering, brake, throttle and the bits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Readings {
@@ -33,6 +36,11 @@ impl Readings {
         throttle: 0,
         bits: HAT_CENTRED,
     };
+
+    /// Whether a key or a button steers, not an axis.
+    pub fn steered_by_button(&self) -> bool {
+        self.bits & STEERED_BY_BUTTON != 0
+    }
 }
 
 /// One player on two devices: the second's three readings added to the first's, and of its bits

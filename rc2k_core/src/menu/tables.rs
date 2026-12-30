@@ -93,7 +93,7 @@ mod tests {
     #[test]
     fn counts() {
         assert_eq!(MENUS.len(), 99);
-        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 619);
+        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 620);
         assert_eq!(MENUS.iter().filter(|m| !m.referenced).count(), 8);
         assert_eq!(LISTS.len(), 305);
         assert_eq!(LISTS.iter().filter(|l| !l.referenced).count(), 10);
@@ -149,8 +149,9 @@ mod tests {
     // draw list (a program's review). Then the arcade's six mod items became one (`ModArcade`,
     // the mods' level in front on the carousel, Left and Right turning through them), the way
     // back item 8, and its Up and Down lead nowhere. Then the four keyboard pages got a 12th
-    // key, the names over the cars online.
-    const FROZEN_MENUS: u64 = 0xa174_8343_1c13_391b;
+    // key, the names over the cars online. Then the graphics page's second part got the row of
+    // the driver seen from inside.
+    const FROZEN_MENUS: u64 = 0x2712_032b_7dfb_8443;
     const FROZEN_LISTS: u64 = 0x98dc_8453_7f04_e411;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
@@ -234,7 +235,7 @@ mod tests {
     fn the_items_marks_are_counted() {
         let items = || MENUS.iter().flat_map(|m| m.items);
         let behind = |b| items().filter(|i| i.behind == b).count();
-        assert_eq!(behind(Behind::NothingEither), 277);
+        assert_eq!(behind(Behind::NothingEither), 278);
         assert_eq!(behind(Behind::RightButton), 177);
         assert_eq!(behind(Behind::Nothing), 159);
         assert_eq!(behind(Behind::CentredButton), 6);
@@ -243,7 +244,7 @@ mod tests {
         // The rally modes menu's one item for the mods' entries and the arcade's one item for the
         // mods' levels lead nowhere up or down.
         // The advanced screen's turn button asks its left and right keys too (2 links).
-        assert_eq!(links(Link::Ask), 282);
+        assert_eq!(links(Link::Ask), 284);
         assert_eq!(links(Link::None), 662);
         assert_eq!(items().filter(|i| i.passed_over).count(), 2);
         assert_eq!(items().filter(|i| i.sprites == ItemSprite::None).count(), 1);

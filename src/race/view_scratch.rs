@@ -150,6 +150,8 @@ pub struct ViewScratch {
     /// (`race().frame.view_and_records.view_vars`) as the view's drawing begins (`take_vars`),
     /// what it changed handed back on the main thread in the views' order (`hand_on_vars`).
     pub vars: PlainSlot<crate::race::view_vars_store::ViewVarsCopy>,
+    /// The car the view is inside, when its driver is left out (`race::cabin_view`).
+    pub cabin: crate::race::cabin_view::CabinView,
     /// `vars` as taken.
     vars_taken: PlainSlot<crate::race::view_vars_store::ViewVarsCopy>,
 }
@@ -174,6 +176,7 @@ impl ViewScratch {
             car: std::cell::RefCell::new(crate::physics::car_store::ViewCar::new()),
             hand_off: crate::race::scene_hand_off::SceneHandOff::new(),
             vars: PlainSlot::new(crate::race::view_vars_store::ViewVarsCopy::new()),
+            cabin: crate::race::cabin_view::CabinView::new(),
             vars_taken: PlainSlot::new(crate::race::view_vars_store::ViewVarsCopy::new()),
         }
     }
@@ -245,6 +248,7 @@ impl ViewScratch {
     /// (`race::car_part`), which reads no list.
     pub fn copy_drawing_from(&self, other: &ViewScratch) {
         self.slot.set(other.slot.get());
+        self.cabin.copy_from(&other.cabin);
         for_each_part!(copy_from, self, other);
         *self.car.borrow_mut() = other.car.borrow().clone();
     }

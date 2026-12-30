@@ -260,10 +260,17 @@ fn pad(button: sdl_input::GamepadButton, down: bool) {
 static STICK: Mutex<Option<(sdl_input::JoystickId, sdl_input::Joystick)>> = Mutex::new(None);
 
 /// `RC2K_REMOTE_STICK`: the stand-in stick plugged in as SDL's joysticks start, so the game
-/// lists it with the others at its start (`joy attach` later is a pad plugged in while it runs).
+/// lists it with the others at its start, with `wheel` as a steering wheel (`joy attach` later is a pad plugged in while it runs).
 pub fn stick_at_start() {
-    if std::env::var_os("RC2K_REMOTE_STICK").is_some() && folder().is_some() {
-        let answer = stick(&["attach"]);
+    let Some(kind) = std::env::var_os("RC2K_REMOTE_STICK") else {
+        return;
+    };
+    if folder().is_some() {
+        let answer = if kind == "wheel" {
+            stick(&["attach", "wheel"])
+        } else {
+            stick(&["attach"])
+        };
         crate::program_log::log(&format!(
             "remote: the stand-in stick plugged in at the start: {}",
             answer.unwrap_or_else(|| "failed".to_string())
@@ -313,8 +320,9 @@ fn stick(words: &[&str]) -> Option<String> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     match words {
-        ["attach"] if held.is_none() => {
-            let id = sdl_input::attach_virtual_stick(4, 17, 1, 0x1209, 0x5253)?;
+        ["attach", kind @ ..] if held.is_none() && matches!(kind, [] | ["wheel"]) => {
+            let wheel = !kind.is_empty();
+            let id = sdl_input::attach_virtual_stick(4, 17, 1, 0x1209, 0x5253, wheel)?;
             let joystick = sdl_input::Joystick::open(id)?;
             *held = Some((id, joystick));
             Some("ok".to_string())
@@ -780,6 +788,16 @@ fn run(o: &Owners<'static>, line: &str) {
                 metres(2)
             ))
         }
+        // The driver left out of the car seen from inside, or back, and the angle its steering
+        // wheel was last drawn at (degrees to the right).
+        ("cabin", ["shown" | "hidden"]) => {
+            crate::race::cabin_view::set_driver_hidden(rest == ["hidden"]);
+            Some("ok".to_string())
+        }
+        ("cabin", []) => Some(format!(
+            "cabin {:.2}",
+            crate::race::cabin_view::drawn_angle().to_degrees()
+        )),
         ("damage", []) => Some(format!(
             "{:?}",
             o.race.shared.state.data().settings.cars[0].damage

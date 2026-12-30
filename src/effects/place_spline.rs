@@ -30,6 +30,20 @@ fn sizes(a: impl Flt + Copy, k: impl Flt + Copy, k2: impl Flt) -> (u32, u32) {
     (abc.to_bits(), d.to_bits())
 }
 
+/// How far (radians, to the right positive) `place_spline` last turned the steering wheel, group
+/// `wheel` of the car's faces; none when it turns another group.
+pub fn wheel_turned(
+    effects: &crate::effects::owner::Effects,
+    wheel: u32,
+) -> Result<Option<f32>, BadInput> {
+    let paths = &effects.paths;
+    if paths.spline_kinds.borrow().chosen[1] != wheel {
+        return Ok(None);
+    }
+    let [wheel, ..] = records(0);
+    Ok(Some(f32::from_bits(wheel.get(paths, 0x24)?)))
+}
+
 pub fn place_spline(
     paths: &Paths,
     n: u32,

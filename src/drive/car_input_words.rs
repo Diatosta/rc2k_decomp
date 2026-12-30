@@ -15,29 +15,32 @@ pub static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// The words of a held car: no throttle, the handbrake's key bit, no steering, full brake.
 const HELD_WORDS: [u32; 4] = [0, 4, 0, 0x100];
 
+/// The input device car `car` (below eight) is driven by, if it has one.
+pub fn device_of(race: &Race, net: &crate::net::owner::Net, car: u32) -> Option<u32> {
+    // A replay that hears every car lists each by its own number, which names no device.
+    let listed = if crate::race::heard_cars::is_on(&race.shared) {
+        None
+    } else {
+        race.frame.frame_work.borrow().listed_car_sounds[car as usize]
+    };
+    // The third and fourth players of a larger split screen have no sound object or view
+    // to list them by: their devices are their own numbers.
+    listed.or_else(|| {
+        let further = !net.race_slot.is_on() && (2..race.shared.view().players).contains(&car);
+        further.then_some(car)
+    })
+}
+
 pub fn car_input_words(
     race: &Race,
     input: &crate::input::owner::Input,
     net: &crate::net::owner::Net,
 ) -> Result<(), Refused> {
     let race_owner = race;
-    let frame = &race.frame;
     use rc2k_core::drive::inputs::{ReplayWords, check_car, device_words, replay_words};
     let car = race_owner.shared.work().current_car;
     check_car(car)?;
-    let mut device = frame.frame_work.borrow().listed_car_sounds[car as usize];
-    // A replay that hears every car lists each by its own number, which names no device.
-    if crate::race::heard_cars::is_on(&race_owner.shared) {
-        device = None;
-    }
-    // The third and fourth players of a larger split screen have no sound object or view
-    // to list them by: their devices are their own numbers.
-    if device.is_none()
-        && !net.race_slot.is_on()
-        && (2..race_owner.shared.view().players).contains(&car)
-    {
-        device = Some(car);
-    }
+    let device = device_of(race, net, car);
     let readings = match device {
         Some(device) => Some(crate::drive::device_axes::device_axes(device, input)?),
         None => None,

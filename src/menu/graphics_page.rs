@@ -1,8 +1,9 @@
 //! The graphics page's two parts: the first has the original game's rows and the screen mode
 //! (what "test new mode" acts on), the second the rows added since (rain and snow, frame limit,
-//! 3D resolution, HUD area, anisotropic filtering, anti-aliasing, sharp scaling). One menu holds both: a part
-//! shows its items and hides the others (`screens::draw_graphics_settings`), and one button turns
-//! to the other part and back, as the advanced page's does; "back" leaves the page from either.
+//! 3D resolution, HUD area, anisotropic filtering, anti-aliasing, sharp scaling, the driver seen
+//! from inside the car). One menu holds both: a part shows its items and hides the others
+//! (`screens::draw_graphics_settings`), and one button turns to the other part and back, as the
+//! advanced page's does; "back" leaves the page from either.
 
 use crate::errors::Refused;
 use crate::menu::owner::Menus;

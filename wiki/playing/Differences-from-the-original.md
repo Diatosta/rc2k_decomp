@@ -68,7 +68,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
 - **Two graphics pages**: the first keeps the game's own rows (video card, resolution, buffering,
   mipmapping, lens flare, reflections, car shadows, car detail, highlights) and the screen row, with
   "test new mode"; a "more options" button opens the second, which holds the rows added since (rain
-  and snow, frame limit, 3D resolution, HUD area, anisotropic filtering, anti-aliasing, sharp scaling); there
+  and snow, frame limit, 3D resolution, HUD area, anisotropic filtering, anti-aliasing, sharp scaling, the driver seen from inside); there
   the same button reads "first page" and comes back, as on the advanced page; "test new mode" is on both,
   and "back" leaves the page from either. Pad, keyboard and mouse move through both like the other pages.
 - **Video card** (graphics page 1): the row, greyed in the original, names the graphics card the
@@ -104,6 +104,16 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   software). It does not change a 3D drawn larger (which is scaled down with a smoothing filter),
   the frame's stretch to the window (done by the window system) or the menus' 3D. Kept in
   `var/rc2k.toml`; off, every picture is the same as before.
+- **Driver seen from inside** (graphics page 2; shown by default): "hidden" leaves the driver, arms and
+  hands out of the two views from inside a car, and the steering wheel then turns by the whole angle:
+  - with a steering wheel it stands exactly as yours does, at every frame drawn. The angle is the
+    wheel's own, before the dead zone, response curve and range, from the "full rotation" of its
+    profile ([Controllers](Controllers#the-axes-list)): set that to your wheel's;
+  - with a gamepad, stick or keys, in a replay and in a car you only watch, it follows the car's own
+    steering, at most three quarters of a turn from lock to lock;
+  - a split screen has no views from inside, so nothing changes there;
+  - from outside, in the mirrors and in replays' outside views every car keeps its driver;
+  - a mod's car with a model of its own is drawn as before.
 - **Screen sizes.** The resolution list holds the monitor's own modes, the usual sizes of 4:3,
   16:10, 16:9, 21:9 and 32:9 that fit the desktop and those of the game's eight that fit it, each with its ratio, listed by width, then height (the
   same order on every platform, a phone's or a page's own size included). Any

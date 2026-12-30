@@ -128,6 +128,9 @@ render_scale = "resolução 3D"
 anisotropy = "filtragem anisotrópica"
 anti_aliasing = "anti-aliasing"
 sharp_scaling = "escala nítida"
+driver_inside = "piloto visto de dentro"
+driver_shown = "visível"
+driver_hidden = "escondido"
 more = "mais opções"
 
 # The replay viewer's row that renders the replay to a video file.

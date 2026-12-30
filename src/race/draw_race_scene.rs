@@ -643,6 +643,14 @@ fn draw_views(
     views: u32,
 ) -> Result<(), Refused> {
     let race = owners.race;
+    let sources = crate::race::cabin_view::Sources {
+        race,
+        scene: owners.scene,
+        system: owners.system,
+        input: owners.input,
+        net: owners.net,
+    };
+    crate::race::cabin_view::prepare(sources, views)?;
     if race.shared.view().views == 1 {
         race.shared.view_mut().drawn_view = 0;
         return draw_view(

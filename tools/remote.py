@@ -14,6 +14,7 @@
     remote.py wheel N                    the mouse wheel turned N notches (positive: away from the user)
     remote.py padaxis righty V           the stand-in gamepad's right stick, vertical (-32768 .. 32767; the save code page scrolls)
     remote.py joy attach|detach          a plain stand-in stick plugged in or out
+    remote.py joy attach wheel           the same as a steering wheel
     remote.py joy axis n v / button n 0|1   its axes and buttons
     remote.py joy rumble                 its motors as last set (heavy light, 0 .. 65535)
     remote.py gamepad attach|detach      a stand-in gamepad (SDL's standard layout) plugged in or out
@@ -28,6 +29,7 @@
     remote.py state                      frames, race flag, menu, item, speed, time, place, cars, the surface kind under the car's five ground points (5 is water), and the arcade figures: countdown, place, the stand counters of a failed drive train and of no time, the drive train failed, the outcome word
     remote.py pace start / pace          the time between frames counted from now / told: how many frames, the slowest, how many over 33 ms, the slowest few as ms@frame
     remote.py carplace                   the first car's place in the race (metres: x, height, z)
+    remote.py cabin hidden|shown | cabin the driver left out of the car seen from inside, or back / the angle its steering wheel was last drawn at (degrees to the right)
     remote.py damage                     the player's car's damage words as the race has them (the parts a service repairs; the engine first, the tyres last)
     remote.py setup                      the player's car's setups as the race has them (tyre, brake balance, ride height, stiffness, steering, gear ratio)
     remote.py lit                        the course faces the car has touched: object slot, kind, contact kind, the bytes a touch moves (turn, count, way, tilt) and the offset a knock gave
@@ -621,7 +623,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('steer', 'follow', 'counting', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'pace', 'damage', 'setup', 'lit', 'cars', 'carplace', 'time', 'ghost', 'clock', 'chat', 'renderer', 'debugui', 'nettab', 'netdrop', 'netbad', 'nethealth', 'ending', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('steer', 'follow', 'counting', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'pace', 'damage', 'cabin', 'setup', 'lit', 'cars', 'carplace', 'time', 'ghost', 'clock', 'chat', 'renderer', 'debugui', 'nettab', 'netdrop', 'netbad', 'nethealth', 'ending', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

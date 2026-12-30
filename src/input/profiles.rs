@@ -152,6 +152,32 @@ pub(super) fn race_profile(input: &Input, device: usize) -> Option<Profile> {
         .clone()
 }
 
+/// How far the player on race device `device` has turned their steering wheel, read now (radians, to
+/// the right positive). None when the device is no steering wheel, or keys or buttons steer in its
+/// place; `Some(None)` while the input thread has the device.
+pub fn race_wheel_angle(input: &Input, device: usize) -> Option<Option<f32>> {
+    // The profiles' lock is not held while the device is read: the input thread takes them the
+    // other way round.
+    let of_profile = |f: &dyn Fn(&Profile) -> Option<f32>| {
+        let held = input
+            .race_profiles
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        held.get(device)?.as_ref().and_then(f)
+    };
+    of_profile(&|profile| profile.wheel_angle(&RawInput::default()))?;
+    let slot = input.devices.slot(device).ok()?;
+    if slot.link.readings().steered_by_button() {
+        return None;
+    }
+    let Some(record) = slot.record_if_free() else {
+        return Some(None);
+    };
+    let raw = record.device.as_ref()?.profile_reading()?;
+    drop(record);
+    of_profile(&|profile| profile.wheel_angle(&raw)).map(Some)
+}
+
 /// The menu bindings of the controller called `name`, from the first player's profile for it that
 /// binds any (a controller in the menus belongs to no player: whoever has used it). None when no
 /// profile for it binds a menu control: its defaults then.
