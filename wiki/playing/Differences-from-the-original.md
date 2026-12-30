@@ -198,7 +198,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   every replay, is the same.
 - **No needle from a face to the car**: the back of a two-sided triangle seen from behind no longer draws a thin face from it to the car ([Fixed bugs](Fixed-bugs)).
 - **The ending scenes are sharp**: the scene after a championship or an arcade level, and the credits' demonstration, are drawn at the window's size like a race, not at 800 x 600 ([Fixed bugs](Fixed-bugs)).
-- **Faces a hand apart keep their order across a wide window**: a fence and the banner hung on it, or the car's shadow and the ground, no longer swap places near the screen's edge, and the headlights no longer change it ([Fixed bugs](Fixed-bugs)).
+- **Faces a hand apart keep their order across a wide window**: a fence and the banner hung on it, or the car's shadow and the ground, no longer swap places near the screen's edge, and the headlights no longer change it, whichever renderer draws ([Fixed bugs](Fixed-bugs)).
 - **The car's shadow has no holes on long road faces**: a triangle of the road under the car that lay between corners more than 16 m away no longer lost the shadow ([Fixed bugs](Fixed-bugs)).
 
 ## Frame rate

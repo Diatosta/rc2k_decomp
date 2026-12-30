@@ -189,7 +189,7 @@ A new entry goes at the top here, with one row in its group on [Fixed bugs](Fixe
 ## Faces a hand apart swapped places across a wide window (a fence through a banner, a broken shadow)
 
 *Original*: the depth the game gives each vertex (its view depth over the farthest), interpolated across the screen by the renderers.
-*Fixed*: 2026-12-13.
+*Fixed*: 2026-12-13; with OpenGL 2026-12-30.
 
 - **What**: the game gives each vertex its view depth, and a renderer interpolates it evenly across the screen, as
   Direct3D did. The depth of a flat face is not even across the screen (its reciprocal is), so on a face that spans a
@@ -206,8 +206,11 @@ A new entry goes at the top here, with one row in its group on [Fixed bugs](Fixe
 - **Fix**: the renderers compare a depth made from the game's (`rc2k_core::draw_calls::depth::nearness`, the nearest
   depth over it) which is even across the screen, so every pixel's comparison is right whatever the triangles are.
   The float depth buffers of the GPU and the software renderer are cleared to 0 and compared the other way round,
-  so far faces keep a fine resolution; the OpenGL backend (a fixed-point buffer) keeps the game's own depth. Only
-  drawing changes, replays are the same.
+  so far faces keep a fine resolution. Only drawing changes, replays are the same.
+- **With OpenGL**: that renderer kept the game's own depth at first, so the faults stayed there: light patches
+  with straight edges came and went in the car's shadow beside the door, and rails showed through a banner. It now
+  compares the same depth. Its buffer holds floats where the driver can give depths from 0 to 1 (`GL_ARB_clip_control`
+  or `GL_EXT_clip_control`), else even steps, which tell far faces apart less finely (`render::gles::depth`).
 
 ---
 

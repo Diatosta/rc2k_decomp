@@ -144,6 +144,22 @@ library! { Table {
     glRenderbufferStorageMultisample: fn(u32, i32, u32, i32, i32);
 } }
 
+/// `glClipControl`, which not every GL has.
+type ClipControl = unsafe extern "C" fn(u32, u32);
+
+/// The GL's `glClipControl` found by `lookup`, under either of its names. One that is found may
+/// still not be the context's: `Gles::clip_depth_from_zero` asks for its extension.
+#[cfg(not(web))]
+fn clip_control(lookup: &dyn Fn(&CStr) -> P) -> Option<ClipControl> {
+    [c"glClipControl", c"glClipControlEXT"]
+        .into_iter()
+        .map(lookup)
+        .find(|symbol| !symbol.is_null())
+        // SAFETY: the symbol has the type the Khronos headers give both names; the library it
+        // comes from stays open for the program's life.
+        .map(|symbol| unsafe { std::mem::transmute::<P, ClipControl>(symbol) })
+}
+
 /// Where the context's frames go, and what keeps the context alive.
 enum Surface {
     /// The handheld's framebuffer device through libmali's EGL.
@@ -165,6 +181,8 @@ enum Surface {
 /// thread that made it.
 pub struct Gles {
     table: Table,
+    /// What sets the clip space's depths, where the driver has it.
+    clip_control: Option<ClipControl>,
     surface: Surface,
     /// Whether this is a desktop OpenGL context, whose shader language names its version
     /// differently from ES's.
@@ -312,11 +330,11 @@ impl Gles {
                 return Err(failed(why));
             }
             SDL_GL_SetSwapInterval(0);
-            let table = Table::load(&|name| match SDL_GL_GetProcAddress(name.as_ptr()) {
+            let lookup = |name: &CStr| match SDL_GL_GetProcAddress(name.as_ptr()) {
                 Some(function) => function as P,
                 None => std::ptr::null_mut(),
-            });
-            let table = match table {
+            };
+            let table = match Table::load(&lookup) {
                 Ok(table) => table,
                 Err(why) => {
                     SDL_GL_MakeCurrent(window, std::ptr::null_mut());
@@ -326,6 +344,7 @@ impl Gles {
             };
             Ok(Gles {
                 table,
+                clip_control: clip_control(&lookup),
                 surface: Surface::Window(window, context),
                 desktop: true,
                 extent: RefCell::new(GlExtent::new()),
@@ -434,6 +453,7 @@ impl Gles {
             (egl.eglSwapInterval)(display, 0);
             Ok(Gles {
                 table,
+                clip_control: clip_control(&lookup),
                 surface: Surface::Panel {
                     egl,
                     display,
@@ -573,6 +593,23 @@ impl Gles {
             // SAFETY: as above; a non-null answer is a C string.
             !name.is_null() && names.contains(&unsafe { CStr::from_ptr(name) }.to_bytes())
         })
+    }
+
+    /// Makes the clip space's depths go from 0 to 1, as the depth buffer's do, in place of from -1
+    /// to 1: a float buffer then holds a depth near 0 as finely as it was given. Whether the
+    /// context has it; without it nothing changes.
+    pub fn clip_depth_from_zero(&self) -> bool {
+        const LOWER_LEFT: u32 = 0x8CA1;
+        const ZERO_TO_ONE: u32 = 0x935F;
+        let Some(clip_control) = self.clip_control else {
+            return false;
+        };
+        if !self.has_extension(&[b"GL_ARB_clip_control", b"GL_EXT_clip_control"]) {
+            return false;
+        }
+        // SAFETY: the context has the extension, so the entry point is its own; plain numbers.
+        unsafe { clip_control(LOWER_LEFT, ZERO_TO_ONE) };
+        true
     }
 
     /// The most anisotropy the context's textures take (1: none), when the driver has the
@@ -1320,6 +1357,8 @@ mod web_gl {
             };
             Ok(Gles {
                 table,
+                // The browser's own way to it is not one of these entry points.
+                clip_control: None,
                 surface: Surface::Web(Context {
                     handle,
                     window: window.0.0,

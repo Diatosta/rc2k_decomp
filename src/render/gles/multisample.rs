@@ -10,7 +10,6 @@ use super::*;
 
 const RENDERBUFFER: u32 = 0x8D41;
 const RGBA8: u32 = 0x8058;
-const DEPTH_COMPONENT24: u32 = 0x81A6;
 /// `TEXTURE_MAX_ANISOTROPY_EXT`.
 const MAX_ANISOTROPY: u32 = 0x84FE;
 /// `TEXTURE_MAX_LOD`.
@@ -141,9 +140,7 @@ impl Gpu {
         let gl = &self.gl;
         gl.viewport(0, 0, through.viewport.0, through.viewport.1);
         if clear {
-            gl.depth_mask(true);
-            gl.clear_depth(1.0);
-            gl.clear(DEPTH_BIT);
+            depth::clear(gl);
         }
         self.draw_batches(batches, frame.0, frame.1, through.percent);
         let gl = &self.gl;
@@ -192,7 +189,7 @@ impl Gpu {
         gl.renderbuffer_storage_multisample(
             RENDERBUFFER,
             samples,
-            DEPTH_COMPONENT24,
+            self.depth_form.format(),
             size.0,
             size.1,
         );

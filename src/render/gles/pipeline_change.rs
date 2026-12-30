@@ -2,6 +2,7 @@
 //! numbers for the key's states.
 
 use super::*;
+use rc2k_core::draw_calls::depth::flipped;
 use rc2k_core::draw_calls::pixel::{Comparison, Culling};
 
 /// Which of a pipeline's states a key sets differently from the key before it.
@@ -25,10 +26,11 @@ impl PipelineKey {
         }
     }
 
-    /// The GL depth comparison (`GL_NEVER` .. `GL_ALWAYS`) of the key's.
+    /// The GL depth comparison (`GL_NEVER` .. `GL_ALWAYS`) of the key's, the other way round: the
+    /// depth is a nearness (`rc2k_core::draw_calls::depth`).
     pub(super) fn depth_func(&self) -> u32 {
         const GL_NEVER: u32 = 0x0200;
-        GL_NEVER + u32::from(self.depth_function.code() - Comparison::Never.code())
+        GL_NEVER + u32::from(flipped(self.depth_function).code() - Comparison::Never.code())
     }
 
     /// The states that must be set after `was` (all of them when nothing was set yet). A
@@ -112,6 +114,7 @@ mod tests {
         k.cull = Culling::Clockwise;
         assert!(k.changes_from(Some(&was)).cull);
         assert_eq!(k.cull_face(), Some(0x0404));
-        assert_eq!(key().depth_func(), 0x0203);
+        // Less or equal in the game's depth, greater or equal in the nearness.
+        assert_eq!(key().depth_func(), 0x0206);
     }
 }

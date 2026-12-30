@@ -13,6 +13,7 @@
 //! The calls into the library are `ffi::gl`'s.
 
 mod big_pictures;
+mod depth;
 mod draw;
 mod layer2d;
 mod mirror;
@@ -83,7 +84,6 @@ const CULL_FACE: u32 = 0x0B44;
 const SCISSOR_TEST: u32 = 0x0C11;
 const TRIANGLES: u32 = 4;
 const COLOUR_BIT: u32 = 0x4000;
-const DEPTH_BIT: u32 = 0x0100;
 
 /// The panel.
 pub const PANEL: (i32, i32) = (720, 480);
@@ -338,6 +338,8 @@ pub struct Gpu {
     framebuffer: u32,
     colour: u32,
     depth: u32,
+    /// How the depth buffers of all the targets hold their depths.
+    depth_form: depth::DepthForm,
     /// The target a 3D drawn smaller than the screen goes into (`render_scale`): the screen's
     /// size, the picture in its bottom-left corner; made when first needed.
     small: Option<SmallTarget>,
@@ -494,6 +496,7 @@ impl Gpu {
             frame_high: None,
             colour: 0,
             depth: 0,
+            depth_form: depth::DepthForm::of(&gl),
             canvases: [CanvasTexture::default(); CANVAS_TEXTURES],
             canvas_now: 0,
             layer2d: Default::default(),

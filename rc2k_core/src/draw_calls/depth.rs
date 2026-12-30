@@ -12,7 +12,7 @@
 //! taken from 1: a float buffer keeps its resolution relative to the value, so far faces, whose
 //! values are small, are told apart as finely as near ones, and the buffer is cleared to 0
 //! (`CLEAR`) and compared the other way round (`flipped`). A fixed-point buffer (the OpenGL
-//! backend's) has no such gain and keeps the game's own depth.
+//! backend's on a driver without the float way) tells far faces apart less finely.
 
 use crate::draw_calls::pixel::Comparison;
 

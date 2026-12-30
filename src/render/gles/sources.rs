@@ -13,8 +13,10 @@ macro_rules! shader_text {
     };
 }
 
-// The game's screen in clip space: as `scene.vert`. There is no `noperspective` in ES 3.0: a
-// value times W, interpolated with W and divided by it, comes out straight across the screen.
+// The game's screen in clip space: as `scene.vert`, its depth put where the clip space's depths
+// are (`DEPTH_FROM_ZERO`: from 0 to 1, else from -1 to 1; `depth::DepthForm`). There is no
+// `noperspective` in ES 3.0: a value times W, interpolated with W and divided by it, comes out
+// straight across the screen.
 pub(super) const SCENE_VS: &CStr = c"#version 300 es
 layout(location=0) in vec4 place; layout(location=1) in vec4 colour;
 layout(location=2) in vec4 specular; layout(location=3) in vec2 uv;
@@ -41,7 +43,11 @@ void main() {
     float w = place.w > 0.0 ? 1.0 / place.w : 1.0;
     gl_Position = vec4(((place.x + 0.5) / size.x * 2.0 - 1.0) * w,
                        (1.0 - (place.y + 0.5) / size.y * 2.0) * w,
+#ifdef DEPTH_FROM_ZERO
+                       clamp(place.z, 0.0, 1.0) * w, w);
+#else
                        (clamp(place.z, 0.0, 1.0) * 2.0 - 1.0) * w, w);
+#endif
     v_colour = colour.bgra * w; v_w = w;
 #ifdef FIRST_TEXTURE
     v_uv = uv; v_unit = int(layers.x); v_layer = layers.y;
@@ -219,11 +225,11 @@ void main() {
 #endif
     // The draw writes depth for the first pass, but a pixel whose test failed leaves the depth as
     // it was, and the second pass over it is tested against that depth and writes none: the
-    // depth test is the batch's less-or-equal.
+    // depth test is the batch's nearer-or-equal, and nearer is greater.
     gl_FragDepth = gl_FragCoord.z;
     if (!first_kept) {
         highp float depth_behind = gl_LastFragDepthARM;
-        if (gl_FragCoord.z > depth_behind) discard;
+        if (gl_FragCoord.z < depth_behind) discard;
         gl_FragDepth = depth_behind;
     }
 #else

@@ -125,23 +125,8 @@ pub enum Command {
         /// The vertices' bounds on the screen: (left, top, right, bottom).
         bounds: (f32, f32, f32, f32),
     },
-    /// The depth buffer back to 1.0 in a rectangle (left, top, right, bottom).
+    /// The depth buffer back to the farthest in a rectangle (left, top, right, bottom).
     Clear([usize; 4]),
-}
-
-/// Whether the renderer that draws keeps the game's own depth (the OpenGL backend, whose depth
-/// buffer is fixed-point); otherwise fans are noted with their depth as a nearness
-/// (`rc2k_core::draw_calls::depth`), cleared to 0 and compared the other way round.
-pub static LINEAR_DEPTH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// The depth a depth clear writes (a triangle drawn over the cleared rectangle): the farthest
-/// of the depth the renderers compare, whichever form that is.
-pub fn farthest_depth() -> f32 {
-    if LINEAR_DEPTH.load(std::sync::atomic::Ordering::Relaxed) {
-        1.0
-    } else {
-        rc2k_core::draw_calls::depth::CLEAR
-    }
 }
 
 /// Commands in the order they were noted, with the vertices their fans name (`VertexSpan`),
@@ -213,7 +198,8 @@ impl CommandList {
         self.textures.clear();
     }
 
-    /// A fan of `vertices` noted after the rest.
+    /// A fan of `vertices` noted after the rest, their depth as the nearness every renderer compares
+    /// (`rc2k_core::draw_calls::depth`).
     pub fn push_fan(
         &mut self,
         vertices: &[crate::render::rasteriser::Vertex],
@@ -226,10 +212,8 @@ impl CommandList {
             count: vertices.len() as u32,
         };
         self.vertices.extend_from_slice(vertices);
-        if !LINEAR_DEPTH.load(std::sync::atomic::Ordering::Relaxed) {
-            for v in &mut self.vertices[span.range()] {
-                v[2] = rc2k_core::draw_calls::depth::nearness(f32::from_bits(v[2])).to_bits();
-            }
+        for v in &mut self.vertices[span.range()] {
+            v[2] = rc2k_core::draw_calls::depth::nearness(f32::from_bits(v[2])).to_bits();
         }
         if let Some(t) = &texture {
             self.note_texture(t);

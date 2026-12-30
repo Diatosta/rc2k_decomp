@@ -52,7 +52,7 @@ impl Gpu {
         cuts: Cuts,
         kind: ShaderKind,
     ) -> Result<SceneProgram, String> {
-        let defines = kind.defines();
+        let defines = kind.defines() + self.depth_form.defines();
         let text = |source: &CStr| {
             let source = crate::render::batches::with_defines(&source.to_string_lossy(), &defines);
             std::ffi::CString::new(cuts.shader(&source))
