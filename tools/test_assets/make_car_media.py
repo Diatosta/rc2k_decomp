@@ -8,23 +8,21 @@ Writes in the mod's folder `media/`:
                                    cycles so the loop does not click), made by adding harmonics: a buzzy saw for the revs and
                                    a hollow, odd-harmonic hum with a little noise for the throttle
   box_name.wav                     a three-note rising beep, the announcer's line in the car choice
-  box_page1.png .. box_page4.png   the car choice's four pages (800 x 600): a blue panel with a drawn box car
-  box_service.png                  the service area's background (800 x 600): a tent over the box car
   box_small.pcx                    the small picture of the results rows (a 24 bit PCX of 46 x 21, magenta around)
-The car's file (`cars/rc2k_test_car.toml`) names them in `[sounds]` and `[pictures]`. Everything is made up here from nothing (no original picture or sound), and plainly drawn. Needs only Python.
+The car's file (`cars/rc2k_test_car.toml`) names them in `[sounds]` and `[pictures]`. Everything is made up
+here from nothing (no original picture or sound), and plainly drawn. Needs only Python. The service area's picture is made by the
+game (`make_car_van.py`).
 """
 
 import math
 import os
 import struct
 import sys
-import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "blender"))
 import rc2k_assets as assets  # noqa: E402
 
 RATE = 22050
-W, H = 800, 600
 MAGENTA = (255, 0, 255)
 
 
@@ -92,22 +90,8 @@ class Canvas:
             span = math.sqrt(max(0.0, r * r - (y - cy) ** 2))
             self.rect(round(cx - span), y, round(cx + span) + 1, y + 1, rgb)
 
-    def gradient(self, y0, y1, top, bottom):
-        for y in range(y0, y1):
-            k = (y - y0) / max(1, y1 - y0 - 1)
-            self.rect(0, y, self.w, y + 1, tuple(round(a + (b - a) * k) for a, b in zip(top, bottom)))
-
     def raw(self):
         return b"".join(bytes(r) for r in self.rows)
-
-    def png(self):
-        data = b"".join(b"\x00" + bytes(r) for r in self.rows)
-
-        def chunk(kind, body):
-            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
-
-        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", self.w, self.h, 8, 2, 0, 0, 0))
-                + chunk(b"IDAT", zlib.compress(data, 9)) + chunk(b"IEND", b""))
 
 
 def box_car(c, x, y, scale, body=(242, 89, 13), window=(150, 210, 245)):
@@ -127,19 +111,6 @@ def box_car(c, x, y, scale, body=(242, 89, 13), window=(150, 210, 245)):
     for cx in (20, 60):
         c.disc(x + u(cx), y - u(6.5), u(6.5), (25, 25, 25))
         c.disc(x + u(cx), y - u(6.5), u(3), (225, 225, 225))
-
-
-def service():
-    c = Canvas(W, H, (0, 0, 0))
-    c.gradient(0, 300, (120, 180, 240), (200, 225, 250))
-    c.gradient(300, H, (90, 85, 80), (60, 58, 55))
-    for x in (110, 690):
-        c.rect(x, 90, x + 10, 540, (120, 120, 125))
-    c.rect(60, 60, 740, 130, (235, 235, 235))
-    c.rect(60, 130, 740, 142, (190, 190, 195))
-    box_car(c, 180, 480, 5.5)
-    c.rect(150, 486, 650, 496, (30, 30, 30))
-    return c
 
 
 def small():
@@ -163,7 +134,6 @@ def main():
     write("box_revs.wav", wav(engine(False, 0.0)))
     write("box_throttle.wav", wav(engine(True, 0.6)))
     write("box_name.wav", wav(announcer()))
-    write("box_service.png", service().png())
     s = small()
     write("box_small.pcx", assets.pcx_bytes(s.w, s.h, s.raw()))
 

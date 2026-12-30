@@ -1,7 +1,8 @@
 # Box Racer (`rc2k_test_car`)
 
 A test fixture and a worked example: a made-up boxy car with a model, pictures and sounds of its own.
-Nothing in it is from the original game. Its source is a Blender file,
+Nothing in it is from the original game but the picture of the service area and its van: the game draws the car in the
+original's own service scene, and the van is the original's plain one painted in the car's colours. Its source is a Blender file,
 [`tools/blender/samples/rc2k_test_car.blend`](../../tools/blender/samples/rc2k_test_car.blend): open it to see how a car is
 laid out for the exporter (every part named by its role, the wheels, the hull, the dent, the collection's properties,
 and a Text block, `README`, that says what each is).
@@ -40,7 +41,9 @@ rc2k_test_car/
   media/box_name.wav                the announcer's line in the car choice
   media/box_page1..4.png            the car choice's four pages
   media/box_slide1..7.png           its slideshow
-  media/box_service.png             the service area's background
+  media/box_service.png             the service area's background, drawn by the game (`--service-picture`)
+  media/box_van.png                 the van beside the car in it, painted on the game's `--van-template`: only for making the
+                                    picture again, the game does not show it (magenta is what is clear in it)
   media/box_small.pcx               the small picture on the results page
   media/rc2k_test_car_mud.pcx       where the car gathers mud
 ```
@@ -100,6 +103,7 @@ names the car choice's pages, its slideshow, the service background and the resu
 3. `tools/test_assets/make_car.py` is how the sample was made, by script
    (`blender -b --factory-startup --python tools/test_assets/make_car.py -- mods/rc2k_test_car`): it saves the
    `.blend`, exports it here, and runs `make_car_icon.py`, `make_car_media.py` and `make_car_slides.py` for the icon, sounds and pictures.
+   `make_car_van.py <the game's program> <the game's folder>` makes the van and the service area's picture.
 4. Check `cars/<id>.toml` against [Car files](../../wiki/modding/Car-files.md), switch the mod on and find the car in the car choice.
 
 ## Wiki
