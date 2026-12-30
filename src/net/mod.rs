@@ -4,8 +4,8 @@
 //!
 //! The network's `NetRaceSlot` (`Net::race_slot`) says whether a link is open, this machine's player (its car's number) and the players' count. Each race step
 //! of the player's own car (`net::race_step`) sends its inputs ('JGSM', every fourth step), its place and motion
-//! ('PGSM', step 2 of 32) and nine more dwords ('XGSM', step 1 of 256), and applies what the
-//! other players sent; a remote car's steps correct its place toward the one received (`net::smoothing`).
+//! ('PGSM', step 2 of 32), nine more dwords ('XGSM', step 1 of 256) and its wear and damage
+//! ('DGSM', step 0x12 of 128), and applies what the other players sent; a remote car's steps correct its place toward the one received (`net::smoothing`).
 //!
 //! `net::send_message` puts a sequence byte (top bit set) before the bytes and
 //! sends them to everyone through the session layer. The receiving thread (`net::receive_thread`) keeps
@@ -84,6 +84,7 @@ pub(crate) mod release_transport;
 pub(crate) mod reset_cars;
 pub(crate) mod send_bot_turn;
 pub(crate) mod send_chat;
+pub(crate) mod send_damage;
 pub(crate) mod send_extra;
 pub(crate) mod send_inputs;
 pub(crate) mod send_message;

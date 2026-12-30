@@ -212,13 +212,14 @@ During a race each machine sends what its own car is doing. A race message is:
 The receiver keeps up to `0x40` (64) messages from each player in sequence order and hands
 them to the simulation at its next step.
 
-There are three kinds:
+There are four kinds:
 
 | Tag (as bytes) | Values | Sent when the car's step count ... | That is |
 | --- | --- | --- | --- |
 | `JGSM` | 4 | is a multiple of 4 | 25 times a second |
 | `PGSM` | 40 | ends in the bits `00010` (step mod 32 = 2) | about 3 times a second |
 | `XGSM` | 9 | step mod 256 = 1 | every 2.56 seconds |
+| `DGSM` | 53 | step mod 128 = 18 | every 1.28 seconds |
 
 **`JGSM`: the inputs.** Four values: throttle, keys and buttons, steering, brake, as the
 car's input code holds them. Between position messages the receiving machine drives the
@@ -241,15 +242,32 @@ remote car with these through its own physics.
 | 34 .. 38 | Throttle, brake, handbrake, steering, and the steering before smoothing. | i32 |
 | 39 | A word of the car's own state. | u32 |
 
-**Computer drivers.** With bots on (the host's button in the lobby), the race has the players' cars and then the bots' cars after them, up to eight in all. Every machine drives a bot's car with the game's computer driver, from the same start, so no inputs are sent for it; the bots' authority (the host, until its car is out of the race) sends the `PGSM` and `XGSM` of each bot car as `0x62` messages, and the others glide the car to the position as they do a player's.
+**Computer drivers.** With bots on (the host's button in the lobby), the race has the players' cars and then the bots' cars after them, up to eight in all. Every machine drives a bot's car with the game's computer driver, from the same start, so no inputs are sent for it; the bots' authority (the host, until its car is out of the race) sends the `PGSM` and `XGSM` of each bot car as `0x62` messages, and the others glide the car to the position as they do a player's. A bot's car does not wear, so it has no `DGSM`.
 
 **`XGSM`: the rest.** Nine values: eight impact figures, one for each of the car's eight
 corner regions (f32, 0 to about 1), and whether the lights are on.
 
+**`DGSM`: wear and damage.** Fifty-three values. This one is the project's own, not the original's; a
+program that does not know the tag drops the message and goes on as before.
+
+| Values | Content | Type |
+| --- | --- | --- |
+| 0 .. 5 | What comes and goes: brake fade, the two dampers' and the two brakes' heat, the engine's heat. | f32, 0 to 100 |
+| 6 .. 11 | Wear of the engine, exhaust, turbo, cooling, clutch, differential. | f32, 0 to 100 |
+| 12 .. 20 | The gears (reverse, neutral, 1 to 7). | f32, 0 to 100 |
+| 21 .. 26 | Hits at each wheel, hits on the body, the electrics. | f32, 0 to 100 |
+| 27 .. 33 | The six lights, the steering. | f32, 0 to 100 |
+| 34 .. 43 | The four wheels' suspension, the front and rear brakes, the four tyres (256 for one just lost). | f32, 0 to 256 |
+| 44 .. 51 | The eight impact figures of `XGSM`, so that dents and parts agree. | f32, 0 to about 1 |
+| 52 | The parts still on the car, a bit for each. | u32 |
+
+The gauges the game works out from these (the gearbox's, the body's, the lights' as a whole) are not sent:
+every machine works them out again at each step.
+
 ### What a receiver does with them
 
 A race message is only used if every value in it is something a car could hold: the gear in
-range, the floats finite and not huge, the pedals within bounds. A message that fails is
+range, the floats finite and not huge, the pedals within bounds, a gauge from 0 to 256. A message that fails is
 dropped whole. Unknown tags and messages that are too short are dropped too.
 
 When a position arrives the receiver carries it forward by the message's age, then compares it
@@ -258,7 +276,7 @@ with where its own copy of that car is:
 - 10 metres or more away, after the car's first 1000 steps: the car is put there at once;
 - otherwise: a spring corrects the place and the orientation a little each step.
 
-The speeds (carried forward too), the gear and the other values are taken over directly. See
+The speeds (carried forward too), the gear, the wear and damage and the other values are taken over directly. See
 [Network internals](Network-internals#how-the-other-cars-move).
 
 ## A made-up example

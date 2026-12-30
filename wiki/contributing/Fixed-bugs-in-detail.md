@@ -15,6 +15,22 @@ A new entry goes at the top here, with one row in its group on [Fixed bugs](Fixe
 
 ---
 
+## Another player's car was damaged and worn differently on each machine
+
+**What it is:** in a network race every machine drives its own copy of every car from its driver's inputs, and the owner's messages correct the copy's place (each 32 steps) and its lights and dents (each 256). The car's wear and damage gauges (engine, gearbox, suspension, brakes, tyres, body) were never sent. How hard a car hits a wall depends on its exact place and speed, and the copy's differ a little, so each hit, scrape and jump wears the copy by another amount, and nothing takes the difference back.
+
+**In game:** the longer the race, the more the two cars differed: the other player's car smoked, lost its bonnet or stood with a broken engine on one screen and was sound on the other. A copy that breaks down is also driven by a weaker engine, so it drags against the corrections of its place. It shows most in the connected rally, where one race holds every stage and nothing is repaired between them. Measured with two games on one computer, both cars swerved into the banks every few seconds for a minute of the connected rally: one car's engine stood at 2.4 on its own machine and at 3.6 on the other, its cooling at 3.9 and 5.9, and once parted they stayed apart to the end. On a stage of the game one hit the owner's machine never saw left the copy's engine at 5.0 against 1.0. The same runs with the fix had them equal at the end, and a hit seen on one machine only was put right within 1.3 s, the time between two messages. Without hits the copies hardly part: after 75 seconds of clean driving, without the fix, every gauge but the dampers' and brakes' heat was within 0.06.
+
+**Fix:** each machine sends the gauges of its own car, whole, every 128 steps (1.28 s), and the others put them in their copies, where the next step works out from them what follows (the totals the panel shows, what has failed, the smoke). A copy still wears between two messages, by its own driving. The computer drivers' cars do not wear and have none. The message is one of its own (`DGSM`), so an older version leaves it and races on as before. Code: `src/net/send_damage.rs`, `rc2k_core/src/net/race.rs` (`Kind::Damage`), `src/net/send_inputs.rs` (`DAMAGE_FIELDS`); the message: [Network messages](Network-messages).
+
+## The first two cars of a network race ran on the tyres of each machine's last race
+
+**What it is:** a network race sets every car up for the stage by itself (tyres, gears, suspension), since its players choose nothing. After that the first two cars were given the tyres the players had chosen, as in a race on one machine. In a network race nobody has chosen any: those numbers were what the machine's last race had left, or 0 after a start.
+
+**In game:** the first two players' cars could run on dry tyres on a gravel or snow stage, where the others had the right ones. Two machines that had raced different stages before gave the same car different tyres, so the copy of a car slid and wore otherwise than its driver's own. Found by reading the code.
+
+**Fix:** in a network race the cars keep the tyres of their set-up, on every machine alike. Code: `src/race/race_cars.rs` (`keep_set_up_tyres`).
+
 ## The Seat Cordoba lost its roll cage instead of its rear bumper
 
 *Fixed*: 2026-12-25.

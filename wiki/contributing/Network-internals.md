@@ -204,6 +204,11 @@ second. Instead:
   axes. The spring keeps its own speed from one message to the next, so the correction has no
   corner where a message gives way to the next one. (The original moved a 32nd of the difference
   a step for 32 steps, on the message as it came.)
+- **Its wear and damage come from its owner.** The copy hits things a little otherwise than the
+  real car, so its gauges would part from the owner's for good. The owner's machine sends them
+  whole every 128 steps (`src/net/send_damage.rs`), and `apply_message` writes them over the
+  copy's. What follows from them (the totals, what has failed, the smoke) every machine works
+  out in the next step or frame, so it is not sent.
 - **A large error is a jump.** If the car is ten metres or more from where it should be (after
   a crash that went differently on the two machines, say), it is put there at once.
 

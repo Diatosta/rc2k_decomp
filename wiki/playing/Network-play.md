@@ -259,6 +259,13 @@ Each machine simulates its own car and sends its inputs and position; the others
   the stage time of each player still racing, how far through the stage that player is: a percentage that rises while
   the lobby is shown (nothing is shown until the first figure arrives). A finished player's own time replaces it.
 
+### The other cars' damage
+
+How worn and damaged another player's car is comes from that player's own machine, a little less than once a second:
+its smoke, its missing parts and what the debug window shows of it follow its driver's own within a second or two.
+With a player on a version older than this one, that player's car is worked out by your machine alone, as before, and
+can look more or less damaged than it is.
+
 ### Leaving a race
 
 A player who leaves a race before finishing (Escape, then quit, or a lost connection) has their car taken out of the

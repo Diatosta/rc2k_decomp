@@ -53,6 +53,9 @@ pub fn counted(payload: &Payload) -> Counted {
         Payload::Fields {
             kind: Kind::Extra, ..
         } => Counted::Extra,
+        Payload::Fields {
+            kind: Kind::Damage, ..
+        } => Counted::Damage,
         _ => Counted::Other,
     }
 }
