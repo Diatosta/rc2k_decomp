@@ -15,6 +15,7 @@ use crate::menu::begin_player_name;
 use crate::menu::begin_replay_name;
 use crate::menu::begin_savegame_name;
 use crate::menu::car_buttons::Which;
+use crate::menu::car_categories;
 use crate::menu::car_choice;
 use crate::menu::car_specification_loop;
 use crate::menu::championship_new_simulation_loop;
@@ -500,6 +501,8 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             car_choice::next_choice_car(menus, data);
             Ok(())
         }
+        ItemFn::PreviousCarCategory => car_categories::step(o, false),
+        ItemFn::NextCarCategory => car_categories::step(o, true),
         ItemFn::InGameOptionsLoop => in_game_options_loop::run(o),
         // A program's review leaves where the program goes on, without the game's question.
         ItemFn::AskToLeave if crate::menu::program_screen::review_left(o) => Ok(()),

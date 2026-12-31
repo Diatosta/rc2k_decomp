@@ -273,6 +273,8 @@ opponents_original = "como no original"
 opponents_any = "qualquer carro"
 opponents_category = "mesma categoria"
 opponents_pace = "ritmo parecido"
+cars_by_category = "escolher carros por categoria"
+every_category = "todas as categorias"
 more = "mais"
 first = "primeira página"
 # A mod's page of several screens: the screen shown and how many there are.

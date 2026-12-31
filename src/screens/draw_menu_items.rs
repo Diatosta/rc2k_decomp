@@ -45,27 +45,14 @@ pub fn draw_menu_items(
         .iter()
         .take_while(|i| i.fixed().x as u32 != END)
         .count();
-    let list: Vec<Item<MenuFont>> = all[..shown]
+    let list: Vec<Option<Item<MenuFont>>> = all[..shown]
         .iter()
         .map(|i| {
             let state = i.state();
-            // The web build has no network play: the main menu's network item draws nothing.
             if crate::menu::web_limits::hidden(i.fixed()) {
-                return Item {
-                    x: i.fixed().x as u32,
-                    y: i.y(),
-                    text_x: i.fixed().width_or_text_x as u32,
-                    text_y: i.text_y(),
-                    kind: i.fixed().id,
-                    id: state.string,
-                    font: MenuFont::Object(state.font),
-                    pulse_font: MenuFont::Object(state.highlight_font),
-                    behind: rc2k_core::screens::menus::Behind::NothingEither,
-                    sprite: rc2k_core::screens::menus::ItemSprite::Hidden,
-                    spaced: true,
-                };
+                return None;
             }
-            Item {
+            Some(Item {
                 x: state.sprite_x.unwrap_or(i.fixed().x as u32),
                 y: i.y(),
                 text_x: i.fixed().width_or_text_x as u32,
@@ -81,7 +68,7 @@ pub fn draw_menu_items(
                     ItemSprite::None => rc2k_core::screens::menus::ItemSprite::None,
                 },
                 spaced: i.fixed().spaced == 1,
-            }
+            })
         })
         .collect();
     let since_key = if menus.screens.entry.read().redefining_key {

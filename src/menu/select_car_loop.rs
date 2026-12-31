@@ -9,11 +9,15 @@ use crate::errors::Refused;
 use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::owner::Menus;
 use crate::menu::screen_items_store::slot;
-use crate::menu::screen_loop::{Callee, Flow, List, Screen, SetUp, Step, quitting};
+use crate::menu::screen_loop::{Callee, Entry, Flow, List, Screen, Step, quitting};
 use crate::system::owner::System;
 use rc2k_core::scene::carousel::CarouselMenu;
 
-fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
+/// The menu's item with the row of categories.
+pub(super) const CATEGORY_ROW: u32 = 3;
+
+fn set_up_first(entry: &Entry) -> Result<(), Refused> {
+    let set_up = entry.set_up();
     let data = set_up.data;
     let menus = set_up.menus;
     let screens = &menus.screens;
@@ -38,6 +42,7 @@ fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
         screens.carousel.write().front = at;
         screens.event.write().shown.car = at;
     }
+    crate::menu::car_categories::begin(entry, slot::SELECT_CAR, CATEGORY_ROW)?;
     set_up.set_view(7, -50, 0x100);
     set_up.prepare_scene();
     Ok(())
@@ -80,12 +85,15 @@ pub const SCREEN: Screen = Screen {
             run: false,
         },
     ],
-    set_up_first: &[Step::DoSetUp(set_up_first)],
+    set_up_first: &[Step::Do(set_up_first)],
     background: &[Step::Call(Callee::LoadBackground(|m| {
         &m.texts.select_car_picture
     }))],
     after_first_frame: &[Step::DoSystemFlow(after_first_frame)],
-    leaving: &[Step::DoMenus(leaving)],
+    leaving: &[
+        Step::Do(crate::menu::car_categories::leave),
+        Step::DoMenus(leaving),
+    ],
     ..Screen::new(
         module_path!(),
         |m| m.tables.menus.select_car.id(),

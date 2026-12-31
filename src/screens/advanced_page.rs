@@ -54,6 +54,7 @@ fn row_name(row: usize) -> u32 {
         Kind::AutoSaveProgress => id::AUTO_SAVE_PROGRESS,
         Kind::OpponentKinds => id::OPPONENT_KINDS,
         Kind::Opponents => id::OPPONENTS,
+        Kind::CarsByCategory => id::CARS_BY_CATEGORY,
         Kind::Flag { key, .. } => match key {
             "framecounter" => first(2),
             "nofmv" => first(3),
@@ -302,6 +303,11 @@ fn draw_settings(
                 rc2k_core::race::opponents::Which::Category => id::OPPONENTS_CATEGORY,
                 rc2k_core::race::opponents::Which::Pace => id::OPPONENTS_PACE,
                 rc2k_core::race::opponents::Which::Any => id::OPPONENTS_ANY,
+            }),
+            Kind::CarsByCategory => own(if values.cars_by_category {
+                id::ON
+            } else {
+                id::OFF
             }),
             Kind::Flag { .. } => own(if values.flags[n] { id::ON } else { id::OFF }),
             // An action: no value beside the name.

@@ -518,6 +518,25 @@ The layouts are on [Options files](Options-files) and [Settings files](Settings-
 
 *The last three items are this game's own: "avançado" (advanced), "código de gravação" (save code) and "mods". The picture is of the game in Portuguese; the pages look the same in every language.*
 
+### Choosing cars by category
+
+"Choose cars by category", on the advanced page's second part, is off at first. When it is on, every page where a car
+is chosen (single rally, time trial, arcade, championships, the network lobby, each player's turn) has three rows. The car page of
+the options inside an event has the first two:
+
+| Row | Left and right |
+| --- | --- |
+| category | "all categories", then A8, A7, A6, A5, then the mods' own categories by name |
+| car | the cars of that category |
+| gearing | as without the switch |
+
+- Only categories with a car the event offers are there. When all its cars are of one category, that is the row's only value.
+- The page opens on the category of your present car. Going back to a category shows the car you last looked at there.
+- Enter on any row takes the car shown.
+- Which cars an event offers, records, saved games and replays do not depend on the switch.
+- A page a mod's program opens to pick one of its own cars has no such row.
+- In `var/rc2k.toml`: `cars_by_category = true` in `[display]`, left out while it is off.
+
 ### The opponents' cars
 
 Two rows of the advanced page's second part say which cars the computer drivers of the arcade and of a network

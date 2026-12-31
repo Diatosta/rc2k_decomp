@@ -230,7 +230,6 @@ pub fn draw(o: Owners<'static>) -> Result<(), Refused> {
     };
     let entries = match drawn(count, || front, || angle != 0) {
         Drawn::Nothing => return Ok(()),
-        Drawn::Lone => vec![(0, 0)],
         Drawn::Row(entries) => entries,
     };
     if cars {

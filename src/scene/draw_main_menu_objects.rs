@@ -14,18 +14,16 @@ use crate::scene::draw_main_menu_carousel::draw_main_menu_carousel;
 use crate::scene::load_slot_textures::load_slot_textures;
 use crate::scene::map_texture_places::map_texture_places;
 
-/// Its seven calls in order. The slots-in-use count the textures' loading gives back is the
-/// row place of a lone entry.
+/// Its seven calls in order.
 pub fn run(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refused> {
-    let count = prepare(o)?;
-    draw(o, |menus, ctx| draw_main_menu_carousel(menus, ctx, count))?;
+    prepare(o)?;
+    draw(o, draw_main_menu_carousel)?;
     // The entries of the mods' programs that are flat pictures stand over the objects.
     crate::menu::rally_mode_ring::draw_pictures(o)
 }
 
 /// The first six calls: the depth buffer cleared and the textures of the entries seen made ready.
-/// Gives the slots in use (the row place of a lone entry).
-pub fn prepare(o: crate::owners::Owners<'static>) -> Result<u32, crate::errors::Refused> {
+pub fn prepare(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refused> {
     let data = o.data;
     let (scene, race, menus, system) = (o.scene, o.race, o.menus, o.system);
     let scratch = o.scene.scratch.front_end();
@@ -41,7 +39,8 @@ pub fn prepare(o: crate::owners::Owners<'static>) -> Result<u32, crate::errors::
     crate::menu::rally_mode_ring::choose_car_pictures(menus, scene)?;
     assign_menu_textures(&menus.screens.carousel, scene)?;
     map_texture_places(scene);
-    Ok(load_slot_textures(&race.frame, scene)?)
+    load_slot_textures(&race.frame, scene)?;
+    Ok(())
 }
 
 /// What the front end's 3D draws with: `f` draws on its context, on a slot of its own.

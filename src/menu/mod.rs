@@ -51,6 +51,7 @@ pub(crate) mod calc_cpu_times;
 pub(crate) mod captions_store;
 pub(crate) mod car_bodies;
 mod car_buttons;
+pub(crate) mod car_categories;
 mod car_choice;
 pub(crate) mod car_description;
 pub(crate) mod car_picker;

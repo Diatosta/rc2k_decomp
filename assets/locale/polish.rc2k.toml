@@ -264,6 +264,8 @@ opponents_original = "jak w oryginale"
 opponents_any = "dowolny samochód"
 opponents_category = "ta sama kategoria"
 opponents_pace = "podobne tempo"
+cars_by_category = "wybór samochodu według kategorii"
+every_category = "wszystkie kategorie"
 more = "więcej"
 first = "pierwsza strona"
 # A mod's page of several screens: the screen shown and how many there are.

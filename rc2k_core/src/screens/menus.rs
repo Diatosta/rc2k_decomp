@@ -61,7 +61,7 @@ pub enum Behind {
     /// Nothing.
     Nothing,
     /// Nothing while the item is not highlighted; behind the highlighted item its sprite is
-    /// drawn (an arrow beside a list's row), unless the sprite is `ItemSprite::Hidden`.
+    /// drawn (an arrow beside a list's row).
     NothingEither,
     /// The item's own button.
     OwnButton,
@@ -91,8 +91,6 @@ pub enum ItemSprite {
     List(usize),
     /// No sprite.
     None,
-    /// No sprite, and nothing behind the item whether it is highlighted or not.
-    Hidden,
 }
 
 /// A menu item (0x5C bytes): the fields the drawing reads.
@@ -157,22 +155,25 @@ fn draw_sprite<S: MenuScreen>(
     match sprite {
         ItemSprite::Number(glyph) => s.sprite(glyph, x as i32, y as i32),
         ItemSprite::List(list) => s.list_sprite(list, x as i32, y as i32),
-        ItemSprite::None | ItemSprite::Hidden => Ok(()),
+        ItemSprite::None => Ok(()),
     }
 }
 
-/// The items. `current` is the highlighted item's kind, `since_key` the time since the last key
+/// The items; none stands for one left out of its menu, of which nothing is drawn. `current` is the highlighted item's kind, `since_key` the time since the last key
 /// (0 while the blink is off).
 ///
 /// Sprites take no palette and text buttons' measuring no x: menu sprites are direct colour and
 /// a measured width does not depend on where measuring starts.
 pub fn items<S: MenuScreen>(
     s: &mut S,
-    items: &[Item<S::Font>],
+    items: &[Option<Item<S::Font>>],
     current: u32,
     since_key: u32,
 ) -> Result<(), S::Error> {
     for (n, it) in items.iter().enumerate() {
+        let Some(it) = it else {
+            continue;
+        };
         let highlighted = current == it.kind;
         if !highlighted {
             match it.behind {
@@ -182,7 +183,7 @@ pub fn items<S: MenuScreen>(
                 Behind::CentredButton => s.text_button(TextButton::Centred, n)?,
                 Behind::Sprite => draw_sprite(s, it.sprite, it.x, it.y)?,
             }
-        } else if it.sprite != ItemSprite::Hidden {
+        } else {
             match it.behind {
                 Behind::Nothing => {}
                 Behind::OwnButton => s.own_button(n)?,
@@ -329,10 +330,11 @@ mod tests {
             spaced: false,
         };
         let list = [
-            item(1, Behind::Sprite, ItemSprite::Number(0x40)),
-            item(2, Behind::RightButton, ItemSprite::Number(0)),
-            item(3, Behind::Sprite, ItemSprite::Number(0x41)),
-            item(4, Behind::CentredButton, ItemSprite::Hidden),
+            Some(item(1, Behind::Sprite, ItemSprite::Number(0x40))),
+            Some(item(2, Behind::RightButton, ItemSprite::Number(0))),
+            Some(item(3, Behind::Sprite, ItemSprite::Number(0x41))),
+            None,
+            Some(item(4, Behind::CentredButton, ItemSprite::None)),
         ];
         let mut s = Record::default();
         items(&mut s, &list, 3, 7).unwrap();
@@ -352,14 +354,15 @@ mod tests {
                 "sprite 0x41 0xa 0x14",
                 "blend 7 5 6",
                 "99 s1 30 40",
-                "Centred 3",
+                // The item left out draws nothing and keeps its number.
+                "Centred 4",
                 "5 s1 10 17",
             ]
         );
     }
 
     /// A list's rows (nothing behind them, a sprite kept for the cursor) show the sprite only
-    /// behind the highlighted row; a hidden sprite shows nothing even when highlighted.
+    /// behind the highlighted row; a row with no sprite shows none.
     #[test]
     fn a_list_rows_sprite_shows_when_highlighted() {
         let row = |kind, behind, sprite| Item {
@@ -378,12 +381,12 @@ mod tests {
         let list = [
             row(1, Behind::NothingEither, ItemSprite::Number(0x1)),
             row(2, Behind::NothingEither, ItemSprite::Number(0x1)),
-            row(3, Behind::NothingEither, ItemSprite::Hidden),
+            row(3, Behind::NothingEither, ItemSprite::None),
             row(4, Behind::Nothing, ItemSprite::Number(0x1)),
         ];
         let drawn = |current| {
             let mut s = Record::default();
-            items(&mut s, &list, current, 0).unwrap();
+            items(&mut s, &list.map(Some), current, 0).unwrap();
             s.0.iter().filter(|l| l.starts_with("sprite")).count()
         };
         assert_eq!(drawn(2), 1);

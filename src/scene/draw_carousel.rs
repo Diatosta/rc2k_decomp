@@ -1,9 +1,9 @@
 //! `scene::draw_carousel`: the entries of the main menu's carousel that can be seen.
 //!
-//! With one entry (the carousel's count = 1): entry 0, at the row place the caller gives
-//! (`lone_row`). With none or fewer: nothing. Else the entry before the front one (the carousel's
-//! front, going round) at place -1, the front one at 0, the next at 1, and while the carousel turns
-//! (the carousel's angle is not 0) the one after at 2; each through `scene::draw_carousel_entry`.
+//! With one entry (the carousel's count = 1): that one, at place 0. With none or fewer: nothing.
+//! Else the entry before the front one (the carousel's front, going round) at place -1, the front
+//! one at 0, the next at 1, and while the carousel turns (the carousel's angle is not 0) the one
+//! after at 2; each through `scene::draw_carousel_entry`.
 
 use crate::errors::Refused;
 use crate::menu::carousel_store::Carousel;
@@ -13,12 +13,11 @@ use crate::scene::draw_menu_object::draw_menu_object_with_steps;
 
 // ---- game data ----
 
-/// The visible entries drawn; `lone_row` is the row place a lone entry is drawn at.
+/// The visible entries drawn.
 // Logic: `rc2k_core::scene::carousel::drawn`
 pub fn draw_carousel(
     menus: &Menus,
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
-    lone_row: u32,
 ) -> Result<(), Refused> {
     use rc2k_core::scene::carousel::{Drawn, drawn};
     let race = ctx.race;
@@ -41,7 +40,6 @@ pub fn draw_carousel(
         || carousel.read().angle != 0,
     ) {
         Drawn::Nothing => Ok(()),
-        Drawn::Lone => entry(0, lone_row),
         Drawn::Row(entries) => {
             for (e, place) in entries {
                 entry(e, place)?;

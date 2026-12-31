@@ -11,7 +11,7 @@ pub struct TextBuffers {
     /// (`screens::draw_spaced_number`, `screens::game_screen`).
     pub cells: PlainBuffer<0x100>,
     /// The stage page's second heading (`screens::page_settings`, `screens::stage_panel`,
-    /// `screens::stage_results`).
+    /// `screens::stage_results`); the car choice's category (`menu::car_categories`).
     pub stage_heading: PlainBuffer<0x100>,
     /// The caption text (`screens::car_caption`, `screens::best_scores`,
     /// `screens::yes_no_caption`, `menu::player_actions`, ...).

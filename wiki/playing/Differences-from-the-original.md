@@ -238,6 +238,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
   progress" ([Replays](#replays), [Saves and files](#saves-and-files)), and, on a second part of the page reached by its "more" button ("first page" comes back), "controls from saved games" (whether a loaded championship brings its own
   keys, controller set-up and gearing, or keeps the players' current ones) (some take effect at the next race or start, and the row says so). "Apply"
   writes them ([Running and options](Running-and-options), [Settings files](Settings-files)).
+- **Cars chosen by category** (the advanced page's "choose cars by category", off at first): the car choice has a third row at the top, over the car and the gearing, for players with many cars from mods. Left and right on it go through all the categories, the classes A8 to A5 and the mods' own categories, and the car row then has only that category's cars ([Running and options](Running-and-options#choosing-cars-by-category)).
 - **Delete all saved data** (the last row on the advanced page's second part): for starting
   fresh on a phone, in the browser or on a handheld, where the game's folders are not at hand.
   It asks one question (it says what goes: saved games, replays, best times and settings, and

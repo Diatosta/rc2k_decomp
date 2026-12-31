@@ -225,7 +225,6 @@ pub fn draw_pictures(o: Owners<'static>) -> Result<(), Refused> {
     };
     let entries = match drawn(count, || front, || angle != 0) {
         Drawn::Nothing => return Ok(()),
-        Drawn::Lone => vec![(0, 0)],
         Drawn::Row(entries) => entries,
     };
     let mut standing: Vec<(f64, [f64; 3], super::page_ring::Made)> = Vec::new();

@@ -283,6 +283,8 @@ opponents_original = "as the original"
 opponents_any = "any car"
 opponents_category = "same category"
 opponents_pace = "similar pace"
+cars_by_category = "choose cars by category"
+every_category = "all categories"
 more = "more"
 first = "first page"
 # A mod's page of several screens: the screen shown and how many there are.

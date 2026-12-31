@@ -1648,3 +1648,12 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **In game**: a replay opened with `--replay <file>` and saved into a slot, or made into a video from the viewer, held the last race's seconds under its own stage and cars, or could not be saved.
 - **Seen or read**: read in `race::save_viewed_replay`.
 - **Fix**: the viewer keeps which file it opened (`ReplayViewBlock::viewed_file`), and saving reads that one.
+
+## A car choice with a single car showed no car
+
+*Fixed*: 2026-12-31.
+
+- **What**: the carousel draws a lone entry at the place its caller gives, and the caller gave the number of texture slots in use, a number that has nothing to do with places. The entry stood far to the right of the screen.
+- **In game**: only the car's name and the background. None of the game's own events offers one car (the page in an event shows a single car twice, to have a ring).
+- **Seen or read**: seen on a category with one car.
+- **Fix**: a lone entry stands in front, where the front car of any carousel does (`rc2k_core::scene::carousel::drawn`), and left and right do not turn it (`rc2k_core::menu::navigation::turn`).

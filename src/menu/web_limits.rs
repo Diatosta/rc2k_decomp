@@ -7,7 +7,8 @@
 //! - the single rally's numbers of players a program's choice of players does not offer;
 //! - the review menu's first item ("choose another stage") on a program's review with no next
 //!   race;
-//! - the arcade's level choice's item for the mods' levels, when the mods make none.
+//! - the arcade's level choice's item for the mods' levels, when the mods make none;
+//! - the car choice's row of categories, unless the advanced page's switch put it there.
 
 use crate::platform::caps;
 use rc2k_core::menu::tables::{EventStart, MenuItem};
@@ -18,6 +19,10 @@ const NETWORK_ITEM: u32 = 3;
 
 /// Whether the item is left out of its menu.
 pub fn hidden(item: &MenuItem) -> bool {
+    // The row's action is that of the choice's other rows: its keys tell it.
+    if item.on_key.contains(&ItemFn::NextCarCategory) {
+        return !crate::menu::car_categories::is_open();
+    }
     match item.action {
         ItemFn::NetworkRallyLoop => !caps::NETWORK,
         ItemFn::ModArcade => crate::menu::arcade_levels::mods_item_hidden(),
