@@ -73,6 +73,7 @@ pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
     let opponents = crate::race::opponents::chosen();
     options.display.opponent_kinds = opponents.kinds;
     options.display.opponents = opponents.which.word();
+    options.display.cars_by_category = crate::menu::car_categories::on();
     options.display.split_layout = crate::race::split_layout::index();
     options.display.video = crate::race::render_row::kept();
     options.mods = crate::mods::list();
@@ -175,6 +176,7 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
         options.display.opponent_kinds,
         rc2k_core::race::opponents::Which::from_word(options.display.opponents).unwrap_or_default(),
     ));
+    crate::menu::car_categories::set_on(options.display.cars_by_category);
     crate::race::split_layout::set_index(options.display.split_layout);
     crate::race::render_row::set_kept(options.display.video.clone());
     Ok(())

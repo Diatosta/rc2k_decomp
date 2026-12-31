@@ -472,6 +472,7 @@ fn current(o: Owners<'static>) -> Values {
         auto_save_replays: crate::saves::auto_save::replays_on(),
         auto_save_progress: crate::saves::auto_save::progress_on(),
         opponents: crate::race::opponents::chosen(),
+        cars_by_category: crate::menu::car_categories::on(),
         flags,
     }
 }
@@ -967,6 +968,9 @@ pub fn apply(o: Owners<'static>) -> Result<(), Refused> {
             // Both rows are one setting: the first of them sets it.
             Kind::OpponentKinds if new.opponents != old.opponents => {
                 crate::race::opponents::set_chosen(new.opponents);
+            }
+            Kind::CarsByCategory if new.cars_by_category != old.cars_by_category => {
+                crate::menu::car_categories::set_on(new.cars_by_category);
             }
             Kind::Flag { key, inverted } if new.flags[n] != old.flags[n] => {
                 let number = flag_number(inverted, new.flags[n]);

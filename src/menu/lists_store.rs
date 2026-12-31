@@ -770,6 +770,9 @@ impl MenuLists {
                 .copied()
                 .unwrap_or(u32::MAX));
         }
+        if list == CarList::InCategory {
+            return crate::menu::car_categories::entry(n);
+        }
         if list == CarList::CheatChampionship {
             return self.taken_cheat_entry(parts, list, n);
         }
@@ -823,7 +826,7 @@ impl MenuLists {
             CarList::A8 | CarList::Championship | CarList::CheatChampionship => {
                 crate::mods::menu_new_cars_for(list)
             }
-            CarList::Shown | CarList::Picked => Vec::new(),
+            CarList::Shown | CarList::Picked | CarList::InCategory => Vec::new(),
         }
     }
 
@@ -874,6 +877,9 @@ impl MenuLists {
                 None => Err(crate::errors::BadInput("an entry past the picked cars")),
             };
         }
+        if list == CarList::InCategory {
+            return Err(crate::errors::BadInput("a category's cars are not written"));
+        }
         let segments = self.runs_from_map_overlays(parts);
         let all = runs_of(&segments);
         crate::memory::session::write_runs(
@@ -896,7 +902,7 @@ impl MenuLists {
             CarList::Cheat | CarList::CheatChampionship => 34,
             CarList::Shown => 23,
             // Never read through the game's memory (`car_entry` answers it first).
-            CarList::Picked => 23,
+            CarList::Picked | CarList::InCategory => 23,
         }
     }
 }

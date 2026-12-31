@@ -105,17 +105,16 @@ pub fn picture_textures(held: [u32; 4], first_texture: u32) -> [u32; 32] {
 pub enum Drawn {
     /// None (no entries, or a count past 0x80000000, signed).
     Nothing,
-    /// A carousel of one: entry 0, in whatever place the caller left.
-    Lone,
     /// (entry, place): the one before the front at -1, the front at 0, the next at 1, and
-    /// while the carousel turns the one after at 2.
+    /// while the carousel turns the one after at 2. A carousel of one has its entry in front and
+    /// nothing beside it.
     Row(Vec<(u32, u32)>),
 }
 
 /// The entries drawn; `front` and `turning` are asked only for a row.
 pub fn drawn(count: u32, front: impl FnOnce() -> u32, turning: impl FnOnce() -> bool) -> Drawn {
     if count == 1 {
-        return Drawn::Lone;
+        return Drawn::Row(vec![(0, 0)]);
     }
     if (count.wrapping_sub(1) as i32) < 0 {
         return Drawn::Nothing;
@@ -151,6 +150,10 @@ pub const CARS_RING: RingGeometry = RingGeometry {
     z: 0x5F000,
     forward: 0x20000,
 };
+
+/// How much higher the cars stand on a car choice with a row more over the car's name, so that the
+/// front one, the nearest and lowest on the screen, stays clear of the row's words.
+pub const RAISED: u32 = 0x3400;
 
 /// The place (x, y, z) an entry has in the ring at `row` (`BEFORE_FRONT`, 0 the front, 1, 2),
 /// while the ring is `turn` of the way round its step (the carousel's angle, a fraction of 2^32;
@@ -297,7 +300,10 @@ mod tests {
 
     #[test]
     fn drawn_entries() {
-        assert_eq!(drawn(1, || unreachable!(), || unreachable!()), Drawn::Lone);
+        assert_eq!(
+            drawn(1, || unreachable!(), || unreachable!()),
+            Drawn::Row(vec![(0, 0)])
+        );
         assert_eq!(
             drawn(0, || unreachable!(), || unreachable!()),
             Drawn::Nothing

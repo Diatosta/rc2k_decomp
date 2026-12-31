@@ -143,10 +143,13 @@ pub enum CarList {
     /// The cheat "Unlock Cars"'s in the first championship: its cars but the A8 ones, which have a
     /// championship of their own.
     CheatChampionship,
+    /// The part of an event's list its category row shows (`car_browser::Browser`): only while a
+    /// car choice with the row is open, never handed to one.
+    InCategory,
 }
 
 impl CarList {
-    const ALL: [CarList; 11] = [
+    const ALL: [CarList; 12] = [
         Self::First,
         Self::Second,
         Self::WithClio,
@@ -158,6 +161,7 @@ impl CarList {
         Self::NetWithClio,
         Self::Picked,
         Self::CheatChampionship,
+        Self::InCategory,
     ];
 
     /// The list of every car an event takes, whose own list is this one: what the cheat "Unlock
@@ -336,7 +340,7 @@ mod tests {
             assert_eq!(CarList::from_code(list.code()), Ok(Some(list)));
         }
         assert_eq!(CarList::from_code(0), Ok(None));
-        assert!(CarList::from_code(12).is_err());
+        assert!(CarList::from_code(13).is_err());
         assert_eq!(shown_car(&[7, 8], 1), Ok(8));
         assert!(shown_car(&[7, 8], 2).is_err());
         assert_eq!(place_if_missing(&[5, 6], 6), None);

@@ -36,18 +36,21 @@ pub struct Turn {
 }
 
 /// The counter turned: right goes round up (only when the last way was right), left round
-/// down (only when it was not); a count of 1 does not move it. The way and step: right and its
-/// start angle, or left and its.
+/// down (only when it was not). The way and step: right and its start angle, or left and its. A
+/// count of 1 has nowhere to turn to and stays at rest.
 pub fn turn(t: Turn, right: bool) -> Turn {
+    if t.count == 1 {
+        return t;
+    }
     let mut t = t;
     if right {
-        if t.count != 1 && t.way == Way::Right {
+        if t.way == Way::Right {
             let next = t.value.wrapping_add(1);
             t.value = if next >= t.count { 0 } else { next };
         }
         (t.way, t.step) = (Way::Right, RIGHT_START);
     } else {
-        if t.count != 1 && t.way != Way::Right {
+        if t.way != Way::Right {
             let next = t.value.wrapping_sub(1);
             t.value = if next < 0 {
                 t.count.wrapping_sub(1)
@@ -213,6 +216,13 @@ mod tests {
             .value,
             2
         );
+        let lone = Turn {
+            count: 1,
+            value: 0,
+            way: Way::Still,
+            step: 0,
+        };
+        assert_eq!([turn(lone, true), turn(lone, false)], [lone; 2]);
         assert_eq!(
             (Link::None.word(), Link::Ask.word(), Link::To(4).word()),
             (0x6F, 0xFFFF_FC1A, 4)

@@ -4,6 +4,7 @@ pub mod arcade;
 pub mod arcade_event;
 pub mod bests;
 pub mod blink;
+pub mod car_browser;
 pub mod car_lists;
 pub mod cars;
 pub mod categories;

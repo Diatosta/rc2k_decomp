@@ -192,6 +192,7 @@ Bugs of the original that its own stages never reach: a mod's longer course or n
 | [A time trial on a mod's stage ended the whole game at its finish](Fixed-bugs-in-detail#a-time-trial-on-a-mods-stage-ended-the-whole-game-at-its-finish) | A time trial on a stage of a mod's rally ran to the finish, then the program ended. |
 | [A stage with no pace notes could not be loaded](Fixed-bugs-in-detail#a-stage-with-no-pace-notes-could-not-be-loaded) | Loading a stage made with a road line or New stage could end the game. |
 | [A long course's co-driver called wrong after its 1024th note](Fixed-bugs-in-detail#a-long-courses-co-driver-called-wrong-after-its-1024th-note) | In a connected rally the co-driver called notes at the wrong checkpoints. |
+| [A car choice with a single car showed no car](Fixed-bugs-in-detail#a-car-choice-with-a-single-car-showed-no-car) | The car's name was there and the car was not. The game's own events all offer more cars; a mod's page to pick a car, or a category with one car, may not. |
 
 ## Never seen in play
 

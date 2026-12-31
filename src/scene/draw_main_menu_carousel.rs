@@ -7,13 +7,12 @@ use crate::scene::draw_carousel::draw_carousel;
 
 // ---- game data ----
 
-/// The scene's mode 0, then the carousel; `lone_row`: see `draw_carousel`.
+/// The scene's mode 0, then the carousel.
 pub fn draw_main_menu_carousel(
     menus: &crate::menu::owner::Menus,
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
-    lone_row: u32,
 ) -> Result<(), Refused> {
     let scene = ctx.scene;
     scene.light_work_mut().draw_mode = 0;
-    draw_carousel(menus, ctx, lone_row)
+    draw_carousel(menus, ctx)
 }

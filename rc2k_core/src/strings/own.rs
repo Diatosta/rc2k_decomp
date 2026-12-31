@@ -350,6 +350,10 @@ pub mod id {
     pub const OPPONENTS_ANY: u32 = FIRST + 0x15D;
     pub const OPPONENTS_CATEGORY: u32 = FIRST + 0x166;
     pub const OPPONENTS_PACE: u32 = FIRST + 0x167;
+    /// The advanced page's row that has the car choice by category, and that choice's value for the
+    /// cars of every category.
+    pub const CARS_BY_CATEGORY: u32 = FIRST + 0x16A;
+    pub const EVERY_CATEGORY: u32 = FIRST + 0x16B;
     /// The message shown when a replay could not be saved.
     pub const REPLAY_NOT_SAVED: u32 = FIRST + 0xD9;
     /// The tag the replays list puts after the name of a slot that holds only the base game's
@@ -812,6 +816,8 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.opponents_any", id::OPPONENTS_ANY),
     ("advanced.opponents_category", id::OPPONENTS_CATEGORY),
     ("advanced.opponents_pace", id::OPPONENTS_PACE),
+    ("advanced.cars_by_category", id::CARS_BY_CATEGORY),
+    ("advanced.every_category", id::EVERY_CATEGORY),
     ("lobby.not_ready", id::NOT_READY),
     ("viewer.render_title", id::RENDER_TITLE),
     ("viewer.render_size", id::RENDER_SIZE),

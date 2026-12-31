@@ -223,6 +223,9 @@ pub struct Display {
     /// original chooses them when missing).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub opponents: u32,
+    /// The car choice has a row of categories (only in the new file; off when missing).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub cars_by_category: bool,
     /// The layout of a split screen of three or four players, by its place in the layouts the
     /// race cycles through (only in the new file; the first when missing).
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -322,6 +325,7 @@ impl Default for Display {
             car_names: true,
             opponent_kinds: least_opponent_kinds(),
             opponents: 0,
+            cars_by_category: false,
             split_layout: 0,
             discord_status: true,
             discord_application_id: None,
