@@ -287,8 +287,7 @@ another picture on it.
 - The menus show the car on its ordinary wheels. To see the others, drive a stage on those tyres, for instance with
   `--mode time-trial --tyres dry-gravel` ([Running and options](Running-and-options)).
 - An imported game car brings its gravel wheels along, where the game has some for it.
-- A replay does not say which wheels to show: the car wears those of the tyres last chosen in the menus, as the game's
-  own cars do. Look at them in a race, or in the replay right after it.
+- A replay shows the wheels of the tyres its race was started on.
 
 ### Parts missing in the game
 

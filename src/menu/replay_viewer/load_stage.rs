@@ -6,7 +6,8 @@
 //! `RaceState.settings.run_kind`, `one_player`, `car_kind_current`, `car_kind_first` and both
 //! cars' `codriver_sex`; both cars' `controller` are set to 0 and `race_mode` to the players'
 //! count; the co-driver's door goes into `RaceState.settings.cars[0].race_number` and the cars'
-//! block, logged as "doornr="). The race's graphics options (`RaceVars::graphics`) are the
+//! block, logged as "doornr="). The cars' tyres (`RaceVars::car_tyres`) are those the replay's
+//! first second has. The race's graphics options (`RaceVars::graphics`) are the
 //! player's (the options pages'), as a race's are, so that a replay looks the same opened at the
 //! game's start or after a race. Then the race's sounds are set up
 //! (`race::set_up_race_sound_objects`, `sound::set_up_race_sounds`), the fonts built unless there
@@ -21,6 +22,7 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::race::owner::Race;
 use crate::race::state_store::{Word, state_word};
+use rc2k_core::words::optional_to_word;
 
 const DOOR_TEXT: &std::ffi::CStr = c"doornr=";
 
@@ -168,6 +170,9 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
         }
         crate::race::read_replay_header::read_replay_header(race)?;
         race_shell::set_replay_needle_signs(race);
+        // The tyres the replay's cars raced on, which their wheels' pictures go by, not those last
+        // chosen in the menus.
+        shared.vars_mut().car_tyres = race.viewer_buffers().start_tyres.map(optional_to_word);
         select_replays_stage(race)?;
         set_replays_direction(race)?;
         // An arcade race's level, stage, rivals, pace and clock as its race had them.
