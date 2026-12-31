@@ -134,6 +134,16 @@ A new entry goes at the top here, with one row in its group on [Fixed bugs](Fixe
 
 **Fix:** the viewer sets the rev counter's dial from the replay's own cars when it opens one, as a race of the same cars would. Nothing of the simulation or of the replay files is touched. Code: `race::race_shell::set_replay_needle_signs`, called by the replay viewer's stage loading.
 
+## A replay showed the wheels of the tyres last chosen, not of its race
+
+**What it is:** some cars have other wheel pictures on gravel and snow tyres. Which are loaded goes by the tyres the menus chose for the race; the replay viewer never set them from the replay, though every replay keeps each car's tyres.
+
+**In game:** a replay watched straight after its race showed the right wheels; after a restart of the game, or after a race on other tyres, a car that had raced on gravel tyres stood on tarmac wheels, or the other way round.
+
+**Seen:** in a film of a replay, and the cause found by reading the code.
+
+**Fix:** the viewer takes every car's tyres from the replay's first second before the pictures are loaded. Old replays keep them too, so they show the right wheels as well; nothing of the simulation or of the files is touched. Code: `replay_v2::tyres_at_start` in `rc2k_core`, `race::open_viewed_replay` and the viewer's stage loading.
+
 ## Network race: the computer drivers' cars drifted apart once the host had finished
 
 **What it is:** in a network race with computer drivers ("bots"), every machine drives its own copies of the bots, and the host's messages (their place and motion, every 32 steps) keep the copies together. The host's messages stopped when its own car finished, while the others still raced. This is a bug of the Rust version's own bot feature, not of the original.

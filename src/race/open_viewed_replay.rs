@@ -270,6 +270,11 @@ pub fn open_viewed_replay(
     if { crate::drive::read_replay_frame_0::read_replay_frame_0(race, system, 0) }? {
         return failed("its first block does not read");
     }
+    {
+        let mut buffers = race.viewer_buffers_mut();
+        let tail = buffers.v2.then_some(&buffers.block_tail[..]);
+        buffers.start_tyres = rc2k_core::race::replay_v2::tyres_at_start(&buffers.block, tail);
+    }
     // The file's header is bytes (a byte-level copy of its stage part), kept in `Replays.header`.
     let stage =
         shared

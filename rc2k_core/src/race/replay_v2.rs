@@ -585,6 +585,26 @@ pub mod flag {
     pub const OWN: u32 = 16;
 }
 
+/// The dword of a car's state in a block that holds its tyres (0 .. 5, all ones for none).
+const TYRES_AT: usize = 0xB;
+/// The kinds of tyres there are.
+const TYRE_KINDS: u32 = 6;
+
+/// Each car's tyres as a block has them at its second's start: cars 0 .. 3 from the block's frame
+/// (`frame`, its dwords), cars 4 .. 7 from the tail of a replay of this format (`tail`, its
+/// dwords). None for a car the block does not hold or whose tyres are no kind there is.
+pub fn tyres_at_start(frame: &[u32], tail: Option<&[u32]>) -> [Option<u32>; MAX_CARS] {
+    std::array::from_fn(|car| {
+        let (words, n) = if car < HEAD_CARS {
+            (frame, car)
+        } else {
+            (tail?, car - HEAD_CARS)
+        };
+        let tyres = words.get(n * CAR_DWORDS + TYRES_AT).copied()?;
+        (tyres < TYRE_KINDS).then_some(tyres)
+    })
+}
+
 /// One car of the replay.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CarEntry {
@@ -1674,6 +1694,25 @@ mod tests {
             .map(|t| t.map(|s| s.map(|s| s.as_recorded())))
             .collect();
         assert_eq!(back, recorded);
+    }
+
+    #[test]
+    fn the_cars_tyres_are_read_from_a_blocks_start() {
+        let mut frame = vec![0u32; HEAD_CARS * CAR_DWORDS];
+        let mut tail = vec![0u32; TAIL_CARS * CAR_DWORDS];
+        for (car, tyres) in [(0, 3), (1, u32::MAX), (2, 6), (3, 5)] {
+            frame[car * CAR_DWORDS + 0x2C / 4] = tyres;
+        }
+        tail[CAR_DWORDS + 0x2C / 4] = 4;
+        let first = [Some(3), None, None, Some(5)];
+        let own = tyres_at_start(&frame, Some(&tail));
+        assert_eq!(own[..HEAD_CARS], first);
+        assert_eq!(own[HEAD_CARS..], [Some(0), Some(4), Some(0), Some(0)]);
+        // The first format holds four cars; a block cut short, those it has.
+        let old = tyres_at_start(&frame, None);
+        assert_eq!(old[..HEAD_CARS], first);
+        assert_eq!(old[HEAD_CARS..], [None; TAIL_CARS]);
+        assert_eq!(tyres_at_start(&frame[..CAR_DWORDS], None)[1], None);
     }
 
     #[test]

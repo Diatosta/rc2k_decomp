@@ -56,6 +56,9 @@ pub struct ViewerBuffers {
     /// byte of the first four cars, until chosen in the viewer. Kept while a replay is open, not
     /// in the file.
     pub live_cameras: [u32; 4],
+    /// The tyres each car of the open replay started its race on (`race::open_viewed_replay`): its
+    /// wheels' pictures go by them (`menu::replay_viewer::load_stage`).
+    pub start_tyres: [Option<u32>; rc2k_core::race::replay_v2::MAX_CARS],
 }
 
 /// A `live_cameras` entry before any choice: the camera of a block not edited.
@@ -86,6 +89,7 @@ impl ViewerBuffers {
             block_tail: [0; TAIL_DWORDS],
             v2: false,
             live_cameras: [LIVE_CAMERA_START; 4],
+            start_tyres: [None; rc2k_core::race::replay_v2::MAX_CARS],
         }
     }
 
