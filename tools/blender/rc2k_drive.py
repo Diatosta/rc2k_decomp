@@ -17,6 +17,9 @@ else:
     import rc2k_pages as pages
 
 DRIVE = "drive_kind"
+# How high the car's weight is, and the most at which a car on slicks stays flat in the tightest corner at full throttle (as
+# all the game's rally cars have it): a little above it leans far over, at 1.2 it rolls over.
+HEIGHT, STEADY_HEIGHT = "ride_height_handling_scale", 1.0
 # The base cars from this number on are hit in a box of their own figures; the others all in the same one.
 OWN_BOX_FROM = 23
 # The form's parts: each field's figure and place in it, its name, the least and the most, those a slider goes to, and
@@ -54,7 +57,9 @@ FORM = (
         ("weights", 0, "Handbrake", 0.01, 100.0, 0.2, 4.0, "How strongly the handbrake slows the rear wheels"),
     )),
     ("Body", (
-        ("ride_height_handling_scale", None, "Ride height", 0.1, 4.0, 0.5, 2.0, "How high the car stands on its springs"),
+        (HEIGHT, None, "Centre of gravity", 0.1, 4.0, 0.5, 2.0,
+         "How high the car's weight is, 1 being a rally car's: the higher, the more it leans and the sooner it rolls over in "
+         "a corner. It does not lift the car. Set it above 1 for a tall car, as an off-roader"),
         ("downforce", None, "Downforce", 0.0, 10.0, 0.0, 1.0, "What presses the car to the road besides its weight, at any speed"),
     )),
     ("Hit box", (
@@ -152,6 +157,14 @@ def value(props, name, place):
 def is_own(props, name, place):
     base = cars()[base_of(props)][name]
     return value(props, name, place) != (base if place is None else base[place])
+
+
+def height_note(props):
+    """What a high centre of gravity does to the car, in short lines for the form; none for a car as steady as the game's."""
+    height = value(props, HEIGHT, None)
+    if height <= STEADY_HEIGHT:
+        return []
+    return ["A centre of gravity of %g: this car leans more" % round(height, 3), "and can roll over in fast corners (1.2 does)"]
 
 
 def put(props, name, place, new):
@@ -284,6 +297,12 @@ def self_test():
         [], "[spec]\nover_top = 300\nsurface = [1, 0.95, 1]\ntorque_curve = %s\n" % curve)
     put_base(props, "torque_curve", 8)
     assert "torque_curve" not in props[pages.FIGURES]
+    tall = {"rc2k_base": 3}
+    assert height_note(tall) == []
+    put(tall, HEIGHT, None, 1.150000006)
+    assert len(height_note(tall)) == 2 and "1.15:" in height_note(tall)[0]
+    put(tall, HEIGHT, None, 0.8)
+    assert height_note(tall) == []
     fresh = {"rc2k_base": 0}
     put(fresh, "gear_count", None, 5)
     assert fresh[pages.FIGURES] == "[spec]\ngear_count = 5\n" and value(fresh, "gear_count", None) == 5

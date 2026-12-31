@@ -743,7 +743,7 @@ changed in the form since the last export, so what you wrote in them by hand sta
 ## How it drives
 
 Under that form, in the same tab, is **Rally Championship: how it drives** (in the 3D view's tab **Rally** it is **How it
-drives**): the car's power, revs and torque, its gears, its grip and brakes, its ride height and downforce.
+drives**): the car's power, revs and torque, its gears, its grip and brakes, its centre of gravity and downforce.
 
 ![The form "Rally Championship: how it drives" of the Box Racer: the parts Engine, Gears, Grip and brakes and Body, each field with its figure, and an arrow beside those that are the car's own](images/car-drive-form.png)
 
@@ -753,6 +753,9 @@ drives**): the car's power, revs and torque, its gears, its grip and brakes, its
 - Hold the mouse over a field to read what it does. The whole list is on [Car files](Car-files#spec-the-cars-figures).
 - Start from the base car nearest to yours, change a few figures and drive: the power (`Power`), the gears' top speeds
   and the grip are felt the most.
+- **Centre of gravity** is 1 for a rally car. Above 1 the car leans more and can roll over in fast corners (at 1.2 it
+  does), which suits a tall car as an off-roader; the form and the export say so, and neither stops you
+  ([A tall car](Car-files#a-tall-car)).
 - The speeds are in miles per hour: 100 is 161 km/h.
 
 The export writes them in the `[spec]` of the car's file, as it does the pages' words: only what you changed since the last

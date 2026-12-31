@@ -1594,6 +1594,9 @@ if bpy:
             low = low_hull(hp, car_span[1][2])
             if low:
                 self.report({"WARNING"}, low)
+            tall = drive.height_note(collection)
+            if tall:
+                self.report({"INFO"}, " ".join(tall))
             if copied:
                 self.report({"INFO"}, "copied from beside the Blender file: " + ", ".join(copied))
             if brought:

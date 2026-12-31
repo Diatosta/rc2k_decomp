@@ -1184,6 +1184,9 @@ def draw_drive(layout, collection):
             if drive.is_own(collection, name, place):
                 back = row.operator(DriveAsBase.bl_idname, text="", icon="LOOP_BACK")
                 back.name, back.place = name, -1 if place is None else place
+            if name == drive.HEIGHT:
+                for n, line in enumerate(drive.height_note(collection)):
+                    box.label(text=line, icon="BLANK1" if n else "INFO")
 
 
 class DrivePanel(bpy.types.Panel):
