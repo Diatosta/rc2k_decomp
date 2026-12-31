@@ -106,7 +106,7 @@ refused. A list is a TOML array with exactly the number of figures named.
 | `side_grip_scale` | 0.1 to 4 | how strongly the car is held against sliding sideways |
 | `surface` | three, 0.1 to 4 | the tyres' grip under power, under braking and in a slide |
 | `weights` | two, 0.01 to 100 | the strength of the handbrake, then of the brakes |
-| `ride_height_handling_scale` | 0.1 to 4 | how high the car stands on its springs |
+| `ride_height_handling_scale` | 0.1 to 4 | how high the car's weight is (its centre of gravity), 1 as the game's rally cars: [below](#a-tall-car). It does not lift the car |
 | `downforce` | 0 to 10 | what presses the car to the road besides its weight, the same at any speed |
 | `whole_figures` | three, whole, 0 to 100000 | the box the car is hit in, in millimetres from its middle: ahead, behind and to each side. Only for the cars from number 23 on and new cars made from them; the others share one box |
 | `scratch_value` | 0 to 10 | nothing: the game does not use it |
@@ -116,6 +116,22 @@ What a file does not give is the car's (a new car's: its `model`'s). The figures
 plugin has [a form](Making-a-car#how-it-drives) with a field for each figure, the base car's shown where the car has none
 of its own. The car's title and the figures of its record the game never reads cannot be changed, and a key that is not
 in the table is refused.
+
+### A tall car
+
+`ride_height_handling_scale` is how high the car's weight is. The higher it is, the more the car leans in a corner, and
+the sooner it **rolls over**. All the game's rally cars have 1. Measured with the Box Racer on flat tarmac, on slicks, the
+suspension as the service area first has it, at full throttle and full lock from some 135 km/h:
+
+| Figure | What happens |
+| --- | --- |
+| 1 or less | it stays flat |
+| 1.05 to 1.1 | it leans far over, up to some 55 degrees |
+| 1.2 | it rolls over |
+
+So leave it out (or at 1) for a rally car, and set it above 1 for one that should tip, as an off-roader or a van; a
+little is enough. A car that rolls over on its own in fast corners has it too high. How wide the car stands hardly
+matters. Where the body is drawn and what it clears do not change with it: those are the model's.
 
 [Car physics](Car-physics) says how the game uses them.
 

@@ -61,7 +61,7 @@ WIPER_LENGTH, WIPER_RISE = 0.47, 0.02
 
 MOD_TOML = """id = "rc2k_test_car"
 name = "Box Racer"
-version = "1.11.0"
+version = "1.12.0"
 author = "rc2k"
 description = "text:description"
 game = ">= 0.1"
@@ -71,7 +71,7 @@ game = ">= 0.1"
 # mod's texts, which are written by hand in its folder `lang/`, a file for each language, and kept in the Blender file.
 DESCRIPTION = ["text:box.line_%d" % n for n in range(1, 8)]
 # How it drives: 150 horsepower and five short gears, so it keeps up at first and falls behind on fast roads; it
-# holds the road less than its base car, slides more easily and stands high. What it does not give is car 3's.
+# holds the road less than its base car and slides more easily. What it does not give is car 3's.
 SPEC = """[spec]
 gear_count = 5
 engine_top = 7000
@@ -81,7 +81,6 @@ gearbox_figures = [30, 88, 40, 116]
 grip_scale = 0.95
 side_grip_scale = 0.9
 weights = [1.3, 2.0]
-ride_height_handling_scale = 1.2
 
 """
 # What its other three pages say. The lengths are the model's own; none of it is how the car drives.
