@@ -1007,12 +1007,61 @@ class PickPaint(bpy.types.Operator):
         # The mud painted for the picture stays that of its place.
         if mud.MUD in old and mud.MUD not in new:
             new[mud.MUD] = old[mud.MUD]
+        # And so does the picture for the other tyres.
+        other = car.gravel_image(old)
+        if other not in (None, new) and car.gravel_image(new) is None:
+            new[car.ON_GRAVEL] = other
         materials = {slot.material for obj in collection.all_objects for slot in obj.material_slots if slot.material}
         for material in materials:
             if assets.GAME_PICTURE not in material and assets.material_image(material) == old:
                 for node in material.node_tree.nodes:
                     if node.type == "TEX_IMAGE" and node.image == old:
                         node.image = new
+        return {"FINISHED"}
+
+
+class PickGravelPaint(bpy.types.Operator):
+    """Choose the image the car wears in this one's place on gravel and snow tyres: the same picture with other wheels on
+    it, laid out alike"""
+    bl_idname = "rc2k.pick_gravel_paint"
+    bl_label = "Use this on gravel and snow tyres"
+    bl_options = {"UNDO", "INTERNAL"}
+
+    image: bpy.props.StringProperty(options={"HIDDEN"})
+    filepath: bpy.props.StringProperty(subtype="FILE_PATH", options={"SKIP_SAVE"})
+    filter_glob: bpy.props.StringProperty(default=ANY_PICTURE.replace("*.pcx;", ""), options={"HIDDEN"})
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        image = bpy.data.images[self.image]
+        try:
+            if not os.path.isfile(self.filepath):
+                raise ValueError("choose a file")
+            other = bpy.data.images.load(self.filepath, check_existing=True)
+            if other == image:
+                raise ValueError("%s is the image the car wears on the other tyres: choose another" % image.name)
+        except (ValueError, RuntimeError) as why:
+            self.report({"ERROR"}, str(why))
+            return {"CANCELLED"}
+        if car.gravel_image(image) == other:
+            other.reload()
+        image[car.ON_GRAVEL] = other
+        return {"FINISHED"}
+
+
+class DropGravelPaint(bpy.types.Operator):
+    """Wear the same picture on all tyres"""
+    bl_idname = "rc2k.drop_gravel_paint"
+    bl_label = "The same on all tyres"
+    bl_options = {"UNDO", "INTERNAL"}
+
+    image: bpy.props.StringProperty()
+
+    def execute(self, context):
+        bpy.data.images[self.image].pop(car.ON_GRAVEL, None)
         return {"FINISHED"}
 
 
@@ -1071,14 +1120,29 @@ def draw_paint(layout, collection):
     head.label(text="On the car: %d of %d images" % (len(found), car.MOST_PICTURES), icon="ERROR" if head.alert else "TEXTURE")
     if head.alert:
         box.label(text="Join some, or give a part another's")
+
+    def file_button(row, image):
+        if image.packed_file or image.source != "FILE":
+            row.operator(PaintToFile.bl_idname, text="", icon="EXPORT").image = image.name
+        else:
+            row.operator(PaintAgain.bl_idname, text="", icon="FILE_REFRESH").image = image.name
+
     for name, parts in found.items():
         image, row = bpy.data.images[name], box.row(align=True)
         row.label(text="%s (%s%s)" % (name, ", ".join(parts[:2]), "" if len(parts) < 3 else " and %d more" % (len(parts) - 2)))
-        if image.packed_file or image.source != "FILE":
-            row.operator(PaintToFile.bl_idname, text="", icon="EXPORT").image = name
-        else:
-            row.operator(PaintAgain.bl_idname, text="", icon="FILE_REFRESH").image = name
+        file_button(row, image)
         row.operator(PickPaint.bl_idname, text="", icon="FILE_FOLDER").image = name
+        # The wheels are what other tyres change; an image that has another for them already shows it wherever it is worn.
+        other = car.gravel_image(image)
+        if other is None and not any(part.lower().startswith("wheel_") for part in parts):
+            continue
+        row = box.row(align=True).split(factor=0.42, align=True)
+        row.label(text="On gravel", icon="BLANK1")
+        right = row.row(align=True)
+        right.operator(PickGravelPaint.bl_idname, text=other.name if other else "The same", icon="FILE_FOLDER").image = name
+        if other is not None:
+            file_button(right, other)
+            right.operator(DropGravelPaint.bl_idname, text="", icon="X").image = name
 
 
 def draw_media(layout, collection):
@@ -1217,7 +1281,8 @@ class CollectionDrivePanel(bpy.types.Panel):
 
 CLASSES = (CountCar, CarPanel, CollectionCarPanel, LookThrough, LookBack, ViewsPanel, ShowSurface, SurfacePanel, MakeMud, ClearMud, PaintMud, PaintingDone, MudPanel,
            PagesInLanguages, PagesPanel, CollectionPagesPanel,
-           FindProgram, MakeServicePicture, MakeIcons, MakeVanPicture, PickFile, DropFile, SlideUp, PickPaint, PaintToFile, PaintAgain, MediaPanel, CollectionMediaPanel,
+           FindProgram, MakeServicePicture, MakeIcons, MakeVanPicture, PickFile, DropFile, SlideUp, PickPaint, PickGravelPaint, DropGravelPaint,
+           PaintToFile, PaintAgain, MediaPanel, CollectionMediaPanel,
            DriveAsBase, DrivePanel, CollectionDrivePanel)
 
 

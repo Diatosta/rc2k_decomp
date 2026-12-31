@@ -27,6 +27,9 @@
 //!
 //! [model.lights]                 # optional, metres as above: the right one of each pair
 //! head = [0.55, 0.62, 1.9]       # also spot_1, spot_2, spot_3, brake, brake_middle, tail, reverse, fog
+//!
+//! [model.gravel_pictures]        # optional: a picture above -> the one in its place on gravel and snow tyres
+//! box_1 = "box_1_gravel"
 //! ```
 //!
 //! Also optional: `exhaust = [x, y, z]` in `[model]`, where the exhaust's smoke and flames come out
@@ -45,6 +48,7 @@
 use super::car_cabin::{CabinSpec, RawCabin};
 use super::car_windscreen::{RawWindscreen, Windscreen};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 /// The pictures a car has.
 pub const PICTURES: usize = 8;
@@ -214,6 +218,8 @@ pub(crate) struct RawModel {
     dented: Option<String>,
     hull: String,
     pictures: Vec<String>,
+    #[serde(default)]
+    gravel_pictures: BTreeMap<String, String>,
     wheels: Wheels,
     #[serde(default)]
     views: Views,
@@ -289,6 +295,8 @@ pub struct ModelSpec {
     pub dented: Option<String>,
     pub hull: String,
     pub pictures: Vec<String>,
+    /// Of `pictures`, those with another in their place while the car is on gravel or snow tyres.
+    pub gravel_pictures: BTreeMap<String, String>,
     /// The track, front axle, rear axle and wheel height.
     pub wheels_mm: [i32; 4],
     pub driver_eye_mm: Option<[i32; 3]>,
@@ -319,11 +327,16 @@ pub fn asset_id(mod_id: &crate::mods::id::ModId, name: &str) -> String {
 
 impl ModelSpec {
     /// The ids of the assets the model is made of, for a car of the mod `mod_id`: the body, its dented
-    /// twin, the hull and the pictures.
+    /// twin, the hull and the pictures, those for gravel tyres too.
     pub fn asset_ids(&self, mod_id: &crate::mods::id::ModId) -> Vec<String> {
         let models = [Some(&self.body), self.dented.as_ref(), Some(&self.hull)];
-        let names = models.into_iter().flatten().chain(&self.pictures);
+        let names = models.into_iter().flatten().chain(self.all_pictures());
         names.map(|name| asset_id(mod_id, name)).collect()
+    }
+
+    /// The names of all the pictures the car may wear: its eight, then those for gravel tyres.
+    pub fn all_pictures(&self) -> impl Iterator<Item = &String> {
+        self.pictures.iter().chain(self.gravel_pictures.values())
     }
 }
 
@@ -350,6 +363,16 @@ impl ModelSpec {
             return Err(format!(
                 "model.pictures: {PICTURES} pictures are expected, this lists {}",
                 raw.pictures.len()
+            ));
+        }
+        if let Some(name) = raw
+            .gravel_pictures
+            .keys()
+            .find(|name| !raw.pictures.contains(name))
+        {
+            return Err(format!(
+                "model.gravel_pictures: {} is not one of model.pictures",
+                crate::mods::clip(name)
             ));
         }
         let views = [
@@ -383,6 +406,7 @@ impl ModelSpec {
             .into_iter()
             .flatten()
             .chain(&raw.pictures)
+            .chain(raw.gravel_pictures.values())
         {
             let checked = match name.split_once('/') {
                 Some(_) => crate::mods::added::check_id(name),
@@ -396,6 +420,7 @@ impl ModelSpec {
             dented: raw.dented,
             hull: raw.hull,
             pictures: raw.pictures,
+            gravel_pictures: raw.gravel_pictures,
             wheels_mm: [w.track, w.front, w.rear, w.height].map(millimetres),
             driver_eye_mm: eye(raw.views.driver_eye),
             interior_eye_mm: eye(raw.views.interior_eye),
@@ -435,6 +460,9 @@ pub struct OwnModel {
     pub kinds: [u32; 3],
     /// The numbers of the car's eight pictures.
     pub pictures: [u32; PICTURES],
+    /// The numbers of the pictures in their places on gravel and snow tyres: the same ones where the car
+    /// has no other.
+    pub gravel_pictures: [u32; PICTURES],
     pub axles: [u32; 5],
     /// The wheels' places (millimetres): the track, the front and rear axles, the height.
     pub wheels_mm: [i32; 4],
@@ -460,7 +488,21 @@ pub struct OwnModel {
 }
 
 impl OwnModel {
-    pub fn new(spec: &ModelSpec, kinds: [u32; 3], pictures: [u32; PICTURES]) -> OwnModel {
+    /// The picture in place of the car's picture `number` while it is on gravel or snow tyres; none for a
+    /// number that is not one of the car's, or has no other.
+    pub fn gravel_picture(&self, number: u32) -> Option<u32> {
+        let place = self.pictures.iter().position(|&p| p == number)?;
+        Some(self.gravel_pictures[place]).filter(|&other| other != number)
+    }
+
+    /// `pictures` and `gravel_pictures` are the numbers of the car's eight pictures, as it is and on gravel
+    /// tyres.
+    pub fn new(
+        spec: &ModelSpec,
+        kinds: [u32; 3],
+        pictures: [u32; PICTURES],
+        gravel_pictures: [u32; PICTURES],
+    ) -> OwnModel {
         let units = |mm: i32| (f64::from(mm) / 1000.0 * UNIT).round() as i32 as u32;
         let eye = |e: Option<[i32; 3]>| e.map(|e| e.map(units));
         let lights = spec.lights_mm.map(|mut lights| {
@@ -470,6 +512,7 @@ impl OwnModel {
         OwnModel {
             kinds,
             pictures,
+            gravel_pictures,
             axles: spec.axle_words(),
             wheels_mm: spec.wheels_mm,
             driver_eye: eye(spec.driver_eye_mm),
@@ -929,6 +972,33 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_may_have_another_in_its_place_on_gravel_tyres() {
+        let with = |table: &str| {
+            let text = SPEC.replace("[wheels]", &format!("{table}\n[wheels]"));
+            ModelSpec::from_raw(toml::from_str(&text).unwrap())
+        };
+        let spec = with("gravel_pictures = { p2 = \"p2_gravel\" }").unwrap();
+        assert_eq!(spec.all_pictures().last().unwrap(), "p2_gravel");
+        let ids = spec.asset_ids(&"box".parse().unwrap());
+        assert_eq!(ids.last().unwrap(), "box/p2_gravel");
+        let e = with("gravel_pictures = { p9 = \"p2_gravel\" }").unwrap_err();
+        assert!(e.contains("gravel_pictures") && e.contains("p9"), "{e}");
+        assert!(with("gravel_pictures = { p2 = \"No Name\" }").is_err());
+
+        // Pictures 10 to 17, the third 30 on gravel; a car may list a picture in several places.
+        let (mut on_tarmac, mut on_gravel) = ([10, 11, 12, 13, 14, 15, 16, 17], [0; PICTURES]);
+        on_tarmac[7] = 12;
+        on_gravel.copy_from_slice(&on_tarmac);
+        (on_gravel[2], on_gravel[7]) = (30, 30);
+        let own = OwnModel::new(&spec, [0; 3], on_tarmac, on_gravel);
+        assert_eq!(own.gravel_picture(12), Some(30));
+        assert_eq!(
+            (own.gravel_picture(11), own.gravel_picture(99)),
+            (None, None)
+        );
+    }
+
+    #[test]
     fn the_sample_model_is_accepted_and_its_figures_are_the_games() {
         let spec = spec();
         let hull = file(&[(0, 0, [0.0, 0.5, 0.0]), (0, 0, [1.0, 0.5, 0.0])]);
@@ -1023,7 +1093,7 @@ mod tests {
     fn a_car_gives_its_own_lights_or_has_its_base_cars() {
         let own = |text: &str| {
             let spec = ModelSpec::from_raw(toml::from_str(text).unwrap()).unwrap();
-            OwnModel::new(&spec, [0; 3], [0; PICTURES]).lights
+            OwnModel::new(&spec, [0; 3], [0; PICTURES], [0; PICTURES]).lights
         };
         assert_eq!(own(SPEC), None);
         let lights = own(&format!(
@@ -1049,7 +1119,7 @@ mod tests {
         let own = |views: &str| {
             let text = format!("{SPEC}[views]\n{views}");
             ModelSpec::from_raw(toml::from_str(&text).unwrap())
-                .map(|spec| OwnModel::new(&spec, [0; 3], [0; PICTURES]))
+                .map(|spec| OwnModel::new(&spec, [0; 3], [0; PICTURES], [0; PICTURES]))
         };
         let units = |metres: f64| (metres * UNIT) as i32 as u32;
         let views = "bonnet_eye = [0.0, 1.25, 0.5]\nbumper_eye = [-0.5, 0.75, 2.0]\n";
@@ -1066,7 +1136,7 @@ mod tests {
         let own = |more: &str| {
             let text = SPEC.replace("[wheels]", &format!("{more}\n[wheels]"));
             ModelSpec::from_raw(toml::from_str(&text).unwrap())
-                .map(|spec| OwnModel::new(&spec, [0; 3], [0; PICTURES]))
+                .map(|spec| OwnModel::new(&spec, [0; 3], [0; PICTURES], [0; PICTURES]))
         };
         let plain = own("").unwrap();
         assert_eq!((plain.exhaust_mm, plain.windscreen), (None, None));

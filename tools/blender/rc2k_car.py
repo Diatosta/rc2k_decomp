@@ -34,6 +34,7 @@ A camera (or an empty) named view_driver, view_interior, view_bonnet or view_bum
 game's views all look straight ahead, whatever the camera's turn); a view with none is the base car's.
 Where the player's car gathers mud is a map of each of its pictures (`rc2k_mud`): those made or painted in the sidebar's
 panel (`rc2k_panel`), else made on export by the car's shape; a car whose collection has `rc2k_no_mud` stays clean.
+An image whose custom property `rc2k_gravel` is another image has that one in its place on gravel and snow tyres.
 The four wheels are needed. A wheel's mesh is centred on its axle; the axles' places are measured from the wheels.
 A shape key named `dent` on any mesh makes the dented twin: the car as it is crumpled (same points and faces).
 Faces are lit as Blender shades them: Shade Smooth, sharp edges and custom normals make a surface round. A material's
@@ -119,6 +120,8 @@ HULL_ROUNDING = 1e-4
 # How far under the car's top its hull may end before the export warns (metres): the game's own cars' end up to 0.05 m
 # under it, and a scoop or an aerial may stand out.
 HULL_UNDER_TOP = 0.2
+# An image's custom property: the image in its place while the car is on gravel or snow tyres.
+ON_GRAVEL = "rc2k_gravel"
 # An empty of this name is where the exhaust ends.
 EXHAUST_NAME = "exhaust"
 # A mesh of this name is no part of the car: its corners are where the rain falls on the windscreen.
@@ -394,12 +397,13 @@ def figure_tables(text):
 
 def car_toml(name, base, body, dented, hull, pictures, wheels, eyes, icon=None, icon_mask=None, media=None,
              lights=None, description=(), figures="", exhaust=None, windscreen=None, rev_display=None, category="",
-             seats=None):
+             seats=None, on_gravel=None):
     """The car's file; `name` None for a change to a car that is there, which keeps its name; `eyes` the views' keys
     to their places, `media` maps the names `revs`, `throttle`, `announcer`, `service`, `pages` (a list of 4), `slides` (a list),
     `results` and `mud` to the mod's files, `lights` the lights' names to their places, `exhaust` is the exhaust's place and
     `windscreen` the corners `top` and `bottom`, `rev_display` the revs from a look of the rev display to the next; `description` the lines of the car's
-    description, `seats` the steering wheel and the arms (`cabin.measure`; None for a car without these parts), `category` what it races in ("" its base car's class), `figures` the text of its `[spec]`, `[flags]` and `[sheet]`."""
+    description, `seats` the steering wheel and the arms (`cabin.measure`; None for a car without these parts), `on_gravel` the pictures
+    that have another in their place on gravel and snow tyres, with that one, `category` what it races in ("" its base car's class), `figures` the text of its `[spec]`, `[flags]` and `[sheet]`."""
     media = media or {}
     head = ""
     if name is not None:
@@ -433,6 +437,8 @@ def car_toml(name, base, body, dented, hull, pictures, wheels, eyes, icon=None, 
     text += "\n[model.wheels]\n"
     for key in ("track", "front", "rear", "height"):
         text += "%s = %s\n" % (key, wheels[key])
+    if on_gravel:
+        text += "\n[model.gravel_pictures]\n" + "".join('%s = "%s"\n' % pair for pair in on_gravel.items())
     if any(eyes.values()):
         text += "\n[model.views]\n"
         for key in map(eye_key, VIEWS):
@@ -1027,6 +1033,10 @@ def _self_test():
     assert windscreen_corners(corners) == glass
     text = car_toml("X", 3, "b", None, "h", ["p"] * 8, wheels, {}, exhaust=(-0.5, 0.25, -2), windscreen=glass, rev_display=1000)
     assert "exhaust = [-0.5, 0.25, -2.0]\nrev_display = 1000\n\n[model.wheels]" in text, text
+    assert "gravel" not in text
+    text = car_toml("X", 3, "b", None, "h", ["p"] * 8, wheels, {}, on_gravel={"p": "p_gravel"})
+    assert '\n\n[model.gravel_pictures]\np = "p_gravel"\n' in text, text
+    text = car_toml("X", 3, "b", None, "h", ["p"] * 8, wheels, {}, windscreen=glass)
     assert "[model.windscreen]\ntop = [0.518, 1.273, 0.228]\n" in text
     assert len(GAME_BONNET_EYES) == 34 and game_car_eyes(3, GAME_CARS[3]) == {
         "driver": (-0.34, 1.039, -0.094), "interior": (0.0, 1.012, -0.398), "bonnet": (0.0, 1.41, 0.16),
@@ -1352,6 +1362,11 @@ if bpy:
             return model_size(*merged([mesh_faces(obj, depsgraph, part[0], [], 0.0, thing, part[2])
                                        for part, obj, thing in car_pieces(objects)[0]]))
 
+    def gravel_image(image):
+        """The image in place of a car's `image` while it is on gravel or snow tyres, or None."""
+        other = image.get(ON_GRAVEL)
+        return other if isinstance(other, bpy.types.Image) and other != image else None
+
     def worn_images(obj):
         """The names of the pictures of the car a mesh's faces wear, in the order of its materials."""
         used = {poly.material_index for poly in obj.data.polygons}
@@ -1518,6 +1533,7 @@ if bpy:
             exhaust, windscreen = exhaust_place(collection.all_objects), windscreen_of(collection.all_objects)
             eyes = view_eyes(collection)
             names = ["%s_%s" % (car_id, assets.clean_name(os.path.splitext(i)[0])) for i in images]
+            on_gravel = gravel_names(car_id, dict(zip(images, names)))
             for sub in ("cars", "models", "pictures"):
                 os.makedirs(os.path.join(folder, sub), exist_ok=True)
             files = {"%s_body" % car_id: body, "%s_hull" % car_id: hull}
@@ -1526,8 +1542,9 @@ if bpy:
             for model, data in files.items():
                 with open(os.path.join(folder, "models", model + ".ro3"), "wb") as f:
                     f.write(data)
-            for image_name, picture in zip(images, names):
-                note = assets.write_picture(folder, picture, bpy.data.images[image_name])
+            worn = [(bpy.data.images[image], name) for image, name in zip(images, names)]
+            for image, picture in worn + [(image, name) for image, name in on_gravel.values() if name not in names]:
+                note = assets.write_picture(folder, picture, image)
                 if note:
                     self.report({"WARNING"}, note)
             # Eight pictures: the images, then the last repeated.
@@ -1564,13 +1581,15 @@ if bpy:
                 f.write(car_toml(car_name(collection, car_id) if is_new_car(stem) else None, int(collection.get("rc2k_base", 3)),
                                  "%s_body" % car_id, "%s_dent" % car_id if dent else None, "%s_hull" % car_id, used,
                                  wheels, eyes, icon, icon_mask, media, lights, description, figures, exhaust, windscreen,
-                                 int(collection.get("rc2k_rev_display", 0)), drive.category_of(collection), seats))
+                                 int(collection.get("rc2k_rev_display", 0)), drive.category_of(collection), seats,
+                                 {picture: name for picture, (_, name) in on_gravel.items()}))
             pages.exported(collection, is_new_car(stem))
             path = os.path.join(folder, "assets.toml")
             old = open(path).read() if os.path.exists(path) else ""
             others = other_cars(folder, stem)
             with open(path, "w") as f:
-                f.write(assets_text(old, car_id, list(files), names, [n for n in (icon, icon_mask) if n], others,
+                f.write(assets_text(old, car_id, list(files),
+                                    list(dict.fromkeys(names + [name for _, name in on_gravel.values()])), [n for n in (icon, icon_mask) if n], others,
                                     asset_files(folder)))
             manifest = os.path.join(folder, "mod.toml")
             if not os.path.exists(manifest) or not os.path.getsize(manifest):
@@ -1625,6 +1644,20 @@ if bpy:
             order = list(dict.fromkeys(name for obj in objects for name in worn_images(obj)))
             first, left_out = mud.chosen(order, maps)
             return {name: maps[name] for name in first}, first, left_out
+
+    def gravel_names(car_id, names):
+        """The pictures of a car with another in their place on gravel and snow tyres, of its images' pictures `names`:
+        {the picture: (the other image, its picture's name)}."""
+        found, taken = {}, {name: bpy.data.images[image] for image, name in names.items()}
+        for image_name, picture in names.items():
+            other = gravel_image(bpy.data.images[image_name])
+            if other is None:
+                continue
+            name = "%s_%s" % (car_id, assets.stem(other.name))
+            if taken.get(name, other) != other:
+                raise ValueError("the images %s and %s would be the same file of the mod: rename one" % (taken[name].name, other.name))
+            taken[name], found[picture] = other, (other, name)
+        return found
 
     # ---- import ----
 
@@ -1857,6 +1890,11 @@ if bpy:
                 raise ValueError("the mud picture %s is not in %s" % (car["pictures"]["mud"], folder))
             maps = mud.file_maps(*assets.picture_rgb(file))
         wear_mud(collection, maps, [images.get(name) for name in pictures[:mud.MAPS]])
+        for name, other in model.get("gravel_pictures", {}).items():
+            file = mod.shown_picture_file(other)
+            if images.get(name) is not None and file:
+                own = other[len(car_id) + 1:] if other.startswith(car_id + "_") else other
+                images[name][ON_GRAVEL] = assets.picture_image(own.replace("/", "_"), file)
         show_surface(collection)
         remember_file(collection, path)
         return collection
@@ -1909,6 +1947,11 @@ if bpy:
             with open(file, "rb") as f:
                 maps = mud.game_maps(f.read())
         wear_mud(collection, maps, [cache.get(first + k) for k in range(mud.MAPS)])
+        for number_of_picture in range(first, first + MOST_PICTURES):
+            image, name = cache.get(number_of_picture), "tx%04d" % number_of_picture
+            file = assets.find_path(files, "b/gravel/%s.pcx" % name)
+            if image is not None and file:
+                image[ON_GRAVEL] = assets.picture_image(name + "_gravel", file)
         show_surface(collection)
         return collection
 

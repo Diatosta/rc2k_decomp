@@ -61,7 +61,7 @@ WIPER_LENGTH, WIPER_RISE = 0.47, 0.02
 
 MOD_TOML = """id = "rc2k_test_car"
 name = "Box Racer"
-version = "1.12.0"
+version = "1.13.0"
 author = "rc2k"
 description = "text:description"
 game = ">= 0.1"
@@ -187,7 +187,8 @@ game mirrors them. Without any the car has its base car's. The one named exhaust
 
 PICTURES: each face's material has an Image Texture node feeding Base Color (the images
 "paint", "tyre", "marks", "rims", "glass" and "driver", PNGs of 512 x 512 packed in this file). At most 8
-images; UVs give the place.
+images; UVs give the place. "rims" has another in its place on gravel and snow tyres, "rims_gravel": the panel
+Pictures and sounds has a row for it.
 Faces are lit as Blender shades them: the tyres are Shade Smooth with sharp edges, the rest is flat.
 The material "paint" has the custom property rc2k_shine, 3: how much of the sky it reflects (0 when it is not
 set, 5 for the windows). Another, rc2k_shade, darkens faces (1 the darkest, 255 hardly; the interior has 112 when it
@@ -747,6 +748,8 @@ def main():
     skin["rc2k_shine"] = PAINT_SHINE
     marks = material("marks", picture("marks", car_pictures.marks))
     rims = material("rims", picture("rims", car_pictures.rims))
+    # On gravel and snow tyres the wheels have rims of their own.
+    exporter.assets.material_image(rims)[exporter.ON_GRAVEL] = picture("rims_gravel", car_pictures.gravel_rims)
     clear = material("glass", picture("glass", car_pictures.glass(GLASS_CELLS), alpha=True))
     exporter.assets.see_through_magenta(clear)
     cracks = material("cracks", picture("cracks", car_pictures.cracks))

@@ -2274,16 +2274,25 @@ fn resolve_own(
     let body = model(&spec.body)?;
     let dented = spec.dented.as_deref().map_or(Ok(body), model)?;
     let hull = model(&spec.hull)?;
-    let mut pictures = [0u32; rc2k_core::race::car_model::PICTURES];
-    for (to, name) in pictures.iter_mut().zip(&spec.pictures) {
-        *to = assets.picture_number(&id(name)).ok_or_else(|| {
+    let picture = |name: &str| {
+        assets.picture_number(&id(name)).ok_or_else(|| {
             format!("model: the picture `{name}` is not in a mod in force (assets.toml)")
-        })?;
+        })
+    };
+    let mut pictures = [0u32; rc2k_core::race::car_model::PICTURES];
+    let mut on_gravel = pictures;
+    for ((to, on_gravel), name) in pictures.iter_mut().zip(&mut on_gravel).zip(&spec.pictures) {
+        *to = picture(name)?;
+        *on_gravel = match spec.gravel_pictures.get(name) {
+            Some(other) => picture(other)?,
+            None => *to,
+        };
     }
     Ok(rc2k_core::race::car_model::OwnModel::new(
         spec,
         [body, dented, hull],
         pictures,
+        on_gravel,
     ))
 }
 

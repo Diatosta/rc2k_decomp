@@ -1054,7 +1054,7 @@ fn car_models_problem(
                 .map(|(_, bytes)| bytes.as_slice())
                 .ok_or_else(|| fail(format!("the {what}'s file {} is not read", model.file)))
         };
-        for name in &spec.pictures {
+        for name in spec.all_pictures() {
             if !name.contains('/') && !added.pictures.iter().any(|p| p.name == *name) {
                 return Err(fail(format!(
                     "the picture `{name}` is not a picture of the mod's assets.toml"
