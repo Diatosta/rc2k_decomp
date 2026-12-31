@@ -32,3 +32,6 @@ name = "rc2k_test_car_glass"
 
 [[picture]]
 name = "rc2k_test_car_driver"
+
+[[picture]]
+name = "rc2k_test_car_rims_gravel"

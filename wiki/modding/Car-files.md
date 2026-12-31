@@ -435,6 +435,9 @@ front = 1.3                # the front axle ahead of the middle
 rear = 1.3                 # the rear axle behind it
 height = 0.3               # the wheels' centres above the ground
 
+[model.gravel_pictures]    # optional: a picture of the list above = the one in its place on gravel and snow tyres
+box_tyre = "box_tyre_gravel"
+
 [model.views]              # optional: where each view looks from
 driver_eye = [-0.37, 1.08, -0.2]
 interior_eye = [0.0, 1.1, -0.1]
@@ -475,6 +478,7 @@ Every place is three numbers in metres: x to the car's right, y above the ground
 | `[model.wheels]` `track` | 0.3 to 1.5 | a wheel's distance from the middle, sideways | needed |
 | `front`, `rear` | 0.1 to 3 | the axles ahead of and behind the middle | needed |
 | `height` | 0.1 to 0.8 | the wheels' centres above the ground | needed |
+| `[model.gravel_pictures]` | names of `pictures`, each `=` another picture of `assets.toml` (or a pack's; a name with a `/` goes in quotes) | the picture the car wears in that one's place on dry gravel, wet gravel and snow tyres, laid out alike ([Wheels for gravel and snow](Making-a-car#wheels-for-gravel-and-snow)). It does not count among the 8. Mud gathers on it as on the other | the same pictures on all tyres |
 | `[model.views]` `driver_eye`, `interior_eye`, `bonnet_eye`, `bumper_eye` | places within 5 m | where a view looks from ([The cameras](Making-a-car#the-cameras)) | the base car's (the bumper's: the game's) |
 | `[model.lights]` `head`, `spot_1`, `spot_2`, `spot_3`, `brake`, `brake_middle`, `tail`, `reverse`, `fog` | places within 5 m | where each light glows: the right one of a pair, which the game mirrors; `brake_middle` is alone ([Lights and the exhaust](Making-a-car#lights-and-the-exhaust)) | with the table: that light has no glow. Without the table: the base car's lights |
 | `[model.windscreen]` `top`, `bottom` | the glass's right corners, each at least 0.1 m from the middle, the top at least 0.1 m above the bottom and not ahead of it | where the rain, the snow and the dirt gather, and the plane the inside wipers turn in | the base car's windscreen |

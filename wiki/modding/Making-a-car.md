@@ -59,7 +59,7 @@ Everything about the car but its shape is in the tab **Rally**:
 | **Surface** | the paint's [shine and shade](#shine-shade-and-round-surfaces), round or flat |
 | **Mud** | where [mud](#mud) sticks |
 | **Car pages** | [the description and figures](#what-its-pages-say) the car choice shows |
-| **Pictures and sounds** | the images on the car, [the menus' pictures, the icon and the sounds](#its-pictures-and-sounds) |
+| **Pictures and sounds** | the images on the car, [its wheels for gravel and snow](#wheels-for-gravel-and-snow), [the menus' pictures, the icon and the sounds](#its-pictures-and-sounds) |
 | **How it drives** | [power, gears, grip, weight](#how-it-drives) |
 
 **The car** and the last three are also in the Properties editor, where there is more room: click the car's **collection** in the outliner
@@ -264,6 +264,31 @@ this: the game to have is a newer one.
   [Parts missing in the game](#parts-missing-in-the-game) says how to turn a face round.
 - A material may show one of the game's pictures instead: set its custom property `rc2k_game_picture` to the
   picture's number (an imported game car's glass has it). The image in Blender is then only for you to see.
+
+### Wheels for gravel and snow
+
+The game's own cars show other wheels when they are on gravel or snow tyres. Yours can too: it is the same mesh with
+another picture on it.
+
+1. Copy the picture that is on your wheels, and paint the other rims and tyres over it, each in the place it has.
+2. Click a part of the car, press **N** over the 3D view and open **Rally** > **Pictures and sounds**. Under each picture
+   that is on a wheel is a row **On gravel** (and snow): click **The same** and choose your copy.
+3. [Export](#export).
+
+| The tyres | The picture |
+| --- | --- |
+| slicks, intermediate, wets | the one on the mesh |
+| dry gravel, wet gravel, snow | the one in the row |
+
+- The whole picture changes, wherever the car wears it: a body or a dashboard on the same picture as the wheels is on the
+  second one too, so keep it alike there, or give the wheels a picture of their own.
+- The second picture does not count among the car's 8. It is written into the mod as the others are, and kept in the
+  `.blend`: the button with the arrow saves it as a file to paint on, the cross takes it off.
+- The menus show the car on its ordinary wheels. To see the others, drive a stage on those tyres, for instance with
+  `--mode time-trial --tyres dry-gravel` ([Running and options](Running-and-options)).
+- An imported game car brings its gravel wheels along, where the game has some for it.
+- A replay does not say which wheels to show: the car wears those of the tyres last chosen in the menus, as the game's
+  own cars do. Look at them in a race, or in the replay right after it.
 
 ### Parts missing in the game
 
@@ -646,7 +671,7 @@ editor > Collection > Custom Properties, at the bottom), where you can write it 
 Press **N** over the 3D view, open the tab **Rally** and then **Pictures and sounds**. (The form is in the Properties
 editor's **Collection** tab too.) Save the `.blend` first: the car's files are kept beside it.
 
-![The form "Rally Championship: pictures and sounds" with the Box Racer: 6 of 8 images on the car, each with two buttons; the four pages of the car choice, the seven pictures of the slideshow, the other pictures and the sounds, each with the name of its file on a button and a cross to take it away; last, the box Made by the game: the car's file, the button for the race icon and the results picture, the van and the button for the service area picture](images/car-media-form.png)
+![The form "Rally Championship: pictures and sounds" with the Box Racer: 6 of 8 images on the car, each with two buttons, and under the two on the wheels a row for the one worn on gravel; the four pages of the car choice, the seven pictures of the slideshow, the other pictures and the sounds, each with the name of its file on a button and a cross to take it away; last, the box Made by the game: the car's file, the button for the race icon and the results picture, the van and the button for the service area picture](images/car-media-form.png)
 
 - **Click a file's name** (or "The base car's") to pick another, from any folder. The cross takes it away.
 - **Any picture will do** (PNG, JPEG, WebP, PCX and others). One the game does not take as it is gets made into what it

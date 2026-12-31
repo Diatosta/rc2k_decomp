@@ -32,6 +32,9 @@ front = 1.3
 rear = 1.3
 height = 0.3
 
+[model.gravel_pictures]
+rc2k_test_car_rims = "rc2k_test_car_rims_gravel"
+
 [model.views]
 driver_eye = [0.35, 1.1, -0.35]
 interior_eye = [0.0, 1.1, -0.45]

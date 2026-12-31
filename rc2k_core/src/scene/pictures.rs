@@ -52,8 +52,13 @@ pub fn picture_car(
     if !(1000..2000).contains(&number) {
         return None;
     }
-    let car = texture.wrapping_sub(first_car_texture()) >> 3;
-    (car < cars()).then_some(car)
+    texture_car(texture, first_car_texture(), cars())
+}
+
+/// The car of a race of `cars` cars whose texture `texture` is, eight a car from `first_car_texture` on.
+pub fn texture_car(texture: u32, first_car_texture: u32, cars: u32) -> Option<u32> {
+    let car = texture.wrapping_sub(first_car_texture) >> 3;
+    (car < cars).then_some(car)
 }
 
 /// Whether a car's gravel value (3 or more) takes its picture from `files\b\gravel` when

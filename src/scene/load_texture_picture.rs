@@ -12,6 +12,9 @@
 //! `RaceVars.car_tyres[0][car]`; with g at 3 or more and the file there, the picture is taken
 //! from `files\b\gravel` instead, and its second name logged.
 //!
+//! A mod's car with a model of its own names the pictures that take the place of its own on such tyres
+//! (`gravel_pictures` of its file): then the other picture is read, as if it were the one asked for.
+//!
 //! A PNG beside the file, or a PCX bigger than the texture (`gfx::replacement_picture`), is the
 //! texture's big picture for the GPU, and its shrunk copy is the game's picture.
 //!
@@ -33,7 +36,8 @@ use std::sync::Arc;
 // ---- game data ----
 
 use crate::logfile::log_write::log_nul;
-use rc2k_core::scene::pictures::{GRAVEL, folder, names, picture_car, takes_gravel};
+use rc2k_core::race::stage_objects::CAR_PICTURE_KINDS;
+use rc2k_core::scene::pictures::{GRAVEL, folder, names, picture_car, takes_gravel, texture_car};
 
 /// The six folders' picture names and second names with the picture's number in them.
 fn write_names(course: &crate::race::owner_course::Course, number: u32) -> Result<(), BadInput> {
@@ -86,6 +90,40 @@ pub fn picture_size(
     let mut head = [0u8; PCX_HEAD];
     let read = crate::files::read_whole_file::read_whole_file_len(&path, &mut head)?;
     Ok(pcx_size(&head[..read]))
+}
+
+/// The tyre number of the race's car `car`: eight cars have one, and the car is under the race's cars,
+/// which every write holds to eight (`init_texture_levels` holds them again at each stage).
+fn tyre_of(shared: &crate::race::owner_shared::RaceShared, car: u32) -> Result<u32, BadInput> {
+    let tyres = shared.vars().car_tyres;
+    let tyre = tyres.get(car as usize).copied();
+    tyre.ok_or(BadInput("a car past the eight tyre switches"))
+}
+
+/// The picture to read in place of `number` for a race car of a model of its own on gravel or snow tyres;
+/// none for any other picture, other tyres, or a car that has no other for it.
+fn own_gravel_picture(
+    shared: &crate::race::owner_shared::RaceShared,
+    scene: &crate::scene::owner::Scene,
+    number: u32,
+    texture: u32,
+) -> Result<Option<u32>, BadInput> {
+    // A car may wear a pack's picture too, so any number a mod's picture can have is looked at.
+    if number < *rc2k_core::mods::added::PICTURE_NUMBERS.start() {
+        return Ok(None);
+    }
+    let first = scene.textures.first_textures()[CAR_PICTURE_KINDS];
+    let Some(car) = texture_car(texture, first, shared.view().race_cars) else {
+        return Ok(None);
+    };
+    if !takes_gravel(tyre_of(shared, car)?) {
+        return Ok(None);
+    }
+    let kind = shared.vars().race_car_kinds[car as usize];
+    let own = crate::race::active_cars::active()
+        .own_cars()
+        .find_map(|(n, own)| (n == kind).then_some(own));
+    Ok(own.and_then(|own| own.gravel_picture(number)))
 }
 
 // Logic: `rc2k_core::scene::pictures`
@@ -178,6 +216,7 @@ pub fn load_texture_picture(
             crate::gfx::replacement_picture::replacement_from(file, "the van", texture, gfx)?;
         return Ok((replaced.game, replaced.big));
     }
+    let number = own_gravel_picture(shared, scene, number, texture)?.unwrap_or(number);
     write_names(course, number)?;
     // The names as the numbers just made them: copied, so no borrow is held while files are read.
     let paths = course.level_paths().clone();
@@ -185,20 +224,14 @@ pub fn load_texture_picture(
     let car = picture_car(
         number,
         texture,
-        || scene.textures.first_textures()[0x100], // Textures::first_textures[256],
+        || scene.textures.first_textures()[CAR_PICTURE_KINDS],
         || shared.view().race_cars,
     );
     if let Some(car) = car {
         log_nul(b"carnum", false, 1);
         log_int(car as i32, false, 1);
         log_nul(b"grav", false, 1);
-        // Eight cars' gravel switches; the car is under the race's cars, which every
-        // write holds to eight (`init_texture_levels` holds them again at each stage).
-        let gravel = *shared
-            .vars()
-            .car_tyres
-            .get(car as usize)
-            .ok_or(BadInput("a car past the eight tyre switches"))?;
+        let gravel = tyre_of(shared, car)?;
         log_int(gravel as i32, false, 1);
         if takes_gravel(gravel)
             && crate::files::file_exists::file_exists(

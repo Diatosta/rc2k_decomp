@@ -1084,10 +1084,14 @@ mod tests {
         let patch = CarPatch::parse(stem, text).unwrap();
         ModPatch {
             mod_id: mod_id.parse().unwrap(),
-            own: patch
-                .own
-                .as_ref()
-                .map(|spec| OwnModel::new(spec, [kind, kind + 1, kind + 2], [kind + 1000; 8])),
+            own: patch.own.as_ref().map(|spec| {
+                OwnModel::new(
+                    spec,
+                    [kind, kind + 1, kind + 2],
+                    [kind + 1000; 8],
+                    [kind + 1000; 8],
+                )
+            }),
             icon: None,
             patch,
         }

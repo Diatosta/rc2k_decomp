@@ -105,6 +105,32 @@ def rims(x, y):
     return (0.8, 0.8, 0.83) if spoke else (0.15, 0.15, 0.15)
 
 
+# The rims on gravel and snow tyres, at the same places: a small white dish with round holes, on a high tyre with knobs.
+KNOBS, HOLES = 20, 6
+
+
+def gravel_rims(x, y):
+    if y >= 128:
+        return BLACK
+    fast, dx, dy = x >= 128, x % 128 - 63.5, y - 63.5
+    away, turn = math.hypot(dx, dy) / 64, math.atan2(dy, dx)
+    if away > 0.88:
+        # The knobs' and the gaps' colours run together on a fast wheel.
+        return (0.13, 0.12, 0.11) if fast else (0.2, 0.19, 0.17) if math.cos(KNOBS * turn) > 0 else BLACK
+    if away > 0.6:
+        return BLACK
+    if away > 0.54 or away < 0.1:
+        return (0.95, 0.95, 0.93)
+    if fast:
+        shade = 0.62 if 0.26 < away < 0.44 else 0.9
+        return (shade, shade, shade - 0.02)
+    # The nearest hole's middle: they lie on a circle, one every sixth of a turn.
+    step = 2 * math.pi / HOLES
+    off = turn - step * round(turn / step)
+    hole = math.hypot(away * math.cos(off) - 0.35, away * math.sin(off)) < 0.1
+    return (0.12, 0.12, 0.12) if hole else (0.9, 0.9, 0.88)
+
+
 # The glass: a cell for each shape of window, as wide and high as the window is at this many units to a metre. The black
 # trim round it is painted, the rest is clear.
 GLASS_SCALE = 190
